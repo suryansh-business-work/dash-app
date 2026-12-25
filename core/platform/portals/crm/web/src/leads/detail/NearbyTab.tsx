@@ -1,7 +1,8 @@
 /**
  * The lead page's Nearby tab: the other leads of the CRM around this lead, nearest first, by straight-line distance
  * between the two map points (a pin, else an area's or a city's centre: then the distance is approximate). A small
- * map shows them around the lead inside the radius; a member keeps a shortlist and downloads the list as CSV.
+ * map shows them around the lead inside the radius; a member keeps a shortlist and downloads the list as CSV. The
+ * nearest ones are measured by road when somebody asks: the maps connection of Integrations may charge for it.
  */
 import {
   DataTable, downloadBlob, Empty, errorMessage, exportFileName, Form, FormSelect, FormSwitch, Loading, notifyError, Problem, request, sectionPath, Stat, StatusChip,
@@ -12,7 +13,7 @@ import Button from '@mui/material/Button';
 import Link from '@mui/material/Link';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import { crmPath } from '../../api.ts';
 import { useLeadTypes } from '../../common.tsx';
@@ -25,6 +26,8 @@ export type NearbyAnswer = {
   centre: { id: string; name: string; lat: number; lng: number; precision: string } | null;
   radiusKm: number; items: NearbyLead[]; total: number; truncated: boolean; unlocated: number; shortlisted?: number; why?: string;
 };
+export type RoadAnswer = { items: Array<{ id: string; name: string; roadKm: number | null; minutes: number | null; approximate: boolean }>; provider: string | null };
+type Roads = Record<string, string>;
 
 export const RADII = ['1', '2', '5', '10', '25', '50'] as const;
 const schema = y.object({
@@ -41,6 +44,7 @@ export const nearbyPath = (org: string, id: string, ask: Ask) => {
   if (ask.shortlisted) q.set('shortlisted', 'true');
   return `${crmPath(org)}/leads/${enc(id)}/nearby?${q.toString()}`;
 };
+const roadsPath = (org: string, id: string) => `${crmPath(org)}/leads/${enc(id)}/nearby/roads`;
 const keepPath = (org: string, id: string, other: string) => `${crmPath(org)}/leads/${enc(id)}/nearby/${enc(other)}`;
 
 /** Kilometres east and north of the centre (good enough inside 50 km). */
@@ -60,16 +64,17 @@ function PointsMap({ answer }: Readonly<{ answer: NearbyAnswer & { centre: NonNu
       {answer.items.map((l) => {
         const o = offset(answer.centre, l);
         return (
-          <circle key={l.id} cx={HALF + o.x * scale} cy={HALF - o.y * scale} r={5} fill={l.shortlisted ? '#2e7d32' : '#fff'} stroke="#1565c0" strokeWidth={2}>
+          <Box component="circle" key={l.id} cx={HALF + o.x * scale} cy={HALF - o.y * scale} r={5} stroke="currentColor" fill="currentColor" fillOpacity={l.shortlisted ? 1 : 0} strokeWidth={2} sx={{ color: 'primary.main' }}>
             <title>{`${l.name} · ${l.distanceKm} km`}</title>
-          </circle>
+          </Box>
         );
       })}
-      <circle cx={HALF} cy={HALF} r={6} fill="#c62828"><title>{answer.centre.name}</title></circle>
+      <Box component="circle" cx={HALF} cy={HALF} r={6} fill="currentColor" sx={{ color: 'error.main' }}><title>{answer.centre.name}</title></Box>
     </Box>
   );
 }
 
+const road = (r: RoadAnswer['items'][number]) => (r.roadKm === null ? 'No road' : `${r.approximate ? '≈ ' : ''}${r.roadKm} km, ${r.minutes} min`);
 const km = (l: NearbyLead) => `${l.approximate ? '≈ ' : ''}${l.distanceKm} km`;
 
 export function NearbyTab({ leadId }: Readonly<{ leadId: string }>) {
@@ -78,6 +83,22 @@ export function NearbyTab({ leadId }: Readonly<{ leadId: string }>) {
   const [ask, setAsk] = useState<Ask>({ radiusKm: '5', leadType: '', shortlisted: false });
   const path = nearbyPath(org.slug, leadId, ask);
   const data = useApi<NearbyAnswer>(path);
+  const [roads, setRoads] = useState<Roads>({});
+  const [measuring, setMeasuring] = useState(false);
+  // Another lead is another start.
+  useEffect(() => setRoads({}), [leadId]);
+  const measure = async () => {
+    setMeasuring(true);
+    try {
+      const body = { radiusKm: Number(ask.radiusKm), leadType: ask.leadType || null, shortlisted: ask.shortlisted };
+      const said = await request<RoadAnswer>(roadsPath(org.slug, leadId), { method: 'POST', body });
+      setRoads(Object.fromEntries(said.items.map((r) => [r.id, road(r)])));
+    } catch (e) {
+      notifyError(errorMessage(e));
+    } finally {
+      setMeasuring(false);
+    }
+  };
   // The same question again reads the list again.
   const form = useSchemaForm(schema, { defaultValues: ask, onSubmit: async (v) => (nearbyPath(org.slug, leadId, v) === path ? data.reload() : setAsk(v)) });
   const keep = async (l: NearbyLead) => {
@@ -94,6 +115,7 @@ export function NearbyTab({ leadId }: Readonly<{ leadId: string }>) {
     { field: 'stage', header: 'Stage' },
     { field: 'place', header: 'Place', value: (l) => [l.area, l.city].filter(Boolean).join(', ') },
     { field: 'distanceKm', header: 'Distance', align: 'right', render: km, value: (l) => l.distanceKm },
+    ...(Object.keys(roads).length > 0 ? [{ field: 'road', header: 'By road', align: 'right' as const, value: (l: NearbyLead) => roads[l.id] ?? '' }] : []),
     { field: 'phone', header: 'Phone' },
     { field: 'email', header: 'Email' },
     { field: 'lat', header: 'Latitude', hidden: true },
@@ -121,10 +143,13 @@ export function NearbyTab({ leadId }: Readonly<{ leadId: string }>) {
           <PointsMap answer={{ ...d, centre }} />
           <Stack spacing={1}>
             <Typography variant="body2" color="text.secondary">
-              Straight-line distances from {centre.name}{centre.precision === 'pin' ? '' : ' (its place is only an area or a city)'}. ≈ marks a distance from an area or a city, not a pin. Road distances need a maps connection in Integrations.
+              Straight-line distances from {centre.name}{centre.precision === 'pin' ? '' : ' (its place is only an area or a city)'}. ≈ marks a distance from an area or a city, not a pin. Measure by road asks the Google Maps or Mapbox connection in Integrations for the 24 nearest, by car without traffic, and may cost money.
             </Typography>
             {d.truncated && <StatusChip label={`Only the nearest ${d.items.length} are listed`} tone="warn" />}
-            <Button variant="outlined" sx={{ alignSelf: 'flex-start' }} disabled={d.items.length === 0} onClick={download}>Download CSV</Button>
+            <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+              <Button variant="outlined" disabled={d.items.length === 0 || measuring} onClick={() => void measure()}>{measuring ? 'Measuring…' : 'Measure by road'}</Button>
+              <Button variant="outlined" disabled={d.items.length === 0} onClick={download}>Download CSV</Button>
+            </Stack>
           </Stack>
         </Stack>
         <DataTable<NearbyLead> tableId="crm-lead-nearby" ariaLabel="Nearby leads" columns={columns} rows={d.items} getRowId={(l) => l.id} searchable={false} emptyText="No leads with a place inside this radius." />

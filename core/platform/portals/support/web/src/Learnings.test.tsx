@@ -3,7 +3,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { agent, API, definition, lastQuery, M, page, rows, stubEvents, T } from './fixtures.ts';
-import { versionsOf } from './api.ts';
+import { chaptersOf, libraryPath, versionsOf } from './api.ts';
 import { Learnings } from './Learnings.tsx';
 
 const topic = record({ label: 'Basics', key: 'basics', active: true }, { id: 'tp1' });
@@ -73,6 +73,7 @@ describe('Learnings', () => {
     expect(await within(dialog).findByText('Video format not allowed (allowed: mp4)')).toBeInTheDocument();
     expect(api.to(`POST ${API}/learnings`)[0]?.body).toEqual({
       title: 'Getting started', description: '', topic: 'tp1', language: 'en', videoUrl: 'https://cdn.example.com/start.avi', videoFile: '', durationSec: 120, status: 'draft', sortOrder: 0, thumbnail: null, audioVersions: [],
+      audience: 'everyone', audienceEmails: [], audienceRoles: [], area: '', playlist: '', chapters: [],
     });
   }, 20000);
 
@@ -298,4 +299,131 @@ describe('Other languages', () => {
     await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
     expect(await dialog.findByText('Format not allowed (allowed: mp4)')).toBeInTheDocument();
   }, 30000);
+});
+
+describe('Who may watch, where it belongs and chapters', () => {
+  const listed = record({ title: 'Start here', area: 'support', sortOrder: 0, active: true }, { id: 'p1' });
+  const chaptersJson = JSON.stringify([{ startSec: 65, title: 'Sign in' }, { startSec: 0, title: 'Welcome' }]);
+  const routes = (values: Record<string, unknown>) => {
+    const one = { ...learning, values: { ...learning.values, ...values } };
+    return {
+      [`GET ${M('learning-topics')}`]: page([topic]), [`GET ${M('learning-playlists')}`]: page([listed]),
+      [T('learnings')]: rows([one]), [ONE('l1')]: one, [`GET ${API}/learnings/l1/subtitles`]: { items: [], canListen: false },
+      [`PUT ${API}/learnings/l1`]: { learning: one }, [`POST ${API}/learnings`]: { learning: one },
+    };
+  };
+  const preview = async (values: Record<string, unknown>) => {
+    mockApi(routes(values));
+    render('/o/acme?learning=l1');
+    return within(await screen.findByRole('dialog', { name: 'Getting started' }));
+  };
+
+  it('shows a chosen audience, its area, playlist and chapters in the preview', async () => {
+    const dialog = await preview({ audience: 'chosen', audienceEmails: ['zed@acme.com'], audienceRoles: ['member', 'boss'], area: 'finance', playlist: 'p1', chapters: chaptersJson });
+    expect(dialog.getByText('Chosen: zed@acme.com, Members, boss')).toBeInTheDocument();
+    expect(dialog.getByText('Finance')).toBeInTheDocument();
+    expect(dialog.getAllByText('Start here').length).toBeGreaterThan(0);
+    expect(dialog.getByText('2 chapters')).toBeInTheDocument();
+    expect(dialog.getByRole('navigation', { name: 'Chapters' })).toHaveTextContent('Welcome');
+  });
+
+  it('shows staff only, no area, no playlist and one chapter', async () => {
+    const dialog = await preview({ audience: 'staff', chapters: JSON.stringify([{ startSec: 3, title: 'Only' }]) });
+    expect(dialog.getByText('Staff')).toBeInTheDocument();
+    expect(dialog.getByText('No area')).toBeInTheDocument();
+    expect(dialog.getByText('No playlist')).toBeInTheDocument();
+    expect(dialog.getByText('1 chapter')).toBeInTheDocument();
+  });
+
+  it('treats a learning from before the audience as for everyone, and a chosen one with nobody as empty', async () => {
+    const dialog = await preview({});
+    expect(dialog.getByText('Everyone')).toBeInTheDocument();
+    expect(dialog.getByText('No chapters')).toBeInTheDocument();
+    expect(dialog.queryByRole('navigation', { name: 'Chapters' })).not.toBeInTheDocument();
+  });
+
+  it('shows a chosen audience that names nobody', async () => {
+    const dialog = await preview({ audience: 'chosen' });
+    expect(dialog.getByText('Chosen:')).toBeInTheDocument();
+  });
+
+  it('adds a learning for chosen people, with an area, a playlist and chapters', async () => {
+    const api = mockApi(routes({}));
+    api.set(T('learnings'), rows([]));
+    render();
+    await userEvent.click(await screen.findByRole('button', { name: 'New learning' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'New learning' }));
+    await userEvent.type(dialog.getByLabelText('Title'), 'Month end');
+    await userEvent.type(dialog.getByLabelText('Video link'), 'https://cdn.example.com/month.mp4');
+    await userEvent.type(dialog.getByLabelText('Length (seconds)'), '300');
+    expect(dialog.queryByLabelText('People (email addresses)')).not.toBeInTheDocument();
+    await userEvent.click(dialog.getByLabelText('Who may watch'));
+    await userEvent.click(await screen.findByRole('option', { name: 'Chosen people and roles' }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Add learning' }));
+    expect(await dialog.findByText('Choose at least one person or role')).toBeInTheDocument();
+    await userEvent.type(dialog.getByLabelText('People (email addresses)'), 'zed@acme.com{Enter}');
+    await userEvent.click(dialog.getByLabelText('Members'));
+    await userEvent.click(dialog.getByLabelText('Area'));
+    await userEvent.click(await screen.findByRole('option', { name: 'Finance' }));
+    await userEvent.click(dialog.getByLabelText('Playlist'));
+    await userEvent.click(await screen.findByRole('option', { name: 'Start here' }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Add a chapter' }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Add a chapter' }));
+    const times = dialog.getAllByLabelText('Starts at');
+    const names = dialog.getAllByLabelText('Chapter title');
+    await userEvent.type(times[0]!, 'abc');
+    await userEvent.type(names[0]!, 'Next');
+    await userEvent.type(times[1]!, 'abc');
+    await userEvent.click(dialog.getByRole('button', { name: 'Add learning' }));
+    expect(await dialog.findAllByText('Write it like 1:05')).toHaveLength(2);
+    expect(dialog.getByText('Name the chapter')).toBeInTheDocument();
+    await userEvent.clear(times[0]!);
+    await userEvent.type(times[0]!, '1:05');
+    await userEvent.clear(times[1]!);
+    await userEvent.type(times[1]!, '1:05');
+    await userEvent.type(names[1]!, 'More');
+    await userEvent.click(dialog.getByRole('button', { name: 'Add learning' }));
+    expect(await dialog.findByText('Another chapter starts at this time')).toBeInTheDocument();
+    await userEvent.clear(times[1]!);
+    await userEvent.type(times[1]!, '2:00');
+    await userEvent.click(dialog.getByRole('button', { name: 'Add learning' }));
+    await vi.waitFor(() => expect(api.to(`POST ${API}/learnings`)).toHaveLength(1));
+    expect(api.to(`POST ${API}/learnings`)[0]?.body).toMatchObject({
+      audience: 'chosen', audienceEmails: ['zed@acme.com'], audienceRoles: ['member'], area: 'finance', playlist: 'p1',
+      chapters: [{ startSec: 65, title: 'Next' }, { startSec: 120, title: 'More' }],
+    });
+  }, 60000);
+
+  it('keeps the chapters and chosen people of a learning in its form, and drops the people when it is for everyone', async () => {
+    const api = mockApi(routes({ audience: 'chosen', audienceEmails: ['zed@acme.com'], audienceRoles: ['admin'], area: 'finance', playlist: 'p1', chapters: chaptersJson }));
+    render('/o/acme?learning=l1');
+    const dialog = within(await edit());
+    expect(dialog.getByText('zed@acme.com')).toBeInTheDocument();
+    expect(dialog.getByLabelText('Admins')).toBeChecked();
+    expect(dialog.getByDisplayValue('Welcome')).toBeInTheDocument();
+    expect(dialog.getByDisplayValue('1:05')).toBeInTheDocument();
+    await userEvent.click(dialog.getByLabelText('Who may watch'));
+    await userEvent.click(await screen.findByRole('option', { name: 'Everyone' }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await vi.waitFor(() => expect(api.to(`PUT ${API}/learnings/l1`)).toHaveLength(1));
+    expect(api.to(`PUT ${API}/learnings/l1`)[0]?.body).toMatchObject({
+      audience: 'everyone', audienceEmails: [], audienceRoles: [], area: 'finance', playlist: 'p1',
+      chapters: [{ startSec: 0, title: 'Welcome' }, { startSec: 65, title: 'Sign in' }],
+    });
+  }, 30000);
+
+  it('reads only a list of chapters', () => {
+    expect(chaptersOf('not json')).toEqual([]);
+    expect(chaptersOf('{}')).toEqual([]);
+    expect(chaptersOf(null)).toEqual([]);
+    expect(chaptersOf(chaptersJson)).toEqual([{ startSec: 0, title: 'Welcome' }, { startSec: 65, title: 'Sign in' }]);
+  });
+});
+
+describe('The address of the library', () => {
+  it('names only what narrows it', () => {
+    const none = { q: '', topic: '', area: '', playlist: '', language: '', show: '', page: 1 };
+    expect(libraryPath('acme', none)).toBe(`${API}/learn`);
+    expect(libraryPath('acme', { ...none, q: 'a b', show: 'done', page: 2 })).toBe(`${API}/learn?q=a+b&show=done&page=2`);
+  });
 });

@@ -12,7 +12,7 @@ mod log;
 mod settings;
 mod tools;
 
-pub use documents::rename;
+pub use documents::{mine, rename};
 pub use tools::tools;
 
 use crate::people::Caller;
@@ -23,7 +23,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use documents::{Act, Ask, Sent, Which, act, ask, list, mine};
+use documents::{Act, Ask, Sent, Which, act, ask, list};
 use log::{LogQuery, lines};
 use mongodb::bson::{Document, doc};
 use mongodb::{Collection, IndexModel};
@@ -45,6 +45,25 @@ const SETTINGS: &str = "_identity_settings";
 
 fn coll(records: &Records, name: &str) -> Collection<Document> {
     records.db.collection(name)
+}
+
+/// The values of a filter that takes more than one, with a comma between; none: everything.
+fn chosen(raw: &str) -> Vec<&str> {
+    raw.split(',')
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .collect()
+}
+
+/// How many rows to skip for a page (from 1), and how many are on it: 10, 25, 50 or 100, else 25.
+fn paged(page: i64, size: i64) -> (u64, i64) {
+    let size = if [10, 25, 50, 100].contains(&size) {
+        size
+    } else {
+        25
+    };
+    let before = (page.clamp(1, 10_000) - 1) * size;
+    (before.unsigned_abs(), size)
 }
 
 /// The key of this server, if it has one. A wrong one stops the portal, a missing one only closes these pages.
@@ -258,4 +277,19 @@ async fn post_number(
     let who = Caller::signed_in(&state, &headers, &org).await?;
     let number = documents::number(&state.records, needed(&ext)?, &org, &who, &id).await?;
     Ok(Json(json!({ "number": number })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{chosen, paged};
+
+    #[test]
+    fn reads_what_a_table_asks_for() {
+        assert_eq!(chosen("todo, done,"), ["todo", "done"]);
+        assert!(chosen("").is_empty());
+        assert_eq!(paged(0, 0), (0, 25));
+        assert_eq!(paged(3, 50), (100, 50));
+        assert_eq!(paged(2, 7), (25, 25));
+        assert_eq!(paged(i64::MAX, 100), (999_900, 100));
+    }
 }

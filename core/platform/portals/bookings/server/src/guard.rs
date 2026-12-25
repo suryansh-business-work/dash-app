@@ -117,11 +117,15 @@ pub async fn check(records: &Records, draft: &mut Draft) -> ApiResult<()> {
             ] {
                 within(v, field, least, most)?;
             }
+            crate::lengths::check(v)?;
             if v.n("maxGuests") > v.n("seats") {
                 return Err(bad(
                     "maxGuests",
                     "One booking cannot have more people than there are places.",
                 ));
+            }
+            if v.cents("fee") < 0 {
+                return Err(bad("fee", "Use an amount from 0."));
             }
             if v.cents("deposit") > 0 && v.s("payment") != "before" {
                 return Err(bad(

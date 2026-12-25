@@ -196,7 +196,8 @@ pub struct Input {
     pub version: Option<i64>,
     /// Plain fields to set: name, slug, status (draft, active, archived), productType, category, brand, tags,
     /// lowStockAt, trackStock, allowBackorder, taxRate, taxCode, images (file ids), shortDescription, description,
-    /// badge, featured, returnable, seoTitle, seoDescription. What is left out stays as it is.
+    /// badge, featured, returnable, noCod (true: not payable on delivery), video (a YouTube, Vimeo or MP4 link),
+    /// videoFile (an uploaded one, shown instead), seoTitle, seoDescription. What is left out stays as it is.
     pub values: Map<String, Value>,
     /// Up to three options (Size, Colour); left out stays as it is.
     pub options: Option<Vec<OptionSet>>,

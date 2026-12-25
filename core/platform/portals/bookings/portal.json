@@ -62,6 +62,30 @@
           "list": true
         },
         {
+          "key": "hourly",
+          "label": "Visitors choose how long",
+          "type": "boolean",
+          "filter": true,
+          "help": "For a hall, a court or a studio: the price is for one hour, and each booking has the place to itself."
+        },
+        {
+          "key": "leastMinutes",
+          "label": "Shortest booking (minutes)",
+          "type": "number",
+          "help": "When visitors choose how long. 60 is one hour."
+        },
+        {
+          "key": "mostMinutes",
+          "label": "Longest booking (minutes)",
+          "type": "number"
+        },
+        {
+          "key": "stepMinutes",
+          "label": "Longer in steps of (minutes)",
+          "type": "number",
+          "help": "With 30 they can book 1 hour, 1 h 30 min, 2 hours and so on."
+        },
+        {
           "key": "step",
           "label": "A start every (minutes)",
           "type": "number",
@@ -100,13 +124,21 @@
           "label": "Price",
           "type": "currency",
           "currency": "INR",
-          "list": true
+          "list": true,
+          "help": "For one hour when visitors choose how long."
         },
         {
           "key": "perPerson",
           "label": "The price is for each person",
           "type": "boolean",
           "defaultValue": true
+        },
+        {
+          "key": "fee",
+          "label": "Cleaning fee",
+          "type": "currency",
+          "currency": "INR",
+          "help": "Once for each booking, on top of the price, however many people come. Coupons do not take it off."
         },
         {
           "key": "payment",
@@ -393,6 +425,15 @@
           "label": "How to get there",
           "type": "longtext",
           "maxLength": 1000
+        },
+        {
+          "key": "facilities",
+          "label": "Facilities",
+          "type": "multiselect",
+          "list": true,
+          "filter": true,
+          "optionList": "facilities",
+          "help": "What people find there. Shown on the booking page."
         },
         {
           "key": "active",
@@ -817,6 +858,14 @@
           "list": true
         },
         {
+          "key": "cost",
+          "label": "Costs",
+          "type": "currency",
+          "currency": "INR",
+          "private": true,
+          "help": "What the event costs you: the room, the teacher, the material. Only your team sees it."
+        },
+        {
           "key": "payment",
           "label": "Payment",
           "type": "select",
@@ -865,6 +914,25 @@
           "label": "On the booking page",
           "type": "boolean",
           "defaultValue": true,
+          "filter": true
+        },
+        {
+          "key": "unlisted",
+          "label": "Only for people with the link",
+          "type": "boolean",
+          "defaultValue": false,
+          "filter": true
+        },
+        {
+          "key": "linkName",
+          "label": "Name in the link",
+          "type": "text"
+        },
+        {
+          "key": "closed",
+          "label": "Booking is closed for now",
+          "type": "boolean",
+          "defaultValue": false,
           "filter": true
         },
         {
@@ -1096,6 +1164,12 @@
           "filter": true
         },
         {
+          "key": "ticketType",
+          "label": "Ticket",
+          "type": "text",
+          "search": true
+        },
+        {
           "key": "what",
           "label": "Booked",
           "type": "text",
@@ -1289,6 +1363,10 @@
             {
               "value": "ai",
               "label": "AI assistant"
+            },
+            {
+              "value": "api",
+              "label": "Another system"
             }
           ]
         },
@@ -1497,6 +1575,11 @@
           "required": true,
           "list": true,
           "filter": true
+        },
+        {
+          "key": "ticketType",
+          "label": "Ticket",
+          "type": "text"
         },
         {
           "key": "guests",
@@ -1998,6 +2081,45 @@
       ]
     },
     {
+      "id": "facilities",
+      "name": "Facilities of a place",
+      "description": "What people find at a place. Shown on the booking page.",
+      "options": [
+        {
+          "value": "parking",
+          "label": "Parking"
+        },
+        {
+          "value": "wifi",
+          "label": "Wi-Fi"
+        },
+        {
+          "value": "step-free",
+          "label": "Step-free access"
+        },
+        {
+          "value": "accessible-toilet",
+          "label": "Accessible toilet"
+        },
+        {
+          "value": "changing-room",
+          "label": "Changing room"
+        },
+        {
+          "value": "lockers",
+          "label": "Lockers"
+        },
+        {
+          "value": "air-conditioning",
+          "label": "Air conditioning"
+        },
+        {
+          "value": "refreshments",
+          "label": "Drinks and snacks"
+        }
+      ]
+    },
+    {
       "id": "event-categories",
       "name": "Event categories",
       "description": "The kinds of events people can filter by and follow.",
@@ -2288,6 +2410,12 @@
     {
       "id": "check-in",
       "label": "Check-in",
+      "kind": "custom",
+      "group": "Bookings"
+    },
+    {
+      "id": "notetaker",
+      "label": "Note taker",
       "kind": "custom",
       "group": "Bookings"
     },

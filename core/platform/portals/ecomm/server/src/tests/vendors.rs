@@ -1057,6 +1057,50 @@ async fn a_seller_sees_and_ships_only_their_own_orders() {
 }
 
 #[tokio::test]
+async fn a_seller_hears_about_their_orders() {
+    let w = shop().await;
+    let (cookie, _) = w.seller(SOFIA, "Zed Ceramics").await;
+    let (tom, _) = w.seller("tom@acme.com", "Tom Tools").await;
+    w.listed(&cookie, "Mug", "ZM", 100).await;
+    w.listed(&tom, "Hammer", "TH", 50).await;
+    w.settings(json!({ "shippingOn": true, "parcelWeight": 400, "pickupName": "Main", "pickupPostcode": "411001" }))
+        .await;
+    let before = w.letters("seller", SOFIA).await.len();
+    let toms = w.letters("seller", "tom@acme.com").await.len();
+    let new = async || w.letters("seller", SOFIA).await.split_off(before);
+    // An order nobody paid is nothing to send yet.
+    let o = w.order(&[("ZM", 2), ("TH", 1)], false).await;
+    assert!(new().await.is_empty());
+    let id = id_of(&o);
+    w.done(
+        &format!("/orders/{id}/payments"),
+        json!({ "method": "card" }),
+    )
+    .await;
+    let told = new().await;
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].contains("2 x Mug") && !told[0].contains("Hammer"));
+    assert!(!told[0].contains("Asha"), "nothing about the buyer");
+    w.done(&format!("/orders/{id}/cancel"), json!({})).await;
+    let told = new().await;
+    assert!(
+        told.len() == 2 && told[1].contains("do not send"),
+        "{told:?}"
+    );
+
+    let (id, number) = w.to_send_of("ZM").await;
+    w.booked(&id, "AWB1").await;
+    for status in ["failed-delivery", "returning", "returned"] {
+        w.news(&number, status, "AWB1").await;
+    }
+    let told = new().await;
+    assert_eq!(told.len(), 6, "{told:?}");
+    assert!(told[5].contains("Came back to the shop"), "{told:?}");
+    assert_eq!(w.letters("seller", "tom@acme.com").await.len(), toms + 2);
+    w.h.drop().await;
+}
+
+#[tokio::test]
 async fn offers_lower_the_commission_for_the_days_they_hold() {
     let w = shop().await;
     let (cookie, vendor) = w.seller(SOFIA, "Zed Ceramics").await;
@@ -2150,6 +2194,157 @@ async fn a_seller_follows_a_removal_that_staff_call_off() {
         .await
         .1["total"],
         json!(1)
+    );
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn a_seller_sends_with_the_shops_courier_when_it_lets_them() {
+    use super::parcels::{at_courier, prices};
+    let w = shop().await;
+    w.settings(json!({ "shippingOn": true, "parcelWeight": 400, "pickupName": "Main", "pickupPostcode": "411001", "teamEmail": "team@acme.com" }))
+        .await;
+    let (sofia, _) = w.seller(SOFIA, "Zed Ceramics").await;
+    let (tom, _) = w.seller("tom@acme.com", "Tom Tools").await;
+    let mug = w.listed(&sofia, "Mug", "ZM", 100).await;
+    w.listed(&tom, "Hammer", "TH", 50).await;
+    let place = json!({ "name": "Workshop", "email": "ship@zed.example", "pincodes": [],
+        "address": { "name": "Zed", "phone": "+91 98765 43210", "line1": "5 Kiln Road", "city": "Pune", "region": "MH", "postalCode": "560001", "country": "India" } });
+    let does = async |who: &str, path: &str, body: Value| {
+        w.call(who, Method::POST, &format!("/seller/{path}"), Some(body))
+            .await
+    };
+    let seen = async |who: &str, id: &str| {
+        w.call(who, Method::GET, &format!("/seller/orders/{id}"), None)
+            .await
+            .1
+    };
+    let (s, v) = does(&sofia, "places", place).await;
+    assert_eq!(s, OK, "{v}");
+    let id = v["items"][0]["id"].as_str().unwrap();
+    let ok = json!({ "decision": "approve" });
+    let path = format!("/seller-places/{id}/review");
+    let (s, v) = w.owner_does(Method::POST, &path, Some(ok.clone())).await;
+    assert_eq!(s, CONFLICT, "the shop has no warehouse of its own: {v}");
+    w.warehouse("Main", "411001").await;
+    w.owner_ok(Method::POST, &path, Some(ok)).await;
+    let houses = w.get("/warehouses").await;
+    let all = houses["items"].as_array().unwrap();
+    let house = all
+        .iter()
+        .find(|h| h["name"].as_str().unwrap().contains("Workshop"))
+        .unwrap();
+    let body = json!({ "warehouse": house["id"] });
+    w.owner_ok(Method::PUT, &format!("/products/{mug}"), Some(body))
+        .await;
+
+    // Off until the shop lets them.
+    let (id, number) = w.to_send_of("ZM").await;
+    let step = |what: &str| format!("orders/{id}/{what}");
+    let v = seen(&sofia, &id).await;
+    assert_eq!(
+        (&v["parcels"], &v["can"]["cancel"]),
+        (&json!([]), &json!(false))
+    );
+    let (s, _) = does(&sofia, &step("parcel/rates"), json!({})).await;
+    assert_eq!(s, FORBIDDEN);
+    let rules =
+        json!({ "agreement": "Be fair.", "papersNeeded": 0, "noticeDays": 2, "couriers": true });
+    let v = w.owner_ok(Method::PUT, "/vendors/rules", Some(rules)).await;
+    assert_eq!(v["couriers"], true);
+
+    // Prices, a courier, the label.
+    let (s, v) = does(&sofia, &step("parcel/rates"), json!({ "weight": 900 })).await;
+    assert_eq!(
+        (s, &v["parcels"][0]["waiting"]),
+        (OK, &json!("rates")),
+        "{v}"
+    );
+    assert_eq!(w.asked().await.1["fromPostcode"], "560001");
+    w.answer(Ok(prices("INR"))).await;
+    let (s, v) = does(&sofia, &step("parcel/book"), json!({ "courier": "9" })).await;
+    assert_eq!(s, OK, "{v}");
+    w.answer(Ok(at_courier("booked", "AWB1"))).await;
+    let v = seen(&sofia, &id).await;
+    assert_eq!(
+        (&v["fulfil"]["status"], &v["fulfil"]["tracking"]),
+        (&json!("packed"), &json!("AWB1"))
+    );
+    assert_eq!(v["parcels"][0]["labelUrl"], "https://label.example/1.pdf");
+    let home = json!({ "address": { "name": "Asha Rao", "phone": "+91 98765 43210", "line1": "9 New Street", "city": "Pune", "region": "MH", "postalCode": "411046", "country": "India" } });
+    let (s, _) = does(&sofia, &step("address"), home.clone()).await;
+    assert_eq!(s, CONFLICT, "the courier has the old address");
+    for (what, kind) in [("label", "label"), ("track", "track"), ("cancel", "cancel")] {
+        let (s, v) = does(&sofia, &step(&format!("parcel/{what}")), json!({})).await;
+        assert_eq!((s, &w.asked().await.1["kind"]), (OK, &json!(kind)), "{v}");
+        let now = if what == "cancel" {
+            "cancelled"
+        } else {
+            "booked"
+        };
+        w.answer(Ok(at_courier(now, "AWB1"))).await;
+    }
+    let v = seen(&sofia, &id).await;
+    assert_eq!((&v["fulfil"], &v["canShip"]), (&Value::Null, &json!(true)));
+    let (s, v) = does(&sofia, &step("address"), home).await;
+    assert_eq!((s, &v["delivery"]["line1"]), (OK, &json!("9 New Street")));
+
+    // Booked again, and on its way.
+    does(&sofia, &step("parcel/rates"), json!({})).await;
+    w.answer(Ok(prices("INR"))).await;
+    does(&sofia, &step("parcel/book"), json!({})).await;
+    w.answer(Ok(at_courier("booked", "AWB2"))).await;
+    w.news(&number, "picked-up", "AWB2").await;
+    assert_eq!(seen(&sofia, &id).await["fulfil"]["status"], "shipped");
+    w.news(&number, "failed-delivery", "AWB2").await;
+    for what in ["retry", "return"] {
+        let tell = json!({ "note": "Ring twice" });
+        let (s, v) = does(&sofia, &step(&format!("parcel/{what}")), tell).await;
+        assert_eq!((s, &w.asked().await.1["kind"]), (OK, &json!(what)), "{v}");
+        w.answer(Ok(at_courier("failed-delivery", "AWB2"))).await;
+    }
+    let (s, _) = does(&sofia, &step("cancel"), json!({ "note": "Broken" })).await;
+    assert_eq!(s, CONFLICT, "it was sent");
+    let (s, _) = does(&sofia, &step("parcel/paint"), json!({})).await;
+    assert_eq!(s, NOT_FOUND);
+
+    // An order with products of others: only the own parcel.
+    let o = w.order(&[("ZM", 1), ("TH", 1)], true).await;
+    let id = id_of(&o);
+    let v = seen(&sofia, &id).await;
+    assert_eq!(v["parcels"].as_array().unwrap().len(), 1, "{v}");
+    assert_eq!(v["can"], json!({ "address": false, "cancel": false }));
+    assert_eq!(seen(&tom, &id).await["parcels"], json!([]), "no place");
+    let theirs = |what: &str| format!("orders/{id}/{what}");
+    let (s, _) = does(&tom, &theirs("parcel/rates"), json!({})).await;
+    assert_eq!(s, NOT_FOUND);
+    for (what, body) in [
+        ("cancel", json!({ "note": "No" })),
+        ("address", json!({ "address": {} })),
+    ] {
+        assert_eq!(does(&sofia, &theirs(what), body).await.0, CONFLICT);
+    }
+
+    // One the seller cannot send.
+    let id = id_of(&w.order(&[("TH", 1)], true).await);
+    let mine = |what: &str| format!("orders/{id}/{what}");
+    assert_eq!(
+        does(&sofia, &mine("cancel"), json!({ "note": "x" }))
+            .await
+            .0,
+        NOT_FOUND
+    );
+    assert_eq!(
+        does(&tom, &mine("cancel"), json!({ "note": " " })).await.0,
+        INVALID
+    );
+    let (s, v) = does(&tom, &mine("cancel"), json!({ "note": "Sold out" })).await;
+    assert_eq!((s, &v["status"]), (OK, &json!("cancelled")), "{v}");
+    let team = w.letters("team", "team@acme.com").await;
+    let last = team.iter().find(|t| t.contains("Sold out"));
+    assert!(
+        last.is_some_and(|t| t.contains("give the money back")),
+        "{team:?}"
     );
     w.h.drop().await;
 }

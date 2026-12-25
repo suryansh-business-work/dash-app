@@ -9,7 +9,7 @@ const NOTES = 'Called twice, asked for a written offer before Friday.\nSend it t
 /** Tried in order for a field with a `pattern`; `#` is the record's number. */
 const SHAPED = [
   'sample-#', 'SAMPLE_#', 'Sample #', '/sample-#', 'HDFC000123#', 'ABCDE123#F', '123456789#', '12345678901#', '2026-0#', 'EMP-000#', 'SMP#', 'INR', 'EMP', 'en', 'hi',
-  '#a1fb8c', '#4a1fb8', 'https://example.com/hooks/#', 'Sample text number # that is long enough', '42000#', '1#', '10:3#', 'example#.com', 'v1.#.0', '192.0.2.#', '2026', '22AAAAA0000A1Z#',
+  '#a1fb8c', '#4a1fb8', 'https://example.com/hooks/#', 'Sample text number # that is long enough', '42000#', '1#', '10:3#', 'example#.com', 'v1.#.0', '192.0.2.#', '2026', '22AAAAA0000A1Z#', 'CVE-2026-1000#',
 ];
 
 /** The end of something comes after its start. */
@@ -53,9 +53,30 @@ const SPECIAL: Readonly<Record<string, (n: number, module: Module) => unknown>> 
   'reels.aspect': (n) => ['9:16', '1:1', '4:5', '16:9'][(n - 1) % 4],
   // Goals, trainings, documents and attendance are the owner's, and HR takes them only for a person on record.
   'employees.email': (n) => (n === 1 ? people.owner.email : `person${n}@customer.example`),
+  // Planned work is still to come: the server completes a scheduled window whose end has passed, so its status would change under the test.
+  'maintenance.startsAt': (n) => day(n * 3),
+  'maintenance.endsAt': (n) => day(n * 3 + 2),
   'videos.url': (n) => `https://www.youtube.com/watch?v=sample0000${n}`,
   // A visit is five minutes or longer, and the pages of Bookings tell times where they happen.
   'services.duration': () => 60,
+  // Salon: a branch closes after it opens, and a service takes minutes, not seconds.
+  'branches.opens': () => '10:00',
+  'branches.closes': () => '20:00',
+  'fees.rushFrom': () => '18:00',
+  'fees.rushUntil': () => '21:00',
+  'zones.lat': () => 26.85,
+  'zones.lng': () => 80.95,
+  'zones.radiusKm': () => 5,
+  // Dine: a dish is served all day, and the numbers have limits.
+  'dishes.from': () => undefined,
+  'dishes.until': () => undefined,
+  'dishes.branches': () => undefined,
+  'recipes.quantity': () => 0.1,
+  'services.minutes': (n) => 15 * n,
+  // Mobile Apps: a colour, and versions of which the oldest that works is not after the newest.
+  'apps.color': () => '#4a1fb8',
+  'apps.minVersion': () => '1.0.0',
+  'apps.latest': () => '1.1.0',
   'places.timeZone': () => 'Europe/Lisbon',
   'bookings.timeZone': () => 'Europe/Lisbon',
   'enrollments.history': () => JSON.stringify([{ at: day(-2), kind: 'enrolled', step: 0, text: 'Enrolled' }]),

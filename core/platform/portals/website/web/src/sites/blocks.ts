@@ -46,7 +46,7 @@ type Named = ReadonlyArray<readonly [BlockType, string]>;
 export const BLOCK_TYPES: Named = [
   ['heading', 'Heading'], ['text', 'Paragraph'], ['image', 'Image'], ['button', 'Button'], ['list', 'List'], ['quote', 'Quote'],
   ['divider', 'Divider'], ['spacer', 'Spacer'], ['section', 'Section'], ['columns', 'Columns'], ['video', 'Video'],
-  ['posts', 'Latest content'], ['jobs', 'Open jobs'], ['offers', 'Offers'], ['plans', 'Plans and prices'], ['videos', 'Video library'], ['form', 'Form'],
+  ['posts', 'Latest content'], ['jobs', 'Open jobs'], ['offers', 'Offers'], ['plans', 'Plans and prices'], ['social', 'Social profiles'], ['videos', 'Video library'], ['form', 'Form'],
   ['html', 'HTML'], ['component', 'Component'],
 ];
 /** Blocks that only work on the list page or the item page of a collection. */

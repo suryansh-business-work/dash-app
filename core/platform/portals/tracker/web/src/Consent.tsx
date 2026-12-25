@@ -10,7 +10,8 @@ import { useState } from 'react';
 import { answerConsent, type ConsentText, type Tracked } from './api.ts';
 import { moment } from './common.tsx';
 
-const Words = ({ text }: Readonly<{ text: string }>) => <Typography variant="body2" sx={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{text}</Typography>;
+/** Rich text, or the plain text of before there was an editor. */
+const Words = ({ text }: Readonly<{ text: string }>) => text.trimStart().startsWith('<') ? <RichTextView html={text} /> : <Typography variant="body2" sx={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{text}</Typography>;
 
 /** The text as people read it: the organization's words, its policy as Legal wrote it, and the facts. */
 export function ConsentWords({ consent }: Readonly<{ consent: ConsentText }>) {
@@ -22,7 +23,7 @@ export function ConsentWords({ consent }: Readonly<{ consent: ConsentText }>) {
       {policy && (
         <Box component="section" aria-label={policy.title} sx={{ borderLeft: 3, borderColor: 'divider', pl: 2, overflowWrap: 'anywhere' }}>
           <Typography variant="h3" component="h4" sx={{ mb: 1 }}>{policy.title}</Typography>
-          {policy.content.trimStart().startsWith('<') ? <RichTextView html={policy.content} /> : <Words text={policy.content} />}
+          <Words text={policy.content} />
         </Box>
       )}
       <Box component="ul" aria-label={t('What is recorded')} sx={{ m: 0, pl: 2.5, display: 'grid', gap: 0.75 }}>

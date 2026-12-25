@@ -1,0 +1,497 @@
+{
+  "id": "customers",
+  "name": "Customers",
+  "description": "Every customer once, by phone: what they did in every portal, loyalty points and rewards, segments, feedback, and the phone-code sign-in of all customer apps.",
+  "modules": [
+    {
+      "id": "customers",
+      "name": "Customers",
+      "singular": "Customer",
+      "description": "Everyone who bought, booked or asked something, once: a phone number belongs to one customer.",
+      "titleField": "name",
+      "defaultSort": {"field": "createdAt", "dir": "desc"},
+      "fields": [
+        {"key": "name", "label": "Name", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "phone", "label": "Phone", "type": "phone", "list": true, "search": true},
+        {"key": "email", "label": "Email", "type": "email", "list": true, "search": true},
+        {"key": "birthday", "label": "Birthday", "type": "date"},
+        {"key": "city", "label": "City", "type": "text", "search": true},
+        {"key": "address", "label": "Address", "type": "longtext"},
+        {"key": "tags", "label": "Tags", "type": "tags"},
+        {"key": "note", "label": "Note", "type": "longtext"},
+        {"key": "marketing", "label": "May get offers", "type": "boolean", "defaultValue": true, "filter": true},
+        {"key": "whatsapp", "label": "Messages on WhatsApp", "type": "boolean", "defaultValue": true},
+        {
+          "key": "portals",
+          "label": "Known from",
+          "type": "multiselect",
+          "options": [
+            {"value": "ecomm", "label": "Shop"},
+            {"value": "pos", "label": "Counter"},
+            {"value": "salon", "label": "Salon"},
+            {"value": "laundry", "label": "Laundry"},
+            {"value": "bookings", "label": "Bookings"},
+            {"value": "dine", "label": "Restaurant"},
+            {"value": "fleet", "label": "Deliveries"},
+            {"value": "realstate", "label": "Real estate"},
+            {"value": "support", "label": "Support"},
+            {"value": "customers", "label": "Customers"}
+          ],
+          "list": true,
+          "help": "Kept by itself."
+        },
+        {"key": "visits", "label": "Orders and visits", "type": "number", "list": true, "help": "Kept by itself."},
+        {"key": "spent", "label": "Spent", "type": "currency", "currency": "INR", "list": true, "help": "Kept by itself."},
+        {"key": "points", "label": "Points", "type": "number", "list": true, "help": "Kept by itself."},
+        {"key": "rating", "label": "Average rating", "type": "number", "help": "Kept by itself."},
+        {"key": "firstSeen", "label": "First seen", "type": "datetime", "help": "Kept by itself."},
+        {"key": "lastSeen", "label": "Last seen", "type": "datetime", "list": true, "help": "Kept by itself."},
+        {"key": "phoneKey", "label": "Phone digits", "type": "text", "help": "Kept by itself."}
+      ]
+    },
+    {
+      "id": "activity",
+      "name": "Timeline",
+      "singular": "Entry",
+      "description": "What each customer did, from every portal, and what the team wrote down.",
+      "titleField": "title",
+      "defaultSort": {"field": "at", "dir": "asc"},
+      "writes": "extension",
+      "fields": [
+        {"key": "title", "label": "What", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "customer", "label": "Customer", "type": "ref", "module": "customers", "required": true, "list": true, "filter": true},
+        {
+          "key": "kind",
+          "label": "Kind",
+          "type": "select",
+          "options": [
+            {"value": "joined", "label": "Joined"},
+            {"value": "order", "label": "Order"},
+            {"value": "sale", "label": "Sale"},
+            {"value": "visit", "label": "Visit"},
+            {"value": "booking", "label": "Booking"},
+            {"value": "delivery", "label": "Delivery"},
+            {"value": "enquiry", "label": "Enquiry"},
+            {"value": "ticket", "label": "Support ticket"},
+            {"value": "note", "label": "Note"}
+          ],
+          "required": true,
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "portal",
+          "label": "From",
+          "type": "select",
+          "options": [
+            {"value": "ecomm", "label": "Shop"},
+            {"value": "pos", "label": "Counter"},
+            {"value": "salon", "label": "Salon"},
+            {"value": "laundry", "label": "Laundry"},
+            {"value": "bookings", "label": "Bookings"},
+            {"value": "dine", "label": "Restaurant"},
+            {"value": "fleet", "label": "Deliveries"},
+            {"value": "realstate", "label": "Real estate"},
+            {"value": "support", "label": "Support"},
+            {"value": "customers", "label": "Customers"}
+          ],
+          "required": true,
+          "list": true,
+          "filter": true
+        },
+        {"key": "status", "label": "Status", "type": "text", "list": true},
+        {"key": "amount", "label": "Amount", "type": "currency", "currency": "INR", "list": true},
+        {"key": "counted", "label": "Counts as spent", "type": "boolean", "filter": true},
+        {"key": "at", "label": "When", "type": "datetime", "required": true, "list": true}
+      ]
+    },
+    {
+      "id": "points",
+      "name": "Points",
+      "singular": "Points entry",
+      "description": "Every point a customer earned, used or lost.",
+      "titleField": "label",
+      "defaultSort": {"field": "createdAt", "dir": "desc"},
+      "writes": "extension",
+      "fields": [
+        {"key": "label", "label": "For", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "customer", "label": "Customer", "type": "ref", "module": "customers", "required": true, "list": true, "filter": true},
+        {
+          "key": "kind",
+          "label": "Kind",
+          "type": "select",
+          "options": [
+            {"value": "earned", "label": "Earned"},
+            {"value": "given", "label": "Given"},
+            {"value": "used", "label": "Used"},
+            {"value": "taken-back", "label": "Taken back"},
+            {"value": "expired", "label": "Expired"}
+          ],
+          "required": true,
+          "list": true,
+          "filter": true
+        },
+        {"key": "points", "label": "Points", "type": "number", "required": true, "list": true},
+        {"key": "balance", "label": "Balance after", "type": "number", "list": true},
+        {"key": "left", "label": "Not used yet", "type": "number"},
+        {"key": "expiresOn", "label": "Good until", "type": "date", "list": true},
+        {"key": "about", "label": "About", "type": "text"}
+      ]
+    },
+    {
+      "id": "rewards",
+      "name": "Rewards",
+      "singular": "Reward",
+      "description": "What customers can get for their points.",
+      "titleField": "name",
+      "defaultSort": {"field": "points", "dir": "asc"},
+      "unique": [["name"]],
+      "fields": [
+        {"key": "name", "label": "Name", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "points", "label": "Points", "type": "number", "required": true, "list": true, "defaultValue": 100},
+        {"key": "description", "label": "Description", "type": "longtext"},
+        {"key": "days", "label": "Good for days", "type": "number", "required": true, "list": true, "defaultValue": 30, "help": "How long a voucher can be used."},
+        {"key": "active", "label": "Offered", "type": "boolean", "defaultValue": true, "list": true, "filter": true}
+      ]
+    },
+    {
+      "id": "vouchers",
+      "name": "Vouchers",
+      "singular": "Voucher",
+      "description": "Rewards customers took. The team marks a voucher used when it is shown.",
+      "titleField": "code",
+      "defaultSort": {"field": "createdAt", "dir": "desc"},
+      "writes": "extension",
+      "fields": [
+        {"key": "code", "label": "Code", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "customer", "label": "Customer", "type": "ref", "module": "customers", "required": true, "list": true, "filter": true},
+        {"key": "reward", "label": "Reward", "type": "ref", "module": "rewards", "required": true, "list": true, "filter": true},
+        {"key": "what", "label": "What", "type": "text", "list": true},
+        {"key": "points", "label": "Points", "type": "number", "list": true},
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [{"value": "ready", "label": "Ready"}, {"value": "used", "label": "Used"}, {"value": "cancelled", "label": "Cancelled"}, {"value": "ended", "label": "Ended"}],
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "ready"
+        },
+        {"key": "until", "label": "Good until", "type": "date", "required": true, "list": true},
+        {"key": "usedAt", "label": "Used at", "type": "datetime", "list": true}
+      ]
+    },
+    {
+      "id": "segments",
+      "name": "Segments",
+      "singular": "Segment",
+      "description": "Groups of customers by what they do. Everything filled in must fit.",
+      "titleField": "name",
+      "defaultSort": {"field": "name", "dir": "asc"},
+      "unique": [["name"]],
+      "fields": [
+        {"key": "name", "label": "Name", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "description", "label": "Description", "type": "longtext"},
+        {
+          "key": "usedIn",
+          "label": "Known from any of",
+          "type": "multiselect",
+          "options": [
+            {"value": "ecomm", "label": "Shop"},
+            {"value": "pos", "label": "Counter"},
+            {"value": "salon", "label": "Salon"},
+            {"value": "laundry", "label": "Laundry"},
+            {"value": "bookings", "label": "Bookings"},
+            {"value": "dine", "label": "Restaurant"},
+            {"value": "fleet", "label": "Deliveries"},
+            {"value": "realstate", "label": "Real estate"},
+            {"value": "support", "label": "Support"},
+            {"value": "customers", "label": "Customers"}
+          ]
+        },
+        {"key": "minVisits", "label": "At least this many orders and visits", "type": "number"},
+        {"key": "minSpent", "label": "Spent at least", "type": "currency", "currency": "INR"},
+        {"key": "minPoints", "label": "At least this many points", "type": "number"},
+        {"key": "seenWithin", "label": "Seen in the last days", "type": "number"},
+        {"key": "notSeenFor", "label": "Not seen for days", "type": "number"},
+        {"key": "birthdayWithin", "label": "Birthday in the next days", "type": "number"},
+        {"key": "tag", "label": "Has the tag", "type": "text"},
+        {"key": "city", "label": "City", "type": "text"},
+        {"key": "people", "label": "Customers", "type": "number", "list": true, "help": "Kept by itself."},
+        {"key": "countedAt", "label": "Counted at", "type": "datetime", "list": true, "help": "Kept by itself."}
+      ]
+    },
+    {
+      "id": "feedback",
+      "name": "Feedback",
+      "singular": "Feedback",
+      "description": "Ratings and words from customers, from the apps and every portal.",
+      "titleField": "name",
+      "defaultSort": {"field": "createdAt", "dir": "desc"},
+      "writes": "extension",
+      "fields": [
+        {"key": "name", "label": "Customer name", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "customer", "label": "Customer", "type": "ref", "module": "customers", "list": true, "filter": true},
+        {"key": "rating", "label": "Rating", "type": "number", "required": true, "list": true},
+        {"key": "comment", "label": "Comment", "type": "longtext", "search": true, "list": true},
+        {"key": "about", "label": "About", "type": "text", "list": true},
+        {
+          "key": "portal",
+          "label": "From",
+          "type": "select",
+          "options": [
+            {"value": "ecomm", "label": "Shop"},
+            {"value": "pos", "label": "Counter"},
+            {"value": "salon", "label": "Salon"},
+            {"value": "laundry", "label": "Laundry"},
+            {"value": "bookings", "label": "Bookings"},
+            {"value": "dine", "label": "Restaurant"},
+            {"value": "fleet", "label": "Deliveries"},
+            {"value": "realstate", "label": "Real estate"},
+            {"value": "support", "label": "Support"},
+            {"value": "customers", "label": "Customers"}
+          ],
+          "required": true,
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [{"value": "new", "label": "New"}, {"value": "answered", "label": "Answered"}, {"value": "closed", "label": "Closed"}],
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "new"
+        },
+        {"key": "reply", "label": "Reply", "type": "longtext"},
+        {"key": "repliedAt", "label": "Replied at", "type": "datetime"}
+      ]
+    },
+    {
+      "id": "sign-ins",
+      "name": "App sign-ins",
+      "singular": "App sign-in",
+      "description": "Phones and tablets on which a customer is signed in to one of your apps.",
+      "titleField": "name",
+      "defaultSort": {"field": "createdAt", "dir": "desc"},
+      "writes": "extension",
+      "fields": [
+        {"key": "name", "label": "Customer name", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "customer", "label": "Customer", "type": "ref", "module": "customers", "required": true, "list": true, "filter": true},
+        {"key": "phone", "label": "Phone", "type": "phone", "list": true, "search": true},
+        {"key": "app", "label": "App", "type": "text", "list": true},
+        {"key": "device", "label": "Device", "type": "text", "list": true},
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [{"value": "active", "label": "Active"}, {"value": "ended", "label": "Ended"}],
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "active"
+        },
+        {"key": "until", "label": "Until", "type": "datetime", "required": true, "list": true},
+        {"key": "keyHash", "label": "Fingerprint of its key", "type": "text", "required": true}
+      ]
+    },
+    {
+      "id": "account-deletions",
+      "name": "Account deletions",
+      "singular": "Account deletion",
+      "description": "Customers who asked in an app for their account to be deleted. Tech keeps the waiting time and closes the request; until the day the customer can keep the account.",
+      "titleField": "name",
+      "writes": "extension",
+      "defaultSort": {"field": "createdAt", "dir": "desc"},
+      "fields": [
+        {"key": "name", "label": "Customer name", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "customer", "label": "Customer", "type": "ref", "module": "customers", "required": true, "list": true, "filter": true},
+        {"key": "phone", "label": "Phone", "type": "phone", "required": true, "list": true, "search": true},
+        {"key": "reason", "label": "Reason", "type": "longtext"},
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [
+            {"value": "waiting", "label": "Waiting"},
+            {"value": "kept", "label": "Account kept"},
+            {"value": "refused", "label": "Refused"},
+            {"value": "done", "label": "Deleted"}
+          ],
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "waiting"
+        },
+        {"key": "goesOn", "label": "Deletes on", "type": "date", "list": true}
+      ]
+    },
+    {
+      "id": "notices",
+      "name": "Messages",
+      "singular": "Message",
+      "description": "WhatsApp and email messages this portal asks Communications to send.",
+      "titleField": "subject",
+      "defaultSort": {"field": "createdAt", "dir": "desc"},
+      "writes": "extension",
+      "fields": [
+        {"key": "subject", "label": "Subject", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "email", "label": "Email", "type": "email", "list": true, "search": true},
+        {"key": "phone", "label": "Phone", "type": "phone", "list": true, "search": true},
+        {
+          "key": "channel",
+          "label": "Channel",
+          "type": "select",
+          "options": [{"value": "whatsapp", "label": "WhatsApp"}, {"value": "sms", "label": "SMS"}, {"value": "email", "label": "Email"}],
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "whatsapp"
+        },
+        {
+          "key": "kind",
+          "label": "About",
+          "type": "select",
+          "options": [
+            {"value": "code", "label": "Sign-in code"},
+            {"value": "points", "label": "Points"},
+            {"value": "reward", "label": "Reward"},
+            {"value": "birthday", "label": "Birthday"},
+            {"value": "reply", "label": "Reply"},
+            {"value": "offer", "label": "Offer"},
+            {"value": "account", "label": "Account"}
+          ],
+          "list": true,
+          "filter": true
+        },
+        {"key": "customer", "label": "Customer", "type": "ref", "module": "customers", "filter": true},
+        {"key": "body", "label": "Message", "type": "longtext", "maxLength": 20000, "private": true},
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [{"value": "queued", "label": "Queued"}, {"value": "sent", "label": "Sent"}, {"value": "failed", "label": "Failed"}],
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "queued"
+        },
+        {"key": "sentAt", "label": "Sent at", "type": "datetime", "list": true},
+        {"key": "error", "label": "Error", "type": "text"}
+      ]
+    }
+  ],
+  "optionLists": [],
+  "kpis": [
+    {"id": "customers", "label": "Customers", "module": "customers", "kind": "count", "format": "number", "hint": "Each once", "featured": true},
+    {
+      "id": "spent",
+      "label": "Spent by customers",
+      "module": "activity",
+      "kind": "sum",
+      "field": "amount",
+      "where": [{"field": "counted", "op": "eq", "value": true}],
+      "format": "currency",
+      "hint": "In every portal",
+      "featured": true
+    },
+    {
+      "id": "points-open",
+      "label": "Points not used",
+      "module": "points",
+      "kind": "sum",
+      "field": "left",
+      "format": "number",
+      "hint": "Customers can still use them",
+      "featured": true
+    },
+    {
+      "id": "feedback-new",
+      "label": "Feedback to answer",
+      "module": "feedback",
+      "kind": "count",
+      "where": [{"field": "status", "op": "eq", "value": "new"}],
+      "format": "number",
+      "hint": "New",
+      "featured": true
+    },
+    {
+      "id": "unhappy",
+      "label": "Unhappy",
+      "module": "feedback",
+      "kind": "ratio",
+      "where": [{"field": "rating", "op": "lte", "value": 2}],
+      "of": [],
+      "format": "percent",
+      "hint": "Feedback of 2 or less"
+    },
+    {
+      "id": "signed-in",
+      "label": "Signed in to apps",
+      "module": "sign-ins",
+      "kind": "count",
+      "where": [{"field": "status", "op": "eq", "value": "active"}],
+      "format": "number",
+      "hint": "Devices"
+    }
+  ],
+  "widgets": [
+    {
+      "id": "new-customers",
+      "title": "New customers per day",
+      "module": "customers",
+      "kind": "trend",
+      "field": "createdAt",
+      "chart": "line",
+      "description": "Last 30 days.",
+      "featured": true
+    },
+    {
+      "id": "spent-by-portal",
+      "title": "Where customers spend",
+      "module": "activity",
+      "kind": "group",
+      "field": "portal",
+      "sumField": "amount",
+      "chart": "bar",
+      "description": "Amounts of the timeline by portal.",
+      "featured": true
+    },
+    {
+      "id": "ratings",
+      "title": "Feedback by portal",
+      "module": "feedback",
+      "kind": "group",
+      "field": "portal",
+      "chart": "bar",
+      "description": "How many ratings each portal got."
+    },
+    {"id": "points-kinds", "title": "Points by kind", "module": "points", "kind": "group", "field": "kind", "chart": "doughnut", "description": "Earned, used and lost."}
+  ],
+  "sections": [
+    {"id": "overview", "label": "Overview", "kind": "overview"},
+    {"id": "customers", "label": "Customers", "kind": "custom", "group": "Customers", "module": "customers", "paths": ["customers"]},
+    {"id": "activity", "label": "Timeline", "kind": "module", "group": "Customers", "module": "activity"},
+    {"id": "segments", "label": "Segments", "kind": "custom", "group": "Customers", "module": "segments", "paths": ["customers"]},
+    {"id": "sign-ins", "label": "App sign-ins", "kind": "module", "group": "Customers", "module": "sign-ins"},
+    {"id": "account-deletions", "label": "Account deletions", "kind": "module", "group": "Customers", "module": "account-deletions"},
+    {"id": "points", "label": "Points", "kind": "module", "group": "Loyalty", "module": "points"},
+    {"id": "rewards", "label": "Rewards", "kind": "module", "group": "Loyalty", "module": "rewards"},
+    {"id": "vouchers", "label": "Vouchers", "kind": "custom", "group": "Loyalty", "module": "vouchers", "paths": ["customers"]},
+    {"id": "feedback", "label": "Feedback", "kind": "custom", "group": "Listening", "module": "feedback", "paths": ["customers"]},
+    {"id": "notices", "label": "Messages", "kind": "module", "group": "Listening", "module": "notices"},
+    {"id": "settings", "label": "Rules", "kind": "custom", "group": "Setup", "paths": ["customers"]}
+  ],
+  "reactions": [
+    {
+      "on": "communications.messages.updated",
+      "when": [{"field": "status", "op": "in", "value": ["sent", "failed"]}],
+      "action": "update",
+      "module": "notices",
+      "set": {"status": "$values.status", "sentAt": "$values.sentAt", "error": "$values.error"}
+    }
+  ]
+}

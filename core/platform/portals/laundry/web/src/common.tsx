@@ -1,6 +1,6 @@
 /** What the pages of the Laundry portal share: where calls go, how moments and money are written, and small pieces of a page. */
 import {
-  canManage, dateTimeText, Empty, errorMessage, formatMoney, FormField, listQuery, Loading, moduleApi, ModuleSection, notifyError, notifySuccess, OpenRow, orgApi, Problem, request, ScrollBox, SectionHeader,
+  canManage, dateTimeText, errorMessage, formatMoney, FormField, listQuery, Loading, moduleApi, ModuleSection, notifyError, notifySuccess, orgApi, Problem, SectionHeader,
   sectionPath, StatusChip, UrlTabs, useApi, useChoices, usePortal, withQuery, type FormOption, type PortalRecord, type RecordPage, type Tone,
 } from '@dashapp/platform-ui';
 import Close from '@mui/icons-material/Close';
@@ -10,15 +10,12 @@ import FormHelperText from '@mui/material/FormHelperText';
 import IconButton from '@mui/material/IconButton';
 import MenuItem from '@mui/material/MenuItem';
 import Stack from '@mui/material/Stack';
-import Table from '@mui/material/Table';
-import TableBody from '@mui/material/TableBody';
-import TableCell from '@mui/material/TableCell';
-import TableHead from '@mui/material/TableHead';
-import TableRow from '@mui/material/TableRow';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+
+export { Rows, send, type Column } from '@dashapp/platform-ui';
 
 /** The organization a page is open in: the portal's API, whether the person runs it, and the address after the section. */
 export function useDesk(section: string) {
@@ -38,8 +35,6 @@ export function useDesk(section: string) {
     go: (to: string, other = section) => void navigate(sectionPath(org.slug, other) + to),
   };
 }
-
-export const send = <T,>(method: 'POST' | 'PUT', path: string, body: unknown = {}): Promise<T> => request<T>(path, { method, body });
 
 /** Runs what a button started, then says how it went. Resolves to whether it worked. */
 export const attempt = (work: () => Promise<unknown>, done: string): Promise<boolean> => work().then(
@@ -131,30 +126,6 @@ export function Loaded<T>({ state, children }: Readonly<{ state: ReturnType<type
 export function Side({ children, columns = 2 }: Readonly<{ children: ReactNode; columns?: number }>) {
   const wide = `repeat(${columns}, minmax(0, 1fr))`;
   return <Box sx={{ display: 'grid', gap: 2, alignItems: 'start', gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: wide } }}>{children}</Box>;
-}
-
-export type Column<T> = { label: string; cell: (row: T) => ReactNode; end?: boolean };
-
-/** A table of rows, each opening something when `onOpen` is given; `empty` stands there while there are none. */
-export function Rows<T>({ label, columns, rows, empty, onOpen, id }: Readonly<{
-  label: string; columns: Column<T>[]; rows: T[]; empty: string; onOpen?: (row: T) => void; id: (row: T) => string;
-}>) {
-  if (rows.length === 0) return <Empty>{empty}</Empty>;
-  const align = (c: Column<T>) => (c.end ? 'right' : 'left');
-  return (
-    <ScrollBox label={label}>
-      <Table size="small" aria-label={label}>
-        <TableHead><TableRow>{columns.map((c) => <TableCell key={c.label} align={align(c)}>{c.label}</TableCell>)}</TableRow></TableHead>
-        <TableBody>
-          {rows.map((row) => (
-            <OpenRow key={id(row)} onOpen={onOpen && (() => onOpen(row))}>
-              {columns.map((c) => <TableCell key={c.label} align={align(c)}>{c.cell(row)}</TableCell>)}
-            </OpenRow>
-          ))}
-        </TableBody>
-      </Table>
-    </ScrollBox>
-  );
 }
 
 /** Which branch a page shows, outside a form; empty is every branch. */

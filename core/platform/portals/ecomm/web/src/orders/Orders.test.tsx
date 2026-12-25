@@ -75,7 +75,7 @@ describe('an order', () => {
           shippedAt: '2026-12-02T10:00:00Z', deliveredAt: '2026-12-03T10:00:00Z',
         },
         billing: { name: 'Acme Corp', phone: '', line1: '', line2: '', city: '', region: '', postalCode: '', country: '' },
-        pointsUsed: 5, pointsWorth: 5, pointsEarned: 3, shippingName: 'Courier', shipping: 0, roundOff: { minus: true, amount: 0.4 },
+        pointsUsed: 5, pointsWorth: 5, onlineOff: 6, pointsEarned: 3, shippingName: 'Courier', shipping: 0, roundOff: { minus: true, amount: 0.4 },
         events: [{ at: '2026-12-01T10:00:00Z', kind: 'placed', text: 'Order placed', note: 'By phone', by: '' }, { at: '2026-12-02T10:00:00Z', kind: 'shipped', text: 'Sent', note: '', by: 'asha@acme.com' }],
         payments: [payment(), payment({ kind: 'refund', amount: 20 })],
         returns: [record({ number: 'RET-1', status: 'refunded' }, { id: 'r1' })],

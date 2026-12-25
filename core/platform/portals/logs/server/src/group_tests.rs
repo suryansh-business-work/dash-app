@@ -540,6 +540,42 @@ async fn what_breaks_in_a_portal_is_for_platform_admins() {
 }
 
 #[tokio::test]
+async fn phone_apps_errors_are_among_dashapps_own() {
+    let w = world().await;
+    let error = json!({ "name": "java.lang.IllegalStateException", "message": "No route", "component": "phone app", "page": "orders/:id", "release": "1.4.0",
+        "stack": "Casa (acme), food app · Pixel 8 · Android 15 · ended the app, 1 times\nat cloud.dashapp.mobile.Shell.draw(Shell.kt:88)" });
+    let say = |kind: &str, platform: &str| {
+        let values = json!({ "errors": [error], "person": "p1", "platform": platform });
+        let data = json!({ "title": "Errors", "values": values });
+        Envelope::new(kind, "mobile", "platform", "platform", 0, data)
+    };
+    w.h.send(say("mobile.screen-errors.created", "android"))
+        .await;
+    let admin = sso("root@dashapp.cloud", true);
+    let (s, all) = w.call(&admin, Method::GET, OWN, None).await;
+    assert_eq!((s, &all["total"]), (StatusCode::OK, &json!(1)), "{all}");
+    let one = &all["items"][0];
+    assert_eq!(
+        [
+            &one["app"],
+            &one["platform"],
+            &one["releases"][0],
+            &one["page"]
+        ],
+        ["mobile", "android", "1.4.0", "orders/:id"]
+    );
+    let path = format!("{OWN}/{}", one["id"].as_str().unwrap());
+    let (_, v) = w.call(&admin, Method::GET, &path, None).await;
+    assert!(v.to_string().contains("Pixel 8"), "{v}");
+    // A server's error is a server's, whatever else is said.
+    w.h.send(say("mobile.server-errors.created", "windows"))
+        .await;
+    let (_, all) = w.call(&admin, Method::GET, OWN, None).await;
+    assert_eq!(all["items"][0]["platform"], "server");
+    w.h.drop().await;
+}
+
+#[tokio::test]
 async fn ai_apps_sort_out_errors_too() {
     let w = world().await;
     w.ai_for_everyone().await;

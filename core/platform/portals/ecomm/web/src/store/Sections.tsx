@@ -1,5 +1,5 @@
 /** The sections a shop arranges for its first page and its deals: pictures with words, products, categories, reasons to buy, a sale with the time that is left. Staff see the same in their preview. */
-import { hiddenText } from '@dashapp/platform-ui';
+import { hiddenText, t, tn } from '@dashapp/platform-ui';
 import AccessTime from '@mui/icons-material/AccessTimeOutlined';
 import AssignmentReturn from '@mui/icons-material/AssignmentReturnOutlined';
 import CardGiftcard from '@mui/icons-material/CardGiftcardOutlined';
@@ -45,7 +45,7 @@ function Heading({ title, text, link, button }: Readonly<{ title: string; text?:
         {title && <Typography variant="h2" sx={{ overflowWrap: 'anywhere' }}>{title}</Typography>}
         {text && <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-line' }}>{text}</Typography>}
       </Box>
-      {link && <Link {...leading(link)}>{button || 'See all'}{title && <Said> of {title}</Said>}</Link>}
+      {link && <Link {...leading(link)}>{button || t('See all')}{title && <Said>{` ${t('of {{title}}', { title })}`}</Said>}</Link>}
     </Stack>
   );
 }
@@ -55,9 +55,9 @@ type Row = { title: string; text?: string | null; more?: Record<string, string> 
 export function ProductRow({ title, text, more, link, button, products }: Readonly<Row>) {
   const all = more && (more.sale ? '/deals' : `/shop?${new URLSearchParams(more).toString()}`);
   return (
-    <Box component="section" aria-label={title || 'Products'}>
+    <Box component="section" aria-label={title || t('Products')}>
       <Heading title={title} text={text} link={link || all || undefined} button={button} />
-      <Cards products={products} label={title || 'Products'} />
+      <Cards products={products} label={title || t('Products')} />
     </Box>
   );
 }
@@ -89,7 +89,7 @@ function Slide({ item }: Readonly<{ item: ShownItem }>) {
           {item.eyebrow && <Typography variant="body2" sx={{ fontWeight: 600 }}>{item.eyebrow}</Typography>}
           {item.title && <Typography variant="h1" component="h2" sx={{ overflowWrap: 'anywhere', maxWidth: 640 }}>{item.title}</Typography>}
           {item.text && <Typography sx={{ maxWidth: 560, whiteSpace: 'pre-line' }}>{item.text}</Typography>}
-          {item.link && <Button {...leading(item.link)} variant="contained" color="inherit" sx={{ color: 'common.black', bgcolor: 'common.white', '&:hover': { bgcolor: 'grey.200' } }}>{item.button || 'Have a look'}</Button>}
+          {item.link && <Button {...leading(item.link)} variant="contained" color="inherit" sx={{ color: 'common.black', bgcolor: 'common.white', '&:hover': { bgcolor: 'grey.200' } }}>{item.button || t('Have a look')}</Button>}
         </Stack>
       )}
     </Box>
@@ -117,13 +117,13 @@ function Slider({ section }: Readonly<{ section: ShownSection }>) {
   const now = Math.min(at, items.length - 1);
   const round = { bgcolor: 'background.paper', color: 'text.primary', '&:hover': { bgcolor: 'background.default' }, width: 44, height: 44 };
   return (
-    <Box component="section" aria-roledescription="carousel" aria-label={title || 'News of the shop'} sx={{ position: 'relative', borderRadius: 2, overflow: 'hidden' }}>
-      <Box role="group" aria-roledescription="slide" aria-label={`${now + 1} of ${items.length}`} aria-live={playing ? 'off' : 'polite'}><Slide item={items[now]!} /></Box>
+    <Box component="section" aria-roledescription="carousel" aria-label={title || t('News of the shop')} sx={{ position: 'relative', borderRadius: 2, overflow: 'hidden' }}>
+      <Box role="group" aria-roledescription="slide" aria-label={t('{{value}} of {{count}}', { value: now + 1, count: items.length })} aria-live={playing ? 'off' : 'polite'}><Slide item={items[now]!} /></Box>
       {several && (
         <Stack direction="row" sx={{ position: 'absolute', right: 12, bottom: 8, gap: 1 }}>
-          <IconButton aria-label="Slide before" onClick={() => turn(-1)} sx={round}><ChevronLeft /></IconButton>
-          <IconButton aria-label={playing ? 'Stop the slides' : 'Play the slides'} onClick={() => setPlaying(!playing)} sx={round}>{playing ? <Pause /> : <PlayArrow />}</IconButton>
-          <IconButton aria-label="Next slide" onClick={() => turn(1)} sx={round}><ChevronRight /></IconButton>
+          <IconButton aria-label={t('Slide before')} onClick={() => turn(-1)} sx={round}><ChevronLeft /></IconButton>
+          <IconButton aria-label={playing ? t('Stop the slides') : t('Play the slides')} onClick={() => setPlaying(!playing)} sx={round}>{playing ? <Pause /> : <PlayArrow />}</IconButton>
+          <IconButton aria-label={t('Next slide')} onClick={() => turn(1)} sx={round}><ChevronRight /></IconButton>
         </Stack>
       )}
     </Box>
@@ -137,7 +137,7 @@ const LINE = { ...LIST, display: 'flex', gap: 1.5, overflowX: 'auto', pb: 1 };
 
 function Banner({ item, narrow }: Readonly<{ item: ShownItem; narrow: boolean }>) {
   const words = item.eyebrow || item.title || item.text;
-  const name = item.title || item.button || 'Have a look';
+  const name = item.title || item.button || t('Have a look');
   return (
     <Paper component="li" variant="outlined" sx={{ overflow: 'hidden', position: 'relative', minHeight: 44, ...(narrow && { flex: '0 0 min(78%, 300px)' }), '&:focus-within': { outline: 2, outlineColor: 'primary.main' } }}>
       <Wide item={item} ratio="16 / 9" phoneRatio="16 / 9" />
@@ -151,7 +151,7 @@ function Banner({ item, narrow }: Readonly<{ item: ShownItem; narrow: boolean }>
       {/* The whole banner can be pressed. */}
       {item.link && (
         <Box sx={words ? { px: 1.5, pb: 1.5 } : {}}>
-          <Link {...leading(item.link)} aria-label={name} sx={{ '&::after': { content: '""', position: 'absolute', inset: 0 } }}>{words && (item.button || 'Have a look')}</Link>
+          <Link {...leading(item.link)} aria-label={name} sx={{ '&::after': { content: '""', position: 'absolute', inset: 0 } }}>{words && (item.button || t('Have a look'))}</Link>
         </Box>
       )}
     </Paper>
@@ -198,7 +198,7 @@ export function leftOf(until: string, now: number): string | null {
   const s = Math.floor((Date.parse(until) - now) / 1000);
   if (!(s > 0)) return null;
   const days = Math.floor(s / 86_400);
-  return `${days > 0 ? `${days} ${days === 1 ? 'day' : 'days'} ` : ''}${two(Math.floor(s / 3600) % 24)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`;
+  return `${days > 0 ? `${tn(days, '{{count}} day', '{{count}} days')} ` : ''}${two(Math.floor(s / 3600) % 24)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`;
 }
 
 function Countdown({ until }: Readonly<{ until: string }>) {
@@ -209,22 +209,22 @@ function Countdown({ until }: Readonly<{ until: string }>) {
   }, []);
   const left = leftOf(until, now);
   return (
-    <Typography role="timer" sx={{ fontWeight: 650, fontVariantNumeric: 'tabular-nums', mb: 1.5 }}>{left ? `Ends in ${left}` : 'This has ended.'}</Typography>
+    <Typography role="timer" sx={{ fontWeight: 650, fontVariantNumeric: 'tabular-nums', mb: 1.5 }}>{left ? t('Ends in {{left}}', { left }) : t('This has ended.')}</Typography>
   );
 }
 
 function Sale({ section }: Readonly<{ section: ShownSection }>) {
   const tabs = section.tabs!;
   const [picked, setPicked] = useState(0);
-  const open = tabs.find((t) => t.off === picked) ?? tabs[0]!;
-  const name = section.title || 'Deals';
+  const open = tabs.find((s) => s.off === picked) ?? tabs[0]!;
+  const name = section.title || t('Deals');
   return (
     <Box component="section" aria-label={name}>
       <Heading title={section.title} text={section.text} link={section.link || '/deals'} button={section.button} />
       {section.until && <Countdown until={section.until} />}
       {tabs.length > 1 && (
-        <Tabs value={open.off} onChange={(_, next: number) => setPicked(next)} variant="scrollable" allowScrollButtonsMobile aria-label={`${name}: how much is off`} sx={{ mb: 1.5 }}>
-          {tabs.map((t) => <Tab key={t.off} value={t.off} label={t.off ? `${t.off}% off or more` : 'All'} />)}
+        <Tabs value={open.off} onChange={(_, next: number) => setPicked(next)} variant="scrollable" allowScrollButtonsMobile aria-label={t('{{name}}: how much is off', { name })} sx={{ mb: 1.5 }}>
+          {tabs.map(({ off }) => <Tab key={off} value={off} label={off ? t('{{off}}% off or more', { off }) : t('All')} />)}
         </Tabs>
       )}
       <Cards products={open.products} label={name} />
@@ -235,22 +235,22 @@ function Sale({ section }: Readonly<{ section: ShownSection }>) {
 function Delivery({ section }: Readonly<{ section: ShownSection }>) {
   const { money } = useStore();
   const { amount, everywhere } = section;
-  const said = amount ? `Delivery is free from ${money(amount)}` : 'Delivery is free';
+  const said = amount ? t('Delivery is free from {{amount}}', { amount: money(amount) }) : t('Delivery is free');
   return (
     <Alert severity="success" icon={<TruckIcon />}>
-      <strong>{section.title || said}.</strong> {section.title && `${said}.`} {section.text} {!everywhere && 'It depends on where it goes.'} {section.link && <Link {...leading(section.link)}>{section.button || 'More'}</Link>}
+      <strong>{section.title || said}.</strong> {section.title && `${said}.`} {section.text} {!everywhere && t('It depends on where it goes.')} {section.link && <Link {...leading(section.link)}>{section.button || t('More')}</Link>}
     </Alert>
   );
 }
 
 const DRAW: Record<ShownSection['kind'], (section: ShownSection) => ReactNode> = {
   slider: (s) => <Slider section={s} />,
-  banners: (s) => <Titled section={s}><Box component="ul" aria-label={s.title || 'Offers'} sx={s.look === 'row' ? LINE : grid(260)}>{s.items.map((item, i) => <Banner key={`${i}-${item.title}`} item={item} narrow={s.look === 'row'} />)}</Box></Titled>,
+  banners: (s) => <Titled section={s}><Box component="ul" aria-label={s.title || t('Offers')} sx={s.look === 'row' ? LINE : grid(260)}>{s.items.map((item, i) => <Banner key={`${i}-${item.title}`} item={item} narrow={s.look === 'row'} />)}</Box></Titled>,
   points: (s) => <Titled section={s}><Points items={s.items} /></Titled>,
   products: (s) => <ProductRow title={s.title} text={s.text} more={s.more} link={s.link} button={s.button} products={s.products!} />,
   sale: (s) => <Sale section={s} />,
-  categories: (s) => <Titled section={s}><Groups groups={s.groups!} look={s.look} label={s.title || 'Categories'} of="category" /></Titled>,
-  brands: (s) => <Titled section={s}><Groups groups={s.groups!} look={s.look} label={s.title || 'Brands'} of="brand" /></Titled>,
+  categories: (s) => <Titled section={s}><Groups groups={s.groups!} look={s.look} label={s.title || t('Categories')} of="category" /></Titled>,
+  brands: (s) => <Titled section={s}><Groups groups={s.groups!} look={s.look} label={s.title || t('Brands')} of="brand" /></Titled>,
   text: (s) => <Titled section={{ ...s, text: '' }}><Box sx={{ maxWidth: 760 }}><Prose text={s.text} /></Box></Titled>,
   delivery: (s) => <Delivery section={s} />,
 };

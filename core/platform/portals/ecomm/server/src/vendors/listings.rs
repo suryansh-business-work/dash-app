@@ -21,7 +21,7 @@ pub const COLL: &str = "_shop_listings";
 const MISSING: &str = "There is no such request.";
 pub const STATUSES: [&str; 5] = ["pending", "changes", "approved", "rejected", "withdrawn"];
 /// What a seller may set on a product; the shop sets the rest (the web address, the price rules, what stands out).
-const ALLOWED: [&str; 13] = [
+const ALLOWED: [&str; 14] = [
     "name",
     "productType",
     "category",
@@ -30,6 +30,7 @@ const ALLOWED: [&str; 13] = [
     "shortDescription",
     "description",
     "returnable",
+    "video",
     "seoTitle",
     "seoDescription",
     "trackStock",

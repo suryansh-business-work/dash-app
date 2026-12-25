@@ -13,17 +13,17 @@ Runs an organization's websites: sites with their pages, components and collecti
 | posts ("Blog"), press-releases ("Newsroom"), solutions | The organization's own content: rich text (at most 100 000 characters with its formatting), picture, button, SEO, and a time to go live. Blog categories and solution audiences are option lists (Settings, Lists). |
 | products | What the organization sells: price in its currency, features, two buttons, page text, SEO. Categories are an option list. |
 | offers ("Offers and banners") | Short sections that run between two dates, on one site or on all: badge, text, picture, code, button. `placement` makes a record an offer, a **strip** (one line above the header: text, icon, theme, marquee or pulse, shine, bounce, a link, a terms link, a close button) or a **page banner** (a plain heading with text, or a picture with a phone version, at the top, middle or bottom of chosen pages). `alsoOn` adds more site keys (none: every site), `pages` lists paths (`/blog/*` is everything under /blog; none: every page), `priority` orders banners that meet (higher first). `trackingId` (`TS-…` for a strip, `PB-…` for a page banner) is made by the server and never changes; the kind cannot change either. Banners are not shown by the Offers live block. |
-| videos | The video library: a YouTube, Vimeo or file link, an upright one is a `reel`; topics are an option list. |
+| videos | The video library: an uploaded file (up to 25 MB, played in parts from `/media/{org}/video/{file}.mp4` while the record exists) or a YouTube, Vimeo or file link, an upright one is a `reel`; topics are an option list. |
 | images | Pictures for the website, in folders (an option list). Each has a public address, `/media/{org}/{id}`, that stays when the picture is replaced. |
 | jobs ("Job posts") | Roles on the careers page, with pay, lists (one item per line), apply-by date, HR contact, SEO and view counters. |
 | gigs | Short work for freelancers: category, roles, work dates, city, area, place, budget (for the gig, a day or an hour), people needed and its standing (to review, open, closed, not accepted). Only the gig routes write it. |
 | applications | Applications for a job: applicant, job (`ref`), resume link or file, portfolio, cover note and status. |
 | career-settings | One record (`default`): HR contact, country, default closing days, what the careers page shows and asks for. |
-| submissions ("Contact submissions") | What visitors sent through the site's forms, with attachments, a status, the colleague who answers it and a note for the team. |
+| submissions ("Contact submissions") | What visitors sent through the site's forms, with attachments, a status, the colleague who answers it, a note for the team, and the answer or date the visitor was given. |
 | form-settings | One record (`default`): who is told about a submission, the automatic reply, the newsletter's welcome email, whether files may be attached and whether a small sum is asked. |
 | notices ("Emails sent") | The portal's outbox. Communications sends what is `queued`; its answer sets the status here and clears the text, which can hold a personal link. |
 | nav-items ("Navigation") | Header and footer links of a site, grouped and ordered. |
-| subscribers | Newsletter sign-ups: email (unique), where they signed up (`signupSource`), status. |
+| subscribers | Newsletter sign-ups, also from the foot of the shop (`ecomm.newsletter-signups.created`): email (unique), where they signed up (`signupSource`), status. |
 
 ## Pages (`web/src/custom.tsx`)
 
@@ -35,13 +35,14 @@ Runs an organization's websites: sites with their pages, components and collecti
 | captions | Captions of the videos (`?video=<id>`): write them from a video file through the speech service, a tab per language with its status (ready, being written, failed and why) and who made them (the speech service or a person), a preview player that shows them, the lines (from, to, words) to change, add and remove, read a `.vtt` or `.srt` file, download `.vtt`, delete. |
 | error-pages | The 404, 500 and 503 page of each site: create, then design. |
 | navigation | Header and footer links per site, picked from its pages or typed, reordered with up and down. |
+| partner-pages | Every partner Admin told about with their public page: make one with one click, publish, design, open; settings (site, path, draft or public, whether partners make their own). |
 | careers | Job posts with search, filters, paging, totals and delete; the numbers of one post (views and applications by day); the job post editor (`?job=new` or `?job=<id>`) with its picture. |
 | applications | Applications with search, filters, paging, totals and delete; one with its resume, a status to move it on and the email about it. |
 | career-settings | Careers settings. |
 | gigs | The numbers (each opens its list), every gig with filters for status, category and city, close, open again, accept or not, delete; the editor (`?edit=new` or `?edit=<id>`) and one gig with the people who are interested (`?gig=<id>`). |
 | freelancers | The directory: search, category, city, free now; show a contact with a reason, block, delete; who looked at contacts. |
 | gig-settings | Categories with their roles in order, the public board, whether partners may post, who may look at a contact, the address that hears about news. |
-| submissions | Submissions by form and status, searched and exported; one with its attachments, the ticket and lead made from it, who answers it, a note, a reply by email and delete (`?submission=<id>`); the files held back; the settings of the forms. |
+| submissions | Submissions by form and status, searched and exported; one with its attachments, the ticket and lead made from it, who answers it, a note, an answer or a date that goes to the visitor by email, and delete (`?submission=<id>`); the files held back; the settings of the forms. |
 | newsletter | Subscriber counts and list with export; add, unsubscribe and subscribe again by hand. |
 | banner-results (offers, `paths: banners, consent`) | "Banners": a table of every strip and page banner with its tracking id, sites, an on switch, priority up and down, and for 7, 30, 90, 180 or 400 days the impressions, clicks, link clicks, terms clicks, closes and click rate. "Visitor choices": how many answered the cookie box, accepted all, rejected all, allowed analytics or marketing; each site's cookie box (switch and settings: policy link, cookie domain, message) and the latest choices. |
 
@@ -49,7 +50,7 @@ Runs an organization's websites: sites with their pages, components and collecti
 
 The design screen builds a page or component from blocks: heading, paragraph, image, button, list, quote, divider, spacer, video, HTML, a placed component, and the boxes section and columns that hold other blocks. Each block can have its own look (colours from the design system, alignment, spacing, corners, width, hidden on phones or computers). Blocks move by dragging them, with buttons or with Alt and the arrow keys: up, down, right (into the box above) and left (out of it).
 
-Live blocks fill themselves when a visitor opens the page: latest content, open jobs, offers, the plans kept in Admin (`pricing.rs`, from the event `admin.pricing.snapshot`), the video library, a form and, on a collection's own pages, its items, page links and the parts of one item. In the HTML of a page a live block is `<cms-live data-kind="posts" data-options="{&quot;count&quot;:3}"></cms-live>`; `live.rs` holds the kinds and their options, and the MCP tool `list_live_blocks` lists them.
+Live blocks fill themselves when a visitor opens the page: latest content, open jobs, offers, the plans kept in Admin (`pricing.rs`, from the event `admin.pricing.snapshot`), links to the social accounts kept in Marketing (`profiles.rs`, from `marketing.channels.*`; an account shows from its next change or sync), the video library, a form and, on a collection's own pages, its items, page links and the parts of one item. In the HTML of a page a live block is `<cms-live data-kind="posts" data-options="{&quot;count&quot;:3}"></cms-live>`; `live.rs` holds the kinds and their options, and the MCP tool `list_live_blocks` lists them.
 
 The design screen saves the blocks and the HTML they make, previews them in a sandboxed frame with the site's design system and the live components (scripts never run there), and publishes, unpublishes, shows and restores published versions (into the draft or straight live), and makes preview links. Only owners and admins change a design's script, a page's head code, the site's design system and its code.
 
@@ -57,8 +58,9 @@ The design screen saves the blocks and the HTML they make, previews them in a sa
 
 | Area | Routes |
 | --- | --- |
-| Careers | `GET/POST careers/jobs` (rows with status, applications and HR contact, plus settings), `PUT careers/jobs/{id}`, `DELETE careers/jobs/{id}`, `GET careers/jobs/{id}/stats`, `GET careers/applications/totals`, `POST careers/applications/{id}/status`, `GET/PUT careers/settings` |
+| Careers | `GET/POST careers/jobs` (rows with status, applications and HR contact, plus settings), `PUT careers/jobs/{id}`, `DELETE careers/jobs/{id}`, `GET careers/jobs/{id}/stats`, `GET careers/applications/totals`, `POST careers/applications/{id}/status`, `DELETE careers/applications/{id}`, `GET/PUT careers/settings` |
 | Gigs | `GET/POST gigs`, `PUT/DELETE gigs/{id}`, `POST gigs/{id}/status` (`{status, note}`), `GET gigs/{id}/interests`, `GET freelancers`, `DELETE freelancers/{id}`, `POST freelancers/{id}/block`, `GET gig-contacts` (the log), `POST gig-contacts` (`{freelancer, gig, reason}`), `GET/PUT gig-setup` |
+| Partner pages (`partner_pages/`) | `GET partner-pages`, `POST partner-pages` (`{partner}`: makes the page), `GET/PUT partner-page-setup` (writing: owners and admins) |
 | Forms | `GET/PUT forms/settings`, `GET submissions/{id}/held`, `GET/DELETE held/{id}` (files held back, owners and admins) |
 | Designs | `GET documents/{pages or fragments}/{id}`, `PUT .../draft` (stale `baseUpdatedAt` answers 409), `POST .../publish`, `POST .../unpublish`, `GET .../versions/{n}`, `POST .../versions/{n}/restore` (`?publish=true` makes it live; the last 30 published versions are kept), `PUT documents/pages/{id}/head` (`{headHtml}`, owners and admins) |
 | Preview links | `GET/POST documents/{pages or fragments}/{id}/previews` (`{version?, hours?}`, 1 hour to 30 days; only the answer to `POST` has the `url`, the database keeps a hash), `POST previews/{id}/revoke` |
@@ -68,7 +70,7 @@ The design screen saves the blocks and the HTML they make, previews them in a sa
 | Fonts | `GET fonts`, `POST fonts?name=` (the file itself, at most 250 KB), `DELETE fonts/{id}` (owners and admins) |
 | Navigation | `POST navigation/reorder` (`{ids}`) |
 | Domains | `GET sites/{id}/domains`, `POST sites/{id}/domains/check` (looks DNS up now) |
-| Submissions | `GET submissions/{id}/links` (the ticket and the lead other portals made from it) |
+| Audience (`audience.rs`) | `PUT submissions/{id}` (`{values: {status, assignee, note}, version}`; what the visitor sent stays), `DELETE submissions/{id}`, `POST submissions/{id}/reply` (`replies.rs`: `{text, date, time, version}`, a text or a date is needed; kept on the submission and emailed to the visitor; a second answer takes its place, a stale version answers 409; spam is not answered), `GET submissions/{id}/links` (the ticket and the lead other portals made from it), `POST subscribers` (`{email, name}`), `POST subscribers/{id}/status` (`{subscribed, version}`). Applications, submissions and subscribers are written only by these routes and the public forms. |
 | Banners (`banners.rs`) | `GET banners?days=` (7 to 400; strips first, then by priority), `POST banners/{id}/enabled` (`{enabled}`), `POST banners/{id}/priority` (`{priority}`, 0 to 9999). Creating and editing go through the Offers and banners module, where `guards.rs` applies the banner rules. |
 | Cookie box (`consent.rs`) | `GET consent?days=` (totals, each site's setting, the latest 20 choices with the visitor id cut to 8 characters), `PUT consent/sites/{id}` (`{enabled, policyUrl, cookieDomain, message}`) |
 
@@ -77,7 +79,7 @@ The design screen saves the blocks and the HTML they make, previews them in a sa
 Owners and admins do everything, including a site's design script, head code and code. Everyone else is a member who only opens what an owner or admin gives them in "Who may do what" (account menu). Every page of this portal can be given on its own (each custom page names its routes in `portal.json`, `paths`), so:
 
 - **Content manager**: Blog, Newsroom, Solutions, Products, Offers, Videos and Images (add Collection entries and Sites if they also write collection items).
-- **Designer**: Sites, Pages, Components, Error pages and Navigation.
+- **Designer**: Sites, Pages, Components, Error pages, Navigation and Partner pages.
 - **Careers colleague**: Job posts, Applications and Settings under Careers.
 - **Support colleague**: Contact submissions, Newsletter and Form settings.
 - **Gigs colleague**: Gigs, Freelancers and Gig settings.
@@ -93,7 +95,7 @@ Every minute `website.publish-due` publishes the content whose `publishAt` has c
 
 ## MCP tools (`tools.rs`)
 
-Besides the record tools of every module: `website_overview`, `site_search_engines`, `list_component_uses`, `get_design`, `save_design`, `publish_design`, `unpublish_design`, `restore_design_version`, `create_preview_link`, `list_preview_links`, `revoke_preview_link`, `duplicate_page`, `reorder_navigation`, `render_page`, `list_live_blocks`, `site_settings_history`, `running_offers`, `list_fonts`, `delete_font`, `save_job`, `delete_job`, `job_stats`, `application_totals`, `set_application_status`, `get_form_settings`, `save_form_settings`, `list_held_files`, `list_site_domains`, `check_site_domains`, `list_submission_links`, `list_gigs`, `save_gig`, `set_gig_status`, `delete_gig`, `list_gig_interests`, `find_freelancers`, `show_gig_contact`, `list_contact_views`, `block_freelancer`, `get_gig_setup`, `save_gig_setup`, `list_video_captions`, `make_video_captions`, `save_video_captions`, `delete_video_captions`, `list_banners`, `create_banner`, `update_banner`, `set_banner_enabled`, `set_banner_priority`, `delete_banner`, `consent_summary`, `set_site_consent`. They follow the same rules and roles as the pages; saving, publishing, unpublishing, restoring and deleting ask for confirmation.
+Besides the record tools of every module: `website_overview`, `site_search_engines`, `list_component_uses`, `get_design`, `save_design`, `publish_design`, `unpublish_design`, `restore_design_version`, `create_preview_link`, `list_preview_links`, `revoke_preview_link`, `duplicate_page`, `reorder_navigation`, `render_page`, `list_live_blocks`, `site_settings_history`, `running_offers`, `list_fonts`, `delete_font`, `save_job`, `delete_job`, `job_stats`, `application_totals`, `set_application_status`, `delete_application`, `answer_submission`, `reply_to_submission`, `list_partner_pages`, `make_partner_page`, `get_partner_page_setup`, `save_partner_page_setup`, `delete_submission`, `add_subscriber`, `set_subscribed`, `get_form_settings`, `save_form_settings`, `list_held_files`, `list_site_domains`, `check_site_domains`, `list_submission_links`, `list_gigs`, `save_gig`, `set_gig_status`, `delete_gig`, `list_gig_interests`, `find_freelancers`, `show_gig_contact`, `list_contact_views`, `block_freelancer`, `get_gig_setup`, `save_gig_setup`, `list_video_captions`, `make_video_captions`, `save_video_captions`, `delete_video_captions`, `list_banners`, `create_banner`, `update_banner`, `set_banner_enabled`, `set_banner_priority`, `delete_banner`, `consent_summary`, `set_site_consent`. They follow the same rules and roles as the pages; saving, publishing, unpublishing, restoring and deleting ask for confirmation.
 
 ## Public API (under `/api/public/o/{org}`, no sign-in)
 
@@ -137,9 +139,32 @@ The partner signs in to the Client portal, which keeps their posts and shows the
 
 Actions are `save` (a new gig or a change; with `review` a changed open gig waits again), `close`, `reopen` (a closed one, which starts like a new post: with `review` it waits again), `delete` and `contact`. Only the address that made a post may act on it. A contact is written down with the partner's address and goes to that address by email, never in the event. A partner has at most 20 gigs that are open or wait.
 
+## Partner pages (`partner_pages/`)
+
+A partner's page is a page of the site like any other, built from blocks, so the design screen opens it. The settings say on which
+site (the only active one, unless one is chosen), below which path (`/partners`), and whether a page the team makes starts as a draft
+(the start) or public.
+
+**What is known.** `admin.partners.*` leaves the partner's name, types, website, "partner since", standing and email. The email only
+finds whose page it is. Email, phone, notes and commission of Admin are never on a page nor in the list. A partner shows here
+from their next change in Admin, because Admin does not tell all of them again.
+
+**Partners make their own.** Not open yet: the Client portal has no form for it, so `fn bindings` leaves the request out and the settings do not offer it. The rest is ready: The partner signs in to the Client portal, which shows the form and keeps what was typed.
+Both sides only send events, as for gigs:
+
+| Event | From | `data.values` |
+|---|---|---|
+| `website.partner-page-setup.snapshot` | Website, after each save and when Client asks with `platform.snapshot.requested` | `version`, `partnerAsks` (`off`, `review`, `publish`) |
+| `client.partner-page-requests.created` | Client | `request` (its own id), `action` (`save`, `hide`, `delete`), `email` (of the signed-in partner, never from the form), `name` (used when Admin does not know the address); for `save` also `page`: `headline` (160), `about` (4000, an empty line starts a paragraph), `services` (12 of 80), `city` (80), `website`, `email`, `phone`, `pictureUrl` (https). All of `page` is public. |
+| `website.partner-pages.snapshot` | Website | The answer to a request: `email`, `request`, `action`, `ok`, and when refused `problem` and `fields` (keys of `page`). The state after every change of the page: `email`, `ok`, `name`, `status` (`draft`, `published`, `hidden`, `deleted`), `url` (while public), `changes` (a newer draft waits), `note` (why it is hidden), `canChange`, `page` (what the partner wrote last) |
+
+`save` makes the page or writes it again. With `review` it waits for the team, who hears of it at the address of the settings; a public
+page keeps its old text until then. With `publish` it is public at once, but a page the team took down or deleted waits for the team. A page
+whose design the team changed is not written over. Each address has one page.
+
 ## Emails
 
-`mail.rs` writes to the `notices` outbox: "we have your application", its status changed, "Tell HR", a new submission for the team, the automatic reply, and the newsletter's welcome with its own unsubscribe link. They go out when Communications listens to `website.notices.created`.
+`mail.rs` writes to the `notices` outbox: "we have your application", its status changed, "Tell HR", a new submission for the team, the automatic reply, the answer to a visitor's request, a partner's page that waits, and the newsletter's welcome with its own unsubscribe link. They go out when Communications listens to `website.notices.created`.
 
 ## Captions of videos (`captions.rs`)
 
@@ -157,12 +182,14 @@ once when the video plays without sound).
 The engine publishes `website.<module>.created/updated` for every module. The ones other portals use:
 
 - `website.submissions.created` (form types contact, demo and quote): the CRM portal makes a lead.
+- `website.partner-pages.snapshot` and `website.partner-page-setup.snapshot`: see "Partner pages".
 - `website.gig-posts.snapshot` and `website.gig-setup.snapshot`: see "Partners post their own gigs".
 - `website.applications.created`: HR makes a candidate (stage applied, sourced from the careers page) with the
-  applicant's name, email, phone, the job title at the time of applying (`role`) and `resumeUrl`.
+  applicant's name, email, phone, the job title at the time of applying (`role`), `resumeUrl`, the link of an uploaded resume (`resumeFileUrl`,
+  which opens for people who may use this portal), `portfolioUrl`, `coverNote`, `experience`, `noticePeriod` and `expectedPay`.
 
 ## Tests
 
 - Rules: `server/src/rules.rs` (`mod unit`).
-- Integration (database): `server/src/tests.rs`, `tests_sites.rs`, `tests_forms.rs`, `tests_gigs.rs`, `tests_live.rs` and `tests_captions.rs`.
+- Integration (database): `server/src/tests.rs`, `tests_sites.rs`, `tests_forms.rs`, `tests_gigs.rs`, `tests_partner_pages.rs`, `tests_live.rs` and `tests_captions.rs`.
 - Pages: `npx vitest run --root portals/website/web` from `core/platform`.

@@ -66,7 +66,7 @@ async function moveAccess(from: string, to: string): Promise<void> {
   for (const old of await members().find({ email: from }).toArray()) {
     const there = await members().findOne({ _id: `${old.org}|${to}` });
     const role = there && rank[there.role] > rank[old.role] ? there.role : old.role;
-    await upsertMember(old.org, { email: to, role, portals: [...new Set([...old.portals, ...(there?.portals ?? [])])] }, from);
+    await upsertMember(old.org, { email: to, role, portals: [...new Set([...old.portals, ...(there?.portals ?? [])])] }, from, true);
     await queueEvent(EMAIL_CHANGED_EVENT, old.org, from, { org: old.org, from, to });
     await removeMember(old.org, from, from);
   }
@@ -109,7 +109,7 @@ export async function confirmContact(req: IncomingMessage, res: ServerResponse, 
   // The old tokens carry the old address.
   await endSessions(user, { except: currentTokenHash(req) });
   const open = await currentSession(req);
-  if (open) await refreshSso(res, open.user, open.session._id);
+  if (open) await refreshSso(res, open.user, open.session);
   return toPublic(updated);
 }
 

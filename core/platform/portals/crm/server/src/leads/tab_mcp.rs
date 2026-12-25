@@ -6,7 +6,7 @@ use crate::leads::media::{self, AddMedia, UpdateMedia};
 use crate::leads::reminders::{self, Filter, ReminderInput};
 use crate::leads::surveys::{self, SurveyInput};
 use crate::leads::whatsapp::{self, SendWhatsapp};
-use crate::leads::{ai, social, website};
+use crate::leads::{ai, site_emails, social, website};
 use portal_engine::mcp::{McpTool, ToolCall};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -297,7 +297,7 @@ pub fn tools() -> Vec<McpTool> {
         ),
         McpTool::write(
             "crm_save_survey",
-            "Creates or replaces a lead survey (title, lead type, category, questions: SECTION, TEXT, TEXTAREA, MCQ, RATING from 1 to 5, NPS from 0 to 10).",
+            "Creates or replaces a lead survey (title, lead type, category, a cover picture, a thank-you page with a button, questions: SECTION, TEXT, TEXTAREA, EMAIL, PHONE, NUMBER, DATE, MCQ, DROPDOWN, YESNO, RATING from 1 to 3..10, NPS from 0 to 10).",
             |call: ToolCall, a: SaveSurvey| async move {
                 surveys::save_survey(&call.state.records, &call.org, a.id.as_deref(), &a.survey, &call.actor.email).await
             },
@@ -348,6 +348,17 @@ pub fn tools() -> Vec<McpTool> {
             },
         ),
         McpTool::write(
+            "crm_find_website_emails",
+            "Reads the home and contact pages of a lead's or company's website (respecting its robots.txt) and lists the email addresses on them. Give `keep` to save some on the record.",
+            |call: ToolCall, a: SiteEmails| async move {
+                let (records, org, of) = (&call.state.records, &call.org, a.of.module());
+                match a.keep {
+                    Some(emails) => site_emails::keep(records, org, of, &a.id, &emails, &call.actor.email).await,
+                    None => site_emails::find(records, org, of, &a.id).await,
+                }
+            },
+        ),
+        McpTool::write(
             "crm_fetch_page_content",
             "Reads one saved website page into its title and readable text (for Ask AI and quality checks).",
             |call: ToolCall, a: Id| async move { website::fetch_content(&call.state.records, &call.org, &a.id).await },
@@ -359,6 +370,34 @@ pub fn tools() -> Vec<McpTool> {
         )
         .confirmed(),
     ]
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct SiteEmails {
+    /// `lead` or `company`.
+    of: Of,
+    /// Its id.
+    id: String,
+    /// Addresses to save on it; leave out to look for them.
+    #[serde(default)]
+    keep: Option<Vec<String>>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+enum Of {
+    Lead,
+    Company,
+}
+
+impl Of {
+    fn module(&self) -> &'static str {
+        match self {
+            Self::Lead => "leads",
+            Self::Company => "companies",
+        }
+    }
 }
 
 #[derive(Deserialize, JsonSchema)]

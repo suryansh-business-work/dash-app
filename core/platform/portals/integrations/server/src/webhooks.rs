@@ -362,6 +362,12 @@ async fn receive(
     {
         o.insert("_event".into(), json!(event.to_str().unwrap_or_default()));
     }
+    // The address says which leg of a call is meant (`voice.rs`); a form body would hide it.
+    for (k, v) in query.iter().filter(|(k, _)| k == "leg" || k == "ref") {
+        if let Some(o) = posted.as_object_mut() {
+            o.insert(k.clone(), json!(v));
+        }
+    }
     // Switched off, a connection neither sends nor receives. What was sent before still gets its reports, and the
     // provider its 200, or it would post again.
     let active = d.get_bool("active").unwrap_or(true);

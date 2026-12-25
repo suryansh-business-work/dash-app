@@ -206,18 +206,7 @@ async fn begin(
     }
     let records = &state.records;
     let who = token_hash(&format!("{org}|{}", ip.unwrap_or_default()));
-    let too_many = |m: &str| {
-        ApiError::new(
-            StatusCode::TOO_MANY_REQUESTS,
-            format!("{m} Try again later."),
-        )
-    };
-    if waiting(records, doc! { "orgId": &org, "who": &who }).await? + input.size > MINE_BYTES {
-        return Err(too_many("You sent many files that are not used yet."));
-    }
-    if waiting(records, doc! { "orgId": &org }).await? + input.size > ORG_BYTES {
-        return Err(too_many("Too many files are being sent right now."));
-    }
+    room(records, &org, &who, input.size).await?;
     let key = seal::token(24);
     let row = doc! {
         "_id": token_hash(&key), "orgId": &org, "who": who, "for": input.purpose.id(), "state": "open", "used": false,
@@ -226,6 +215,64 @@ async fn begin(
     uploads(records).insert_one(row).await?;
     let out = json!({ "upload": key, "partBytes": PART_BYTES });
     Ok((StatusCode::CREATED, Json(out)))
+}
+
+/// Refuses a file when what waits of this sender, or of everybody, would hold too much with it.
+async fn room(records: &Records, org: &str, who: &str, size: i64) -> ApiResult<()> {
+    let too_many = |m: &str| {
+        ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            format!("{m} Try again later."),
+        )
+    };
+    if waiting(records, doc! { "orgId": org, "who": who }).await? + size > MINE_BYTES {
+        return Err(too_many("You sent many files that are not used yet."));
+    }
+    if waiting(records, doc! { "orgId": org }).await? + size > ORG_BYTES {
+        return Err(too_many("Too many files are being sent right now."));
+    }
+    Ok(())
+}
+
+/// Keeps a picture that a signed-in customer's phone sent whole, for the next ticket or reply they send. `whose` tells
+/// one customer from another. The answer's `id` is its key for [`claim`], never the id of the file.
+pub async fn keep_photo(
+    state: &AppState,
+    headers: &HeaderMap,
+    org: &str,
+    settings: &Settings,
+    whose: &str,
+    name: &str,
+    bytes: &[u8],
+) -> ApiResult<Value> {
+    let ip = client_ip(headers);
+    for (scope, limit) in [("help-files", BEGIN), ("help-files-day", A_DAY)] {
+        state.limiter.check(scope, ip.as_deref(), org, limit)?;
+    }
+    let purpose = Purpose::Problem;
+    if !purpose.offered(settings) {
+        return Err(ApiError::not_found("Files are not taken here."));
+    }
+    let size = i64::try_from(bytes.len()).unwrap_or(i64::MAX);
+    if size > MAX_BYTES {
+        let m = format!("Use a file of at most {MAX_MB} MB.");
+        return Err(field_error("files", m));
+    }
+    let mime = purpose
+        .judge(bytes, name)
+        .map_err(|why| field_error("files", why))?;
+    let records = &state.records;
+    let who = token_hash(&format!("{org}|{whose}"));
+    room(records, org, &who, size).await?;
+    let name = files::clean_name(name);
+    let meta = files::store(&records.db, org, help::VISITOR, &name, mime, bytes).await?;
+    let key = seal::token(24);
+    let row = doc! {
+        "_id": token_hash(&key), "orgId": org, "who": who, "for": purpose.id(), "state": "kept", "used": false,
+        "name": &name, "size": size, "file": &meta.id, "until": in_ms(VALID_MS), "expireAt": in_ms(COUNTS_MS),
+    };
+    uploads(records).insert_one(row).await?;
+    Ok(json!({ "id": key, "name": name, "mime": mime, "size": size }))
 }
 
 fn over() -> ApiError {

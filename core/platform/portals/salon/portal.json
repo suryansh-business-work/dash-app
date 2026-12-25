@@ -1,0 +1,755 @@
+{
+  "id": "salon",
+  "name": "Salon",
+  "description": "Salon and spa: a diary with several services in one appointment, staff levels with their own prices, packages, memberships, bills, client history and commission.",
+  "modules": [
+    {
+      "id": "branches",
+      "name": "Branches",
+      "singular": "Branch",
+      "description": "Salons and when they are open.",
+      "titleField": "name",
+      "defaultSort": {"field": "name", "dir": "asc"},
+      "unique": [["name"]],
+      "fields": [
+        {"key": "name", "label": "Name", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "phone", "label": "Phone", "type": "phone", "list": true},
+        {"key": "address", "label": "Address", "type": "longtext", "search": true},
+        {
+          "key": "opens",
+          "label": "Opens at",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "defaultValue": "10:00",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+          "patternMessage": "Use a time such as 10:30."
+        },
+        {
+          "key": "closes",
+          "label": "Closes at",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "defaultValue": "20:00",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+          "patternMessage": "Use a time such as 10:30."
+        },
+        {
+          "key": "daysOff",
+          "label": "Closed on",
+          "type": "multiselect",
+          "options": [
+            {"value": "sun", "label": "Sunday"},
+            {"value": "mon", "label": "Monday"},
+            {"value": "tue", "label": "Tuesday"},
+            {"value": "wed", "label": "Wednesday"},
+            {"value": "thu", "label": "Thursday"},
+            {"value": "fri", "label": "Friday"},
+            {"value": "sat", "label": "Saturday"}
+          ]
+        },
+        {"key": "active", "label": "Open", "type": "boolean", "defaultValue": true, "list": true, "filter": true}
+      ]
+    },
+    {
+      "id": "levels",
+      "name": "Staff levels",
+      "singular": "Level",
+      "description": "Junior to master: what a level adds to a price and earns by default.",
+      "titleField": "name",
+      "defaultSort": {"field": "rank", "dir": "asc"},
+      "unique": [["name"]],
+      "fields": [
+        {"key": "name", "label": "Name", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "rank", "label": "Rank", "type": "number", "list": true, "defaultValue": 1, "help": "1 is the most junior."},
+        {
+          "key": "pricePercent",
+          "label": "Price change in percent",
+          "type": "number",
+          "list": true,
+          "defaultValue": 0,
+          "help": "20 makes every service 20 % dearer with this level; -10 makes it cheaper."
+        },
+        {
+          "key": "commissionPercent",
+          "label": "Commission in percent",
+          "type": "number",
+          "list": true,
+          "defaultValue": 0,
+          "help": "Earned on a service when no commission rule fits."
+        }
+      ]
+    },
+    {
+      "id": "staff",
+      "name": "Team",
+      "singular": "Team member",
+      "description": "Stylists and therapists, their level, what they do and when they work.",
+      "titleField": "name",
+      "defaultSort": {"field": "name", "dir": "asc"},
+      "fields": [
+        {"key": "name", "label": "Name", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "email", "label": "Email", "type": "email", "list": true, "search": true, "help": "Their DashApp sign-in. Needed to pay their commission."},
+        {"key": "phone", "label": "Phone", "type": "phone", "list": true},
+        {"key": "branch", "label": "Branch", "type": "ref", "module": "branches", "required": true, "list": true, "filter": true},
+        {"key": "level", "label": "Level", "type": "ref", "module": "levels", "list": true, "filter": true},
+        {"key": "skills", "label": "Service categories", "type": "multiselect", "optionList": "service-categories", "help": "Empty: everything."},
+        {
+          "key": "starts",
+          "label": "Starts at",
+          "type": "text",
+          "help": "Empty: when the branch opens.",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+          "patternMessage": "Use a time such as 10:30."
+        },
+        {
+          "key": "ends",
+          "label": "Ends at",
+          "type": "text",
+          "help": "Empty: when the branch closes.",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+          "patternMessage": "Use a time such as 10:30."
+        },
+        {
+          "key": "daysOff",
+          "label": "Weekly days off",
+          "type": "multiselect",
+          "options": [
+            {"value": "sun", "label": "Sunday"},
+            {"value": "mon", "label": "Monday"},
+            {"value": "tue", "label": "Tuesday"},
+            {"value": "wed", "label": "Wednesday"},
+            {"value": "thu", "label": "Thursday"},
+            {"value": "fri", "label": "Friday"},
+            {"value": "sat", "label": "Saturday"}
+          ]
+        },
+        {"key": "active", "label": "Working", "type": "boolean", "defaultValue": true, "list": true, "filter": true}
+      ]
+    },
+    {
+      "id": "time-off",
+      "name": "Time off",
+      "singular": "Time off",
+      "description": "When someone is away: nobody can be booked with them.",
+      "titleField": "reason",
+      "defaultSort": {"field": "from", "dir": "desc"},
+      "fields": [
+        {"key": "reason", "label": "Reason", "type": "text", "required": true, "list": true, "search": true, "defaultValue": "Leave"},
+        {"key": "staff", "label": "Team member", "type": "ref", "module": "staff", "required": true, "list": true, "filter": true},
+        {"key": "from", "label": "From", "type": "datetime", "required": true, "list": true},
+        {"key": "until", "label": "Until", "type": "datetime", "required": true, "list": true}
+      ]
+    },
+    {
+      "id": "services",
+      "name": "Services",
+      "singular": "Service",
+      "description": "What the salon does, how long it takes and what it costs.",
+      "titleField": "name",
+      "defaultSort": {"field": "name", "dir": "asc"},
+      "unique": [["name"]],
+      "fields": [
+        {"key": "name", "label": "Name", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "category", "label": "Category", "type": "select", "optionList": "service-categories", "required": true, "list": true, "filter": true},
+        {"key": "minutes", "label": "Minutes", "type": "number", "required": true, "list": true, "defaultValue": 30},
+        {"key": "after", "label": "Minutes to clean up after", "type": "number", "defaultValue": 0, "help": "The stylist is busy, the client is not."},
+        {"key": "price", "label": "Price", "type": "currency", "currency": "INR", "required": true, "list": true},
+        {"key": "description", "label": "Description", "type": "longtext"},
+        {"key": "active", "label": "Offered", "type": "boolean", "defaultValue": true, "list": true, "filter": true}
+      ]
+    },
+    {
+      "id": "rates",
+      "name": "Prices by level",
+      "singular": "Price",
+      "description": "A service's own price or length with one level, in place of the level's percentage.",
+      "titleField": "label",
+      "defaultSort": {"field": "label", "dir": "asc"},
+      "unique": [["service", "level"]],
+      "fields": [
+        {"key": "label", "label": "Label", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "service", "label": "Service", "type": "ref", "module": "services", "required": true, "list": true, "filter": true},
+        {"key": "level", "label": "Level", "type": "ref", "module": "levels", "required": true, "list": true, "filter": true},
+        {"key": "price", "label": "Price", "type": "currency", "currency": "INR", "required": true, "list": true},
+        {"key": "minutes", "label": "Minutes", "type": "number", "list": true, "help": "Empty: as long as the service."}
+      ]
+    },
+    {
+      "id": "clients",
+      "name": "Clients",
+      "singular": "Client",
+      "description": "Who comes to the salon, what they like and what to be careful about.",
+      "titleField": "name",
+      "defaultSort": {"field": "createdAt", "dir": "desc"},
+      "unique": [["phone"]],
+      "fields": [
+        {"key": "name", "label": "Name", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "phone", "label": "Phone", "type": "phone", "required": true, "list": true, "search": true},
+        {"key": "email", "label": "Email", "type": "email", "list": true, "search": true},
+        {
+          "key": "gender",
+          "label": "Gender",
+          "type": "select",
+          "options": [{"value": "female", "label": "Female"}, {"value": "male", "label": "Male"}, {"value": "other", "label": "Other"}],
+          "filter": true
+        },
+        {"key": "birthday", "label": "Birthday", "type": "date"},
+        {"key": "stylist", "label": "Usual stylist", "type": "ref", "module": "staff", "filter": true},
+        {"key": "preferences", "label": "Preferences", "type": "longtext"},
+        {"key": "allergies", "label": "Allergies and care notes", "type": "longtext", "private": true},
+        {"key": "whatsapp", "label": "Messages on WhatsApp", "type": "boolean", "defaultValue": true},
+        {"key": "visits", "label": "Visits", "type": "number", "list": true},
+        {"key": "spent", "label": "Spent", "type": "currency", "currency": "INR", "list": true},
+        {"key": "lastVisit", "label": "Last visit", "type": "date", "list": true}
+      ]
+    },
+    {
+      "id": "appointments",
+      "name": "Appointments",
+      "singular": "Appointment",
+      "description": "A client's visit with one or more services.",
+      "titleField": "number",
+      "defaultSort": {"field": "startsAt", "dir": "desc"},
+      "writes": "extension",
+      "fields": [
+        {"key": "number", "label": "Number", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "client", "label": "Client", "type": "ref", "module": "clients", "required": true, "filter": true},
+        {"key": "clientName", "label": "Client name", "type": "text", "list": true, "search": true},
+        {"key": "phone", "label": "Phone", "type": "phone", "search": true},
+        {"key": "email", "label": "Email", "type": "email"},
+        {"key": "branch", "label": "Branch", "type": "ref", "module": "branches", "required": true, "list": true, "filter": true},
+        {"key": "what", "label": "Services", "type": "text", "list": true, "search": true},
+        {"key": "startsAt", "label": "Starts at", "type": "datetime", "required": true, "list": true},
+        {"key": "endsAt", "label": "Ends at", "type": "datetime", "required": true},
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [
+            {"value": "booked", "label": "Booked"},
+            {"value": "confirmed", "label": "Confirmed"},
+            {"value": "arrived", "label": "Arrived"},
+            {"value": "in-service", "label": "In service"},
+            {"value": "done", "label": "Done"},
+            {"value": "cancelled", "label": "Cancelled"},
+            {"value": "no-show", "label": "Did not come"}
+          ],
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "booked"
+        },
+        {
+          "key": "bookedBy",
+          "label": "Booked by",
+          "type": "select",
+          "options": [{"value": "walk-in", "label": "Walk-in"}, {"value": "phone", "label": "Phone or desk"}, {"value": "online", "label": "Online"}],
+          "filter": true,
+          "defaultValue": "phone"
+        },
+        {"key": "subtotal", "label": "Subtotal", "type": "currency", "currency": "INR"},
+        {"key": "discount", "label": "Discount", "type": "currency", "currency": "INR"},
+        {"key": "total", "label": "Total", "type": "currency", "currency": "INR", "list": true},
+        {"key": "tip", "label": "Tip", "type": "currency", "currency": "INR"},
+        {"key": "paid", "label": "Paid", "type": "currency", "currency": "INR"},
+        {"key": "due", "label": "Due", "type": "currency", "currency": "INR", "list": true},
+        {
+          "key": "payment",
+          "label": "Payment",
+          "type": "select",
+          "options": [
+            {"value": "unpaid", "label": "Unpaid"},
+            {"value": "partly", "label": "Partly paid"},
+            {"value": "paid", "label": "Paid"},
+            {"value": "package", "label": "By package"}
+          ],
+          "list": true,
+          "filter": true,
+          "defaultValue": "unpaid"
+        },
+        {"key": "notes", "label": "Notes", "type": "longtext"},
+        {"key": "cancelReason", "label": "Why cancelled", "type": "text"},
+        {"key": "doneOn", "label": "Done on", "type": "date"},
+        {"key": "reminded", "label": "Reminded", "type": "boolean"},
+        {"key": "bookingId", "label": "Online booking", "type": "text"}
+      ]
+    },
+    {
+      "id": "visits",
+      "name": "Services done",
+      "singular": "Service of a visit",
+      "description": "Each service of an appointment: who does it, when, for how much and what they earn.",
+      "titleField": "what",
+      "defaultSort": {"field": "startsAt", "dir": "desc"},
+      "writes": "extension",
+      "fields": [
+        {"key": "what", "label": "Service name", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "appointment", "label": "Appointment", "type": "ref", "module": "appointments", "required": true, "list": true, "filter": true},
+        {"key": "client", "label": "Client", "type": "ref", "module": "clients", "required": true, "list": true, "filter": true},
+        {"key": "service", "label": "Service", "type": "ref", "module": "services", "required": true, "filter": true},
+        {"key": "staff", "label": "Team member", "type": "ref", "module": "staff", "required": true, "list": true, "filter": true},
+        {"key": "startsAt", "label": "Starts at", "type": "datetime", "required": true, "list": true},
+        {"key": "endsAt", "label": "Ends at", "type": "datetime", "required": true},
+        {"key": "busyUntil", "label": "Busy until", "type": "datetime", "required": true},
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [{"value": "open", "label": "Open"}, {"value": "done", "label": "Done"}, {"value": "cancelled", "label": "Cancelled"}],
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "open"
+        },
+        {"key": "price", "label": "Price", "type": "currency", "currency": "INR", "list": true},
+        {"key": "net", "label": "Paid price", "type": "currency", "currency": "INR", "list": true},
+        {
+          "key": "covered",
+          "label": "Paid by",
+          "type": "select",
+          "options": [{"value": "client", "label": "Client"}, {"value": "package", "label": "Package"}, {"value": "membership", "label": "Membership price"}],
+          "filter": true,
+          "defaultValue": "client"
+        },
+        {"key": "clientPackage", "label": "Package used", "type": "ref", "module": "client-packages", "filter": true},
+        {"key": "commission", "label": "Commission", "type": "currency", "currency": "INR", "private": true},
+        {"key": "tip", "label": "Tip", "type": "currency", "currency": "INR", "private": true},
+        {"key": "doneOn", "label": "Done on", "type": "date"},
+        {"key": "position", "label": "Position", "type": "number"},
+        {"key": "online", "label": "Booked online", "type": "boolean"},
+        {"key": "person", "label": "Team member's email", "type": "email"}
+      ]
+    },
+    {
+      "id": "payments",
+      "name": "Payments",
+      "singular": "Payment",
+      "description": "Money received for visits, packages and memberships.",
+      "titleField": "label",
+      "defaultSort": {"field": "createdAt", "dir": "desc"},
+      "writes": "extension",
+      "fields": [
+        {"key": "label", "label": "For", "type": "text", "required": true, "list": true, "search": true},
+        {
+          "key": "kind",
+          "label": "Kind",
+          "type": "select",
+          "options": [{"value": "visit", "label": "Visit"}, {"value": "package", "label": "Package"}, {"value": "membership", "label": "Membership"}],
+          "required": true,
+          "list": true,
+          "filter": true
+        },
+        {"key": "client", "label": "Client", "type": "ref", "module": "clients", "required": true, "list": true, "filter": true},
+        {"key": "appointment", "label": "Appointment", "type": "ref", "module": "appointments", "filter": true},
+        {"key": "amount", "label": "Amount", "type": "currency", "currency": "INR", "required": true, "list": true},
+        {
+          "key": "method",
+          "label": "Method",
+          "type": "select",
+          "options": [
+            {"value": "cash", "label": "Cash"},
+            {"value": "upi", "label": "UPI"},
+            {"value": "card", "label": "Card"},
+            {"value": "online", "label": "Online"},
+            {"value": "other", "label": "Other"}
+          ],
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "cash"
+        },
+        {"key": "paidAt", "label": "Paid at", "type": "datetime", "list": true},
+        {"key": "clientName", "label": "Client name", "type": "text", "search": true},
+        {"key": "email", "label": "Email", "type": "email"},
+        {"key": "phone", "label": "Phone", "type": "phone"}
+      ]
+    },
+    {
+      "id": "packages",
+      "name": "Packages",
+      "singular": "Package",
+      "description": "A number of sessions of a service (or of any service of a category), paid once.",
+      "titleField": "name",
+      "defaultSort": {"field": "name", "dir": "asc"},
+      "unique": [["name"]],
+      "fields": [
+        {"key": "name", "label": "Name", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "price", "label": "Price", "type": "currency", "currency": "INR", "required": true, "list": true},
+        {"key": "sessions", "label": "Sessions", "type": "number", "required": true, "list": true, "defaultValue": 5},
+        {"key": "service", "label": "Service", "type": "ref", "module": "services", "list": true, "filter": true, "help": "Only this service. Leave empty to cover a category, or everything."},
+        {
+          "key": "category",
+          "label": "Category",
+          "type": "select",
+          "optionList": "service-categories",
+          "list": true,
+          "filter": true,
+          "help": "Any service of this category, when no service is chosen."
+        },
+        {"key": "days", "label": "Valid for days", "type": "number", "required": true, "list": true, "defaultValue": 180},
+        {"key": "active", "label": "Sold", "type": "boolean", "defaultValue": true, "list": true, "filter": true}
+      ]
+    },
+    {
+      "id": "client-packages",
+      "name": "Packages sold",
+      "singular": "Package of a client",
+      "description": "Who bought which package and how many sessions are left.",
+      "titleField": "label",
+      "defaultSort": {"field": "createdAt", "dir": "desc"},
+      "writes": "extension",
+      "fields": [
+        {"key": "label", "label": "Label", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "client", "label": "Client", "type": "ref", "module": "clients", "required": true, "list": true, "filter": true},
+        {"key": "package", "label": "Package", "type": "ref", "module": "packages", "required": true, "list": true, "filter": true},
+        {"key": "sessions", "label": "Sessions", "type": "number", "list": true},
+        {"key": "left", "label": "Sessions left", "type": "number", "list": true},
+        {"key": "sessionValue", "label": "Value of a session", "type": "currency", "currency": "INR"},
+        {"key": "from", "label": "From", "type": "date", "required": true, "list": true},
+        {"key": "until", "label": "Until", "type": "date", "required": true, "list": true},
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [
+            {"value": "active", "label": "Active"},
+            {"value": "used-up", "label": "Used up"},
+            {"value": "ended", "label": "Ended"},
+            {"value": "cancelled", "label": "Cancelled"}
+          ],
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "active"
+        }
+      ]
+    },
+    {
+      "id": "memberships",
+      "name": "Memberships",
+      "singular": "Membership",
+      "description": "A price that gives a client a discount on every visit for some time.",
+      "titleField": "name",
+      "defaultSort": {"field": "name", "dir": "asc"},
+      "unique": [["name"]],
+      "fields": [
+        {"key": "name", "label": "Name", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "price", "label": "Price", "type": "currency", "currency": "INR", "required": true, "list": true},
+        {"key": "discountPercent", "label": "Discount in percent", "type": "number", "required": true, "list": true, "defaultValue": 10},
+        {
+          "key": "category",
+          "label": "Category",
+          "type": "select",
+          "optionList": "service-categories",
+          "list": true,
+          "help": "Only on services of this category; empty: on all."
+        },
+        {"key": "days", "label": "Valid for days", "type": "number", "required": true, "list": true, "defaultValue": 365},
+        {"key": "active", "label": "Sold", "type": "boolean", "defaultValue": true, "list": true, "filter": true}
+      ]
+    },
+    {
+      "id": "client-memberships",
+      "name": "Members",
+      "singular": "Membership of a client",
+      "description": "Who is a member, until when and with what discount.",
+      "titleField": "label",
+      "defaultSort": {"field": "createdAt", "dir": "desc"},
+      "writes": "extension",
+      "fields": [
+        {"key": "label", "label": "Label", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "client", "label": "Client", "type": "ref", "module": "clients", "required": true, "list": true, "filter": true},
+        {"key": "membership", "label": "Membership", "type": "ref", "module": "memberships", "required": true, "list": true, "filter": true},
+        {"key": "discountPercent", "label": "Discount in percent", "type": "number", "list": true},
+        {"key": "category", "label": "Category", "type": "select", "optionList": "service-categories"},
+        {"key": "from", "label": "From", "type": "date", "required": true, "list": true},
+        {"key": "until", "label": "Until", "type": "date", "required": true, "list": true},
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [
+            {"value": "active", "label": "Active"},
+            {"value": "used-up", "label": "Used up"},
+            {"value": "ended", "label": "Ended"},
+            {"value": "cancelled", "label": "Cancelled"}
+          ],
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "active"
+        }
+      ]
+    },
+    {
+      "id": "commission-rules",
+      "name": "Commission rules",
+      "singular": "Commission rule",
+      "description": "What someone earns for a service. The rule that says most (person, then service, then category, then level) wins.",
+      "titleField": "name",
+      "defaultSort": {"field": "name", "dir": "asc"},
+      "fields": [
+        {"key": "name", "label": "Name", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "staff", "label": "Team member", "type": "ref", "module": "staff", "list": true, "filter": true},
+        {"key": "service", "label": "Service", "type": "ref", "module": "services", "list": true, "filter": true},
+        {"key": "category", "label": "Category", "type": "select", "optionList": "service-categories", "list": true, "filter": true},
+        {"key": "level", "label": "Level", "type": "ref", "module": "levels", "list": true, "filter": true},
+        {
+          "key": "kind",
+          "label": "Pays",
+          "type": "select",
+          "options": [{"value": "percent", "label": "Percent of the price paid"}, {"value": "amount", "label": "Amount for each service"}],
+          "required": true,
+          "list": true,
+          "defaultValue": "percent"
+        },
+        {"key": "value", "label": "Percent or amount", "type": "number", "required": true, "list": true},
+        {"key": "active", "label": "In use", "type": "boolean", "defaultValue": true, "list": true, "filter": true}
+      ]
+    },
+    {
+      "id": "commissions",
+      "name": "Commission sheets",
+      "singular": "Commission sheet",
+      "description": "What each person earned from services and tips in a period.",
+      "titleField": "label",
+      "defaultSort": {"field": "createdAt", "dir": "desc"},
+      "writes": "extension",
+      "fields": [
+        {"key": "label", "label": "Label", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "staff", "label": "Team member", "type": "ref", "module": "staff", "required": true, "filter": true},
+        {"key": "person", "label": "Email", "type": "email", "search": true},
+        {"key": "name", "label": "Name", "type": "text", "list": true, "search": true},
+        {"key": "from", "label": "From", "type": "date", "required": true, "list": true},
+        {"key": "until", "label": "Until", "type": "date", "required": true, "list": true},
+        {"key": "services", "label": "Services", "type": "number", "list": true},
+        {"key": "sales", "label": "Sales", "type": "currency", "currency": "INR", "list": true},
+        {"key": "amount", "label": "Commission", "type": "currency", "currency": "INR", "list": true},
+        {"key": "tips", "label": "Tips", "type": "currency", "currency": "INR", "list": true},
+        {"key": "net", "label": "To pay", "type": "currency", "currency": "INR", "list": true},
+        {"key": "breakdown", "label": "Breakdown", "type": "longtext"},
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [{"value": "draft", "label": "Draft"}, {"value": "approved", "label": "Approved"}, {"value": "paid", "label": "Paid"}],
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "draft"
+        }
+      ]
+    },
+    {
+      "id": "notices",
+      "name": "Messages",
+      "singular": "Message",
+      "description": "WhatsApp and email messages this portal asks Communications to send.",
+      "titleField": "subject",
+      "defaultSort": {"field": "createdAt", "dir": "desc"},
+      "writes": "extension",
+      "fields": [
+        {"key": "subject", "label": "Subject", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "email", "label": "Email", "type": "email", "list": true, "search": true},
+        {"key": "phone", "label": "Phone", "type": "phone", "list": true, "search": true},
+        {
+          "key": "channel",
+          "label": "Channel",
+          "type": "select",
+          "options": [{"value": "whatsapp", "label": "WhatsApp"}, {"value": "sms", "label": "SMS"}, {"value": "email", "label": "Email"}],
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "whatsapp"
+        },
+        {
+          "key": "kind",
+          "label": "About",
+          "type": "select",
+          "options": [
+            {"value": "booked", "label": "Booked"},
+            {"value": "moved", "label": "Moved"},
+            {"value": "cancelled", "label": "Cancelled"},
+            {"value": "reminder", "label": "Reminder"},
+            {"value": "bill", "label": "Bill"},
+            {"value": "package", "label": "Package"},
+            {"value": "membership", "label": "Membership"}
+          ],
+          "list": true,
+          "filter": true
+        },
+        {"key": "appointment", "label": "Appointment", "type": "ref", "module": "appointments", "filter": true},
+        {"key": "body", "label": "Message", "type": "longtext", "maxLength": 20000, "private": true},
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [{"value": "queued", "label": "Queued"}, {"value": "sent", "label": "Sent"}, {"value": "failed", "label": "Failed"}],
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "queued"
+        },
+        {"key": "sentAt", "label": "Sent at", "type": "datetime", "list": true},
+        {"key": "error", "label": "Error", "type": "text"}
+      ]
+    }
+  ],
+  "optionLists": [
+    {
+      "id": "service-categories",
+      "name": "Service categories",
+      "description": "How services are grouped, and what each team member does.",
+      "options": [
+        {"value": "hair", "label": "Hair"},
+        {"value": "colour", "label": "Hair colour"},
+        {"value": "skin", "label": "Skin and facial"},
+        {"value": "nails", "label": "Nails"},
+        {"value": "makeup", "label": "Make-up"},
+        {"value": "waxing", "label": "Waxing and threading"},
+        {"value": "massage", "label": "Massage and spa"},
+        {"value": "beard", "label": "Beard and shave"}
+      ]
+    }
+  ],
+  "kpis": [
+    {
+      "id": "upcoming",
+      "label": "Open appointments",
+      "module": "appointments",
+      "kind": "count",
+      "where": [{"field": "status", "op": "in", "value": ["booked", "confirmed", "arrived", "in-service"]}],
+      "format": "number",
+      "hint": "Booked and not finished",
+      "featured": true
+    },
+    {
+      "id": "sales",
+      "label": "Sales",
+      "module": "appointments",
+      "kind": "sum",
+      "field": "total",
+      "where": [{"field": "status", "op": "eq", "value": "done"}],
+      "format": "currency",
+      "hint": "Bills of finished visits",
+      "featured": true
+    },
+    {
+      "id": "due",
+      "label": "Money still due",
+      "module": "appointments",
+      "kind": "sum",
+      "field": "due",
+      "where": [{"field": "status", "op": "eq", "value": "done"}],
+      "format": "currency",
+      "hint": "On finished visits",
+      "featured": true
+    },
+    {
+      "id": "members",
+      "label": "Members",
+      "module": "client-memberships",
+      "kind": "count",
+      "where": [{"field": "status", "op": "eq", "value": "active"}],
+      "format": "number",
+      "hint": "With a membership now",
+      "featured": true
+    },
+    {
+      "id": "packages-active",
+      "label": "Packages in use",
+      "module": "client-packages",
+      "kind": "count",
+      "where": [{"field": "status", "op": "eq", "value": "active"}],
+      "format": "number",
+      "hint": "With sessions left"
+    },
+    {
+      "id": "no-shows",
+      "label": "Did not come",
+      "module": "appointments",
+      "kind": "ratio",
+      "where": [{"field": "status", "op": "eq", "value": "no-show"}],
+      "of": [],
+      "format": "percent",
+      "hint": "Of all appointments"
+    },
+    {"id": "clients", "label": "Clients", "module": "clients", "kind": "count", "format": "number", "hint": "Everyone who was here"}
+  ],
+  "widgets": [
+    {
+      "id": "appointments-per-day",
+      "title": "Appointments made per day",
+      "module": "appointments",
+      "kind": "trend",
+      "field": "createdAt",
+      "chart": "line",
+      "description": "Last 30 days.",
+      "featured": true
+    },
+    {
+      "id": "sales-by-person",
+      "title": "Sales by team member",
+      "module": "visits",
+      "kind": "group",
+      "field": "staff",
+      "sumField": "net",
+      "chart": "bar",
+      "description": "Price paid for services done and open.",
+      "featured": true
+    },
+    {
+      "id": "services-sold",
+      "title": "Most booked services",
+      "module": "visits",
+      "kind": "group",
+      "field": "service",
+      "chart": "bar",
+      "description": "How often each service is booked."
+    },
+    {
+      "id": "by-source",
+      "title": "Where appointments come from",
+      "module": "appointments",
+      "kind": "group",
+      "field": "bookedBy",
+      "chart": "doughnut",
+      "description": "Walk-in, desk or online."
+    }
+  ],
+  "sections": [
+    {"id": "overview", "label": "Overview", "kind": "overview"},
+    {"id": "diary", "label": "Diary", "kind": "custom", "group": "Appointments", "module": "appointments", "paths": ["salon"]},
+    {"id": "appointments", "label": "Appointments", "kind": "custom", "group": "Appointments", "module": "appointments", "paths": ["salon"]},
+    {"id": "visits", "label": "Services done", "kind": "module", "group": "Appointments", "module": "visits"},
+    {"id": "payments", "label": "Payments", "kind": "module", "group": "Appointments", "module": "payments"},
+    {"id": "clients", "label": "Clients", "kind": "custom", "group": "Clients", "module": "clients", "paths": ["salon"]},
+    {"id": "plans", "label": "Packages and members", "kind": "custom", "group": "Clients", "module": "client-packages", "paths": ["salon"]},
+    {"id": "members", "label": "Members", "kind": "module", "group": "Clients", "module": "client-memberships"},
+    {"id": "notices", "label": "Messages", "kind": "module", "group": "Clients", "module": "notices"},
+    {"id": "staff", "label": "Team", "kind": "module", "group": "Team", "module": "staff"},
+    {"id": "time-off", "label": "Time off", "kind": "module", "group": "Team", "module": "time-off"},
+    {"id": "commissions", "label": "Commission", "kind": "custom", "group": "Team", "module": "commissions", "paths": ["salon"]},
+    {"id": "commission-rules", "label": "Commission rules", "kind": "module", "group": "Team", "module": "commission-rules"},
+    {"id": "levels", "label": "Staff levels", "kind": "module", "group": "Team", "module": "levels"},
+    {"id": "services", "label": "Services", "kind": "module", "group": "Setup", "module": "services"},
+    {"id": "rates", "label": "Prices by level", "kind": "module", "group": "Setup", "module": "rates"},
+    {"id": "packages", "label": "Packages", "kind": "module", "group": "Setup", "module": "packages"},
+    {"id": "memberships", "label": "Memberships", "kind": "module", "group": "Setup", "module": "memberships"},
+    {"id": "branches", "label": "Branches", "kind": "module", "group": "Setup", "module": "branches"},
+    {"id": "settings", "label": "Rules", "kind": "custom", "group": "Setup", "paths": ["salon"]},
+    {"id": "lists", "label": "Lists", "kind": "lists", "group": "Setup"}
+  ],
+  "reactions": [
+    {
+      "on": "communications.messages.updated",
+      "when": [{"field": "status", "op": "in", "value": ["sent", "failed"]}],
+      "action": "update",
+      "module": "notices",
+      "set": {"status": "$values.status", "sentAt": "$values.sentAt", "error": "$values.error"}
+    },
+    {"on": "finance.payouts.updated", "when": [{"field": "status", "op": "eq", "value": "paid"}], "action": "update", "module": "commissions", "set": {"status": "paid"}}
+  ]
+}

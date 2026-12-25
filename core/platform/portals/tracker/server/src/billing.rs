@@ -9,6 +9,7 @@ use axum::http::StatusCode;
 use futures::TryStreamExt;
 use mongodb::bson::{Bson, Document, doc};
 use portal_engine::error::{ApiError, ApiResult};
+use portal_engine::events::{Envelope, OUTBOX};
 use portal_engine::records::Records;
 use portal_engine::values::FieldErrors;
 use portal_engine::writes;
@@ -173,6 +174,25 @@ async fn worked(
     }
     for (email, project, minutes) in claims::approved(records, org, from, to).await? {
         *out.entry((project, email)).or_insert(0) += minutes * MINUTE;
+    }
+    Ok(out)
+}
+
+/// Everything that was ever worked on each project, and its budget in hours.
+pub async fn used(records: &Records, org: &str) -> ApiResult<HashMap<String, (i64, Option<f64>)>> {
+    let rates = Rates::load(records, org).await?;
+    let mut out: HashMap<String, (i64, Option<f64>)> = HashMap::new();
+    for ((project, _), ms) in
+        worked(records, org, &claims::beginning(), &claims::latest_day()).await?
+    {
+        let budget = rates.number("project", &project, "budgetHours");
+        out.entry(project).or_insert((0, budget)).0 += ms;
+    }
+    for ((kind, id), d) in &rates.0 {
+        if kind == "project" {
+            out.entry(id.clone())
+                .or_insert((0, float(d, "budgetHours")));
+        }
     }
     Ok(out)
 }
@@ -408,6 +428,39 @@ pub async fn invoice(records: &Records, v: &Viewer, input: &InvoiceInput) -> Api
     Ok(json!({ "id": made.id }))
 }
 
+/// What an hour earns somebody, for the Employee portal: that person sees there what their hours earned.
+pub const PAY: &str = "tracker.pay-rates.updated";
+
+async fn tell_pay(records: &Records, org: &str, email: &str, rate: Option<f64>) -> ApiResult<()> {
+    if !records.events {
+        return Ok(());
+    }
+    let values =
+        json!({ "employee": email, "rate": rate, "currency": currency(records, org).await? });
+    let data = json!({ "id": email, "title": "", "values": values });
+    let ev = Envelope::new(PAY, "tracker", org, "system@tracker", 0, data);
+    coll(&records.db, OUTBOX)
+        .insert_one(ev.outbox_doc())
+        .await?;
+    records.outbox_ready.notify_one();
+    Ok(())
+}
+
+/// Every rate again, for an Employee portal that starts.
+pub async fn tell_all_pay(records: &Records) -> ApiResult<()> {
+    let filter = doc! { "kind": "pay" };
+    for d in all(&records.db, RATES, filter, doc! { "_id": 1 }, 100_000).await? {
+        tell_pay(
+            records,
+            &text(&d, "org"),
+            &text(&d, "id"),
+            float(&d, "rate"),
+        )
+        .await?;
+    }
+    Ok(())
+}
+
 /// Saves what an hour of a person or project costs, and a project's budget.
 pub async fn save_rate(records: &Records, v: &Viewer, input: &RateInput) -> ApiResult<Value> {
     v.must_own()?;
@@ -435,6 +488,9 @@ pub async fn save_rate(records: &Records, v: &Viewer, input: &RateInput) -> ApiR
         .update_one(doc! { "_id": id }, doc! { "$set": &set })
         .upsert(true)
         .await?;
+    if input.kind == "pay" {
+        tell_pay(records, &v.org, &input.id, input.rate).await?;
+    }
     Ok(
         json!({ "kind": input.kind, "id": input.id, "rate": input.rate, "billable": flag(&set, "billable") }),
     )

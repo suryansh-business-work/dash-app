@@ -9,6 +9,7 @@ description = "dashapp.cloud Communications portal: email templates and fragment
 axum = "0.8.9"
 hickory-resolver = "0.26.4"
 mongodb = { version = "3.11.0", default-features = false, features = ["compat-3-0-0", "rustls-tls"] }
+mrml = { version = "7.0.0", default-features = false, features = ["parse", "render"] }
 portal-engine = { path = "../../../engine" }
 regex = "1.13.2"
 serde = { version = "1.0.230", features = ["derive"] }

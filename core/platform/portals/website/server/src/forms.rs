@@ -17,12 +17,14 @@ use mongodb::options::IndexOptions;
 use mongodb::{Database, IndexModel};
 use portal_engine::config::portal_url;
 use portal_engine::error::{ApiError, ApiResult};
+use portal_engine::events::Envelope;
 use portal_engine::files;
 use portal_engine::http::AppState;
 use portal_engine::links::token_hash;
 use portal_engine::mail::escape;
 use portal_engine::records::{Actor, RecordView, Records};
 use portal_engine::seal;
+use portal_engine::values::is_email;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use std::time::Duration;
@@ -231,6 +233,10 @@ async fn keep_application(
             .await?
             .json()
     };
+    // Where HR opens the uploaded file: it stays here, for those who may open this portal.
+    let file_link = resume["id"]
+        .as_str()
+        .map(|id| format!("{}/api/o/{org}/files/{id}", portal_url("website")));
     let mut values = Map::new();
     values.insert("name".into(), json!(a.name));
     values.insert("email".into(), json!(a.email));
@@ -239,6 +245,10 @@ async fn keep_application(
     values.insert("role".into(), json!(text(&j.values, "title")));
     values.insert("resumeUrl".into(), json!(a.resume_url));
     values.insert("resume".into(), resume);
+    values.insert("resumeFileUrl".into(), json!(file_link));
+    values.insert("experience".into(), json!(a.experience));
+    values.insert("noticePeriod".into(), json!(a.notice_period));
+    values.insert("expectedPay".into(), json!(a.expected_pay));
     values.insert("portfolioUrl".into(), json!(a.portfolio_url));
     values.insert("coverNote".into(), json!(a.cover_note));
     values.insert("status".into(), json!("new"));
@@ -289,36 +299,59 @@ pub async fn subscribe(
     }
     let form = settings::load(records, &org).await?;
     body.guard.check(records, &org, &form).await?;
-    let email = body.email.trim().to_lowercase();
-    let now_in = match subscriber(records, &org, &email).await? {
+    let source = body.source.filter(|s| SOURCES.contains(&s.as_str()));
+    let source = source.unwrap_or_else(|| "website-footer".into());
+    join(records, &org, &form, &body.email, body.name, &source).await?;
+    Ok(done)
+}
+
+/// Adds an address to the newsletter and welcomes it; one that is on it already changes nothing.
+async fn join(
+    records: &Records,
+    org: &str,
+    form: &FormSettings,
+    email: &str,
+    name: Option<String>,
+    source: &str,
+) -> ApiResult<()> {
+    let email = email.trim().to_lowercase();
+    let now_in = match subscriber(records, org, &email).await? {
         Some(s) if text(&s.values, "status").as_deref() == Some("unsubscribed") => {
             let mut set = Map::new();
             set.insert("status".into(), json!("subscribed"));
             set.insert("unsubscribedAt".into(), Value::Null);
-            Some(merge(records, &org, "subscribers", &s.id, set, &email).await?)
+            Some(merge(records, org, "subscribers", &s.id, set, &email).await?)
         }
         Some(_) => None,
         None => {
-            let source = body
-                .source
-                .filter(|s| SOURCES.contains(&s.as_str()))
-                .unwrap_or_else(|| "website-footer".into());
             let mut values = Map::new();
             values.insert("email".into(), json!(email));
-            let name = body.name.map(|n| settings::one_line(&n));
+            let name = name.map(|n| settings::one_line(&n));
             values.insert("name".into(), json!(name));
             values.insert("signupSource".into(), json!(source));
             values.insert("status".into(), json!("subscribed"));
             let by = Actor::person(&email);
-            let made = records.create(&org, "subscribers", &values, None, &by);
+            let made = records.create(org, "subscribers", &values, None, &by);
             Some(made.await?)
         }
     };
     if let Some(s) = now_in.filter(|_| form.welcome) {
         // They are subscribed either way: a welcome that could not be queued is only logged.
-        let _ = welcome(records, &org, &form, &s, &email).await;
+        let _ = welcome(records, org, form, &s, &email).await;
     }
-    Ok(done)
+    Ok(())
+}
+
+/// Somebody signed up at the foot of the shop.
+pub const SHOP_SIGNUP: &str = "ecomm.newsletter-signups.created";
+
+pub async fn shop_signup(records: &Records, ev: &Envelope) -> ApiResult<()> {
+    let email = ev.data["values"]["email"].as_str().unwrap_or_default();
+    if !is_email(email) {
+        return Ok(());
+    }
+    let form = settings::load(records, &ev.org_id).await?;
+    join(records, &ev.org_id, &form, email, None, "shop").await
 }
 
 async fn welcome(

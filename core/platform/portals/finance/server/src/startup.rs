@@ -311,6 +311,7 @@ pub fn answer(
     k: Constants,
     ad_spend: f64,
     own: &[Value],
+    told: &[Value],
 ) -> Value {
     json!({
         "from": from,
@@ -318,6 +319,7 @@ pub fn answer(
         "metrics": metrics,
         "settings": { "cashInBank": k.cash_in_bank, "fixedExpensesMonthly": k.fixed_monthly, "adSpend": ad_spend },
         "own": own,
+        "told": told,
     })
 }
 

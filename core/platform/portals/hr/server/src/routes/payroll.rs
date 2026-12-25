@@ -24,7 +24,7 @@ use portal_engine::calendar::{month_length, month_name, shift_month};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::files;
 use portal_engine::http::AppState;
-use portal_engine::payslip::Payslip;
+use portal_engine::payslip::{self, Payslip};
 use portal_engine::records::{Actor, RecordView, Records};
 use portal_engine::tenancy::org_name;
 use serde::Deserialize;
@@ -945,8 +945,13 @@ pub async fn payslip_of(
     let person = records
         .get(org, "employees", s(&line.values, "employee"))
         .await?;
+    let settings = records.all(org, "settings", &Map::new()).await?;
+    let set = |key| settings.first().map_or("", |r| s(&r.values, key));
     let paper = Payslip {
         organization: &org_name(&records.db, org).await?,
+        logo: payslip::logo(&records.db, org).await?,
+        address: set("payslipAddress"),
+        contact: set("payslipContact"),
         currency: &records.currency(org),
         salary: &line.values,
         person: person.as_ref().map(|p| &p.values),

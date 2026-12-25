@@ -47,6 +47,20 @@ pub async fn settings(db: &Database, org: &str) -> ApiResult<Option<Map<String, 
     }))
 }
 
+/// Every section an organization's page shows, with the defaults; the ones of the server come from their own place.
+pub async fn shown(db: &Database, org: &str) -> ApiResult<Map<String, Value>> {
+    use crate::settings::{SERVER, SERVER_PLACE, merged};
+    let mut all = merged(settings(db, org).await?.as_ref());
+    let mut server = merged(settings(db, SERVER_PLACE).await?.as_ref());
+    for section in SERVER {
+        all.insert(
+            section.into(),
+            server.remove(section).unwrap_or(Value::Null),
+        );
+    }
+    Ok(all)
+}
+
 pub async fn save_section(
     db: &Database,
     org: &str,

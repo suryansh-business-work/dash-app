@@ -8,8 +8,8 @@ import MenuItem from '@mui/material/MenuItem';
 import Stack from '@mui/material/Stack';
 import { useState } from 'react';
 import { count, useAct, when } from './common.tsx';
-import { WordsDialog } from './meetingForms.tsx';
-import { ActionItemsTab, ActivityTab, NotesTab, TranscriptTab } from './meetingTabs.tsx';
+import { ShareDialog, WordsDialog } from './meetingForms.tsx';
+import { ActionItemsTab, ActivityTab, NotesTab, SpeakersTab, TranscriptTab } from './meetingTabs.tsx';
 import { exportMeeting, meetingAction, meetingPath, removeMeeting, removeWords, type MeetingDetail } from './notetakerApi.ts';
 import { lengthOf, MeetingStatus, NotesStatus } from './notetakerParts.tsx';
 
@@ -34,6 +34,8 @@ function Actions({ meeting, reload, onOpen }: Page & Open) {
   const confirm = useConfirm();
   const [menu, setMenu] = useState<HTMLElement | null>(null);
   const [adding, setAdding] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const { canShare, enabled, sharedWith } = meeting.sharing;
   const has = (action: string) => meeting.canChange && meeting.actions.includes(action);
   const step = async (action: string, done: string) => {
     if (await act(() => meetingAction(org.slug, meeting.id, action), done)) reload();
@@ -75,6 +77,7 @@ function Actions({ meeting, reload, onOpen }: Page & Open) {
           </Menu>
         </>
       )}
+      {canShare && (enabled || sharedWith.length > 0) && <Button color="inherit" variant="outlined" onClick={() => setSharing(true)}>Share</Button>}
       {has('cancel') && (
         <Button color="inherit" onClick={() => void sure('Cancel this meeting?', 'The note taker will not join it.', 'Cancel the meeting', () => step('cancel', 'The meeting is cancelled.'))}>Cancel</Button>
       )}
@@ -98,6 +101,7 @@ function Actions({ meeting, reload, onOpen }: Page & Open) {
           Delete
         </Button>
       )}
+      {sharing && <ShareDialog meeting={meeting} onClose={() => setSharing(false)} onDone={() => { setSharing(false); reload(); }} />}
       {adding && <WordsDialog id={meeting.id} title={meeting.title} onClose={() => setAdding(false)} onDone={() => { setAdding(false); reload(); }} />}
     </>
   );
@@ -113,6 +117,7 @@ function Opened({ meeting, reload, onOpen }: Page & Open) {
     { value: 'notes', label: 'Notes', content: <NotesTab {...tab} /> },
     { value: 'actions', label: 'Action items', count: open, content: <ActionItemsTab {...tab} /> },
     { value: 'words', label: 'Transcript', content: <TranscriptTab {...tab} /> },
+    { value: 'speakers', label: 'Speakers', content: <SpeakersTab {...tab} /> },
     { value: 'activity', label: 'Activity', content: <ActivityTab {...tab} /> },
   ];
   const now = NOW[meeting.status];
@@ -124,7 +129,7 @@ function Opened({ meeting, reload, onOpen }: Page & Open) {
           <DetailHero
             title={meeting.title}
             subtitle={[uses.label(meeting.use), languages.label(meeting.language), meeting.linked && `About ${meeting.linked.label || meeting.linked.id}`].filter(Boolean).join(' · ')}
-            chips={<><MeetingStatus status={meeting.status} /><NotesStatus status={meeting.notesStatus} />{meeting.reviewedAt && <StatusChip label="Reviewed" tone="good" />}</>}
+            chips={<><MeetingStatus status={meeting.status} /><NotesStatus status={meeting.notesStatus} />{meeting.reviewedAt && <StatusChip label="Reviewed" tone="good" />}{meeting.sharing.sharedWith.length > 0 && <StatusChip label={`Shared with ${meeting.sharing.sharedWith.length}`} tone="info" />}</>}
             actions={<Actions {...tab} onOpen={onOpen} />}
             stats={(
               <>
@@ -135,6 +140,7 @@ function Opened({ meeting, reload, onOpen }: Page & Open) {
               </>
             )}
           />
+          {meeting.sharedWithMe && <Alert severity="info">{`${meeting.owner} shared this meeting with you. You can read it but not change it.`}</Alert>}
           {now && <Alert severity="info">{now}</Alert>}
           {meeting.failureReason && <Alert severity={meeting.status === 'failed' ? 'error' : 'warning'}>{meeting.failureReason}</Alert>}
         </Stack>

@@ -31,6 +31,7 @@ import { Followers } from './social/Followers.tsx';
 import { Mentions } from './social/Mentions.tsx';
 import { Tasks } from './Tasks.tsx';
 import { Website } from './website/Website.tsx';
+import { Winback } from './Winback.tsx';
 
 /** Pages for the `custom` sections in portal.json, and the bell in the header. */
 export const custom: CustomSections = {
@@ -45,6 +46,7 @@ export const custom: CustomSections = {
   sequences: Sequences,
   agents: Agents,
   found: Found,
+  winback: Winback,
   enrollments: Enrollments,
   links: Links,
   coupons: Coupons,

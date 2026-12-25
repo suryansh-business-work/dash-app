@@ -13,7 +13,7 @@ import { asChoices, Loaded, NoAccess, Row, useHr } from '../common.tsx';
 import { MONTHS, picks } from '../labels.ts';
 import { Amounts } from '../payroll/parts.tsx';
 import { PayTypeDialog, SchemeDialog, TableDialog } from './Dialogs.tsx';
-import { BASE, BASIS, marksSchema, MODE, removeRule, ROUNDING, saveRule, shareText, taxSchema, trySchema, typed, type Part, type PayRules as Rules, type PayType, type Scheme, type TaxTable, type Tried } from './rules.ts';
+import { BASE, BASIS, marksSchema, MODE, removeRule, ROUNDING, saveRule, shareText, startRules, taxSchema, trySchema, typed, type Part, type PayRules as Rules, type PayType, type Scheme, type TaxTable, type Tried } from './rules.ts';
 
 type TabProps = Readonly<{ org: string; rules: Rules; reload: () => void }>;
 type Entry = { id: string; name: string; active: boolean };
@@ -183,6 +183,31 @@ function TryIt({ org, rules }: Pick<TabProps, 'org' | 'rules'>) {
   );
 }
 
+/** Offered while an organization in India has no deduction and no tax table: the usual ones, to correct. */
+function Starter({ org, rules, reload }: TabProps) {
+  const confirm = useConfirm();
+  const fill = async () => {
+    const sure = await confirm({
+      title: 'Start from the usual rules of India?',
+      message: `This adds the income tax tables of the new and the old regime, provident fund and state insurance, all in use, and professional tax, switched off because each state has its own. The figures are those of the tax year from April ${rules.starter}. Check them with your accountant: the surcharge on high incomes and the relief just above the rebate are not in them.`,
+      confirmLabel: 'Add them',
+    });
+    if (!sure) return;
+    try {
+      await startRules(org, rules.version);
+      notifySuccess('The usual rules are added. Check the figures before you prepare a payroll.');
+      reload();
+    } catch (error) {
+      notifyError(errorMessage(error));
+    }
+  };
+  return (
+    <Alert severity="info" action={<Button color="inherit" size="small" onClick={() => void fill()}>Start from India’s</Button>}>
+      You have no deductions and no income tax yet. You can start from the usual ones of India and correct them.
+    </Alert>
+  );
+}
+
 const Log = ({ rules }: Pick<TabProps, 'rules'>) => (
   <Card title="Changes">
     {rules.log.length === 0 ? <Typography variant="body2" color="text.secondary">Nobody changed the rules yet.</Typography>
@@ -201,12 +226,14 @@ export function PayRules({ title }: Readonly<{ title: string }>) {
           {(rules) => {
             const tab = { org, rules, reload: state.reload };
             return (
-              <UrlTabs label={title} items={[
-                { value: 'types', label: 'Pay types', content: (
-                  <Stack spacing={2}>
-                    <RuleList {...tab} part="pay-types" title="Pay types" one="pay type" about="The ways someone can be paid. A pay revision has one of them." rows={rules.payTypes} columns={typeColumns} dialog={PayTypeDialog} />
-                    <Marks key={rules.version} {...tab} />
-                  </Stack>
+              <Stack spacing={2}>
+                {rules.starter !== null && <Starter {...tab} />}
+                <UrlTabs label={title} items={[
+                  { value: 'types', label: 'Pay types', content: (
+                    <Stack spacing={2}>
+                      <RuleList {...tab} part="pay-types" title="Pay types" one="pay type" about="The ways someone can be paid. A pay revision has one of them." rows={rules.payTypes} columns={typeColumns} dialog={PayTypeDialog} />
+                      <Marks key={rules.version} {...tab} />
+              </Stack>
                 ) },
                 { value: 'deductions', label: 'Deductions', content: <RuleList {...tab} part="deductions" title="Deductions" one="deduction" about="What comes off every salary by rule, such as social security: the employee’s share and the employer’s." rows={rules.deductions} columns={schemeColumns(rules)} dialog={SchemeDialog} /> },
                 { value: 'tax', label: 'Income tax', content: (
@@ -219,6 +246,7 @@ export function PayRules({ title }: Readonly<{ title: string }>) {
                 { value: 'try', label: 'Try it', content: <TryIt org={org} rules={rules} /> },
                 { value: 'log', label: 'Changes', content: <Log rules={rules} /> },
               ]} />
+              </Stack>
             );
           }}
         </Loaded>

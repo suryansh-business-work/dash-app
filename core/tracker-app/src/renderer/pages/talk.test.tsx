@@ -122,3 +122,31 @@ describe('messages', () => {
     expect(sent('messages.list')).toHaveLength(2);
   });
 });
+
+describe('announcements', () => {
+  const notice = (n: number, change = {}) => ({ id: `n${n}`, title: `News ${n}`, text: 'Tonight at 20:00.', from: 'Lee', at: START - n, seen: true, ...change });
+
+  it('lists all of them, and older ones when asked', async () => {
+    const page = Array.from({ length: 50 }, (_, n) => notice(n, { seen: n > 0 }));
+    const { go, press, sent, reply, answer } = await open({}, (fake) => fake.answer('notices.list', page));
+    await go('Messages');
+    const list = within(await screen.findByRole('region', { name: 'Announcements' }));
+    expect((await list.findAllByRole('listitem'))[0]).toHaveTextContent(`News 0NewTonight at 20:00.From Lee · ${momentOf(START, 'UTC')}`);
+    expect(list.getAllByText('New')).toHaveLength(1);
+    await expectAccessible();
+    reply('notices.list', failure('There is no connection.'));
+    await press('Show older ones');
+    expect(list.getByText('There is no connection.')).toBeInTheDocument();
+    answer('notices.list', [notice(50)]);
+    await press('Show older ones');
+    expect(sent('notices.list')).toEqual([{ before: null }, { before: START - 49 }, { before: START - 49 }]);
+    expect(list.getAllByRole('listitem')).toHaveLength(51);
+    expect(screen.queryByRole('button', { name: 'Show older ones' })).not.toBeInTheDocument();
+  });
+
+  it('says when there are none', async () => {
+    const { go } = await open();
+    await go('Messages');
+    expect(await screen.findByText('No announcements yet.')).toBeInTheDocument();
+  });
+});

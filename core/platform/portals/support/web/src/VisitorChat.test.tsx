@@ -87,6 +87,96 @@ describe('Starting a chat', () => {
   });
 });
 
+describe('The live stream', () => {
+  beforeEach(() => {
+    localStorage.setItem(KEPT, 'k1');
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+  });
+  const LIVE = `${CHATS}/live`;
+  const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  /** A stream the test writes to. */
+  function stream() {
+    let out: ReadableStreamDefaultController<Uint8Array>;
+    const body = new ReadableStream<Uint8Array>({ start: (c) => { out = c; } });
+    const words = new TextEncoder();
+    return { answer: () => new Response(body), say: (text: string) => act(async () => { out.enqueue(words.encode(text)); }), end: () => act(async () => { out.close(); }) };
+  }
+  const CHANGED = 'event: changed\ndata: {}\n\n';
+
+  it('looks when the chat changed, and rests while it did not', async () => {
+    const live = stream();
+    const api = opens({ [`${CHATS}/look`]: view(), [LIVE]: live.answer });
+    const looks = () => api.to(`${CHATS}/look`).length;
+    const { unmount } = show();
+    await screen.findByText('Where is my order?');
+    expect(api.to(LIVE)[0]?.body).toEqual({ key: 'k1' });
+    expect(api.to(LIVE)[0]?.query.size).toBe(0);
+    await live.say(CHANGED);
+    await wait(10);
+    const before = looks();
+    await wait(12_000);
+    expect(looks()).toBe(before);
+    // Still there for the team.
+    await wait(8_000);
+    expect(looks()).toBe(before + 1);
+    // Kept alive, then news in two pieces.
+    await live.say(':\n\nevent: cha');
+    await wait(10);
+    expect(looks()).toBe(before + 1);
+    api.set(`${CHATS}/look`, view({ agent: 'Ravi', status: 'active', typing: true }));
+    await live.say('nged\ndata: {}\n\n');
+    expect(await screen.findByText('Ravi is typing…')).toBeInTheDocument();
+    // Somebody types: the page asks often, to see it stop.
+    api.set(`${CHATS}/look`, view({ agent: 'Ravi', status: 'active' }));
+    await wait(4_100);
+    expect(await screen.findByText('You are chatting with Ravi.')).toBeInTheDocument();
+    // The page is left: nobody listens again.
+    unmount();
+    await live.end();
+    await wait(60_100);
+    expect(api.to(LIVE)).toHaveLength(1);
+  });
+
+  it('reads nothing while nobody sees the page', async () => {
+    const live = stream();
+    const api = opens({ [`${CHATS}/look`]: view(), [LIVE]: live.answer });
+    show();
+    await screen.findByText('Where is my order?');
+    await live.say(CHANGED);
+    await wait(10);
+    const before = api.to(`${CHATS}/look`).length;
+    const seen = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    await live.say(CHANGED);
+    await wait(20_000);
+    expect(api.to(`${CHATS}/look`)).toHaveLength(before);
+    seen.mockReturnValue('visible');
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await waitFor(() => expect(api.to(`${CHATS}/look`)).toHaveLength(before + 1));
+  });
+
+  it('asks every few seconds while there is no stream, and listens again', async () => {
+    const live = stream();
+    const api = opens({ [`${CHATS}/look`]: view(), [LIVE]: { status: 429, body: { error: 'Too many pages' } } });
+    const { unmount } = show();
+    await screen.findByText('Where is my order?');
+    const before = api.to(`${CHATS}/look`).length;
+    api.set(LIVE, () => { throw new TypeError('Failed to fetch'); });
+    await wait(5_100);
+    expect(api.to(LIVE)).toHaveLength(2);
+    expect(api.to(`${CHATS}/look`)).toHaveLength(before + 1);
+    api.set(LIVE, live.answer);
+    await wait(15_100);
+    expect(api.to(LIVE)).toHaveLength(3);
+    await live.say(CHANGED);
+    await live.end();
+    await wait(5_100);
+    expect(api.to(LIVE)).toHaveLength(4);
+    unmount();
+    await wait(60_100);
+    expect(api.to(LIVE)).toHaveLength(4);
+  });
+});
+
 describe('A chat going on', () => {
   beforeEach(() => localStorage.setItem(KEPT, 'k1'));
 

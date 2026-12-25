@@ -1,5 +1,5 @@
 /** The shop page: the organization's own shop at `/p/<org>`, open to everybody once it is turned on in the settings. */
-import { ApiError, ColorModeProvider, ConfirmProvider, formatMoney, Loading, Problem, ThemeToggle, ToastHost, useApi } from '@dashapp/platform-ui';
+import { ApiError, ColorModeProvider, ConfirmProvider, formatMoney, Loading, Problem, t, ThemeToggle, ToastHost, useApi } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import { useEffect, useState } from 'react';
@@ -10,12 +10,14 @@ import { useBag } from './bag.ts';
 import { CartDrawer } from './CartDrawer.tsx';
 import { CartPage } from './CartPage.tsx';
 import { CheckoutPage } from './CheckoutPage.tsx';
+import { ContactPage } from './ContactPage.tsx';
 import { DealsPage } from './DealsPage.tsx';
 import { useKeepCart } from './forms.tsx';
 import { Footer, Header } from './Frame.tsx';
 import { GiftCardPage } from './GiftCardPage.tsx';
 import { HomePage, SavedPage, TextPage } from './HomePage.tsx';
 import { ItemPage } from './ItemPage.tsx';
+import { InLanguage, LanguageTheme } from './Language.tsx';
 import { ListPage } from './ListPage.tsx';
 import { Nudge } from './Nudge.tsx';
 import { Effect } from './Occasion.tsx';
@@ -69,8 +71,8 @@ function Open({ org, api, facts }: Readonly<{ org: string; api: string; facts: F
         <Box sx={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', bgcolor: 'background.default', color: 'text.primary' }}>
           <Header toggle={<ThemeToggle />} />
           <Box component="main" id="main" tabIndex={-1} sx={{ flexGrow: 1, width: '100%', maxWidth: 1240, mx: 'auto', px: 2, py: { xs: 2, md: 3 }, outline: 'none' }}>
-            {facts.testOn && <Alert severity="warning" sx={{ mb: 2 }}>This shop is only being tried out. Nothing you order here is sent, and nothing is paid.</Alert>}
-            {!facts.open && <Alert severity="info" sx={{ mb: 2 }}>The shop takes no orders at the moment. You can still look around.</Alert>}
+            {facts.testOn && <Alert severity="warning" sx={{ mb: 2 }}>{t('This shop is only being tried out. Nothing you order here is sent, and nothing is paid.')}</Alert>}
+            {!facts.open && <Alert severity="info" sx={{ mb: 2 }}>{t('The shop takes no orders at the moment. You can still look around.')}</Alert>}
             <Routes>
               <Route path="/" element={<HomePage />} />
               <Route path="/shop" element={<ListPage />} />
@@ -81,11 +83,12 @@ function Open({ org, api, facts }: Readonly<{ org: string; api: string; facts: F
               <Route path="/account/:part?" element={<AccountPage />} />
               <Route path="/gift-cards" element={<GiftCardPage />} />
               <Route path="/pay" element={<PayPage />} />
+              <Route path="/contact" element={<ContactPage />} />
               <Route path="/track" element={<TrackPage />} />
               <Route path="/saved" element={<SavedPage />} />
               <Route path="/pages/:slug" element={<TextPage />} />
               <Route path="/sellers/:slug" element={<SellerShopPage />} />
-              <Route path="*" element={<Nothing title="Page not found" text="There is nothing at this address." />} />
+              <Route path="*" element={<Nothing title={t('Page not found')} text={t('There is nothing at this address.')} />} />
             </Routes>
           </Box>
           <Footer />
@@ -100,17 +103,17 @@ function Open({ org, api, facts }: Readonly<{ org: string; api: string; facts: F
 function Shop({ org }: Readonly<{ org: string }>) {
   const api = shopApi(org);
   const { data, error, reload } = useApi<Facts>(api);
-  if (data) return <Open org={org} api={api} facts={data} />;
+  if (data) return <InLanguage org={org} api={api} facts={data}><Open org={org} api={api} facts={data} /></InLanguage>;
   const closed = error instanceof ApiError && error.status === 404;
   return (
     <Box component="main" sx={{ minHeight: '100vh', bgcolor: 'background.default', color: 'text.primary', p: 3 }}>
       {!error && <Loading />}
-      {closed && <Alert severity="info">This shop is not open.</Alert>}
+      {closed && <Alert severity="info">{t('This shop is not open.')}</Alert>}
       {error && !closed && <Problem error={error} retry={reload} />}
     </Box>
   );
 }
 
 export function StoreApp({ org }: Readonly<{ org: string }>) {
-  return <ColorModeProvider><ConfirmProvider><Shop org={org} /></ConfirmProvider><ToastHost /></ColorModeProvider>;
+  return <ColorModeProvider><LanguageTheme><ConfirmProvider><Shop org={org} /></ConfirmProvider><ToastHost /></LanguageTheme></ColorModeProvider>;
 }

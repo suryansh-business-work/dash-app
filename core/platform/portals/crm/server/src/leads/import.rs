@@ -179,7 +179,7 @@ pub const FIELDS: &[ImportField] = &[
     },
 ];
 
-fn norm(s: &str) -> String {
+pub(crate) fn norm(s: &str) -> String {
     s.chars()
         .filter(|c| c.is_alphanumeric())
         .flat_map(char::to_lowercase)
@@ -213,7 +213,7 @@ pub fn auto_map(headers: &[String]) -> BTreeMap<String, String> {
 }
 
 /// Maps a choice written as its label (or value, any case) to the stored value.
-fn choice(options: &[(String, String)], raw: &str) -> String {
+pub(crate) fn choice(options: &[(String, String)], raw: &str) -> String {
     let n = norm(raw);
     options
         .iter()
@@ -320,7 +320,7 @@ pub fn row_input(row: &Map<String, Value>, c: &Choices) -> Map<String, Value> {
     out
 }
 
-fn row_error(e: &ApiError) -> String {
+pub(crate) fn row_error(e: &ApiError) -> String {
     let fields: Vec<String> = e
         .extra
         .as_ref()
@@ -567,7 +567,7 @@ pub fn router() -> Router<AppState> {
         .route("/o/{org}/crm/leads/parse", post(parse_route))
 }
 
-async fn member(state: &AppState, headers: &HeaderMap, org: &str) -> ApiResult<String> {
+pub(crate) async fn member(state: &AppState, headers: &HeaderMap, org: &str) -> ApiResult<String> {
     let (user, _) = state.org(headers, org).await?;
     Ok(user.email)
 }
@@ -577,7 +577,7 @@ async fn fields_route(State(s): State<AppState>, h: HeaderMap, Path(org): Path<S
     Ok(Json(fields()))
 }
 
-fn file(bytes: Vec<u8>, kind: &'static str, name: &str) -> Response {
+pub(crate) fn file(bytes: Vec<u8>, kind: &'static str, name: &str) -> Response {
     let mut r = (StatusCode::OK, bytes).into_response();
     r.headers_mut()
         .insert(header::CONTENT_TYPE, HeaderValue::from_static(kind));
@@ -587,7 +587,7 @@ fn file(bytes: Vec<u8>, kind: &'static str, name: &str) -> Response {
     r
 }
 
-const XLSX: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+pub(crate) const XLSX: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 async fn template_route(
     State(s): State<AppState>,

@@ -129,6 +129,32 @@ describe('Automation flows', () => {
     expect(screen.getByText('Completed')).toBeInTheDocument();
   });
 
+  it('shows the test as a chat and goes on when the contact answers', async () => {
+    const hello = { node: 'reply', kind: 'send_text', exit: 'next', note: 'Would send', said: { contact: false, subject: '', text: 'Which day?' } };
+    const api = mockApi({
+      [`GET ${LIST}`]: list(),
+      [`POST ${API}/flows/w1/test`]: (call: { body: unknown }) => {
+        const answers = (call.body as { replies: string[] }).replies;
+        const steps = answers.length ? [hello, { node: 'wait', kind: 'wait_for_reply', exit: 'reply', note: 'Reply', said: { contact: true, subject: '', text: answers[0] } }] : [hello];
+        return { record: record({ mode: 'test' }), run: { status: answers.length ? 'completed' : 'waiting-reply', error: null, vars: {}, steps } };
+      },
+    });
+    show(<Flows title="Flows" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Price questions' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Test' }));
+    await userEvent.type(within(screen.getByRole('dialog')).getByLabelText(/^Message/), 'book me');
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Run test' }));
+    const talk = await screen.findByRole('list', { name: 'What the contact sees' });
+    expect(within(talk).getAllByRole('listitem').map((i) => i.textContent)).toEqual(['Contactbook me', 'FlowWhich day?']);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Reply' })).toBeDisabled();
+    await userEvent.type(screen.getByLabelText('Answer as the contact'), ' Friday ');
+    await userEvent.click(screen.getByRole('button', { name: 'Reply' }));
+    expect(await within(talk).findByText('Friday')).toBeInTheDocument();
+    expect(api.to(`POST ${API}/flows/w1/test`)[1]?.body).toMatchObject({ text: 'book me', replies: ['Friday'] });
+    expect(screen.queryByLabelText('Answer as the contact')).not.toBeInTheDocument();
+  });
+
   it('lists flows with their channel, description, defaults and last run', async () => {
     const mail = record({ name: 'Refunds', channel: 'email', status: 'archived', description: 'Answers refund emails', lastRunAt: '2026-12-02T10:00:00Z' }, { id: 'w3' });
     mockApi({ [`GET ${LIST}`]: list([mail]) });
@@ -224,6 +250,7 @@ describe('Automation flows', () => {
       [`GET ${LIST}`]: list([mail]),
       [`POST ${API}/flows/w1/test`]: { record: record({ mode: 'test' }), run: { status: 'failed', error: 'The web address did not answer', vars: {}, steps: [
         { node: 'check', kind: 'condition', exit: 'yes', note: '' },
+        { node: 'mail', kind: 'send_email', exit: 'next', note: 'Would send', said: { contact: false, subject: 'Your refund', text: 'It is on its way.' } },
       ] } },
     });
     show(<Flows title="Flows" />);
@@ -240,6 +267,7 @@ describe('Automation flows', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Run test' }));
     expect(api.to(`POST ${API}/flows/w1/test`)[0]?.body).toEqual({ contactName: '', contactEmail: 'ravi@acme.com', contactPhone: '', subject: 'Refund', text: 'I want my money back', replies: [] });
     expect(await screen.findByText('The web address did not answer')).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'What the contact sees' })).toHaveTextContent('Your refundIt is on its way.');
     const steps = screen.getByRole('list', { name: 'Test run steps' });
     expect(steps).toHaveTextContent('condition');
     expect(steps).toHaveTextContent('1. check → yes');

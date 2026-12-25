@@ -63,6 +63,41 @@ describe('signing in', () => {
     await waitFor(() => expect(here()).toBe(to));
   });
 
+  test('takes the password that was set', async () => {
+    const PASSWORD = POST('/account/password');
+    const { api } = guest('/account', { [PASSWORD]: refused({ password: 'The email or the password is not right.' }) });
+    fireEvent.click(await screen.findByRole('button', { name: 'Use a password' }));
+    type(/^Email/, 'asha@example.com');
+    type(/^Password/, 'wrong words here');
+    click('Sign in');
+    expect(await screen.findByText('The email or the password is not right.')).toBeInTheDocument();
+    click('Use a code instead');
+    expect(screen.queryByText('Look again.')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Password/)).not.toBeInTheDocument();
+    click('Use a password');
+    expect(screen.getByLabelText(/^Password/)).toHaveValue('');
+    type(/^Password/, 'four plain words here');
+    api.set(PASSWORD, { account: account({ password: true }) });
+    click('Sign in');
+    expect(await screen.findByRole('heading', { name: 'Hello Asha Rao' })).toBeInTheDocument();
+    expect(api.to(PASSWORD)[1]!.body).toEqual({ email: 'asha@example.com', password: 'four plain words here' });
+  });
+
+  test('sets a new password with a code when the old one is forgotten', async () => {
+    const { api } = guest('/account');
+    fireEvent.click(await screen.findByRole('button', { name: 'Use a password' }));
+    click('Set a new password');
+    expect(screen.getByText(/With it you choose a new password/)).toBeInTheDocument();
+    type(/^Email/, 'asha@example.com');
+    click('Send me a code');
+    await screen.findByLabelText(/^Code from the email/);
+    type(/^Code/, '123456');
+    type(/^New password/, 'four plain words here');
+    click('Sign in');
+    expect(await screen.findByRole('heading', { name: 'Hello Asha Rao' })).toBeInTheDocument();
+    expect(api.to(VERIFY)[0]!.body).toMatchObject({ code: '123456', password: 'four plain words here' });
+  });
+
   test('a shop without accounts has no such page', async () => {
     visit('/account');
     expect(await screen.findByText('You can order here without signing in.')).toBeInTheDocument();
@@ -172,6 +207,37 @@ describe('the account', () => {
     signedIn('/account/friends', { referral: { ...referral, reward: null, minOrder: 0, earned: 0, welcome: null } });
     expect(await screen.findByText(/gets a first order, you get a coupon/)).toBeInTheDocument();
     expect(screen.getByText('3 signed up, 1 bought.')).toBeInTheDocument();
+  });
+
+  test.each([
+    [5, 0, /gets a first order, you get €5.00 store credit/], [null, 10, /a first order of at least €10.00, you get a coupon/],
+  ])('says what a friend brings: reward %s from an order of %s', async (reward, minOrder, said) => {
+    signedIn('/account/friends', { referral: { code: 'A', link: '', message: '', reward, minOrder, joined: 0, bought: 0, earned: 0, welcome: null } });
+    expect(await screen.findByText(said)).toBeInTheDocument();
+  });
+
+  test('says how much store credit is left where it cannot be used now', async () => {
+    signedIn('/account/credit', { creditOn: false, credit: 25 }, { [GET('/account/credit')]: { ...list([]), credit: 25, ends: null } });
+    expect((await screen.findByText('€25.00')).parentElement).toHaveTextContent('You have €25.00 store credit.');
+    expect(screen.queryByText(/Use it at the checkout/)).not.toBeInTheDocument();
+  });
+
+  test('sets a password with a code', async () => {
+    const VERIFY = POST('/account/verify');
+    const CODE = POST('/account/code');
+    const { api } = signedIn('/account/details', {}, { [CODE]: { ticket: 't9' }, [VERIFY]: refused({ password: 'Use at least 10 characters.' }) });
+    const form = await screen.findByRole('form', { name: 'Password' });
+    click('Set a password', form);
+    type(/^Code/, '123456', await within(form).findByLabelText(/^Code/).then(() => form));
+    type(/^New password/, 'short', form);
+    click('Save the password', form);
+    expect(await within(form).findByText('Use at least 10 characters.')).toBeInTheDocument();
+    api.set(VERIFY, { account: account({ password: true }) });
+    type(/^New password/, 'four plain words here', form);
+    click('Save the password', form);
+    expect(await within(form).findByRole('button', { name: 'Change the password' })).toBeInTheDocument();
+    expect(api.to(CODE)[0]!.body).toEqual({ email: 'asha@example.com' });
+    expect(api.to(VERIFY)[1]!.body).toEqual({ ticket: 't9', code: '123456', password: 'four plain words here' });
   });
 
   test('changes the details and signs out', async () => {

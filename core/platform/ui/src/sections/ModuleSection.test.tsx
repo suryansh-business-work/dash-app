@@ -1,10 +1,11 @@
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { mockApi, record, renderPage } from '../testing.tsx';
 import { definition } from '../test/fixtures.ts';
 import type { Module } from '../types.ts';
 import { ModuleSection } from './ModuleSection.tsx';
+import { RecordDialog } from '../records/RecordDialog.tsx';
 
 const deals = definition.modules[0]!;
 const locked: Module = { ...deals, writes: 'extension' };
@@ -34,5 +35,25 @@ describe('ModuleSection for a module written by its extension', () => {
     expect(await screen.findByText('Saved “Fresh”.')).toBeInTheDocument();
     expect(api.to('POST /api/o/acme/deals/new')).toHaveLength(1);
     expect(api.to('POST /api/o/acme/m/deals')).toHaveLength(0);
+  });
+});
+
+describe('ModuleSection of a portal with pages of its own', () => {
+  it('opens the page of a record instead of its form', async () => {
+    mockApi({ 'GET /api/o/acme/m/deals': page });
+    const onOpen = vi.fn();
+    renderPage(<ModuleSection module={deals} title="Deals" onOpen={onOpen} />);
+    await userEvent.click(await screen.findByText('Acme'));
+    expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ values: expect.objectContaining({ name: 'Acme' }) }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+});
+
+describe('RecordDialog', () => {
+  it('starts a new record with what the page knows', async () => {
+    const api = mockApi({ 'POST /api/o/acme/m/deals': record({ name: 'Known' }) });
+    renderPage(<RecordDialog org="acme" module={deals} record={null} apps={[]} start={{ values: { name: 'Known' }, refs: {} }} onSaved={vi.fn()} onClose={vi.fn()} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Save' }));
+    expect(api.to('POST /api/o/acme/m/deals')[0]?.body).toMatchObject({ values: { name: 'Known' } });
   });
 });

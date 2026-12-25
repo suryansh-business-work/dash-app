@@ -38,7 +38,6 @@ export function affected(changed, portals, workers = []) {
   const sso = all || catalog || under('core/portal/', files);
   const deploy = all || under('core/dashapp/deploy/', files);
   const client = all || own.includes('client') || any([/^core\/platform\/sdui\//], files);
-  const laundry = all || under('core/platform/portals/laundry/app/', files) || any([/^core\/platform\/sdui\//], files);
   const capture = all || under('core/platform/services/meeting-capture/', files);
   const tracker = all || under('core/platform/portals/tracker/app/', files) || any([/^core\/platform\/sdui\/kotlin\//], files);
 
@@ -52,7 +51,6 @@ export function affected(changed, portals, workers = []) {
       website: ci || website,
       sso: ci || sso,
       client_app: ci || client,
-      laundry_app: ci || laundry,
       tracker_app: ci || tracker,
       meeting_capture: ci || capture,
       infra: ci || deploy || catalog || under('core/infra/', files),

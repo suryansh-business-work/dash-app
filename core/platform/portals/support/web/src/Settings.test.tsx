@@ -129,6 +129,8 @@ describe('What customers get', () => {
     await userEvent.click(screen.getByLabelText('My tickets'));
     await userEvent.click(screen.getByLabelText('Live chat'));
     await userEvent.click(screen.getByLabelText('My tickets'));
+    await userEvent.click(screen.getByLabelText('A small sum on the forms'));
+    await userEvent.click(screen.getByLabelText('Learning videos'));
     expect(screen.getByText(chatTag(window.location.origin, 'acme'))).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('First line of the chat'), { target: { value: 'x'.repeat(301) } });
     await userEvent.click(screen.getByLabelText('AI answers chats first'));
@@ -137,7 +139,7 @@ describe('What customers get', () => {
     fireEvent.change(screen.getByLabelText('First line of the chat'), { target: { value: ' Welcome! ' } });
     await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
     expect(await screen.findByText('Settings saved.')).toBeInTheDocument();
-    expect(api.to(`PUT ${API}/settings`)[0]?.body).toMatchObject({ helpExtras: ['chat', 'sos'], chatAi: true, chatWelcome: 'Welcome!' });
+    expect(api.to(`PUT ${API}/settings`)[0]?.body).toMatchObject({ helpExtras: ['chat', 'sos', 'learnings', 'sum'], chatAi: true, chatWelcome: 'Welcome!' });
   });
 
   it('writes the chat button for an organization', () => {

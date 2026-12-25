@@ -107,6 +107,34 @@ describe('ref fields', () => {
     expect(input).toHaveValue('Ops');
   });
 
+  it('makes a missing record from its title when the field allows it', async () => {
+    const calls: string[] = [];
+    let refuse = true;
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method !== 'POST') return jsonResponse({ items: [record({ name: 'Ops' }, { id: 't2' })], total: 1, page: 1, pageSize: 10 });
+      calls.push(String(init.body));
+      return refuse ? jsonResponse({ error: 'No room for a team.' }, 409) : jsonResponse(record({ name: 'Design' }, { id: 't9' }), 201);
+    }));
+    const onValue = vi.fn();
+    render(wrap(<Controlled field={{ ...team, addNew: true }} initial="" onValue={onValue} />));
+    const input = screen.getByRole('combobox', { name: /Team/ });
+    await userEvent.type(input, 'ops');
+    expect(await screen.findByRole('option', { name: 'Ops' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('option', { name: /Add/ })).not.toBeInTheDocument());
+    await userEvent.clear(input);
+    await userEvent.type(input, 'Design');
+    await userEvent.click(await screen.findByRole('option', { name: 'Add “Design”' }));
+    expect(await screen.findByText('No room for a team.')).toBeInTheDocument();
+    refuse = false;
+    await userEvent.clear(input);
+    await userEvent.type(input, 'Design');
+    await userEvent.click(await screen.findByRole('option', { name: 'Add “Design”' }));
+    await waitFor(() => expect(onValue).toHaveBeenLastCalledWith('t9'));
+    expect(input).toHaveValue('Design');
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toBe('{"values":{"name":"Design"}}');
+  });
+
   it('shows the linked title of the current value and can be cleared', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ items: [], total: 0, page: 1, pageSize: 10 })));
     const onValue = vi.fn();

@@ -22,6 +22,7 @@ export type CategoryId =
   | 'speech'
   | 'stock'
   | 'kyc'
+  | 'calendar'
   | 'payments'
   | 'data';
 export type AuthKind = 'key' | 'oauth' | 'none';
@@ -46,7 +47,10 @@ export type ProviderField = {
 
 /** What a provider can do besides sending: take incoming messages, report deliveries, list templates, tell its credit or calls, check codes, show its
  * Slack workspace, WhatsApp number or models, price messages and parcels, read an inbox, and say what became of one when asked. */
-export type Ability = 'messages' | 'reports' | 'templates' | 'balance' | 'records' | 'code' | 'slack' | 'number' | 'costs' | 'status' | 'models' | 'rates' | 'mail' | 'social' | 'hooks';
+export type Ability = 'messages' | 'reports' | 'templates' | 'balance' | 'records' | 'code' | 'slack' | 'number' | 'costs' | 'status' | 'models' | 'rates' | 'mail' | 'social' | 'pages' | 'hooks';
+
+/** A Page a Facebook or LinkedIn connection may post as. */
+export type SocialPage = { id: string; name: string; chosen: boolean };
 
 export type Provider = {
   id: string;
@@ -245,7 +249,7 @@ export type CatalogueModel = {
   ownEnds: string | null;
 };
 /** A kind of question with the model that answers it; none is the one of chat, or of the default connection. */
-export type AiTask = { task: string; name: string; help: string; connection: string; model: string; features: string[]; warning: string };
+export type AiTask = { task: string; kind: string; name: string; help: string; connection: string; model: string; features: string[]; warning: string };
 export type AiCatalogue = {
   models: CatalogueModel[];
   connections: { id: string; name: string; provider: string; model: string; isDefault: boolean; active: boolean; status: ConnectionStatus; at: string | null; count: number; error: string }[];

@@ -654,6 +654,8 @@ pub struct LedgerInput {
     pub attachment: Value,
     pub related_type: String,
     pub related_to: String,
+    /// The record of another portal it is linked to, as `ledger_records` names it (`deal:…`). Empty for a name only.
+    pub related_record: String,
     pub paid_by: String,
     pub compensation_method: String,
     pub compensated_amount: f64,

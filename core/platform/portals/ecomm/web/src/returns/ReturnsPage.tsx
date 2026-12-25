@@ -133,7 +133,7 @@ function ReturnView({ id }: Readonly<{ id: string }>) {
         ['Email', text(record, 'email')],
         ['Wants', data.toCredit && 'Store credit instead of the money'],
       ]} />
-      <ParcelCard<Return> path={`${api}/returns/${record.id}`} parcel={{ ...data.parcel, n: 1, lines: [], warehouse: '' }} from={data.parcel.from} words={BACK} onChange={setChanged}
+      <ParcelCard<Return> path={`${api}/returns/${record.id}`} parcel={{ ...data.parcel, n: 1, lines: [], warehouse: '' }} asked={{ start: data.parcel.from, group: 'Where the courier fetches it', size: 'Say how heavy and big the parcel is about; the customer packs it.' }} words={BACK} onChange={setChanged}
         about={data.parcel.warehouse && <Typography variant="body2" color="text.secondary">Brought to {data.parcel.warehouse}</Typography>} />
     </>}>
       {photos.length > 0 && (

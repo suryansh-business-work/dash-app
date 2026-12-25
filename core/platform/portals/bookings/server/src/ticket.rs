@@ -257,6 +257,7 @@ pub fn pdf(setup: &Setup, b: &Booking) -> ApiResult<Vec<u8>> {
         let mut lines = vec![
             (setup.name.clone(), true, 12.0),
             (v.s("what").to_owned(), true, 20.0),
+            (v.s("ticketType").to_owned(), true, 14.0),
             (Setup::when(&zone, v.at("startsAt")), false, 12.0),
         ];
         if let Some(p) = place {
@@ -271,10 +272,20 @@ pub fn pdf(setup: &Setup, b: &Booking) -> ApiResult<Vec<u8>> {
         pdf.image(&jpeg(&qr(&g.code)));
         or_print(pdf.line(&spaced(&g.code), true, 12.0), "ticket")?;
         pdf.rule();
-        for text in [
-            format!("Booking {}. Show this code at the door.", v.s("number")),
-            b.detail.prepare.clone(),
-        ] {
+        let mut under = vec![format!(
+            "Booking {}. Show this code at the door.",
+            v.s("number")
+        )];
+        // The booking is paid once, so its price is on the first page only.
+        if i == 0 && v.cents("price") > 0 {
+            under.push(format!("Price: {}", setup.money(v.cents("price"))));
+            let fee = crate::notices::fee_in_price(setup, b);
+            if !fee.is_empty() {
+                under.push(format!("Cleaning fee: {fee}"));
+            }
+        }
+        under.push(b.detail.prepare.clone());
+        for text in under {
             or_print(pdf.line(&text, false, 10.0), "ticket")?;
         }
     }

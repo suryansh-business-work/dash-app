@@ -8,21 +8,26 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { free, Side, when } from '../common.tsx';
+import { free, length, Side, when } from '../common.tsx';
 import { Follow } from './Follow.tsx';
 import { useVisit, type EventCard, type EventList, type Service } from './page.ts';
 import { Block, FactLine, Note, PlaceText, Title, Words, type Fact } from './parts.tsx';
 
 type Tell = (amount: number) => string;
 
-const length = (minutes: number): string => [minutes >= 60 && `${Math.floor(minutes / 60)} h`, minutes % 60 > 0 && `${minutes % 60} min`].filter(Boolean).join(' ');
-export const serviceFacts = (s: Service, tell: Tell): Fact[] => [length(s.duration), s.price > 0 && s.perPerson ? `${tell(s.price)} per person` : free(s.price, tell), s.online && 'online'];
+function servicePrice(s: Service, tell: Tell): string {
+  if (s.price <= 0) return s.fee > 0 ? '' : 'Free';
+  return [tell(s.price), s.lengths.length > 0 && 'an hour', s.perPerson && 'per person'].filter(Boolean).join(' ');
+}
+export const serviceFacts = (s: Service, tell: Tell): Fact[] => [s.lengths.length > 1 ? `${length(s.lengths[0]!)} to ${length(s.lengths.at(-1)!)}` : length(s.duration), servicePrice(s, tell), s.fee > 0 && `${tell(s.fee)} cleaning fee`, s.online && 'online'];
 
 function places(e: EventCard): string {
   if (!e.open) return 'booking is closed';
   return e.left > 0 ? `${e.left} ${e.left === 1 ? 'place' : 'places'} left` : 'full, with a waiting list';
 }
-export const eventFacts = (e: EventCard, where: string | undefined, tell: Tell): Fact[] => [where, e.leader && `with ${e.leader}`, free(e.price, tell), places(e)];
+/** One price, or where the prices of its tickets begin. */
+const eventPrice = (e: EventCard, tell: Tell): string => (e.types.some((t) => t.price !== e.price) ? `from ${tell(e.price)}` : free(e.price, tell));
+export const eventFacts = (e: EventCard, where: string | undefined, tell: Tell): Fact[] => [where, e.leader && `with ${e.leader}`, eventPrice(e, tell), places(e)];
 
 const short = (text: string): string => (text.length > 140 ? `${text.slice(0, 140).trimEnd()}…` : text);
 

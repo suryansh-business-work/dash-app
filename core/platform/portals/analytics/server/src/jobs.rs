@@ -61,7 +61,14 @@ pub const STORAGE: Job = Job {
     every: Duration::from_secs(24 * 60 * 60),
     lease: Duration::from_secs(60 * 60),
 };
-const ALL: [&Job; 3] = [&NOTICES, &SWEEP, &STORAGE];
+pub const STORES: Job = Job {
+    key: "analytics.stores",
+    title: "App stores",
+    about: "Reads the newest ratings of the apps in the App Store and Google Play, for every organization that named its apps.",
+    every: Duration::from_secs(24 * 60 * 60),
+    lease: Duration::from_secs(60 * 60),
+};
+const ALL: [&Job; 4] = [&NOTICES, &SWEEP, &STORAGE, &STORES];
 
 pub fn router() -> Router<AppState> {
     Router::new()

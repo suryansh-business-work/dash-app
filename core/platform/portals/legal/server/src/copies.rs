@@ -9,12 +9,14 @@ use crate::routes::{
 };
 use crate::rules::{self, Signatory, text};
 use crate::signing::{self, REQUESTS, SIGN, Visit};
+use crate::word;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use mongodb::bson::{Document, doc};
+use portal_engine::docx;
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::files::{self, BUCKET, FileMeta};
 use portal_engine::http::AppState;
@@ -35,6 +37,7 @@ pub const NOT_SIGNED: &str = "Only a signed record can be sent as a signed copy"
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/o/{org}/legal/{module}/{id}/pdf", get(pdf_route))
+        .route("/o/{org}/legal/{module}/{id}/word", get(word_route))
         .route("/o/{org}/legal/{module}/{id}/share", post(share_route))
         .route(
             "/o/{org}/legal/{module}/{id}/attachment",
@@ -221,15 +224,10 @@ async fn signed_rows(
     Ok(out)
 }
 
-/// The PDF of a record: a draft says so on every page, a signed one ends with its signature page.
-pub async fn pdf_of(
-    records: &Records,
-    org: &str,
-    module: &str,
-    r: &RecordView,
-) -> ApiResult<(String, Vec<u8>)> {
+/// A record as a paper: a draft says so on every page, a signed one ends with who signed.
+async fn sheet_of(records: &Records, org: &str, module: &str, r: &RecordView) -> ApiResult<Sheet> {
     let policy = module == "policies";
-    let sheet = Sheet {
+    Ok(Sheet {
         organization: org_name(records, org).await?,
         title: part(r, "title"),
         number: number(module, r),
@@ -249,7 +247,17 @@ pub async fn pdf_of(
             signed_rows(records, org, module, r).await?
         },
         proof: format!("SHA-256 of what was signed: {}", fingerprint(module, r)),
-    };
+    })
+}
+
+/// The PDF of a record.
+pub async fn pdf_of(
+    records: &Records,
+    org: &str,
+    module: &str,
+    r: &RecordView,
+) -> ApiResult<(String, Vec<u8>)> {
+    let sheet = sheet_of(records, org, module, r).await?;
     let bytes = or_print(pdf::render(&sheet), "text")?;
     Ok((format!("{}.pdf", sheet.number), bytes))
 }
@@ -258,7 +266,9 @@ fn printable(module: &str) -> ApiResult<()> {
     if ["documents", "contracts", "policies"].contains(&module) {
         Ok(())
     } else {
-        Err(ApiError::not_found("This kind of record has no PDF"))
+        Err(ApiError::not_found(
+            "This kind of record cannot be downloaded",
+        ))
     }
 }
 
@@ -272,6 +282,20 @@ async fn pdf_route(
     let record = find(&state.records, &org, &module, &id).await?;
     let (name, bytes) = pdf_of(&state.records, &org, &module, &record).await?;
     Ok(files::made(&name, "application/pdf", bytes))
+}
+
+/// The same paper as a Word file, to go on working on it. It takes every script, but no pictures of signatures.
+async fn word_route(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((org, module, id)): Path<(String, String, String)>,
+) -> ApiResult<Response> {
+    viewer(&state, &headers, &org).await?;
+    printable(&module)?;
+    let record = find(&state.records, &org, &module, &id).await?;
+    let sheet = sheet_of(&state.records, &org, &module, &record).await?;
+    let name = format!("{}.docx", sheet.number);
+    Ok(files::made(&name, docx::MIME, word::render(&sheet)))
 }
 
 // ---- Links to a signed copy ----
@@ -329,7 +353,17 @@ async fn public_file(
     Ok(files::made(&meta.name, &meta.mime, bytes))
 }
 
-/// Emails each person a link of their own to the signed copy.
+/// The largest PDF that goes along with an email: the mail service takes 7 MB in all.
+const ATTACHED_MAX: usize = 5 * 1024 * 1024;
+
+/// Where the mail service reads the PDF behind a link to a signed copy (`…/s/<token>`).
+fn pdf_address(link: &str) -> Option<String> {
+    let (portal, token) = link.rsplit_once("/s/")?;
+    Some(format!("{portal}/api/signing/{token}/pdf"))
+}
+
+/// Emails each person the PDF of the signed copy and a link of their own to it. A PDF that cannot be made (a script it
+/// does not print yet) or is too large is only linked.
 pub async fn send(
     records: &Records,
     org: &str,
@@ -340,6 +374,11 @@ pub async fn send(
     message: &str,
 ) -> ApiResult<()> {
     let title = part(record, "title");
+    let fits = match pdf_of(records, org, module, record).await {
+        Ok((_, bytes)) => bytes.len() <= ATTACHED_MAX,
+        Err(e) if e.status == StatusCode::UNPROCESSABLE_ENTITY => false,
+        Err(e) => return Err(e),
+    };
     for (email, name) in people {
         let link = records
             .links()
@@ -350,16 +389,21 @@ pub async fn send(
                     .expires_in(Duration::from_secs(COPY_DAYS * 86_400)),
             )
             .await?;
+        let attachment = link.url.as_deref().filter(|_| fits).and_then(pdf_address);
+        let there = if attachment.is_some() {
+            "The PDF with the signatures is attached. You can also read it with the link below, which works for a year."
+        } else {
+            "Read it or download the PDF with the signatures below; the link works for a year."
+        };
         Letter {
             kind: "copy",
             subject: format!("Signed copy: {title}"),
             name: name.clone(),
-            lines: vec![format!(
-                "“{title}” has been signed by everyone. Read it or download the PDF with the signatures below; the link works for a year."
-            )],
+            lines: vec![format!("“{title}” has been signed by everyone. {there}")],
             quote: message.to_owned(),
             button: link.url.map(|url| ("Open the signed copy", url)),
             facts: vec![("Reference", number(module, record))],
+            attachment,
         }
         .send(records, org, email, &[], by)
         .await?;

@@ -2,11 +2,11 @@
  * The forms' rules: the same limits and messages the CRM server checks, so a request it would refuse is caught
  * here first.
  */
-import { HEX_COLOR, mentionsOf, plainTextOf, rules, y, type FilterTree } from '@dashapp/platform-ui';
+import { HEX_COLOR, mentionsOf, plainTextOf, rules, y, type FileValue, type FilterTree } from '@dashapp/platform-ui';
 import type { FieldKind, Option, Shown, Stage, StagesAnswer } from './api.ts';
 import { CALL_PROMPT_LIMITS, normalizeTitles } from './data/api.ts';
 import type { EmailMode } from './leads/detail/api.ts';
-import type { SurveyQuestionDef } from './leads/detail/tabsApi.ts';
+import { choicesOf, type SurveyQuestionDef } from './leads/detail/tabsApi.ts';
 import type { Evidence } from './quality/api.ts';
 import { MAX_NOTE } from './research/api.ts';
 import { slugify, type AiPrompt, type AssetKind, type EmailSettingsView, type Variable } from './templates/api.ts';
@@ -275,6 +275,11 @@ const lines = () => y.array(y.string().defined()).default([])
 export const stageSchema = y.object({ stage: y.string().default('').required('Pick the new stage'), reason: y.string().default('') });
 
 /** A search around the browser, or around one of `cities`. */
+export const placeLeadsSchema = y.object({
+  leadType: y.string().default(''),
+  city: y.string().trim().required('Say the city').max(80, 'Keep the city under 80 characters'),
+  category: y.string().trim().required('Say the category').max(80, 'Keep the category under 80 characters'),
+});
 export const nearSchema = (cities: readonly string[]) => y.object({
   source: y.string<'me' | 'place'>().required(),
   city: y.string().default('').test('city', 'Pick a city', (city, { parent }) => parent.source === 'me' || cities.includes(city)),
@@ -284,15 +289,23 @@ export const nearSchema = (cities: readonly string[]) => y.object({
 
 export const leadPhone = () => y.string().trim().default('').test('phone', 'Enter a valid number', (v) => !v || (/^[0-9+\-\s()]{0,20}$/.test(v) && v.replace(/\D/g, '').length >= 7));
 export const callSchema = y.object({
-  provider: y.string().default(''),
+  talkFrom: y.string<'PHONE' | 'BROWSER'>().required(),
+  connection: y.string().default(''),
   to: leadPhone().required('Enter a valid number'),
-  agentPhone: leadPhone().required('Add the phone that should ring for you.'),
+  agentPhone: leadPhone().test('some', 'Add the phone that should ring for you.', (v, { parent }) => parent.talkFrom === 'BROWSER' || Boolean(v)),
 });
+
+/** Addresses separated by commas. */
+const copies = () => y.string().default('').test('emails', 'Enter email addresses separated by commas', (v) => v.split(/[,;\s]+/).every((one) => !one || /^[^@]+@[^@.]+(\.[^@.]+)+$/.test(one)));
+const mailFiles = () => y.array(y.mixed<FileValue>().required()).default([]).max(10, 'An email takes at most 10 files');
+export const answerSchema = y.object({ cc: copies(), text: plain().required('Write the message'), files: mailFiles() });
 
 export const composeSchema = y.object({
   provider: y.string().default('default'),
   to: rules.email().required('Enter a valid email address'),
   mode: y.string<EmailMode>().required(),
+  cc: copies(),
+  files: mailFiles(),
   subject: plain().test('some', 'Add a subject', (v, { parent }) => parent.mode === 'template' || v !== ''),
   template: y.string().default('').test('some', 'Pick a saved template.', (v, { parent }) => parent.mode !== 'template' || v !== ''),
   values: y.mixed<Record<string, string>>().default({}),
@@ -334,12 +347,19 @@ export const locationsSchema = y.object({
   })).default([]).test('once', once('This city is already on the list')),
 });
 
+const bound = () => y.number().transform((v: number, given: unknown) => (given === '' || given === null || given === undefined ? null : v)).typeError('Enter a number.').nullable().default(null);
 export const surveySchema = y.object({
   title: plain().required('Give the survey a title.'),
   description: y.string().default(''),
   category: y.string().default(''),
   subCategory: y.string().default(''),
   active: y.boolean().default(true),
+  cover: y.string().trim().default('').matches(/^https:\/\/\S+$/, { message: 'Give an address that starts with https://', excludeEmptyString: true }),
+  progress: y.boolean().default(true),
+  thanksTitle: under('title', 200).trim(),
+  thanksButton: under('button', 60).trim(),
+  thanksLink: y.string().trim().default('').matches(/^https:\/\/\S+$/, { message: 'Give an address that starts with https://', excludeEmptyString: true })
+    .test('both', 'Give the button its words and its link, or neither.', (link, { parent }) => !link === !parent.thanksButton),
   questions: y.array(y.object({
     qid: y.string().default(''),
     type: y.string<SurveyQuestionDef['type']>().required(),
@@ -347,7 +367,11 @@ export const surveySchema = y.object({
     help: y.string().default(''),
     required: y.boolean().default(false),
     multi: y.boolean().default(false),
-    options: lines().test('two', 'A choice needs at least two options.', (options, { parent }) => parent.type !== 'MCQ' || options.length >= 2),
+    options: lines().test('two', 'A choice needs at least two options.', (options, { parent }) => !['MCQ', 'DROPDOWN'].includes(parent.type) || choicesOf(options).options.length >= 2),
+    placeholder: under('example', 200).trim(),
+    min: bound(),
+    max: bound().test('order', 'The largest is below the smallest.', (max, { parent }) => parent.type !== 'NUMBER' || max === null || parent.min === null || max >= parent.min)
+      .test('scale', 'Pick 3 to 10.', (max, { parent }) => parent.type !== 'RATING' || max === null || (max >= 3 && max <= 10)),
   })).default([]).test('some', 'Add at least one question.', (list) => list.some((q) => q.type !== 'SECTION')),
 });
 

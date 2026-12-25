@@ -10,7 +10,7 @@ import { Price, useQuote } from '../quote.tsx';
 import { useVisit, type Ask, type Mine, type Offer, type Policy } from './page.ts';
 import { Note, ReadAll, Rules, Trap, Words } from './parts.tsx';
 
-export type Wanted = { service: string; start: string; with: string } | { event: string };
+export type Wanted = { service: string; start: string; with: string; minutes?: number } | { event: string; ticketType?: string };
 export type KeptPlace = Offer & { key: string };
 
 export const detailsSchema = (asks: readonly Ask[], waits: boolean) => y.object({
@@ -24,6 +24,7 @@ export const detailsSchema = (asks: readonly Ask[], waits: boolean) => y.object(
   note: rules.text(2000),
   coupon: rules.text(40),
   accepted: y.boolean().required().test('yes', msg('Please accept the rules to book.'), (yes) => waits || Boolean(yes)),
+  news: y.boolean().default(false),
   website2: y.string().default('').max(0, msg('This could not be sent. Reload the page and try again.')),
 });
 
@@ -39,14 +40,14 @@ export function BookForm({ wanted, guests, asks, policy, payment, proof, waits =
   const [read, setRead] = useState(false);
   const post = <T,>(path: string, body: object) => request<T>(`${api}/${path}`, { method: 'POST', body: { ...wanted, guests, ...body } });
   const form = useSchemaForm(detailsSchema(asks, waits), {
-    defaultValues: { name: offer?.name ?? '', phone: offer?.phone ?? '', names: Array.from({ length: guests - 1 }, () => ''), answers: asks.map(() => ''), note: '', coupon: '', accepted: false, website2: '' },
-    onSubmit: async ({ website2: _, names, accepted, ...details }) => {
+    defaultValues: { name: offer?.name ?? '', phone: offer?.phone ?? '', names: Array.from({ length: guests - 1 }, () => ''), answers: asks.map(() => ''), note: '', coupon: '', accepted: false, news: false, website2: '' },
+    onSubmit: async ({ website2: _, names, accepted, news, ...details }) => {
       const body = { ...details, names: [details.name, ...names], proof };
       if (waits) {
         setPlace((await post<{ place: number }>('wait', body)).place);
         return;
       }
-      const book = (overlapOk: boolean) => post<Mine & { key: string }>('book', { ...body, accepted, attempt, offer: offer?.key ?? '', overlapOk });
+      const book = (overlapOk: boolean) => post<Mine & { key: string }>('book', { ...body, accepted, news, attempt, offer: offer?.key ?? '', overlapOk });
       const mine = await book(false).catch(async (error: unknown) => {
         const clash = error instanceof ApiError && (error.body as { overlap?: { what: string } } | null)?.overlap;
         if (!clash || !await confirm({ title: 'Book it all the same?', message: `You already have ${clash.what} at that time.`, confirmLabel: 'Book' })) throw error;
@@ -78,6 +79,7 @@ export function BookForm({ wanted, guests, asks, policy, payment, proof, waits =
             {facts.privacyUrl && <Link variant="body2" href={facts.privacyUrl} target="_blank" rel="noopener noreferrer">How we handle your data</Link>}
           </div>
           <FormCheckbox name="accepted" label={facts.terms ? 'I accept these rules and terms' : 'I accept these rules'} disabled={!read} hint={read ? undefined : 'Read them to the end first.'} />
+          {'event' in wanted && <FormCheckbox name="news" label="Tell me by email about new events" hint="Every message has a link to stop it." />}
         </>
       )}
       <Trap />

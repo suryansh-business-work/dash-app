@@ -1,16 +1,17 @@
 //! AI voice calls: an AI agent calls a lead and talks with them. The CRM writes what the agent should do (the goal,
 //! the chosen call prompt and the conversation workflows, with the lead's live data), logs the call on the lead and
-//! asks Integrations to place it through the organization's AI voice agent connection (`voice-agent.call`). Every
+//! asks Integrations to place it through the organization's AI voice agent connection (`voice-agent.call`). With a
+//! workflow, the agent may run its steps while it talks ([`call_steps`]). Every
 //! minute it asks how the running calls are going (`voice-agent.result`); when one ends, its recording link, length
 //! and cost land on the log and its transcript is saved, which runs the AI summary (through the AI portal) like any
 //! other call.
 
 use crate::data::call_prompts;
-use crate::leads::call_workflows;
 use crate::leads::calling::LINE;
 use crate::leads::comms::{self, COMMS, NewLog};
 use crate::leads::model::valid_phone;
 use crate::leads::service;
+use crate::leads::{call_steps, call_workflows};
 use crate::rules::text;
 use crate::store;
 use futures::TryStreamExt;
@@ -114,7 +115,7 @@ pub async fn start(
         }
         None => (String::new(), "auto".to_owned()),
     };
-    let workflows =
+    let (workflows, ids) =
         call_workflows::instructions(records, org, &l.id, input.workflow.as_deref()).await?;
     let lead_name = text(&l.values, "name").unwrap_or_default();
     let name = if input.contact_name.trim().is_empty() {
@@ -141,10 +142,21 @@ pub async fn start(
     )
     .await?;
     let id = log["id"].as_str().unwrap_or_default().to_owned();
-    let args = json!({
+    let mut args = json!({
         "to": to, "instructions": instructions(&name, goal, &script, &workflows), "firstMessage": input.first_message.trim(),
         "language": language, "reference": id,
     });
+    if !ids.is_empty() {
+        let (tool, key) = call_steps::tool();
+        args["steps"] = tool;
+        comms::set_flags(
+            records,
+            org,
+            &id,
+            doc! { "workflows": ids, "stepsKey": key },
+        )
+        .await?;
+    }
     let set = match LINE
         .ask(records, org, "voice-agent.call", "", args, by)
         .await

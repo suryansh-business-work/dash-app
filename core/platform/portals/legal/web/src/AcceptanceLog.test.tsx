@@ -14,6 +14,7 @@ const detail = (over: Partial<AcceptanceDetail> = {}): AcceptanceDetail => ({
   policy: privacy,
   acceptedVersion: wording(1, false, 'abc123', 'We keep a lot.'),
   isCurrent: false,
+  stillCounts: false,
   policyHistory: [wording(1, false, 'abc123', 'We keep a lot.'), wording(2, true, 'def456', 'We keep little.')],
   personAcceptances: [acceptance],
   outstanding: [privacy],
@@ -72,6 +73,12 @@ describe('Acceptance log', () => {
     expect(screen.getByText('We keep a lot.')).toBeInTheDocument();
     expect(screen.getByText(/Version 2 \(current\)/)).toBeInTheDocument();
     expect(screen.getByText('Still to accept').parentElement?.parentElement).toHaveTextContent('Privacy Policy');
+  });
+
+  it('says that an earlier wording still counts after a small correction', async () => {
+    mockApi({ [`GET ${LEGAL}/acceptances/a1/detail`]: detail({ stillCounts: true }) });
+    renderPage(<AcceptanceDetailDialog acceptance={acceptance} onClose={() => {}} />, { definition, session: member });
+    expect(await screen.findByText('Accepted version 1. It still counts: only small corrections followed.')).toBeInTheDocument();
   });
 
   it('says when the current wording was accepted and nothing is owed', async () => {

@@ -1,17 +1,23 @@
 package cloud.dashapp.sdui.compose
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import cloud.dashapp.sdui.SignalBus
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -180,7 +186,7 @@ class ScreenHostTest {
                 "/api/lists/tickets?page=1&pageSize=1",
                 body = """{"items":[{"id":"t1","title":"Logo size","subtitle":"T-0001","meta":["High","today"],"badge":{"text":"In queue","tone":"info"},"progress":0.3,"trailing":"₹10","onClick":[{"type":"navigate","route":"ticket/t1"}]}],"total":2,"page":1,"pageSize":1}""",
             )
-            server.json("/api/lists/tickets?page=2&pageSize=1", body = """{"items":[{"id":"t2","title":"Invoice copy"}],"total":2,"page":2,"pageSize":1}""")
+            server.json("/api/lists/tickets?page=2&pageSize=1", body = """{"items":[{"id":"t2","title":"Invoice copy","image":"/api/files/paper"}],"total":2,"page":2,"pageSize":1}""")
             server.json("/api/lists/tickets?page=1&pageSize=1&q=zzz", body = """{"items":[],"total":0}""")
             server.json("/api/lists/tickets?page=1&pageSize=1&status=open", body = """{"items":[{"id":"t3","title":"Only open"}],"total":1}""")
             val env = FakeEnv()
@@ -190,6 +196,7 @@ class ScreenHostTest {
             onNodeWithText("High · today").assertExists()
             onNodeWithText("Load more").performClick()
             waitForText("Invoice copy")
+            onAllNodesWithTag("thumb:/api/files/paper", useUnmergedTree = true).assertCountEquals(1)
             onNodeWithTag("item:t1").performScrollTo().performClick()
             waitUntil(timeoutMillis = 5_000) { env.log == listOf("navigate ticket/t1") }
 
@@ -204,6 +211,33 @@ class ScreenHostTest {
             onNodeWithText("All").performClick()
             onNodeWithTag("search:q").performTextInput("zzz")
             waitForText("No tickets yet.")
+        }
+
+    @Test
+    fun aScreenLoadsItselfAgainAsOftenAsItSays() =
+        runComposeUiTest {
+            val server = FakeServer()
+            var n = 0
+            server.routes["/api/screens/order"] = {
+                n++
+                if (n == 2) {
+                    cloud.dashapp.sdui.Reply(500)
+                } else {
+                    cloud.dashapp.sdui.Reply(
+                        200,
+                        cloud.dashapp.sdui.SduiJson
+                            .parseToJsonElement("""{"schema":1,"id":"o","refresh":15,"root":{"type":"text","text":"Version $n"}}"""),
+                    )
+                }
+            }
+            show(server, FakeEnv(), route = "order")
+            waitForText("Version 1")
+            // One that fails changes nothing; the next one brings the news.
+            mainClock.advanceTimeBy(15_100)
+            waitUntil(timeoutMillis = 5_000) { n == 2 }
+            onNodeWithText("Version 1").assertExists()
+            mainClock.advanceTimeBy(15_100)
+            waitForText("Version 3")
         }
 
     @Test
@@ -236,6 +270,31 @@ class ScreenHostTest {
             onNodeWithTag("chat:send").performScrollTo().performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Thanks").fetchSemanticsNodes().size == 1 && server.calls.count { it == "GET /api/t/1/messages" } >= 2 }
             assertEquals("""{"body":"Thanks"}""", server.bodies.last { it != null }.toString())
+        }
+
+    @Test
+    fun picturesAndCodesSayWhatTheyShow() =
+        runComposeUiTest {
+            val server = FakeServer()
+            server.json(
+                "/api/screens/p",
+                body =
+                    """{"schema":1,"id":"p","root":{"type":"column","children":[
+                    {"type":"image","url":"/api/files/door","alt":"The front door","ratio":2,"fit":"contain"},
+                    {"type":"image","url":"/api/files/gone","alt":"The back door"},
+                    {"type":"qr","text":"https://a.example/t/1","label":"Scan to follow"},
+                    {"type":"qr","text":"${"a".repeat(400)}","label":"Too long"}]}}""",
+            )
+            server.pictures["/api/files/door"] = { Ink.png(listOf(listOf(Offset(1f, 1f))), 20, 10) }
+            show(server, FakeEnv(), route = "p", mode = ThemeMode.Dark)
+            waitForText("The back door") // in the place of the picture that did not come
+            onNodeWithContentDescription("The front door").assertExists()
+            onNodeWithText("The front door").assertDoesNotExist()
+            val frame = onNodeWithTag("image:/api/files/door").getUnclippedBoundsInRoot()
+            assertEquals(2f, frame.width / frame.height, 0.05f)
+            onNodeWithText("Scan to follow").assertExists()
+            onAllNodesWithTag("qr", useUnmergedTree = true).assertCountEquals(1)
+            waitForText("a".repeat(400))
         }
 
     @Test

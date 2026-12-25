@@ -2,10 +2,13 @@
 //! cookies; documents, contracts, policies, acceptances, grievances and appeals go through the routes.
 
 mod check;
+mod compliance;
 mod content;
 mod flows;
 mod from_employee;
 mod from_hr;
+mod groups;
+mod policies;
 mod public;
 
 use crate::Legal;

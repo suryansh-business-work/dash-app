@@ -2,6 +2,7 @@
 //! same rules hold. Amounts are in the organization's currency, with at most two decimals.
 
 mod back;
+mod gift;
 mod online;
 mod page;
 mod vendors;
@@ -403,6 +404,7 @@ pub fn tools() -> Vec<McpTool> {
     all.extend(order_tools());
     all.extend(parcel_tools());
     all.extend(back::tools());
+    all.extend(gift::tools());
     all.extend(page::tools());
     all.extend(online::tools());
     all.extend(desk_tools());
@@ -414,7 +416,11 @@ pub fn tools() -> Vec<McpTool> {
     all.into_iter()
         .map(|t| {
             let name = t.name.as_str();
-            let staff = STAFF.iter().chain(&back::STAFF).chain(&page::STAFF);
+            let staff = STAFF
+                .iter()
+                .chain(&back::STAFF)
+                .chain(&gift::STAFF)
+                .chain(&page::STAFF);
             let staff = staff.chain(&online::STAFF).chain(&vendors::STAFF);
             if { staff }.any(|s| *s == name) {
                 t.for_members()

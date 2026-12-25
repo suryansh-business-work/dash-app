@@ -120,8 +120,9 @@ fn serper_place(p: &Value) -> Value {
         .map(str::to_owned)
         .or_else(|| p["cid"].as_u64().map(|n| n.to_string()))
         .map(|c| format!("https://maps.google.com/?cid={c}"));
-    json!({ "title": p["title"], "address": p["address"], "category": p["category"], "phoneNumber": p["phoneNumber"],
-        "website": p["website"], "rating": p["rating"], "ratingCount": p["ratingCount"], "url": url })
+    json!({ "title": p["title"], "address": p["address"], "category": p["category"].as_str().or_else(|| p["type"].as_str()), "phoneNumber": p["phoneNumber"],
+        "website": p["website"], "rating": p["rating"], "ratingCount": p["ratingCount"], "url": url,
+        "lat": p["latitude"], "lng": p["longitude"] })
 }
 
 fn serpapi_place(p: &Value) -> Value {
@@ -131,7 +132,8 @@ fn serpapi_place(p: &Value) -> Value {
     // `type` is a word in a list of places and a list on a single one.
     let category = p["type"].as_str().or_else(|| p["type"][0].as_str());
     json!({ "title": p["title"], "address": p["address"], "category": category, "phoneNumber": p["phone"],
-        "website": p["website"], "rating": p["rating"], "ratingCount": p["reviews"], "url": url })
+        "website": p["website"], "rating": p["rating"], "ratingCount": p["reviews"], "url": url,
+        "lat": p["gps_coordinates"]["latitude"], "lng": p["gps_coordinates"]["longitude"] })
 }
 
 /// Reacher's answer (`is_reachable` safe, risky, invalid or unknown).
@@ -181,6 +183,59 @@ fn from_zerobounce(v: &Value) -> Value {
         "disposable": yes(sub == "disposable"), "roleAccount": yes(sub.starts_with("role_based")),
         "suggestion": v["did_you_mean"].as_str().filter(|s| !s.is_empty()),
     })
+}
+
+/// The map view both services take: the point, and the zoom at which about `metres` around it fill the map.
+fn view(near: &Value) -> Result<String, Fault> {
+    let n = |k: &str| near[k].as_f64().filter(|n| n.is_finite());
+    let (Some(lat), Some(lng), Some(metres)) = (n("lat"), n("lng"), n("metres")) else {
+        return Err("Say where to search.".to_owned().into());
+    };
+    if !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lng) {
+        return Err("Say where to search.".to_owned().into());
+    }
+    // A map 640 points wide shows 156 543 m a point at zoom 0 on the equator.
+    let wide = 156_543.0 * lat.to_radians().cos() * 640.0;
+    let zoom = (wide / (2.0 * metres.max(50.0)))
+        .log2()
+        .floor()
+        .clamp(3.0, 20.0);
+    Ok(format!("@{lat:.6},{lng:.6},{zoom:.0}z"))
+}
+
+/// Places around a point. The services rank by the map view and may answer with some beyond it.
+pub async fn around(
+    ctx: &Ctx,
+    conn: &Conn,
+    query: &str,
+    limit: usize,
+    near: &Value,
+) -> Result<Value, Fault> {
+    let (query, limit, ll) = (query.trim(), limit.clamp(1, 20), view(near)?);
+    let page = near["page"].as_u64().unwrap_or(1).clamp(1, 5);
+    if query.is_empty() {
+        return Err("The question is empty.".to_owned().into());
+    }
+    match conn.provider.id.as_str() {
+        "serper" => {
+            let body = json!({ "q": query, "ll": ll, "page": page });
+            let v = serper(ctx, conn, "maps", body).await?;
+            Ok(items(&v["places"], limit, serper_place))
+        }
+        "serpapi" => {
+            let start = ((page - 1) * 20).to_string();
+            let params = [
+                ("engine", "google_maps"),
+                ("type", "search"),
+                ("q", query),
+                ("ll", &ll),
+                ("start", &start),
+            ];
+            let v = serpapi(ctx, conn, &params).await?;
+            Ok(items(&v["local_results"], limit, serpapi_place))
+        }
+        _ => Err(format!("{} does not answer this.", conn.provider.name).into()),
+    }
 }
 
 /// Asks the connection one question.

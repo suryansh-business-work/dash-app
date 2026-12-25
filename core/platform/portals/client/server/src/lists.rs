@@ -107,6 +107,7 @@ pub fn project_item(r: &RecordView) -> ListItem {
         progress: Some((number(v, "progress").unwrap_or(0.0) / 100.0).clamp(0.0, 1.0)),
         trailing: None,
         on_click: vec![Action::navigate(format!("project/{}", r.id))],
+        image: None,
     }
 }
 
@@ -134,6 +135,7 @@ pub fn invoice_item(r: &RecordView, cur: &str) -> ListItem {
         progress: None,
         trailing: Some(money(number(v, "amount").unwrap_or(0.0), cur)),
         on_click: vec![Action::navigate(format!("invoice/{}", r.id))],
+        image: None,
     }
 }
 
@@ -153,6 +155,7 @@ pub fn payment_item(r: &RecordView, cur: &str) -> ListItem {
         progress: None,
         trailing: Some(money(number(v, "amount").unwrap_or(0.0), cur)),
         on_click: vec![Action::navigate(format!("payment/{}", r.id))],
+        image: None,
     }
 }
 
@@ -191,6 +194,7 @@ pub fn ticket_item(r: &RecordView) -> ListItem {
         progress: None,
         trailing: None,
         on_click: vec![Action::navigate(format!("ticket/{}", r.id))],
+        image: None,
     }
 }
 
@@ -248,6 +252,7 @@ pub fn campaign_item(r: &RecordView, cur: &str) -> ListItem {
         progress: None,
         trailing: None,
         on_click: Vec::new(),
+        image: None,
     }
 }
 

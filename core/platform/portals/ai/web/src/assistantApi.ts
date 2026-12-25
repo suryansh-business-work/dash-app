@@ -6,7 +6,7 @@ export type Outcome = 'thinking' | 'answered' | 'unsure' | 'unresolved' | 'off-t
 export type Source = { id: string; title: string };
 export type UsedTool = { name: string; label: string; ok: boolean; note: string };
 /** A file that was sent along; `cut`: only its first part was read. */
-export type SentFile = { name: string; kind: 'picture' | 'text'; cut: boolean };
+export type SentFile = { name: string; kind: 'picture' | 'text' | 'records'; cut: boolean };
 
 /** What a person and a manager both see of one question. */
 type MessageBase = {

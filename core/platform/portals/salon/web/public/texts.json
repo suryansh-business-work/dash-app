@@ -1,0 +1,33 @@
+{
+  "screen": [],
+  "message": [
+    "Call the salon to change this appointment.",
+    "Choose 1 to 12 services.",
+    "Choose a day.",
+    "Choose a time.",
+    "Choose how it was paid.",
+    "Choose the client.",
+    "Choose the first and last day of the period.",
+    "Choose what happens next.",
+    "Enter an amount.",
+    "Finish the bill first.",
+    "Give this team member an email first, then work the sheet out again.",
+    "No such day.",
+    "No such screen.",
+    "Only a draft can be approved.",
+    "Only owners and admins may give a discount.",
+    "The appointment has not started yet.",
+    "This appointment can no longer be moved here.",
+    "This appointment is on a later day. Move it to today first.",
+    "This appointment is over.",
+    "This has already ended.",
+    "This is more than the bill.",
+    "This is more than what is due.",
+    "This is no longer sold.",
+    "This time has passed.",
+    "Use 0 or more.",
+    "Use 0 to 168.",
+    "Use 5 to 120.",
+    "You have five appointments ahead. Call the salon for more."
+  ]
+}

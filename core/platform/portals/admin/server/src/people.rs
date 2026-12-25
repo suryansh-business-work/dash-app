@@ -217,7 +217,7 @@ fn pending(changes: &[RecordView]) -> Vec<Pending> {
 }
 
 /// A phone number reduced to what makes it one person's: its digits without the country code.
-fn phone_key(raw: &str) -> Option<String> {
+pub fn phone_key(raw: &str) -> Option<String> {
     let digits: String = raw.chars().filter(char::is_ascii_digit).collect();
     let digits = digits.trim_start_matches('0');
     (!digits.is_empty()).then(|| digits[digits.len().saturating_sub(10)..].to_owned())
@@ -707,6 +707,10 @@ pub async fn save_profile(
         })
         .collect();
     if !changes.is_empty() {
+        // A new number is not the one that was proven for sign-in codes.
+        let number = changes
+            .iter()
+            .any(|c| matches!(c["field"].as_str(), Some("phone" | "whatsapp")));
         let line = Line {
             email: &email,
             action: "profile",
@@ -716,6 +720,9 @@ pub async fn save_profile(
             by: &who.email,
         };
         note(records, org, line, None).await?;
+        if number {
+            crate::code_channels::number_changed(records, org, &email).await?;
+        }
     }
     Ok(saved)
 }
@@ -1409,6 +1416,7 @@ async fn on_moved(
     }
     crate::activity::rename(records, org, from, to).await?;
     crate::health::rename(records, org, from, to).await?;
+    crate::payments::rename(records, org, from, to).await?;
     crate::identity::rename(records, org, from, to).await?;
     let Some(old) = profile_of(records, org, from)
         .await?

@@ -384,3 +384,16 @@ async fn changes_and_takes_back_what_the_bot_said() {
     assert_eq!(d.calls("chat.update").len(), 1);
     d.h.drop().await;
 }
+
+#[tokio::test]
+async fn tells_how_the_connections_of_the_channels_stand() {
+    let d = Desk::new(vec![]).await;
+    let v = d.ask("s1", "connections.status", json!({})).await;
+    let items = v["data"]["items"].as_array().unwrap();
+    assert_eq!(items.len(), 5, "{v}");
+    let of = |slot: &str| items.iter().find(|i| i["slot"] == slot).unwrap();
+    assert_eq!(of("email")["state"], "none");
+    assert_eq!(of("chat")["connection"], "Team");
+    assert!(!v.to_string().contains(TOKEN));
+    d.h.drop().await;
+}

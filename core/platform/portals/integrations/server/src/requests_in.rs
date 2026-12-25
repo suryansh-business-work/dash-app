@@ -27,7 +27,7 @@ pub async fn init(db: &mongodb::Database) -> mongodb::error::Result<()> {
 
 /// Which kinds of work a portal may ask for. The asking portal checks who of its people may ask; this is what the
 /// portal may ask at all: Tech works on DNS, Intel reads what it is made to read, a few portals ask for the channels
-/// of the chat workspace, Tests starts the workflows of its CI, and any portal may store a file or count an event.
+/// of the chat workspace, Tests and Mobile Apps start workflows, and any portal may store a file or count an event.
 pub fn allowed(portal: &str, kind: &str) -> bool {
     match kind {
         "storage.upload" | "analytics.track" => true,
@@ -40,19 +40,27 @@ pub fn allowed(portal: &str, kind: &str) -> bool {
             "tests",
         ]
         .contains(&portal),
-        // Speech and pictures for reels; transcripts for captions, the transcription studio and support's calls.
+        // Speech and pictures for reels; transcripts for captions, the transcription studio, support's calls and team calls.
         "tts.speak" | "image.generate" => portal == "marketing",
-        "stt.transcribe" => ["website", "tech", "support"].contains(&portal),
-        // Only Tests starts a workflow of the code host: the end to end and stress runs of its CI.
-        "github.workflow-dispatch" => portal == "tests",
+        "stt.transcribe" => ["website", "tech", "support", "admin"].contains(&portal),
+        // Workflows of the code host: the end to end and stress runs of Tests, the builds and releases of Mobile Apps.
+        "github.workflow-dispatch" => ["tests", "mobile"].contains(&portal),
+        // Marketing chooses the Page an account posts as.
+        crate::pages::LIST | crate::pages::CHOOSE => portal == "marketing",
+        // The note taker joins the meetings of the calendars.
+        crate::calendar::ACCOUNTS | crate::calendar::EVENTS => portal == "ai",
         // Marketing browses the Drive, shares its files and takes them into the media library.
         k if crate::drive::is_drive(k) => portal == "marketing",
         _ => match portal {
             "communications" => kind.starts_with("vobiz."),
-            // The CRM's people call from their browser, and an AI agent calls leads.
+            // The CRM's people call from their phone or browser, an AI agent calls leads, and a lead's neighbours are
+            // measured by road.
             "crm" => matches!(
                 kind,
-                "vobiz.browser-token"
+                "call.connections"
+                    | "call.end"
+                    | "maps.distance"
+                    | "vobiz.browser-token"
                     | "vobiz.presence"
                     | "voice-agent.call"
                     | "voice-agent.result"

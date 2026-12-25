@@ -1,5 +1,5 @@
 /** Pieces every shop page shares: who may act, addresses inside a section, forms, the product picker, photos and timelines. */
-import { canManage, Card, Empty, errorMessage, fileUrl, FormDialog, formatDateTime, FormField, formatMoney, FormSelect, FormSwitch, FormText, KeyValues, listQuery, Loading, moduleApi, notifyError, notifySuccess, orgApi, Problem, rules, sectionPath, StatusChip, useApi, useChoices, useDebounced, usePortal, useSchemaForm, withQuery, y, type RecordPage } from '@dashapp/platform-ui';
+import { canManage, Card, Empty, errorMessage, fileUrl, formatDateTime, formatMoney, FormDialog, FormField, FormSelect, FormSwitch, FormText, KeyValues, listQuery, Loading, moduleApi, msg, notifyError, notifySuccess, orgApi, Problem, type RecordPage, rules, sectionPath, StatusChip, t, useApi, useChoices, useDebounced, usePortal, useSchemaForm, withQuery, y } from '@dashapp/platform-ui';
 import ImageOutlined from '@mui/icons-material/ImageOutlined';
 import Autocomplete from '@mui/material/Autocomplete';
 import Avatar from '@mui/material/Avatar';
@@ -127,7 +127,7 @@ export function Row({ children, columns = 2 }: Readonly<{ children: ReactNode; c
 }
 
 const ADDRESS_LABELS: Record<keyof Address, string> = {
-  name: 'Name on the parcel', phone: 'Phone at the address', line1: 'Address', line2: 'Address, second line', city: 'City', region: 'State or region', postalCode: 'Postal code', country: 'Country',
+  name: msg('Name on the parcel'), phone: msg('Phone at the address'), line1: msg('Address'), line2: msg('Address, second line'), city: msg('City'), region: msg('State or region'), postalCode: msg('Postal code'), country: msg('Country'),
 };
 
 /** The fields of one address. `group` keeps two addresses on a page apart ("Billing"). */
@@ -136,7 +136,7 @@ export function AddressFields({ value, onChange, group, errors = {} }: Readonly<
     <Box role="group" aria-label={group}>
       <Row>
         {ADDRESS_PARTS.map((part) => (
-          <Field key={part} label={ADDRESS_LABELS[part]} value={value[part]} onChange={(v) => onChange({ ...value, [part]: v })} error={errors[part]} />
+          <Field key={part} label={t(ADDRESS_LABELS[part])} value={value[part]} onChange={(v) => onChange({ ...value, [part]: v })} error={errors[part]} />
         ))}
       </Row>
     </Box>
@@ -147,7 +147,7 @@ export function AddressFields({ value, onChange, group, errors = {} }: Readonly<
 export function FormAddress({ name, group }: Readonly<{ name: string; group: string }>) {
   return (
     <Box role="group" aria-label={group}>
-      <Row>{ADDRESS_PARTS.map((part) => <FormText key={part} name={`${name}.${part}`} label={ADDRESS_LABELS[part]} size="small" />)}</Row>
+      <Row>{ADDRESS_PARTS.map((part) => <FormText key={part} name={`${name}.${part}`} label={t(ADDRESS_LABELS[part])} size="small" />)}</Row>
     </Box>
   );
 }
@@ -158,7 +158,7 @@ export const isEmptyAddress = (a: Address): boolean => ADDRESS_PARTS.every((part
 /** An address as it goes on a parcel, one part per line. */
 export function AddressText({ value }: Readonly<{ value: Address }>) {
   const lines = [value.name, value.line1, value.line2, [value.city, value.region, value.postalCode].filter(Boolean).join(', '), value.country, value.phone].filter(Boolean);
-  if (!lines.length) return <Typography variant="body2" color="text.secondary">No address.</Typography>;
+  if (!lines.length) return <Typography variant="body2" color="text.secondary">{t('No address.')}</Typography>;
   return <Typography variant="body2" component="address" sx={{ fontStyle: 'normal', whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{lines.join('\n')}</Typography>;
 }
 

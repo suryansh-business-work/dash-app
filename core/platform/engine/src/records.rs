@@ -159,13 +159,27 @@ macro_rules! in_tx {
     };
 }
 
+/// What happens to a record itself.
+#[derive(Clone, Copy)]
+enum Write<'a> {
+    New(&'a Document),
+    /// The new fields of the record that still is as `found` says.
+    Change {
+        found: &'a Document,
+        set: &'a Document,
+    },
+}
+
+/// A row written together with a record: its collection, and the row when there is one.
+type Next = (&'static str, Option<Document>);
+
 /// A module of a definition, or "No such module.".
 pub fn module_of<'a>(def: &'a PortalDef, id: &str) -> ApiResult<&'a Module> {
     def.module(id)
         .ok_or_else(|| ApiError::not_found("No such module."))
 }
 
-fn escape(s: &str) -> String {
+pub fn escape(s: &str) -> String {
     regex::escape(s)
 }
 
@@ -226,6 +240,9 @@ impl Records {
             }
             self.coll(&m.id).create_indexes(indexes).await?;
         }
+        if self.ext.as_ref().is_some_and(|e| e.customers()) {
+            crate::customer::ensure_indexes(&self.db).await?;
+        }
         Ok(())
     }
 
@@ -277,52 +294,74 @@ impl Records {
         if let Some(mut s) = tx {
             s.commit_transaction().await?;
         }
+        self.kept().await;
+        Ok(())
+    }
+
+    /// After a write is safe: lists are read afresh, and its event goes out.
+    async fn kept(&self) {
         self.cache.flush().await;
         if self.events {
             self.outbox_ready.notify_one();
         }
-        Ok(())
     }
 
-    /// The change of a record that still is as `found` says, in a transaction of its own, and whether there was one.
-    /// Somebody who changes the same record at the same moment is waited for, so the answer is theirs or ours, never
-    /// an error of the database.
-    async fn change(
-        &self,
-        module: &str,
-        found: &Document,
-        change: &Document,
-    ) -> ApiResult<(Option<ClientSession>, bool)> {
+    /// Writes a record together with what it leaves next to it: its event for the other portals, and its row in the
+    /// change log. Answers whether the record still was as the change expects it. Somebody who writes at the same
+    /// moment is waited for, whichever of the three they are in the way of, so the answer is never an error of the
+    /// database.
+    async fn keep(&self, module: &str, write: Write<'_>, next: &[Next]) -> ApiResult<bool> {
         let mut wait = 10;
         loop {
-            let mut tx = self.begin().await?;
-            let coll = self.coll(module);
-            let action = coll.update_one(found.clone(), change.clone());
-            match in_tx!(tx, action) {
-                Ok(res) => return Ok((tx, res.matched_count > 0)),
+            match self.try_keep(module, write, next).await {
                 Err(e) if e.contains_label(TRANSIENT_TRANSACTION_ERROR) && wait < 1000 => {
-                    drop(tx); // aborts the transaction
                     tokio::time::sleep(Duration::from_millis(wait)).await;
                     wait *= 2;
                 }
                 Err(e) => return Err(e.into()),
+                Ok(false) => return Ok(false),
+                Ok(true) => {
+                    self.kept().await;
+                    return Ok(true);
+                }
             }
         }
     }
 
-    /// What a write leaves next to the record: its event for the other portals, and its row in the change log.
-    async fn told(
+    /// One try of [`Self::keep`]. Leaving early drops the session, which aborts the transaction.
+    async fn try_keep(
         &self,
-        tx: &mut Option<ClientSession>,
-        event: Option<Document>,
-        log: Option<Document>,
-    ) -> ApiResult<()> {
-        for (name, row) in [(OUTBOX, event), (crate::changes::CHANGES, log)] {
+        module: &str,
+        write: Write<'_>,
+        next: &[Next],
+    ) -> mongodb::error::Result<bool> {
+        let mut tx = None;
+        if self.transactions {
+            let mut s = self.client.start_session().await?;
+            s.start_transaction().await?;
+            tx = Some(s);
+        }
+        let coll = self.coll(module);
+        match write {
+            Write::New(record) => {
+                in_tx!(tx, coll.insert_one(record))?;
+            }
+            Write::Change { found, set } => {
+                let action = coll.update_one(found.clone(), doc! { "$set": set });
+                if in_tx!(tx, action)?.matched_count == 0 {
+                    return Ok(false);
+                }
+            }
+        }
+        for (name, row) in next {
             if let Some(row) = row {
                 in_tx!(tx, self.db.collection::<Document>(name).insert_one(row))?;
             }
         }
-        Ok(())
+        if let Some(mut s) = tx {
+            s.commit_transaction().await?;
+        }
+        Ok(true)
     }
 
     fn event_doc(
@@ -883,10 +922,8 @@ impl Records {
             .collect();
         let event = self.event_doc(org, module, "created", &view, changed, actor);
         let log = crate::changes::row(module, org, "created", None, &view);
-        let mut tx = self.begin().await?;
-        in_tx!(tx, self.coll(module_id).insert_one(&record))?;
-        self.told(&mut tx, event, log).await?;
-        self.commit(tx).await?;
+        let next = [(OUTBOX, event), (crate::changes::CHANGES, log)];
+        self.keep(module_id, Write::New(&record), &next).await?;
         self.push_change(org, module, &view, None, "created", actor)
             .await;
         let files = crate::file_events::changes(module, &view.id, None, &view.values);
@@ -938,18 +975,15 @@ impl Records {
         let event = self.event_doc(org, module, "updated", &view, changed, actor);
         let log = crate::changes::row(module, org, "updated", Some(&current), &view);
         let found = doc! { "_id": id, "orgId": org, "version": version, "deletedAt": Bson::Null };
-        let (mut tx, ours) = self
-            .change(module_id, &found, &doc! { "$set": set })
-            .await?;
-        if !ours {
-            drop(tx); // aborts the transaction
+        let next = [(OUTBOX, event), (crate::changes::CHANGES, log)];
+        let (found, set) = (&found, &set);
+        let write = Write::Change { found, set };
+        if !self.keep(module_id, write, &next).await? {
             return Ok(match self.get(org, module_id, id).await? {
                 Some(r) if r.deleted_at.is_none() => Outcome::Conflict(r),
                 _ => Outcome::NotFound,
             });
         }
-        self.told(&mut tx, event, log).await?;
-        self.commit(tx).await?;
         self.push_change(org, module, &view, Some(&current), "updated", actor)
             .await;
         let files = crate::file_events::changes(module, id, Some(&current.values), &view.values);
@@ -994,18 +1028,15 @@ impl Records {
         let log = crate::changes::row(module, org, action, Some(&current), &view);
         let set = doc! { "deletedAt": if deleted { Bson::DateTime(now) } else { Bson::Null }, "updatedAt": now, "updatedBy": &actor.email, "version": version + 1 };
         let found = doc! { "_id": id, "orgId": org, "version": version };
-        let (mut tx, ours) = self
-            .change(module_id, &found, &doc! { "$set": set })
-            .await?;
-        if !ours {
-            drop(tx);
+        let next = [(OUTBOX, event), (crate::changes::CHANGES, log)];
+        let (found, set) = (&found, &set);
+        let write = Write::Change { found, set };
+        if !self.keep(module_id, write, &next).await? {
             return Ok(match self.get(org, module_id, id).await? {
                 Some(r) => Outcome::Conflict(r),
                 None => Outcome::NotFound,
             });
         }
-        self.told(&mut tx, event, log).await?;
-        self.commit(tx).await?;
         self.push_change(org, module, &view, None, action, actor)
             .await;
         Ok(Outcome::Done(view))

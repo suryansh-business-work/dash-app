@@ -3,6 +3,7 @@
 //! - `POST /ci/results`: JUnit XML or the portal's JSON (`report`);
 //! - `POST /ci/coverage`: lcov, Istanbul's summary or plain percentages (`coverage`);
 //! - `POST /ci/quality`: what a code scanner such as SonarQube found (`code`);
+//! - `POST /ci/inventory`: how many tests and mocks each part of the code has (`inventory`);
 //! - `GET /ci/check`: says whether the token works.
 //!
 //! What the report is about is in the query: `run` (the CI's own id of the run), `branch`, `commit`, `link`, `kind`,
@@ -17,7 +18,7 @@ use crate::coverage::{self, Coverage};
 use crate::report::{self, FAILED, PASSED, Report, TestCase, clean_line};
 use crate::tokens::{self, Caller};
 use crate::util::{Values, busy, change, field, float, int, is_duplicate, number, text};
-use crate::{bugs, code, load, runs, settings};
+use crate::{bugs, code, inventory, load, runs, settings};
 use axum::body::Bytes;
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -53,6 +54,7 @@ pub fn router() -> Router<AppState> {
         .route("/ci/results", post(results))
         .route("/ci/coverage", post(coverage_of))
         .route("/ci/quality", post(quality))
+        .route("/ci/inventory", post(inventory_of))
 }
 
 /// What the query says about a report.
@@ -237,6 +239,32 @@ async fn coverage_of(
     body: Bytes,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     take(&s, &headers, &q, body, "coverage").await
+}
+
+/// A count of tests and mocks; the newest of a branch takes the place of the one before.
+async fn inventory_of(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    body: Bytes,
+) -> ApiResult<(StatusCode, Json<Value>)> {
+    let caller = enter(&s, &headers).await?;
+    let about = about(&q)?;
+    let places =
+        inventory::read(&body).map_err(|e| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, e))?;
+    let project = &caller.project.id;
+    let of = (caller.org.as_str(), project.as_str());
+    let created = inventory::store(&s.records, of, &about, &places).await?;
+    let code = if created {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
+    let url = format!(
+        "{}/o/{}/inventory?project={project}",
+        s.cfg.public_origin, caller.org
+    );
+    Ok((code, Json(json!({ "url": url, "places": places.len() }))))
 }
 
 /// A code report: no run of tests, so it has an answer of its own.

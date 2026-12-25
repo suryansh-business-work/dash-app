@@ -33,6 +33,13 @@ An organization's brand (colours, logo, tab icon, name, links) is applied by the
 "An organization's brand"). Pages take colours from `tokens` in `sx` and from `paletteOf(theme)` where a concrete colour is
 needed, never from `palettes[mode]`, so they follow it.
 
+Next to light and dark, the header's theme menu (`ThemeToggle`) and "Settings" in the account menu (`SettingsDrawer`, with a
+small picture of each) offer colour themes: DashApp, Ocean, Forest, Violet, Amber
+and Graphite (`COLOR_THEMES` in `src/brand/colorThemes.ts`, the phone app's), and "Brand colours" where the organization has
+its own. A person's choice wins over the brand; until they choose, the brand's colours show, else DashApp's. It is kept like
+the density: `localStorage.dashapp_colors` and the cookie of the same name on `.dashapp.cloud`, read before the first paint
+of the app. `themePalette(theme, mode)` makes the colours readable in both modes, and `tokens` and `paletteOf` hold them.
+
 The overview is the same in every portal: a tile opens the list it counts (`f.<field>=<value>` in a list's address are the
 filters it opens with, also for `ModuleDataTable`), and "Arrange" lets each person choose and order the tiles and charts for
 themselves. "TV view" and "Share" show it on a TV or behind a link (`core/platform/README.md`, "Boards"); `/tv/:org/:board`

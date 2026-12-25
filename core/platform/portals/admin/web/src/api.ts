@@ -1,5 +1,5 @@
 /** The Admin portal's own API (`/api/o/:org/admin/...`), the module API it also uses, and the shapes they answer with. */
-import { moduleApi, orgApi, recordApi, request, withQuery, type FileValue, type PortalRecord, type RecordPage, type RecordValues, type RefLink } from '@dashapp/platform-ui';
+import { moduleApi, orgApi, recordApi, request, withQuery, type FileValue, type PortalRecord, type RecordPage, type RecordValues, type RefLink, type TableQuery } from '@dashapp/platform-ui';
 
 export const adminApi = (org: string) => `${orgApi(org)}/admin`;
 
@@ -20,6 +20,23 @@ export function jsonObject<T extends object>(raw: unknown): Partial<T> {
   } catch {
     return {};
   }
+}
+
+// ---- Tables paged by the server ----
+
+/**
+ * A DataTable's query as this portal's lists read it: the words, the page, the choices of a column with a comma between, and
+ * the days of a date column as `from` and `to`. What is empty is left out.
+ */
+export function tableParams({ search, page, pageSize, filters }: TableQuery): string {
+  const all: Record<string, string> = { q: search.trim() };
+  for (const { field, op, value = '', values = [] } of filters) {
+    if (op === 'between') [all.from, all.to] = values as [string, string];
+    else if (op === 'gte') all.from = value;
+    else if (op === 'lte') all.to = value;
+    else all[field] = op === 'in' ? values.join(',') : value;
+  }
+  return new URLSearchParams([...Object.entries(all).filter(([, v]) => v), ['page', String(page)], ['pageSize', String(pageSize)]]).toString();
 }
 
 // ---- Module records (the engine's module API) ----
@@ -43,7 +60,7 @@ export const LEVELS: Array<{ value: Level; label: string; hint: string }> = [
   { value: 'none', label: 'No access', hint: 'The portal stays closed' },
   { value: 'view', label: 'View', hint: 'Read records and dashboards' },
   { value: 'edit', label: 'Edit', hint: 'Add and change records' },
-  { value: 'manage', label: 'Manage', hint: 'Everything, including deleting and settings' },
+  { value: 'manage', label: 'Manage', hint: 'Everything, including deleting and settings. In HR and Legal: runs the whole portal like an owner or admin, and is a plain member everywhere else.' },
 ];
 export type Matrix = Record<string, Level>;
 
@@ -275,11 +292,9 @@ export type EmailStats = {
 };
 export const emailPath = (org: string) => `${adminApi(org)}/email-validations`;
 export const statsPath = (org: string, days: number) => `${emailPath(org)}/stats?days=${days}`;
-export type LogFilter = { q: string; verdict: string; mode: string; portal: string; from: string; to: string };
 /** A page of the log, and the portals that ever asked for a check. */
 export type LogPage = Page & { portals: string[] };
-export const logPath = (org: string, filter: LogFilter, page: number, pageSize: number) =>
-  withQuery(`${emailPath(org)}/log`, new URLSearchParams({ ...Object.fromEntries(Object.entries(filter).filter(([, v]) => v)), page: String(page), pageSize: String(pageSize) }).toString());
+export const logPath = (org: string, query: TableQuery) => withQuery(`${emailPath(org)}/log`, tableParams(query));
 /** What the latest check of each address says; an address nobody checked is not in the answer. */
 export const emailStatuses = (org: string, emails: string[]) =>
   request<{ statuses: Record<string, { status: string }> }>(withQuery(`${emailPath(org)}/statuses`, new URLSearchParams({ emails: emails.join(',') }).toString()));
@@ -298,3 +313,46 @@ export const CHECK_LABELS: Record<string, string> = {
   'not-disposable': 'Not a throwaway address',
   'not-role-account': 'Not a role address',
 };
+
+// ---- What a person paid (told by Finance) ----
+
+export type Payment = { id: string; reference: string; about: string; method: string; status: string; on: string; total: number; refunded: number };
+type Sum = { count: number; total: number };
+export type Payments = { email: string; currency: string; paid: Sum; refunded: Sum; kept: number; items: Payment[]; total: number };
+export const paymentsPath = (org: string, email: string, query: TableQuery) => withQuery(`${memberPath(org, email)}/payments`, tableParams(query));
+
+// ---- Sign-in codes, addresses and "My data" (each person's own, only they open them) ----
+
+export type CodeChannel = 'email' | 'whatsapp' | 'sms';
+export type CodeWay = { channel: CodeChannel; label: string; address: string; on: boolean; usable: boolean; canToggle: boolean; canVerify: boolean; note: string };
+/** How the last "is this number yours" code went: `page` is where the code is typed. */
+export type CodeCheck = { status: string; channel: string; page?: string; error?: string };
+export type CodeWays = { email: string; channels: CodeWay[]; check: CodeCheck | null };
+export const codeWaysPath = (org: string, email: string) => `${memberPath(org, email)}/code-channels`;
+export const setCodeWay = (org: string, email: string, channel: CodeChannel, enabled: boolean) =>
+  request<CodeWays>(codeWaysPath(org, email), { method: 'PUT', body: { channel, enabled } });
+export const verifyCodeWay = (org: string, email: string, channel: CodeChannel) =>
+  request<CodeWays>(`${codeWaysPath(org, email)}/verify`, { method: 'POST', body: { channel } });
+
+export type MyAddress = {
+  id: string; label: string; name: string; phone: string; line1: string; line2: string; landmark: string; city: string; state: string; postalCode: string; country: string;
+  lat: number | null; lng: number | null; placeId: string; isDefault: boolean;
+};
+export type MyAddresses = { items: MyAddress[]; most: number };
+/** What the form sends. */
+export type AddressValues = Omit<MyAddress, 'id'>;
+export const addressesPath = (org: string, email: string) => `${memberPath(org, email)}/addresses`;
+export const saveAddress = (org: string, email: string, id: string | null, values: AddressValues) =>
+  request<MyAddresses>(id ? `${addressesPath(org, email)}/${encodeURIComponent(id)}` : addressesPath(org, email), { method: id ? 'PUT' : 'POST', body: values });
+export const removeAddress = (org: string, email: string, id: string) => request<MyAddresses>(`${addressesPath(org, email)}/${encodeURIComponent(id)}`, { method: 'DELETE' });
+export const defaultAddress = (org: string, email: string, id: string) =>
+  request<MyAddresses>(`${addressesPath(org, email)}/${encodeURIComponent(id)}/default`, { method: 'POST' });
+export const exportPath = (org: string, email: string) => `${memberPath(org, email)}/export`;
+
+export type PlaceHit = { placeId: string; name: string; line: string };
+export type PlaceDetails = {
+  placeId: string; lat: number; lng: number; line1: string; line2: string; landmark: string; city: string; state: string; postalCode: string; country: string;
+};
+/** The places a provider names for a few words, and the lines and pin of the one that was picked (asked of Integrations). */
+export const searchPlaces = (org: string, q: string) => request<{ items: PlaceHit[] }>(`${adminApi(org)}/places/search`, { method: 'POST', body: { q } });
+export const placeDetails = (org: string, placeId: string) => request<PlaceDetails>(`${adminApi(org)}/places/details`, { method: 'POST', body: { placeId } });

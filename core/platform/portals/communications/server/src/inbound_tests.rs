@@ -2,6 +2,7 @@
 
 use crate::inbound::{self, route};
 use crate::tests::{ORG, world};
+use axum::http::StatusCode;
 use portal_engine::events::Envelope;
 use serde_json::{Value, json};
 
@@ -153,7 +154,14 @@ async fn a_workflow_writes_its_outcome_into_the_calls_timeline() {
     w.h.send(run("run1", "running", &id)).await;
     w.h.send(run("run1", "succeeded", &id)).await;
     w.h.send(run("run1", "succeeded", &id)).await;
-    w.h.send(run("run2", "failed", "CA123")).await;
+    let mut failed = run("run2", "failed", "CA123");
+    failed.data["values"]["path"] = json!([
+        { "key": "start", "title": "A call ended", "status": "succeeded", "error": "" },
+        { "key": "wait", "title": "", "status": "waiting", "error": "" },
+        { "key": "ask", "title": "", "status": "failed", "error": "Nobody there" },
+        { "key": "tell", "title": "Tell", "status": "failed", "error": "" },
+    ]);
+    w.h.send(failed).await;
     w.h.send(run("run3", "failed", "nothing like it")).await;
     w.h.send(run("run4", "failed", "")).await;
     let lines = rows(&w, "/logs/call-events?sort=createdAt&dir=asc").await;
@@ -175,6 +183,9 @@ async fn a_workflow_writes_its_outcome_into_the_calls_timeline() {
                 "info",
                 "Workflow “Follow up” finished (2 steps)"
             ),
+            ("workflow", "info", "Step “A call ended” done"),
+            ("workflow", "warn", "Step “ask” failed: Nobody there"),
+            ("workflow", "warn", "Step “Tell” failed"),
             (
                 "workflow",
                 "error",
@@ -185,5 +196,69 @@ async fn a_workflow_writes_its_outcome_into_the_calls_timeline() {
     );
     assert_eq!(lines[0]["values"]["workflow"], "wf1");
     assert_eq!(lines[0]["values"]["run"], "run1");
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn a_call_placed_here_is_followed_to_its_price_and_recording() {
+    let (w, _, _) = world().await;
+    let base = json!({ "summary": "Asha", "recipient": "+919876543210", "channel": "call", "provider": "Vobiz", "requestedBy": "crm",
+        "sentAt": "2026-12-19T10:00:00Z", "reference": "r1", "status": "initiated", "fromNumber": "+919800000000", "durationMs": 312 });
+    let told = |made: bool, more: Value| {
+        let mut values = base.clone();
+        let more = more.as_object().unwrap().clone();
+        values.as_object_mut().unwrap().extend(more);
+        let kind = format!(
+            "integrations.deliveries.{}",
+            if made { "created" } else { "updated" }
+        );
+        let data =
+            json!({ "id": "d1", "title": "Asha", "values": values, "source": "crm.calls:c1" });
+        Envelope::new(&kind, "integrations", ORG, "integrations@events", 1, data)
+    };
+    let call = async || {
+        let (s, page) = w.get("/m/calls").await;
+        assert_eq!((s, &page["total"]), (StatusCode::OK, &json!(1)), "{page}");
+        page["items"][0]["values"].clone()
+    };
+    w.h.send(told(true, json!({}))).await;
+    let c = call().await;
+    assert_eq!(
+        (&c["status"], &c["fromNumber"], &c["durationSeconds"]),
+        (&json!("initiated"), &json!("+919800000000"), &Value::Null)
+    );
+    for (phase, status) in [
+        ("agent-ringing", "ringing"),
+        ("customer-ringing", "ringing"),
+        ("talking", "in-progress"),
+    ] {
+        w.h.send(told(false, json!({ "phase": phase }))).await;
+        assert_eq!(call().await["status"], status);
+    }
+    let end = json!({ "phase": "talking", "status": "completed", "durationMs": 42_000 });
+    w.h.send(told(false, end.clone())).await;
+    let c = call().await;
+    assert_eq!(
+        (&c["status"], c["durationSeconds"].as_f64()),
+        (&json!("completed"), Some(42.0))
+    );
+    let mut priced = end;
+    priced["cost"] = json!(1.25);
+    priced["currency"] = json!("INR");
+    w.h.send(told(false, priced.clone())).await;
+    w.h.send(told(false, priced.clone())).await;
+    priced["recordingUrl"] = json!("https://rec.example/a.mp3");
+    w.h.send(told(false, priced.clone())).await;
+    w.h.send(told(false, priced)).await;
+    let c = call().await;
+    assert_eq!(c["recordingUrl"], "https://rec.example/a.mp3");
+    assert_eq!(
+        (&c["cost"], &c["costCurrency"]),
+        (&json!(1.25), &json!("inr"))
+    );
+    let (_, lines) = w.get("/m/call-events?pageSize=50").await;
+    assert_eq!(lines["total"], 7, "{lines}");
+    assert!(lines.to_string().contains("The recording is ready"));
+    assert!(lines.to_string().contains("The call cost 1.25 INR"));
     w.h.drop().await;
 }

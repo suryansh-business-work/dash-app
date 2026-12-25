@@ -516,6 +516,7 @@ async fn tell_owner(
         quote: message.to_owned(),
         button: (down && appeals).then_some(("Appeal", appeal)),
         facts: vec![("Where", of(r, "contentUrl"))],
+        ..Letter::default()
     }
     .send(records, org, &to, &[], by)
     .await

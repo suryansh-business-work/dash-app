@@ -8,6 +8,7 @@ use crate::routes::{
     check, do_release_review, jsons, log_line, obj, one, opt_text, refuse, save, status_of, view,
 };
 use crate::rules::{self, ReleaseReview, number, text};
+use mongodb::bson::{Document, doc};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::records::{Actor, RecordView, Records};
 use portal_engine::values::FieldErrors;
@@ -122,9 +123,46 @@ fn problems(n: &NewRelease) -> FieldErrors {
     e
 }
 
+/// Organizations whose partners without a commission of their own get the one of Default deductions. The settings record
+/// has as many fields as a record may have, so this switch is kept beside it.
+const DEFAULTS: &str = "_default_commission";
+
+pub async fn default_commission(records: &Records, org: &str) -> ApiResult<bool> {
+    let found = records
+        .db
+        .collection::<Document>(DEFAULTS)
+        .find_one(doc! { "_id": org, "orgId": org })
+        .await?;
+    Ok(found.is_some_and(|d| d.get_bool("on") == Ok(true)))
+}
+
+/// Turns the default commission on or off, and writes a change into the history.
+pub async fn set_default_commission(
+    records: &Records,
+    org: &str,
+    by: &str,
+    on: bool,
+) -> ApiResult<()> {
+    let before = records
+        .db
+        .collection::<Document>(DEFAULTS)
+        .find_one_and_update(
+            doc! { "_id": org, "orgId": org },
+            doc! { "$set": { "on": on } },
+        )
+        .upsert(true)
+        .await?;
+    if before.is_some_and(|d| d.get_bool("on") == Ok(true)) == on {
+        return Ok(());
+    }
+    let word = |on: bool| if on { "Yes" } else { "No" };
+    let change = json!({ "label": "Default commission for partners without their own", "from": word(!on), "to": word(on) });
+    crate::history::note_as(records, org, by, "Finance settings", vec![change]).await
+}
+
 /// A partner's own commission (`partner-rates`, copied from the partner's record) in the rows that say what was earned
-/// and not what is kept: the commission is that share of it, and the amount what is left after it and the tax.
-/// A row that names its own commission, or a partner with none of its own, is left as asked.
+/// and not what is kept: the commission is that share of it, and the amount what is left after it and the tax. A partner
+/// with none of its own gets the one of Default deductions when the settings say so. A row that names its own commission, also 0, is left as asked.
 async fn with_rates(records: &Records, org: &str, n: &NewRelease) -> ApiResult<NewRelease> {
     let mut n = n.clone();
     if !n
@@ -135,6 +173,10 @@ async fn with_rates(records: &Records, org: &str, n: &NewRelease) -> ApiResult<N
         return Ok(n);
     }
     let rates = records.all(org, "partner-rates", &obj(json!({}))).await?;
+    let settings = crate::routes::settings_of(records, org).await?;
+    let default = default_commission(records, org)
+        .await?
+        .then(|| number(&settings, "partnerCommissionPct"));
     for r in &mut n.rows {
         let partner = r.kind.is_empty() || r.kind == "partner";
         let own = rates.iter().find(|p| {
@@ -143,10 +185,11 @@ async fn with_rates(records: &Records, org: &str, n: &NewRelease) -> ApiResult<N
                     .get("commissionPercent")
                     .is_some_and(Value::is_number)
         });
-        let (Some(gross), None, true, Some(rate)) = (r.gross, r.commission, partner, own) else {
+        let rate = own.map_or(default, |p| Some(number(&p.values, "commissionPercent")));
+        let (Some(gross), None, true, Some(rate)) = (r.gross, r.commission, partner, rate) else {
             continue;
         };
-        let percent = number(&rate.values, "commissionPercent").clamp(0.0, 100.0);
+        let percent = rate.clamp(0.0, 100.0);
         let kept = major(minor(gross * percent / 100.0));
         r.commission = Some(kept);
         r.amount = major(minor(gross) - minor(kept) - minor(r.tax.unwrap_or(0.0)));

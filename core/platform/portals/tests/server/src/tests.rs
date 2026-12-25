@@ -1699,7 +1699,7 @@ async fn an_ai_client_does_what_the_pages_do() {
         .map(|t| t["name"].as_str().unwrap().to_owned())
         .filter(|n| n.starts_with("tests_"))
         .collect();
-    assert_eq!(names.len(), 46, "{names:?}");
+    assert_eq!(names.len(), 47, "{names:?}");
     macro_rules! tool {
         ($name:literal, $args:tt) => {{
             let mut args = json!($args);
@@ -1816,7 +1816,7 @@ async fn an_ai_client_does_what_the_pages_do() {
 fn the_extension_names_its_parts() {
     let t = Arc::new(Tests);
     assert_eq!(t.clone().schedules().len(), 2);
-    assert_eq!(t.clone().mcp_tools().len(), 46);
+    assert_eq!(t.clone().mcp_tools().len(), 47);
     let heard = t.bindings();
     assert!(heard.contains(&"logs.error-reports.created".to_owned()));
     assert!(heard.contains(&"tests.cases.*".to_owned()));
@@ -1878,4 +1878,94 @@ async fn an_error_of_an_app_becomes_one_bug() {
         "{said}"
     );
     w.h.drop().await;
+}
+
+#[tokio::test]
+async fn a_bug_becomes_one_ticket_and_hears_how_it_goes() {
+    let w = world().await;
+    let project = w.project("Shop").await;
+    let bug = json!({ "values": { "title": "Cart is empty", "project": project, "status": "open", "severity": "high", "ticket": "FAKE-1" } });
+    let (s, b) = w.call(&w.member, Method::POST, "/m/bugs", bug).await;
+    assert_eq!(s, StatusCode::CREATED, "{b}");
+    assert!(b["values"]["ticket"].is_null(), "only the portal writes it");
+    let id = b["id"].as_str().unwrap().to_owned();
+    let (at, path) = (format!("/m/bugs/{id}"), format!("/bugs/{id}/ticket"));
+    let (s, _) = w.call(&w.stranger, Method::POST, &path, json!({})).await;
+    assert!(s.is_client_error());
+    let (s, b) = w.call(&w.member, Method::POST, &path, json!({})).await;
+    assert_eq!(
+        (s, &b["values"]["ticketState"]),
+        (StatusCode::OK, &json!("asked"))
+    );
+    let asked = w.h.told("tests.ticket-requests.created").await;
+    assert_eq!(asked.len(), 1);
+    assert_eq!(
+        (&asked[0]["project"], &asked[0]["severity"]),
+        (&json!("Shop"), &json!("high"))
+    );
+    let end = format!("/o/{ORG}/bugs?bug={id}");
+    assert!(asked[0]["link"].as_str().unwrap().ends_with(&end));
+
+    let told = |what: &str, from: &str, status: &str, at: &str| {
+        let values = json!({ "key": "SHOP-1", "title": "Cart is empty", "status": status });
+        let data = json!({ "id": "t1", "title": "", "values": values, "changed": [], "source": format!("tests.bugs:{id}") });
+        let kind = format!("tracker.tasks.{what}");
+        let mut ev = Envelope::new(&kind, from, ORG, "lee@acme.com", 0, data);
+        ev.occurred_at = at.to_owned();
+        ev
+    };
+    w.h.send(told("created", "crm", "open", "2026-12-25T08:00:00.000Z"))
+        .await;
+    assert!(w.get(&at).await["values"]["ticket"].is_null());
+    w.h.send(told(
+        "created",
+        "tracker",
+        "open",
+        "2026-12-25T09:00:00.000Z",
+    ))
+    .await;
+    w.h.send(told(
+        "updated",
+        "tracker",
+        "done",
+        "2026-12-25T10:00:00.000Z",
+    ))
+    .await;
+    w.h.send(told(
+        "updated",
+        "tracker",
+        "open",
+        "2026-12-25T09:30:00.000Z",
+    ))
+    .await;
+    let v = w.get(&at).await["values"].clone();
+    assert_eq!(
+        (&v["ticket"], &v["ticketState"], &v["status"]),
+        (&json!("SHOP-1"), &json!("done"), &json!("open"))
+    );
+    assert!(
+        v["ticketLink"]
+            .as_str()
+            .unwrap()
+            .ends_with("/o/acme/board/SHOP-1")
+    );
+    let (s, _) = w.call(&w.member, Method::POST, &path, json!({})).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(w.h.told("tests.ticket-requests.created").await.len(), 1);
+    w.h.send(told(
+        "deleted",
+        "tracker",
+        "done",
+        "2026-12-25T11:00:00.000Z",
+    ))
+    .await;
+    let mut now = w.get(&at).await;
+    assert!(now["values"]["ticket"].is_null() && now["values"]["ticketState"].is_null());
+
+    now["values"]["status"] = json!("closed");
+    let body = json!({ "values": now["values"], "version": now["version"] });
+    let (s, _) = w.call(&w.member, Method::PUT, &at, body).await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, v) = w.call(&w.member, Method::POST, &path, json!({})).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
 }

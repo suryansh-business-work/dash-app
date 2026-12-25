@@ -1,7 +1,7 @@
 //! Every step of a check, and every time somebody opened a number or a file. Nothing here is ever changed or removed,
 //! also not when the document itself is erased; it never holds a number.
 
-use super::{LOG, coll};
+use super::{LOG, chosen, coll, paged};
 use crate::onboarding::literal;
 use crate::people::Caller;
 use mongodb::bson::{DateTime, Document, doc};
@@ -12,7 +12,6 @@ use portal_engine::values::stamp;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-const PAGE: i64 = 25;
 const DAY: i64 = 24 * 60 * 60 * 1000;
 
 /// What can be in the log.
@@ -91,11 +90,14 @@ pub struct LogQuery {
     /// Part of the address of the person, or of who did it.
     pub q: String,
     /// asked, sent, limit (sent too often), withdrew, approved, rejected, again, saw-number, saw-file, erased or moved
-    /// (they sign in with another address); left out, everything.
+    /// (they sign in with another address), or more of them with a comma between; left out, everything.
     pub what: String,
     /// 1 to 365; left out, 30.
     pub days: i64,
     pub page: i64,
+    /// 10, 25, 50 or 100; left out, 25.
+    #[serde(rename = "pageSize")]
+    pub page_size: i64,
 }
 
 pub async fn lines(records: &Records, org: &str, who: &Caller, q: &LogQuery) -> ApiResult<Value> {
@@ -107,8 +109,10 @@ pub async fn lines(records: &Records, org: &str, who: &Caller, q: &LogQuery) -> 
     };
     let since = DateTime::from_millis(DateTime::now().timestamp_millis() - days * DAY);
     let mut filter = doc! { "orgId": org, "at": { "$gte": since } };
-    if WHAT.contains(&q.what.as_str()) {
-        filter.insert("what", &q.what);
+    let mut what = chosen(&q.what);
+    what.retain(|w| WHAT.contains(w));
+    if !what.is_empty() {
+        filter.insert("what", doc! { "$in": what });
     }
     let words: String = q.q.trim().chars().take(100).collect();
     if !words.is_empty() {
@@ -117,16 +121,16 @@ pub async fn lines(records: &Records, org: &str, who: &Caller, q: &LogQuery) -> 
     }
     let rows = coll(records, LOG);
     let total = rows.count_documents(filter.clone()).await?;
-    let skip = u64::try_from(q.page.clamp(1, 10_000) - 1).unwrap_or(0) * PAGE.unsigned_abs();
+    let (skip, size) = paged(q.page, q.page_size);
     let mut found = rows
         .find(filter)
         .sort(doc! { "at": -1, "_id": -1 })
         .skip(skip)
-        .limit(PAGE)
+        .limit(size)
         .await?;
     let mut items = Vec::new();
     while found.advance().await? {
         items.push(view(&found.deserialize_current()?));
     }
-    Ok(json!({ "items": items, "total": total, "pageSize": PAGE }))
+    Ok(json!({ "items": items, "total": total, "pageSize": size }))
 }

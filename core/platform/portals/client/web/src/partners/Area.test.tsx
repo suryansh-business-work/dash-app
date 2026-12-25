@@ -13,7 +13,7 @@ const one: Case = {
 const home: Home = {
   org: 'Acme', logo: null, name: 'Rao Foods', email: 'gita@rao.test', word: 'Supplier', kinds: ['supplier'], services: [{ value: 'supplier', label: 'Supplier' }, { value: 'agency', label: 'Agency' }],
   papers: [{ key: 'tax', label: 'Tax paper', required: true, status: 'missing', case: '' }, { key: 'id', label: 'Identity', required: false, status: 'approved', case: 'c2' }],
-  maxMb: 1, maxFiles: 2, open: 1, waiting: 1, money: { currency: 'USD', paid: 100, coming: 40, waiting: 0 }, trend: { months: ['2026-11-01', '2026-12-01'], earned: [0, 80], paid: [0, 20] }, recent: [one], gigs: false,
+  maxMb: 1, maxFiles: 2, open: 1, waiting: 1, money: { currency: 'USD', paid: 100, coming: 40, waiting: 0 }, trend: { months: ['2026-11-01', '2026-12-01'], earned: [0, 80], paid: [0, 20] }, recent: [one], gigs: false, bookings: null, phone: null,
 };
 const at = '/api/partner/acme/rao';
 const open = (where = '/partner/acme/rao') => render(<MemoryRouter initialEntries={[where]}><Area /></MemoryRouter>);
@@ -56,6 +56,22 @@ describe("the partner's side", () => {
     api.set(`GET ${at}`, { status: 404, body: { error: 'There is no page at this address.' } });
     open();
     expect(await screen.findByText('There is no page at this address.')).toBeInTheDocument();
+  });
+
+  it('shows the numbers of the bookings and never who booked', async () => {
+    const next = [{ what: 'Table for lunch', at: '2026-12-28T10:00:00Z', guests: 1, status: 'pending' }, { what: 'Workshop', at: '2026-12-29T10:00:00Z', guests: 3, status: 'confirmed' }];
+    const bookings = { coming: 7, done: 12, cancelled: 3, missed: 2, guests: 30, next, trend: { months: ['2026-11-01', '2026-12-01'], done: [4, 8], cancelled: [1, 2] } };
+    const api = mockApi({ [`GET ${at}`]: { ...home, bookings } });
+    const first = open();
+    const list = within(await screen.findByRole('list', { name: 'Next bookings' }));
+    expect(list.getByText('Table for lunch')).toBeInTheDocument();
+    expect(list.getAllByText('Not confirmed yet')).toHaveLength(1);
+    expect(screen.getByText('30 guests')).toBeInTheDocument();
+    first.unmount();
+    api.set(`GET ${at}`, { ...home, bookings: { ...bookings, next: [] } });
+    open();
+    expect(await screen.findByRole('heading', { name: 'Your bookings, month by month' })).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Next bookings' })).toBeNull();
   });
 
   it('asks a question and for another service', async () => {
@@ -114,6 +130,17 @@ describe("the partner's side", () => {
     await closed();
     await userEvent.click(screen.getByRole('button', { name: 'All requests' }));
     expect(await screen.findByText('P-0003 Late payment')).toBeInTheDocument();
+  });
+
+  it('leads to the learning videos when there are any', async () => {
+    const api = mockApi({ [`GET ${at}`]: home });
+    const first = open();
+    expect(await screen.findByRole('tab', { name: 'Money' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Learning videos' })).toBeNull();
+    first.unmount();
+    api.set(`GET ${at}`, { ...home, videos: 'https://support.test/help/acme?tab=learnings' });
+    open();
+    expect(await screen.findByRole('link', { name: 'Learning videos' })).toHaveAttribute('href', 'https://support.test/help/acme?tab=learnings');
   });
 
   it('says what went wrong in a tab', async () => {

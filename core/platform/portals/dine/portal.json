@@ -1,0 +1,683 @@
+{
+  "id": "dine",
+  "name": "Dine",
+  "description": "Restaurants and cafes: the menu with sizes and extras, tables with a QR code to order from, kitchen tickets by station, reservations, takeaway and delivery, recipes and what they cost.",
+  "modules": [
+    {
+      "id": "branches",
+      "name": "Restaurants",
+      "singular": "Restaurant",
+      "description": "Each place you cook at: when it is open and what it takes.",
+      "titleField": "name",
+      "defaultSort": {"field": "name", "dir": "asc"},
+      "unique": [["name"]],
+      "fields": [
+        {"key": "name", "label": "Name", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "address", "label": "Address", "type": "longtext"},
+        {"key": "city", "label": "City", "type": "text", "list": true, "search": true},
+        {"key": "phone", "label": "Phone", "type": "phone", "list": true},
+        {
+          "key": "opens",
+          "label": "Opens",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "defaultValue": "10:00",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+          "patternMessage": "Use a time such as 10:30."
+        },
+        {
+          "key": "closes",
+          "label": "Closes",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "defaultValue": "23:00",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+          "patternMessage": "Use a time such as 10:30."
+        },
+        {
+          "key": "closedDays",
+          "label": "Closed on",
+          "type": "multiselect",
+          "options": [
+            {"value": "sun", "label": "Sunday"},
+            {"value": "mon", "label": "Monday"},
+            {"value": "tue", "label": "Tuesday"},
+            {"value": "wed", "label": "Wednesday"},
+            {"value": "thu", "label": "Thursday"},
+            {"value": "fri", "label": "Friday"},
+            {"value": "sat", "label": "Saturday"}
+          ]
+        },
+        {
+          "key": "takes",
+          "label": "Takes",
+          "type": "multiselect",
+          "options": [{"value": "dine-in", "label": "At a table"}, {"value": "takeaway", "label": "Takeaway"}, {"value": "delivery", "label": "Delivery"}],
+          "required": true,
+          "list": true
+        },
+        {"key": "minOrder", "label": "Smallest delivery order", "type": "currency", "currency": "INR"},
+        {"key": "deliveryFee", "label": "Delivery fee", "type": "currency", "currency": "INR", "help": "When Fleet has no fee rule for the address."},
+        {"key": "packing", "label": "Packing charge", "type": "currency", "currency": "INR", "help": "On takeaway and delivery."},
+        {"key": "minutes", "label": "Usual minutes to cook", "type": "number", "defaultValue": 25},
+        {"key": "lat", "label": "Latitude", "type": "number"},
+        {"key": "lng", "label": "Longitude", "type": "number"},
+        {"key": "listed", "label": "Show in the DashApp food app", "type": "boolean", "filter": true, "help": "Everyone can find it there, next to other restaurants."},
+        {"key": "cuisines", "label": "Cuisines", "type": "tags"},
+        {"key": "forTwo", "label": "Usual bill for two", "type": "currency", "currency": "INR"},
+        {"key": "photo", "label": "Photo", "type": "file", "accept": ["image/png", "image/jpeg", "image/webp"], "maxSizeMb": 5},
+        {"key": "active", "label": "Open for business", "type": "boolean", "defaultValue": true, "list": true, "filter": true}
+      ]
+    },
+    {
+      "id": "tables",
+      "name": "Tables",
+      "singular": "Table",
+      "description": "Where guests sit. Each has a QR code to order from.",
+      "titleField": "name",
+      "defaultSort": {"field": "name", "dir": "asc"},
+      "unique": [["branch", "name"]],
+      "fields": [
+        {"key": "name", "label": "Name", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "branch", "label": "Restaurant", "type": "ref", "module": "branches", "required": true, "list": true, "filter": true},
+        {"key": "area", "label": "Area", "type": "select", "optionList": "areas", "list": true, "filter": true},
+        {"key": "seats", "label": "Seats", "type": "number", "required": true, "list": true, "defaultValue": 4},
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [{"value": "free", "label": "Free"}, {"value": "busy", "label": "Busy"}, {"value": "cleaning", "label": "To clean"}],
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "free"
+        },
+        {
+          "key": "call",
+          "label": "Guests ask for",
+          "type": "select",
+          "options": [{"value": "waiter", "label": "The waiter"}, {"value": "bill", "label": "The bill"}, {"value": "water", "label": "Water"}],
+          "list": true
+        },
+        {"key": "calledAt", "label": "Asked at", "type": "datetime"},
+        {"key": "code", "label": "QR code", "type": "text", "help": "Kept by itself."},
+        {"key": "active", "label": "In use", "type": "boolean", "defaultValue": true, "list": true, "filter": true}
+      ]
+    },
+    {
+      "id": "dishes",
+      "name": "Menu",
+      "singular": "Dish",
+      "description": "What guests can order.",
+      "titleField": "name",
+      "defaultSort": {"field": "name", "dir": "asc"},
+      "unique": [["name"]],
+      "fields": [
+        {"key": "name", "label": "Name", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "category", "label": "Category", "type": "select", "optionList": "menu-categories", "required": true, "list": true, "filter": true},
+        {"key": "description", "label": "Description", "type": "longtext"},
+        {"key": "price", "label": "Price", "type": "currency", "currency": "INR", "required": true, "list": true},
+        {"key": "taxPercent", "label": "Tax percent", "type": "number", "defaultValue": 5},
+        {
+          "key": "diet",
+          "label": "Diet",
+          "type": "select",
+          "options": [
+            {"value": "veg", "label": "Vegetarian"},
+            {"value": "egg", "label": "With egg"},
+            {"value": "meat", "label": "Non-vegetarian"},
+            {"value": "vegan", "label": "Vegan"}
+          ],
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "veg"
+        },
+        {
+          "key": "station",
+          "label": "Kitchen station",
+          "type": "select",
+          "optionList": "kitchen-stations",
+          "list": true,
+          "filter": true,
+          "help": "Empty: it needs no cooking and gets no ticket."
+        },
+        {"key": "branches", "label": "Only in", "type": "tags", "help": "Names of restaurants; empty for all."},
+        {"key": "from", "label": "Served from", "type": "text", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$", "patternMessage": "Use a time such as 10:30."},
+        {"key": "until", "label": "Served until", "type": "text", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$", "patternMessage": "Use a time such as 10:30."},
+        {
+          "key": "kinds",
+          "label": "Offered for",
+          "type": "multiselect",
+          "options": [{"value": "dine-in", "label": "At a table"}, {"value": "takeaway", "label": "Takeaway"}, {"value": "delivery", "label": "Delivery"}],
+          "help": "Empty: for everything."
+        },
+        {"key": "popular", "label": "Popular", "type": "boolean", "filter": true},
+        {"key": "available", "label": "Available now", "type": "boolean", "defaultValue": true, "list": true, "filter": true},
+        {"key": "photo", "label": "Photo", "type": "file", "accept": ["image/png", "image/jpeg", "image/webp"], "maxSizeMb": 5}
+      ]
+    },
+    {
+      "id": "choices",
+      "name": "Sizes and extras",
+      "singular": "Choice",
+      "description": "A size or an extra of a dish, with what it adds to the price.",
+      "titleField": "name",
+      "defaultSort": {"field": "name", "dir": "asc"},
+      "unique": [["dish", "group", "name"]],
+      "fields": [
+        {"key": "name", "label": "Name", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "dish", "label": "Dish", "type": "ref", "module": "dishes", "required": true, "list": true, "filter": true},
+        {"key": "group", "label": "Group", "type": "text", "required": true, "list": true, "help": "Size, Extras, Spice."},
+        {"key": "price", "label": "Adds to the price", "type": "currency", "currency": "INR", "list": true},
+        {
+          "key": "pick",
+          "label": "Guests choose",
+          "type": "select",
+          "options": [{"value": "one", "label": "Exactly one of the group"}, {"value": "any", "label": "Any of the group"}],
+          "required": true,
+          "list": true,
+          "defaultValue": "any"
+        },
+        {"key": "active", "label": "Offered", "type": "boolean", "defaultValue": true, "list": true, "filter": true}
+      ]
+    },
+    {
+      "id": "ingredients",
+      "name": "Ingredients",
+      "singular": "Ingredient",
+      "description": "What dishes are made of. Items of the Inventory portal come here by themselves.",
+      "titleField": "name",
+      "defaultSort": {"field": "name", "dir": "asc"},
+      "unique": [["name"]],
+      "fields": [
+        {"key": "name", "label": "Name", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "unit", "label": "Unit", "type": "text", "required": true, "list": true, "defaultValue": "kg"},
+        {"key": "cost", "label": "Cost of one unit", "type": "currency", "currency": "INR", "list": true},
+        {"key": "item", "label": "Inventory item", "type": "text", "help": "Kept by itself."}
+      ]
+    },
+    {
+      "id": "recipes",
+      "name": "Recipes",
+      "singular": "Recipe line",
+      "description": "How much of an ingredient one dish takes. It tells what a dish costs and what the kitchen uses.",
+      "titleField": "label",
+      "defaultSort": {"field": "label", "dir": "asc"},
+      "unique": [["dish", "ingredient"]],
+      "fields": [
+        {"key": "label", "label": "What", "type": "text", "required": true, "list": true, "search": true, "help": "Tomato in a Margherita."},
+        {"key": "dish", "label": "Dish", "type": "ref", "module": "dishes", "required": true, "list": true, "filter": true},
+        {"key": "ingredient", "label": "Ingredient", "type": "ref", "module": "ingredients", "required": true, "list": true, "filter": true},
+        {"key": "quantity", "label": "Quantity for one", "type": "number", "required": true, "list": true, "defaultValue": 0.1}
+      ]
+    },
+    {
+      "id": "orders",
+      "name": "Orders",
+      "singular": "Order",
+      "description": "Every order: at a table, to take away or to deliver.",
+      "titleField": "number",
+      "defaultSort": {"field": "createdAt", "dir": "desc"},
+      "writes": "extension",
+      "fields": [
+        {"key": "number", "label": "Number", "type": "text", "required": true, "list": true, "search": true},
+        {
+          "key": "kind",
+          "label": "Kind",
+          "type": "select",
+          "options": [{"value": "dine-in", "label": "At a table"}, {"value": "takeaway", "label": "Takeaway"}, {"value": "delivery", "label": "Delivery"}],
+          "required": true,
+          "list": true,
+          "filter": true
+        },
+        {"key": "branch", "label": "Restaurant", "type": "ref", "module": "branches", "required": true, "list": true, "filter": true},
+        {"key": "table", "label": "Table", "type": "ref", "module": "tables", "list": true, "filter": true},
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [
+            {"value": "placed", "label": "New"},
+            {"value": "accepted", "label": "Accepted"},
+            {"value": "preparing", "label": "Being made"},
+            {"value": "ready", "label": "Ready"},
+            {"value": "out", "label": "On its way"},
+            {"value": "served", "label": "Served"},
+            {"value": "completed", "label": "Completed"},
+            {"value": "cancelled", "label": "Cancelled"}
+          ],
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "placed"
+        },
+        {
+          "key": "origin",
+          "label": "From",
+          "type": "select",
+          "options": [{"value": "counter", "label": "Team"}, {"value": "qr", "label": "Table QR"}, {"value": "app", "label": "App"}],
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "counter"
+        },
+        {"key": "guestName", "label": "Guest", "type": "text", "list": true, "search": true},
+        {"key": "guestPhone", "label": "Phone", "type": "phone", "search": true},
+        {"key": "guestEmail", "label": "Email", "type": "email"},
+        {"key": "customer", "label": "Customer", "type": "text"},
+        {"key": "address", "label": "Deliver to", "type": "longtext"},
+        {"key": "lat", "label": "Latitude", "type": "number"},
+        {"key": "lng", "label": "Longitude", "type": "number"},
+        {"key": "items", "label": "Items", "type": "longtext", "list": true},
+        {"key": "note", "label": "Note", "type": "longtext"},
+        {"key": "subtotal", "label": "Items", "type": "currency", "currency": "INR"},
+        {"key": "discount", "label": "Discount", "type": "currency", "currency": "INR"},
+        {"key": "tax", "label": "Tax", "type": "currency", "currency": "INR"},
+        {"key": "fee", "label": "Packing and delivery", "type": "currency", "currency": "INR"},
+        {"key": "total", "label": "Total", "type": "currency", "currency": "INR", "list": true},
+        {"key": "paid", "label": "Paid", "type": "currency", "currency": "INR"},
+        {"key": "due", "label": "Due", "type": "currency", "currency": "INR", "list": true},
+        {
+          "key": "payment",
+          "label": "Payment",
+          "type": "select",
+          "options": [
+            {"value": "due", "label": "To pay"},
+            {"value": "partly", "label": "Partly paid"},
+            {"value": "paid", "label": "Paid"},
+            {"value": "refund", "label": "To give back"}
+          ],
+          "list": true,
+          "filter": true,
+          "defaultValue": "due"
+        },
+        {"key": "cashOnDelivery", "label": "Pays the rider", "type": "boolean"},
+        {"key": "cancelReason", "label": "Cancelled because", "type": "text"},
+        {"key": "rating", "label": "Rating", "type": "number"},
+        {"key": "ratingNote", "label": "What they said", "type": "longtext"},
+        {"key": "rider", "label": "Rider", "type": "text"},
+        {"key": "riderPhone", "label": "Rider's phone", "type": "phone"},
+        {"key": "trackUrl", "label": "Tracking page", "type": "url"},
+        {"key": "readyAt", "label": "Ready at", "type": "datetime"},
+        {"key": "closedAt", "label": "Closed at", "type": "datetime"}
+      ]
+    },
+    {
+      "id": "lines",
+      "name": "Order lines",
+      "singular": "Order line",
+      "description": "Each dish of each order.",
+      "titleField": "what",
+      "defaultSort": {"field": "createdAt", "dir": "desc"},
+      "writes": "extension",
+      "fields": [
+        {"key": "what", "label": "Dish", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "order", "label": "Order", "type": "ref", "module": "orders", "required": true, "list": true, "filter": true},
+        {"key": "dish", "label": "Menu item", "type": "ref", "module": "dishes", "required": true, "list": true, "filter": true},
+        {"key": "options", "label": "Sizes and extras", "type": "text", "list": true},
+        {"key": "picked", "label": "Choices", "type": "tags"},
+        {"key": "quantity", "label": "Quantity", "type": "number", "required": true, "list": true},
+        {"key": "price", "label": "Price of one", "type": "currency", "currency": "INR"},
+        {"key": "total", "label": "Total", "type": "currency", "currency": "INR", "list": true},
+        {"key": "taxPercent", "label": "Tax percent", "type": "number"},
+        {"key": "station", "label": "Station", "type": "text"},
+        {"key": "ticket", "label": "Kitchen ticket", "type": "text"},
+        {"key": "note", "label": "Note", "type": "text"},
+        {"key": "day", "label": "Day", "type": "date", "list": true}
+      ]
+    },
+    {
+      "id": "tickets",
+      "name": "Kitchen tickets",
+      "singular": "Kitchen ticket",
+      "description": "What each station has to make (KOT).",
+      "titleField": "number",
+      "defaultSort": {"field": "createdAt", "dir": "desc"},
+      "writes": "extension",
+      "fields": [
+        {"key": "number", "label": "Number", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "order", "label": "Order", "type": "ref", "module": "orders", "required": true, "list": true, "filter": true},
+        {"key": "branch", "label": "Restaurant", "type": "ref", "module": "branches", "required": true, "list": true, "filter": true},
+        {"key": "station", "label": "Station", "type": "select", "optionList": "kitchen-stations", "required": true, "list": true, "filter": true},
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [
+            {"value": "new", "label": "New"},
+            {"value": "preparing", "label": "Being made"},
+            {"value": "ready", "label": "Ready"},
+            {"value": "done", "label": "Handed over"},
+            {"value": "cancelled", "label": "Cancelled"}
+          ],
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "new"
+        },
+        {"key": "items", "label": "Items", "type": "longtext", "list": true},
+        {"key": "note", "label": "Note", "type": "text"},
+        {"key": "place", "label": "For", "type": "text", "list": true},
+        {"key": "recalled", "label": "Taken back", "type": "boolean"},
+        {"key": "counted", "label": "Ingredients counted", "type": "boolean"},
+        {"key": "sentAt", "label": "Sent at", "type": "datetime", "list": true},
+        {"key": "startedAt", "label": "Started at", "type": "datetime"},
+        {"key": "readyAt", "label": "Ready at", "type": "datetime", "list": true}
+      ]
+    },
+    {
+      "id": "payments",
+      "name": "Payments",
+      "singular": "Payment",
+      "description": "Money received for orders, and given back.",
+      "titleField": "label",
+      "defaultSort": {"field": "createdAt", "dir": "desc"},
+      "writes": "extension",
+      "fields": [
+        {"key": "label", "label": "For", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "order", "label": "Order", "type": "ref", "module": "orders", "required": true, "list": true, "filter": true},
+        {"key": "amount", "label": "Amount", "type": "currency", "currency": "INR", "required": true, "list": true},
+        {
+          "key": "method",
+          "label": "Method",
+          "type": "select",
+          "options": [
+            {"value": "cash", "label": "Cash"},
+            {"value": "upi", "label": "UPI"},
+            {"value": "card", "label": "Card"},
+            {"value": "online", "label": "Online"},
+            {"value": "other", "label": "Other"}
+          ],
+          "required": true,
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [{"value": "received", "label": "Received"}, {"value": "returned", "label": "Given back"}],
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "received"
+        },
+        {"key": "at", "label": "At", "type": "datetime", "required": true, "list": true}
+      ]
+    },
+    {
+      "id": "reservations",
+      "name": "Reservations",
+      "singular": "Reservation",
+      "description": "Tables kept for guests.",
+      "titleField": "name",
+      "defaultSort": {"field": "startsAt", "dir": "desc"},
+      "writes": "extension",
+      "fields": [
+        {"key": "name", "label": "Name", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "phone", "label": "Phone", "type": "phone", "required": true, "list": true, "search": true},
+        {"key": "email", "label": "Email", "type": "email"},
+        {"key": "branch", "label": "Restaurant", "type": "ref", "module": "branches", "required": true, "list": true, "filter": true},
+        {"key": "startsAt", "label": "When", "type": "datetime", "required": true, "list": true},
+        {"key": "endsAt", "label": "Until", "type": "datetime", "required": true},
+        {"key": "guests", "label": "Guests", "type": "number", "required": true, "list": true},
+        {"key": "table", "label": "Table", "type": "ref", "module": "tables", "list": true, "filter": true},
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [
+            {"value": "booked", "label": "Booked"},
+            {"value": "seated", "label": "Seated"},
+            {"value": "cancelled", "label": "Cancelled"},
+            {"value": "no-show", "label": "Did not come"}
+          ],
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "booked"
+        },
+        {
+          "key": "origin",
+          "label": "From",
+          "type": "select",
+          "options": [{"value": "counter", "label": "Team"}, {"value": "app", "label": "App"}],
+          "list": true,
+          "filter": true,
+          "defaultValue": "counter"
+        },
+        {"key": "customer", "label": "Customer", "type": "text"},
+        {"key": "note", "label": "Note", "type": "longtext"},
+        {"key": "reminded", "label": "Reminded", "type": "boolean"}
+      ]
+    },
+    {
+      "id": "usage",
+      "name": "Ingredients used",
+      "singular": "Use",
+      "description": "What the kitchen used for each ticket. Inventory takes it off the stock.",
+      "titleField": "name",
+      "defaultSort": {"field": "createdAt", "dir": "desc"},
+      "writes": "extension",
+      "fields": [
+        {"key": "name", "label": "Ingredient", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "ingredient", "label": "Ingredient record", "type": "ref", "module": "ingredients", "required": true, "filter": true},
+        {"key": "item", "label": "Inventory item", "type": "text"},
+        {"key": "quantity", "label": "Quantity", "type": "number", "required": true, "list": true},
+        {"key": "unit", "label": "Unit", "type": "text", "list": true},
+        {"key": "cost", "label": "Cost", "type": "currency", "currency": "INR", "list": true},
+        {"key": "order", "label": "Order", "type": "ref", "module": "orders", "list": true, "filter": true},
+        {"key": "ticket", "label": "Ticket", "type": "text", "list": true},
+        {"key": "day", "label": "Day", "type": "date", "required": true, "list": true}
+      ]
+    },
+    {
+      "id": "notices",
+      "name": "Messages",
+      "singular": "Message",
+      "description": "WhatsApp and email messages this portal asks Communications to send.",
+      "titleField": "subject",
+      "defaultSort": {"field": "createdAt", "dir": "desc"},
+      "writes": "extension",
+      "fields": [
+        {"key": "subject", "label": "Subject", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "email", "label": "Email", "type": "email", "list": true, "search": true},
+        {"key": "phone", "label": "Phone", "type": "phone", "list": true, "search": true},
+        {
+          "key": "channel",
+          "label": "Channel",
+          "type": "select",
+          "options": [{"value": "whatsapp", "label": "WhatsApp"}, {"value": "sms", "label": "SMS"}, {"value": "email", "label": "Email"}],
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "whatsapp"
+        },
+        {
+          "key": "kind",
+          "label": "About",
+          "type": "select",
+          "options": [
+            {"value": "accepted", "label": "Accepted"},
+            {"value": "declined", "label": "Not accepted"},
+            {"value": "ready", "label": "Ready"},
+            {"value": "out", "label": "On its way"},
+            {"value": "completed", "label": "Bill"},
+            {"value": "reservation", "label": "Reservation"},
+            {"value": "reminder", "label": "Reminder"}
+          ],
+          "list": true,
+          "filter": true
+        },
+        {"key": "order", "label": "Order", "type": "ref", "module": "orders", "filter": true},
+        {"key": "reservation", "label": "Reservation", "type": "ref", "module": "reservations", "filter": true},
+        {"key": "body", "label": "Message", "type": "longtext", "maxLength": 20000, "private": true},
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [{"value": "queued", "label": "Queued"}, {"value": "sent", "label": "Sent"}, {"value": "failed", "label": "Failed"}],
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "queued"
+        },
+        {"key": "sentAt", "label": "Sent at", "type": "datetime", "list": true},
+        {"key": "error", "label": "Error", "type": "text"}
+      ]
+    }
+  ],
+  "optionLists": [
+    {
+      "id": "menu-categories",
+      "name": "Menu categories",
+      "description": "How the menu is grouped.",
+      "options": [
+        {"value": "starters", "label": "Starters"},
+        {"value": "mains", "label": "Mains"},
+        {"value": "breads", "label": "Breads"},
+        {"value": "rice", "label": "Rice"},
+        {"value": "desserts", "label": "Desserts"},
+        {"value": "drinks", "label": "Drinks"}
+      ]
+    },
+    {
+      "id": "kitchen-stations",
+      "name": "Kitchen stations",
+      "description": "Each has its own screen.",
+      "options": [{"value": "kitchen", "label": "Kitchen"}, {"value": "tandoor", "label": "Tandoor"}, {"value": "bar", "label": "Bar"}, {"value": "dessert", "label": "Desserts"}]
+    },
+    {
+      "id": "areas",
+      "name": "Areas",
+      "description": "Parts of a restaurant.",
+      "options": [{"value": "indoor", "label": "Indoor"}, {"value": "outdoor", "label": "Outdoor"}, {"value": "terrace", "label": "Terrace"}]
+    }
+  ],
+  "kpis": [
+    {
+      "id": "orders-open",
+      "label": "Open orders",
+      "module": "orders",
+      "kind": "count",
+      "where": [{"field": "status", "op": "in", "value": ["placed", "accepted", "preparing", "ready", "out", "served"]}],
+      "format": "number",
+      "hint": "Not completed yet",
+      "featured": true
+    },
+    {
+      "id": "takings",
+      "label": "Taken",
+      "module": "payments",
+      "kind": "sum",
+      "field": "amount",
+      "where": [{"field": "status", "op": "eq", "value": "received"}],
+      "format": "currency",
+      "hint": "All payments received",
+      "featured": true
+    },
+    {
+      "id": "kitchen",
+      "label": "In the kitchen",
+      "module": "tickets",
+      "kind": "count",
+      "where": [{"field": "status", "op": "in", "value": ["new", "preparing"]}],
+      "format": "number",
+      "hint": "Tickets to make",
+      "featured": true
+    },
+    {
+      "id": "tables-busy",
+      "label": "Tables busy",
+      "module": "tables",
+      "kind": "ratio",
+      "where": [{"field": "status", "op": "eq", "value": "busy"}],
+      "of": [],
+      "format": "percent",
+      "hint": "Of all tables",
+      "featured": true
+    },
+    {
+      "id": "booked",
+      "label": "Tables booked",
+      "module": "reservations",
+      "kind": "count",
+      "where": [{"field": "status", "op": "eq", "value": "booked"}],
+      "format": "number",
+      "hint": "Guests to come"
+    },
+    {
+      "id": "cancelled",
+      "label": "Cancelled",
+      "module": "orders",
+      "kind": "ratio",
+      "where": [{"field": "status", "op": "eq", "value": "cancelled"}],
+      "of": [],
+      "format": "percent",
+      "hint": "Of all orders"
+    }
+  ],
+  "widgets": [
+    {
+      "id": "sales",
+      "title": "Paid per day",
+      "module": "orders",
+      "kind": "trend",
+      "field": "createdAt",
+      "sumField": "paid",
+      "chart": "bar",
+      "description": "Last 30 days.",
+      "featured": true
+    },
+    {
+      "id": "kinds",
+      "title": "Orders by kind",
+      "module": "orders",
+      "kind": "group",
+      "field": "kind",
+      "chart": "doughnut",
+      "description": "Table, takeaway and delivery.",
+      "featured": true
+    },
+    {"id": "dishes", "title": "What sells", "module": "lines", "kind": "group", "field": "dish", "sumField": "total", "chart": "bar", "description": "Money by dish."},
+    {
+      "id": "origin",
+      "title": "Where orders come from",
+      "module": "orders",
+      "kind": "group",
+      "field": "origin",
+      "chart": "doughnut",
+      "description": "Team, table QR and app."
+    }
+  ],
+  "sections": [
+    {"id": "overview", "label": "Overview", "kind": "overview"},
+    {"id": "orders", "label": "Orders", "kind": "custom", "group": "Service", "module": "orders", "paths": ["dine"]},
+    {"id": "floor", "label": "Tables", "kind": "custom", "group": "Service", "module": "tables", "paths": ["dine"]},
+    {"id": "kitchen", "label": "Kitchen", "kind": "custom", "group": "Service", "module": "tickets", "paths": ["dine"]},
+    {"id": "reservations", "label": "Reservations", "kind": "custom", "group": "Service", "module": "reservations", "paths": ["dine"]},
+    {"id": "menu", "label": "Menu", "kind": "custom", "group": "Menu", "module": "dishes", "paths": ["dine"]},
+    {"id": "choices", "label": "Sizes and extras", "kind": "module", "group": "Menu", "module": "choices"},
+    {"id": "recipes", "label": "Recipes", "kind": "module", "group": "Menu", "module": "recipes"},
+    {"id": "ingredients", "label": "Ingredients", "kind": "module", "group": "Menu", "module": "ingredients"},
+    {"id": "usage", "label": "Ingredients used", "kind": "module", "group": "Menu", "module": "usage"},
+    {"id": "payments", "label": "Payments", "kind": "module", "group": "Records", "module": "payments"},
+    {"id": "lines", "label": "Order lines", "kind": "module", "group": "Records", "module": "lines"},
+    {"id": "notices", "label": "Messages", "kind": "module", "group": "Records", "module": "notices"},
+    {"id": "branches", "label": "Restaurants", "kind": "module", "group": "Setup", "module": "branches"},
+    {"id": "settings", "label": "Rules", "kind": "custom", "group": "Setup", "paths": ["dine"]},
+    {"id": "lists", "label": "Lists", "kind": "lists", "group": "Setup"}
+  ],
+  "reactions": [
+    {
+      "on": "communications.messages.updated",
+      "when": [{"field": "status", "op": "in", "value": ["sent", "failed"]}],
+      "action": "update",
+      "module": "notices",
+      "set": {"status": "$values.status", "sentAt": "$values.sentAt", "error": "$values.error"}
+    }
+  ]
+}

@@ -8,6 +8,7 @@
 
 use crate::routes::{self, CallbackInput, ProblemInput, QuestionInput, field_error, settings};
 use crate::rules::{Settings, text};
+use crate::sums;
 use crate::uploads::{self, Purpose};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -39,6 +40,7 @@ pub fn router() -> Router<AppState> {
         .route("/public/o/{org}/support/faqs", get(faqs))
         .route("/public/o/{org}/support/articles", get(articles))
         .route("/public/o/{org}/support/articles/{id}", get(article))
+        .route("/public/o/{org}/support/sum", get(sum))
         .route("/public/o/{org}/support/questions", post(question))
         .route("/public/o/{org}/support/problems", post(problem))
         .route("/public/o/{org}/support/callbacks", post(callback))
@@ -129,7 +131,7 @@ async fn info(
         .map(|c| json!({ "value": c.key, "label": c.label }))
         .collect();
     Ok(Json(json!({
-        "org": name, "extras": s.help_extras, "chatWelcome": s.chat_welcome, "files": uploads::told(&s),
+        "org": name, "extras": s.help_extras, "chatWelcome": s.chat_welcome, "files": uploads::told(&s), "sum": s.offers("sum"),
         "problem": { "categories": categories, "question": p.question, "hint": p.hint, "minLength": p.min_length },
     })))
 }
@@ -301,8 +303,23 @@ pub struct Form<T> {
     /// The keys of the files that go with it (`uploads.rs`).
     #[serde(default)]
     pub files: Vec<String>,
+    /// The sum that was shown and its answer, when Settings ask one (`sums.rs`).
+    #[serde(default)]
+    pub sum: String,
+    #[serde(default, rename = "sumAnswer")]
+    pub sum_answer: String,
     #[serde(flatten)]
     pub input: T,
+}
+
+/// A sum for a form of the help page.
+async fn sum(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(org): Path<String>,
+) -> ApiResult<Json<Value>> {
+    open(&state, &headers, &org, "help", READS).await?;
+    Ok(Json(sums::new(&state.records, &org).await?))
 }
 
 /// The sender's own address writes the record, so its history says who sent it.
@@ -333,9 +350,10 @@ async fn question(
     Path(org): Path<String>,
     Json(form): Json<Form<QuestionInput>>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
-    open(&state, &headers, &org, "help-form", FORMS).await?;
+    let s = allowed(&state, &headers, &org, "help-form", FORMS).await?;
     if form.website.trim().is_empty() {
         let by = sender(&form.input.email)?;
+        sums::check(&state.records, &org, &s, &form.sum, &form.sum_answer).await?;
         routes::ask_question(&state.records, &org, &form.input, &by).await?;
     }
     Ok(thanks(routes::THANKS, None))
@@ -354,6 +372,7 @@ async fn problem(
     }
     let by = sender(&form.input.email)?;
     routes::check_problem(&form.input, &s)?;
+    sums::check(&state.records, &org, &s, &form.sum, &form.sum_answer).await?;
     let most = if s.problem.screenshots {
         s.problem.max_screenshots
     } else {
@@ -375,12 +394,13 @@ async fn callback(
     Path(org): Path<String>,
     Json(form): Json<Form<CallbackInput>>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
-    open(&state, &headers, &org, "help-form", FORMS).await?;
+    let s = allowed(&state, &headers, &org, "help-form", FORMS).await?;
     const DONE: &str = "Thanks. We will call you back.";
     if !form.website.trim().is_empty() {
         return Ok(thanks(DONE, None));
     }
     let by = sender(&form.input.email)?;
+    sums::check(&state.records, &org, &s, &form.sum, &form.sum_answer).await?;
     // The ticket link is for agents: a visitor cannot name one.
     let input = CallbackInput {
         ticket: None,

@@ -5,6 +5,7 @@
 use crate::leads::calls::{self, StartCall};
 use crate::leads::campaigns;
 use crate::leads::comms::{self, Filter};
+use crate::leads::conversations;
 use crate::leads::detail::{self, SendEmail};
 use crate::leads::nearby;
 use crate::leads::notes::{self, Author, NoteInput};
@@ -200,6 +201,15 @@ pub fn tools() -> Vec<McpTool> {
             },
         ),
         McpTool::write(
+            "crm_lead_road_distances",
+            "How far the nearest leads around a lead are by road, by car without traffic: roadKm and minutes for at most the 24 nearest inside radiusKm (null where no road leads). Asks the organization's Google Maps or Mapbox connection, which may cost money.",
+            |call: ToolCall, a: NearbyArgs| async move {
+                let by = operator(&call).email;
+                let ask = nearby::Ask { radius_km: a.radius_km, lead_type: a.lead_type, shortlisted: a.shortlisted };
+                nearby::roads(&call.state.records, &call.org, &a.id, &ask, &by).await
+            },
+        ),
+        McpTool::write(
             "crm_shortlist_nearby_lead",
             "Puts a lead found near another one on that lead's Nearby shortlist (shortlisted true), or takes it off (false).",
             |call: ToolCall, a: ShortlistArgs| async move {
@@ -271,6 +281,11 @@ pub fn tools() -> Vec<McpTool> {
             },
         ),
         McpTool::read(
+            "crm_email_conversation",
+            "The whole email conversation one email of a lead's log belongs to, oldest first, with whom an answer goes to. Answer it with crm_send_lead_email and `answers` set to that email's id.",
+            |call: ToolCall, a: LogId| async move { conversations::view(&call.state.records, &call.org, &a.id).await },
+        ),
+        McpTool::read(
             "crm_lead_email_options",
             "What the email window offers for a lead: its templates (with placeholders and their values), the lead's values, its email addresses and the default subject.",
             |call: ToolCall, a: LeadId| async move { detail::compose_options(&call.state, &call.org, &a.id).await },
@@ -295,6 +310,13 @@ pub fn tools() -> Vec<McpTool> {
             "The call window's choices: the call connection and the agent phone last used.",
             |call: ToolCall, _: NoArgs| async move { calls::setup(&call.state.records, &call.org, &call.actor.email).await },
         ),
+        McpTool::read(
+            "crm_call_connections",
+            "The call connections a call can go through (their id, name and number), for crm_start_call.",
+            |call: ToolCall, _: NoArgs| async move {
+                Ok(calls::connections(&call.state.records, &call.org, &call.actor.email).await)
+            },
+        ),
         McpTool::write(
             "crm_start_call",
             "Places a click-to-call: the agent's phone rings first, then the lead's number. Ask the user first.",
@@ -305,7 +327,7 @@ pub fn tools() -> Vec<McpTool> {
         .confirmed(),
         McpTool::write(
             "crm_control_call",
-            "Ends a live call.",
+            "Ends a live call: hangs up both lines at the carrier.",
             |call: ToolCall, a: ControlArgs| async move {
                 calls::control(&call.state.records, &call.org, &a.id, &a.action, &call.actor.email).await
             },

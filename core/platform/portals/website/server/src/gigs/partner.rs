@@ -7,6 +7,7 @@
 use super::{people, posts, read, refuse, reveal, setup};
 use crate::mail::Letter;
 use crate::routes::{merge, portal_page};
+use crate::setups;
 use mongodb::Collection;
 use mongodb::bson::{Document, doc};
 use portal_engine::error::{ApiError, ApiResult};
@@ -114,17 +115,8 @@ pub async fn hear(records: &Records, ev: &Envelope) -> ApiResult<()> {
     if !is_email(&asked.email) || asked.post.is_empty() || asked.post.len() > 80 {
         return Ok(());
     }
-    let mut answer = json!({ "email": asked.email, "post": asked.post, "request": asked.request, "action": asked.action });
-    match act(records, org, &asked).await {
-        Ok(()) => answer["ok"] = json!(true),
-        // Ours to mend: the event comes again.
-        Err(e) if e.status.is_server_error() => return Err(e),
-        Err(e) => {
-            answer["ok"] = json!(false);
-            answer["problem"] = json!(e.message);
-            answer["fields"] = e.extra.map_or(Value::Null, |(_, fields)| fields);
-        }
-    }
+    let answer = json!({ "email": asked.email, "post": asked.post, "request": asked.request, "action": asked.action });
+    let answer = setups::answered(answer, act(records, org, &asked).await)?;
     say(records, org, STATE, "Gig request", answer).await
 }
 

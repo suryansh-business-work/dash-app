@@ -6,8 +6,8 @@ import { text, tooLong } from './check.ts';
 export const email = text(254).lowercase().matches(EMAIL, 'Enter a valid email address');
 /** A password that is there already; only a new one has to be long enough. */
 export const knownPassword = (message = 'Enter your current password') => string().defined().min(1, message).max(128, tooLong(128));
-const newPassword = string().defined().min(8, 'Use at least 8 characters').max(128, 'Use 128 characters or fewer');
-const name = text(80).min(1, 'Enter your name');
+export const newPassword = string().defined().min(8, 'Use at least 8 characters').max(128, 'Use 128 characters or fewer');
+export const name = text(80).min(1, 'Enter your name');
 
 function isRealPastDay(value: string): boolean {
   const date = new Date(`${value}T00:00:00Z`);
@@ -15,7 +15,7 @@ function isRealPastDay(value: string): boolean {
 }
 
 /** Optional date of birth as YYYY-MM-DD; '' clears it. */
-const dob = string().defined().trim()
+export const dob = string().defined().trim()
   .matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'Use the format YYYY-MM-DD', excludeEmptyString: true })
   .test('day', 'Enter a real date between 1900 and today', (value) => value === '' || isRealPastDay(value));
 

@@ -32,6 +32,9 @@ pub struct RequestInput {
     pub reason: Option<String>,
     pub channel: Option<String>,
     pub requested_at: Option<String>,
+    /// The phone a customer proved in an app; it stands in the place of an email. Never taken from a request's body.
+    #[serde(skip)]
+    pub phone: Option<String>,
 }
 
 pub const CHANNELS: [&str; 4] = ["app", "website", "email", "support"];
@@ -43,8 +46,12 @@ pub fn check_request(
     retention_days: i64,
 ) -> Result<Map<String, Value>, FieldErrors> {
     let mut e = FieldErrors::new();
-    let email = input.email.trim().to_lowercase();
-    if !portal_engine::values::is_email(&email) {
+    let phone = input.phone.as_deref().map(str::trim).unwrap_or("");
+    let email = match phone {
+        "" => input.email.trim().to_lowercase(),
+        phone => phone.to_owned(),
+    };
+    if phone.is_empty() && !portal_engine::values::is_email(&email) {
         e.insert(
             "email".into(),
             "Enter an email address like name@example.com.".into(),

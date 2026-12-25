@@ -244,6 +244,7 @@ export const ledgerSchema = (refunded: number) =>
     attachment: y.array(y.mixed().required()).default([]),
     relatedType: rules.text(),
     relatedTo: rules.text(200).when('relatedType', ([type], s) => (type ? s.required('Say which one it was spent on.') : s)),
+    relatedRecord: rules.text(),
     paidBy: rules.text(200),
     compensationMethod: rules.text(),
     compensatedAmount: rules.money().typeError('Enter an amount of 0 or more.').default(0).when('amount', ([whole], s) => (whole > 0 ? s.max(whole, 'Cannot be more than the expense.') : s)),
@@ -279,6 +280,7 @@ export const deductionsSchema = y.object({
   priceIncludes: choice('both', 'tax', 'commission', 'none'),
   platformFeePct: pct(30),
   partnerCommissionPct: pct(100),
+  partnerCommissionDefault: y.boolean().required(),
   supplierCommissionPct: pct(100),
   productCommissionPct: pct(50),
   channelCutPct: pct(10),
@@ -306,6 +308,16 @@ export const rentalCloseSchema = y.object({
 export const rentalPhotosSchema = y.object({
   files: y.array().of(y.mixed<FileValue>().required()).default([]).min(1, 'Choose at least one photo.'),
   note: rules.text(500),
+});
+export const rentalThingSchema = y.object({
+  name: words('Enter a name.', 200),
+  stock: rules.whole(0, 100_000),
+  rentPerDay: amount(0, 'Enter an amount of 0 or more.'),
+  deposit: amount(0, 'Enter an amount of 0 or more.'),
+  owner: rules.text(200),
+  ownerEmail: rules.email(),
+  notes: rules.text(2000),
+  paused: y.boolean().required(),
 });
 export const rentalPaymentSchema = y.object({ payment: rules.text(64) });
 

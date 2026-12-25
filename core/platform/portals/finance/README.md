@@ -10,11 +10,11 @@
 | --- | --- | --- |
 | Overview | KPIs and charts from `portal.json` | engine |
 | This month | What came in, went back and went out from the 1st to today, next to the same days of the month before | `ThisMonth.tsx`, `GET /finance/month?today=`, `month.rs` |
-| Startup dashboard | Revenue, MRR/ARR, growth, gross and net profit, burn, runway, customers and payment health for a period, each compared with the period before. Cash in the bank, fixed costs and ad spend are entered by hand. A drawer says what each figure means and how it is worked out, and holds the organization's own figures (name, unit, group, one value a month). | `Startup.tsx`, `Metrics.tsx`, `GET /finance/startup`, `GET\|PUT /finance/metrics`, `DELETE /finance/metrics/{key}`, `startup.rs`, `metrics.rs` |
+| Startup dashboard | Revenue, MRR/ARR, growth, gross and net profit, burn, runway, customers and payment health for a period, each compared with the period before. Cash in the bank, fixed costs and ad spend are entered by hand. A drawer says what each figure means and how it is worked out, and holds the organization's own figures (name, unit, group, one value a month). New leads, leads won, new sign-ups and orders are counted from what other portals tell; a value entered by hand for the period wins. | `Startup.tsx`, `Metrics.tsx`, `GET /finance/startup`, `GET\|PUT /finance/metrics`, `DELETE /finance/metrics/{key}`, `startup.rs`, `metrics.rs` |
 | Expense dashboard | Ledger totals by repayment status, what is still owed to the people who paid, this month against last, and breakdowns by category, related type, project or client, who paid and repayment method, for what the ledger's filters choose | `ExpenseDashboard.tsx`, `LedgerFilters.tsx`, `GET /finance/ledger/dashboard`, `dashboard.rs` |
 | Payment logs | Totals for a period (received, refunded, kept, pending, failed) that follow the search and filters, the list as a PDF, and every payment with its ids, the invoices it pays, its refunds and all that happened to it. Each payment shows its steps (asked for, received, failed, refunded, matched, receipt) and whether it is stuck; a pending one is settled by what the bank says, and one from the gateway can be asked about there. A step that failed (the receipt, a refund, an answer that never came) is tried again alone or all together. Receipt as a PDF or by email; refund in full or in part, and for a cancellation the organization's rule says what is kept. The list follows new payments each minute. | `Payments.tsx`, `PaymentDetail.tsx`, `RefundDialog.tsx`, `GET /finance/payments/{summary,pdf,:id}`, `GET /finance/payments/{id}/cancellation-plan`, `POST /finance/payments/{id}/{settle,retry}`, `payments.rs`, `steps.rs` |
 | Reconcile | What the shop, the Client portal and the payment gateway reported in a period (12 months unless chosen) against what is recorded here: missing payments and refunds, payments without an answer, money that looks entered twice, payments in another currency or never paid out, settlements that do not add up. A person settles each one or writes down why it is right. | `Reconcile.tsx`, `GET /finance/reconcile?from=&to=`, `POST /finance/reconcile/explain`, `reconcile.rs` |
-| Failed payments | A case opens with the customer, the payment, the customer's proof and what happened. Review (approve or reject, with a note the customer reads and is emailed), then refund. An approval asks for the refund, so it also stands on the Refunds page; finishing either finishes both. An open case is compared with the books (its own payment, and others of the same customer and amount), and a person records what the bank says. | `FailedPayments.tsx`, `POST /finance/failed-payments/{id}/{review,refund,verify}`, `GET /finance/failed-payments/{id}/evidence` |
+| Failed payments | A case opens with the customer, the payment, the customer's proof and what happened. Review (approve or reject, with a note the customer reads and is emailed), then refund. An approval asks for the refund, so it also stands on the Refunds page; finishing either finishes both. An open case is compared with the books (its own payment, and others of the same customer and amount), and a person records what the bank says. AI can read the proof and lay it beside the case: advice only, it writes nothing and moves no money. | `FailedPayments.tsx`, `ProofReader.tsx`, `proof.rs`, `POST /finance/failed-payments/{id}/{review,refund,verify,proof}`, `GET /finance/failed-payments/{id}/evidence` |
 | Refunds | Full or partial, every step with who and when. A refund is marked sent, paid back or failed, sent again, or dropped (its amount goes back to the payment). A paid-back refund tells the customer. An open refund shows how it is made up, its order, the other refunds of the payment and whether it is stuck. | `Refunds.tsx`, `RefundParts.tsx`, `GET /finance/refunds/{id}`, `POST /finance/refunds/{id}/step` |
 | Order refunds | Cancelled orders and returned goods whose money is not all back yet, with the stuck ones (3 days) marked; ask for the refund from here | `OrderRefunds.tsx`, `GET /finance/order-refunds?today=`, `POST /finance/order-refunds/{key}/refund`, `orders.rs` |
 | Cancellations | What was cancelled in a period: paid, given back, kept and still waiting, by month and by reason | `Cancellations.tsx`, `GET /finance/cancellations?from=&to=`, `orders.rs` |
@@ -28,9 +28,10 @@
 | Send money | Pay a verified account, or one typed in twice and acknowledged. A form sent twice makes one transfer (`requestId`). A failed one can be sent again. | `SendMoney.tsx`, `FailedList.tsx` |
 | Payroll | Runs HR approved: release them for a date (today to 60 days ahead), or send them back with a note. A run opens with every salary: mark many at once as sent, paid, failed or held, or pay a held one. The run is paid (`completed`) when only held ones are left. | `Payroll.tsx`, `PayrollRun.tsx`, `GET /finance/payroll/{id}`, `POST /finance/payroll/{id}/{release,return,salaries,paid}`, `salaries.rs` |
 | Salary payments | Every salary of every run: who was paid, who waits, whose payment failed and why | `Salaries.tsx`, `SalaryDrawer.tsx` |
+| Rental desk | The things for rent with how many there are, are out, are booked ahead and are free; what is out today, what is late, and marking it back. Renting a thing out fills in its name, owner, rent and deposit, and is refused when not enough pieces are free. | `RentalDesk.tsx`, `GET /finance/rental-desk`, `PUT /finance/rental-items`, `rental_desk.rs` |
 | Rented items | Book an item within the rules (rentals on or off, how long before the start booking closes), then close it: returned, damaged or released. The deposit, the owner's share and the commission are worked out, and what goes back becomes one refund that moves with its steps, through the gateway when the payment is known. Each rental opens with its money, photos, terms, refund and history. A rental nobody closed is released by itself some days after its last day. | `Rentals.tsx`, `RentalDrawer.tsx`, `GET /finance/rentals/{id}`, `POST /finance/rentals/{id}/{close,refund,payment,photos,terms}`, `rentals.rs` |
-| Ledger | Company spend with its bill, who paid it, repayment (the status is worked out from the amounts) and refunds received. Search, filters (also "only without a bill"), paging and totals of what is chosen are on the server. The form offers the project, vendor and people names already used. | `Ledger.tsx`, `LedgerDialogs.tsx`, `LedgerFilters.tsx`, `GET /finance/ledger`, `GET /finance/ledger/names`, `DELETE /finance/ledger/{id}?version=`, `ledger.rs` |
-| Employee expenses | Claims from the Employee portal: what waits, what is to pay and what was paid this month; each opens in full; review, then mark paid | `Expenses.tsx`, `GET /finance/expenses/summary` |
+| Ledger | Company spend with its bill, who paid it, repayment (the status is worked out from the amounts) and refunds received. Search, filters (also "only without a bill"), paging and totals of what is chosen are on the server. The form offers the project, vendor and people names already used, and links an expense to a CRM customer, a CRM deal or a client project. | `Ledger.tsx`, `Related.tsx`, `LedgerDialogs.tsx`, `LedgerFilters.tsx`, `GET /finance/ledger`, `GET /finance/ledger/names`, `GET /finance/ledger/records`, `DELETE /finance/ledger/{id}?version=`, `ledger.rs` |
+| Employee expenses | Claims from the Employee portal: what waits, what is to pay and what was paid this month; each opens in full, with what the manager answered in the Employee portal; review, then mark paid | `Expenses.tsx`, `GET /finance/expenses/summary` |
 | Budgets | Budgets; people who may only read get the list without its buttons | `Budgets.tsx` |
 | Expense settings | Ledger option lists (categories, payment methods, repayment methods, related types): built-in defaults with the organization's own on top, and how many expenses use each. An added option in use is switched off, not deleted. | `ExpenseSettings.tsx`, `GET /finance/expense-options` |
 | Profit calculator | For one or more offerings: what customers pay, the tax inside it, the business fee, the channel's cut, the supplier's and the partner's shares, and expenses by who bears them, per batch and over all batches. The price can include the tax and the business fee, only one of them, or neither. Charts show where the money goes; the report is a PDF, and a saved scenario can be emailed to a colleague. Scenarios can be saved, opened again and changed. | `ProfitCalculator.tsx`, `ProfitReport.tsx`, `PUT /finance/profit-scenarios/{id}`, `POST /finance/profit/pdf`, `POST /finance/profit-scenarios/{id}/email`, `money::calculate_profit`, `report.rs` |
@@ -43,7 +44,7 @@
 | Change history | Who changed which money record or setting, when, and the old and new values | `History.tsx`, `GET /finance/history`, `history.rs` |
 
 **Who writes what.** Expenses, ledger, refunds, failed payments, payment releases (payouts), withdrawals, transfers, payroll,
-salaries, rentals, settings, profit scenarios and alert messages are `"writes": "extension"`: the generic records API and MCP
+salaries, rentals, things for rent, settings, profit scenarios and alert messages are `"writes": "extension"`: the generic records API and MCP
 refuse to create, change, delete or restore them (403), so a status, an amount approved or a bank reference can only
 come from the routes above. New failed payments, payment releases, withdrawals and rentals go through
 `POST /api/o/:org/finance/new/:module` (`{ values }`, any member): the record starts undecided (`open`, `pending`,
@@ -137,11 +138,11 @@ or the invoice settings, find a payment, draft, edit, copy, issue, send, remind 
 refund payments, move refunds, send receipts, and review, pay and settle claims, payouts, withdrawals, transfers, payroll
 and rentals (`tools.rs`). For payroll and spend there are also `payroll_run_detail`, `update_salaries`, `mark_payroll_paid`,
 `payments_due`, `expense_claim_totals`, `ledger_expenses`, `expense_dashboard`, `add_expense`, `delete_expense` and
-`save_profit_scenario`. The money desk adds, to read: `order_refunds`,
+`save_profit_scenario`. `ledger_records` lists the records an expense can be linked to, and `read_payment_proof` has AI read a customer's proof. The money desk adds, to read: `order_refunds`,
 `cancellations`, `cancellation_plan`, `refund_detail`, `reconcile_payments`, `failed_payment_evidence`, `release_request`, `payees`,
-`bank_account_checks`, `rental_detail`, `gateway_settings`, `ready_for_gateway`, `settlements`, `month_comparison`, `finance_metrics` and `finance_access`; and to change: `refund_order`, `settle_payment`,
+`bank_account_checks`, `rental_desk`, `rental_detail`, `gateway_settings`, `ready_for_gateway`, `settlements`, `month_comparison`, `finance_metrics` and `finance_access`; and to change: `refund_order`, `settle_payment`,
 `verify_failed_payment`, `explain_difference`, `request_releases`, `approve_releases`, `set_payout_cycle`, `check_bank_account`, `set_gateway_settings`, `send_to_gateway`, `check_account_with_bank`, `ask_gateway`,
-`save_finance_metric`, `email_profit_report`, `test_alert`, `retry_payment_steps`, `book_rental`, `close_rental`, `refund_rental_again`, `set_rental_payment` and `set_finance_access`. They run the same code as the routes; those that move or end money ask for a confirmation.
+`save_finance_metric`, `email_profit_report`, `test_alert`, `retry_payment_steps`, `book_rental`, `save_rental_item`, `close_rental`, `refund_rental_again`, `set_rental_payment` and `set_finance_access`. They run the same code as the routes; those that move or end money ask for a confirmation.
 
 ## Payment gateway
 
@@ -184,6 +185,9 @@ HR sees Finance's decision through its reactions on `finance.payroll.updated`:
 - When `status` changes to `released`: the run's status becomes `released` with Finance's `releasedAt`.
 - When `status` changes to `returned`: the run goes back to `draft` with Finance's `returnNote`.
 
+When HR takes an approved run back to `draft` before Finance released it, Finance's run becomes `withdrawn` and cannot be
+released; HR's next approval puts it back to `awaiting-release` (`salaries::withdraw`).
+
 The person who approved the run in HR (`approvedBy`) cannot also release it, unless nobody else may.
 
 **Salaries.** `hr.payroll-lines.*` is kept in `_payroll_lines`; when the run waits for release each line becomes a
@@ -202,9 +206,30 @@ refunds, the cancellations and the reconciling. A refund the shop made finishes 
 Steps of a payment are kept in `_payment_steps`, one per event; notes on differences in `_reconcile_notes`; payout cycles in
 `_payee_cycles`; account checks in `_bank_checks`; own figures in `_finance_metrics`; read-only people in `_finance_readers`.
 
+## Records of other portals
+
+`told.rs` keeps one small copy per record in `_told`, made from events: CRM customers (`crm.contacts`), deals and leads, projects
+of the Client portal, people of Customers and of the shop, and orders of the shop and of Dine. Names (and the company) are
+kept only of customers, deals and projects, which the ledger's form offers; the rest is only counted. An email address,
+a phone number or an amount is never kept.
+
+- **Linked expenses:** `relatedRecord` (`customer:…`, `deal:…` or `project:…`) ties a ledger expense to its record. `relatedTo`
+  then is the record's name and follows it when it changes. A deleted record can no longer be picked; its expenses stay.
+- **Counted figures:** New leads, Leads won, New sign-ups and Orders of a period, shown under "From your other portals" on the
+  Startup dashboard. Counting starts with the first event Finance hears; a change against the period before is shown
+  only when that period was counted whole.
+
+## Reading a proof of payment
+
+`POST /finance/failed-payments/{id}/proof` (owners and admins) gives AI the proof on the case: pictures, or the text of a PDF. The
+model only writes down what it sees (amount, currency, day, references, and whether it says paid). The portal itself compares
+that with the case, looks for a payment with the same reference, and answers yes, no or not known for each. Nothing is
+saved and nothing is decided. The prompts are `failed-payment.proof.rules` and `failed-payment.proof`; the organization's AI
+settings and limits apply.
+
 ## Partner commissions
 
-The commission each partner has in the Admin portal (`admin.partners.created` / `.updated`, `commissionPercent`) is copied into the `partner-rates` module. A release asked for a partner (kind partner, the payee email as the partner's) with `gross` and no `commission` takes that share of `gross` as the commission, and the amount is `gross` less it and the tax. A row that names its own commission, a partner with none of its own and any other kind of payee are left as asked.
+The commission each partner has in the Admin portal (`admin.partners.created` / `.updated`, `commissionPercent`) is copied into the `partner-rates` module. A release asked for a partner (kind partner, the payee email as the partner's) with `gross` and no `commission` takes that share of `gross` as the commission, and the amount is `gross` less it and the tax. A partner without one of its own gets the partner commission of Default deductions when "Use it for partners without a commission of their own" is on (off by default, kept in `_default_commission`, changes are in the history). A row that names its own commission, also 0, and any other kind of payee are left as asked.
 
 ## Events for other portals
 
@@ -230,6 +255,13 @@ Booking, cut-off, commission, what goes back on a cancellation and the days unti
 hourly job `finance.invoices` also closes rentals that are over by that many days (`rentalAutoReleaseDays`, 1 to 60), 200 per organization
 and round, and the deposit goes to Refunds. It leaves by itself only where refunds through the gateway are on `auto`. A
 rental gives its money back once, also when two people close it at the same moment; a refund that was dropped can be asked for again.
+
+The rental desk counts pieces (`rental_desk.rs`). A rental of a thing takes its pieces from its first day until it is closed: a late
+one, and one without a last day, counts as out on every day to come. The last day still counts, so a piece goes out again the day
+after. Counting and saving happen under one lock per thing, for the page, the API and the MCP tools alike, so two people who
+rent at once never get more than there is, and the stock cannot be set below what is out or booked. When a late one keeps a piece
+that is promised to the next renter, the desk says how many are too few. A rental that closed by itself counts as back.
+A rental of something that is not on the desk (free text on Rented items) works as before and takes no stock.
 
 ## Alerts
 

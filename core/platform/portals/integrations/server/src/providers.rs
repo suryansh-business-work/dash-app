@@ -44,6 +44,8 @@ pub enum Category {
     Stock,
     /// Checks of tax numbers and who they belong to.
     Kyc,
+    /// Calendars that are read.
+    Calendar,
     /// Payment gateways and bank payouts: payments, refunds, payouts and settlements.
     Payments,
     /// Databases and MCP servers that are read from.
@@ -75,6 +77,7 @@ impl Category {
             Self::Speech => "speech",
             Self::Stock => "stock",
             Self::Kyc => "kyc",
+            Self::Calendar => "calendar",
             Self::Payments => "payments",
             Self::Data => "data",
         }

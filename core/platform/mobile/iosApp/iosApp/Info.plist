@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDisplayName</key>
+	<string>$(APP_NAME)</string>
+	<!-- What makes this build an app of its own (Config.xcconfig). -->
+	<key>AppKind</key>
+	<string>$(APP_KIND)</string>
+	<key>AppOrg</key>
+	<string>$(APP_ORG)</string>
+	<key>AppCode</key>
+	<string>$(APP_CODE)</string>
+	<key>AppColor</key>
+	<string>$(APP_COLOR)</string>
+	<!-- Only a rider's app asks for these two. -->
+	<key>NSCameraUsageDescription</key>
+	<string>To take a photo of a delivery.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Customers see where their delivery is while you are on duty.</string>
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<!-- Only for the local development server; every other connection needs HTTPS. -->
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+</dict>
+</plist>

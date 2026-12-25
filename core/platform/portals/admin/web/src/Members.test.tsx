@@ -279,6 +279,13 @@ describe('One member', () => {
     expect(await screen.findByText('Everyone starts with 100 points.')).toBeInTheDocument();
   });
 
+  it('shows what the person paid', async () => {
+    mockApi({ [`GET ${ONE}`]: detail(), [`GET ${ONE}/payments`]: { currency: 'INR', paid: { count: 0, total: 0 }, refunded: { count: 0, total: 0 }, kept: 0, items: [], total: 0 } });
+    open();
+    await userEvent.click(await screen.findByRole('tab', { name: 'Payments' }));
+    expect(await screen.findByText('No payments yet.')).toBeInTheDocument();
+  });
+
   it('shows the days a person was here', async () => {
     mockApi({ [`GET ${ONE}`]: detail(), [`GET ${ONE}/activity`]: { from: '2025-12-20', to: '2026-12-19', days: [] } });
     open();
@@ -339,6 +346,20 @@ describe('One member', () => {
     open(undefined, '?selectedtab=badges');
     expect(await screen.findByRole('group', { name: 'Star' })).toBeInTheDocument();
     expect(api.to(`GET ${ADMIN}/badge-awards/progress`)[0]?.query.get('email')).toBe('asha@acme.com');
+  });
+
+  it('gives a person their own tabs: codes, addresses and data, and nobody else', async () => {
+    mockApi({ [`GET ${ONE}`]: detail(), [`GET ${ONE}/code-channels`]: { email: 'asha@acme.com', channels: [], check: null }, [`GET ${ONE}/addresses`]: { items: [], most: 20 } });
+    const first = open(owner);
+    await screen.findByRole('tab', { name: 'Health' });
+    expect(screen.queryByRole('tab', { name: 'Sign-in codes' })).not.toBeInTheDocument();
+    first.unmount();
+    open(member, '?selectedtab=codes');
+    expect(await screen.findByText('Where your sign-in codes go')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: 'Addresses' }));
+    expect(await screen.findByText('You have no addresses yet.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: 'My data' }));
+    expect(await screen.findByRole('button', { name: 'Download my data' })).toBeInTheDocument();
   });
 
   it('says why an admin cannot touch an owner', async () => {

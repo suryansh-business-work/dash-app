@@ -3,6 +3,9 @@ import { ApiError } from './errors.ts';
 
 export type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 
+/** The bytes of a picture, and what kind it is. */
+export type Bytes = { type: string; bytes: Buffer };
+
 export type HttpOptions = { base: string; version: string; platform: Platform; fetch: Fetch; now: () => number; token: () => string | null };
 
 const TIMEOUT_MS = 30_000;
@@ -34,7 +37,12 @@ export class Http {
     return this.#send(path, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: Buffer.from(bytes) });
   }
 
-  async #send<T>(path: string, init: RequestInit): Promise<T> {
+  /** A picture. Everything that is not one is no answer. */
+  getBytes(path: string): Promise<Bytes> {
+    return this.#send(path, { method: 'GET', headers: { accept: 'image/*, application/json' } }, pictureOf);
+  }
+
+  async #send<T>(path: string, init: RequestInit, read: (response: Response) => Promise<object | null> = bodyOf): Promise<T> {
     const { base, version, platform, now, token, fetch } = this.#options;
     if (now() < this.#quietUntil) throw new ApiError(429, 'slow-down');
     const key = token();
@@ -48,7 +56,7 @@ export class Http {
     } catch {
       throw new ApiError(0, 'offline');
     }
-    const answer = await bodyOf(response);
+    const answer = await (response.ok ? read : bodyOf)(response);
     if (response.status === 429) {
       this.#quietMs = Math.min(Math.max(this.#quietMs * 2, SLOW_FIRST_MS), SLOW_MAX_MS);
       this.#quietUntil = now() + this.#quietMs;
@@ -56,8 +64,14 @@ export class Http {
     }
     this.#quietMs = 0;
     if (response.ok && answer) return answer as T;
-    throw errorFrom(response.status, answer);
+    throw errorFrom(response.status, answer as Record<string, unknown> | null);
   }
+}
+
+async function pictureOf(response: Response): Promise<Bytes | null> {
+  const type = response.headers.get('content-type') ?? '';
+  if (!/^image\/(jpeg|png|webp)$/.test(type)) return null;
+  return { type, bytes: Buffer.from(await response.arrayBuffer()) };
 }
 
 async function bodyOf(response: Response): Promise<Record<string, unknown> | null> {

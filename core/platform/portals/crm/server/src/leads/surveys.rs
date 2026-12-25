@@ -8,6 +8,7 @@
 //!   must be one of the options, a single choice is one value.
 
 use crate::leads::comms::{iso, s};
+use crate::leads::model::valid_phone;
 use crate::leads::{open_surveys, service};
 use crate::rules::text;
 use crate::store;
@@ -22,14 +23,21 @@ use serde_json::{Map, Value, json};
 pub const SURVEYS: &str = "crm_lead_surveys";
 pub const ENTRIES: &str = "crm_lead_survey_entries";
 pub const PAGE: &str = "lead-survey";
-pub const KINDS: [&str; 6] = ["SECTION", "TEXT", "TEXTAREA", "MCQ", "RATING", "NPS"];
-/// A rating goes from 1 to 5; "would you recommend us" (NPS) from 0 to 10.
+pub const KINDS: [&str; 12] = [
+    "SECTION", "TEXT", "TEXTAREA", "EMAIL", "PHONE", "NUMBER", "DATE", "MCQ", "DROPDOWN", "YESNO",
+    "RATING", "NPS",
+];
+/// A rating goes from 1 to 5 unless the question says another end; "would you recommend us" (NPS) from 0 to 10.
 const RATING_MAX: i64 = 5;
+const RATING_ENDS: std::ops::RangeInclusive<i64> = 3..=10;
+const PLACEHOLDER_MAX: usize = 200;
 pub const NPS_MAX: i64 = 10;
 pub const TITLE_MAX: usize = 200;
 pub const LABEL_MAX: usize = 500;
 pub const ANSWER_MAX: usize = 5000;
 pub const QUESTIONS_MAX: usize = 200;
+const PICTURE_MAX: usize = 2000;
+const BUTTON_MAX: usize = 60;
 
 /// One question (a SECTION starts a new step).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -37,7 +45,7 @@ pub const QUESTIONS_MAX: usize = 200;
 pub struct Question {
     /// Stable id; made from the position when left out.
     pub qid: String,
-    /// SECTION, TEXT, TEXTAREA, MCQ, RATING (1 to 5) or NPS (0 to 10: how likely to recommend).
+    /// SECTION, TEXT, TEXTAREA, EMAIL, PHONE, NUMBER, DATE (answered as YYYY-MM-DD), MCQ, DROPDOWN (one of the options), YESNO, RATING (1 to `max`) or NPS (0 to 10: how likely to recommend).
     #[serde(rename = "type")]
     pub kind: String,
     pub label: String,
@@ -45,9 +53,28 @@ pub struct Question {
     pub required: bool,
     /// MCQ only: more than one option may be picked.
     pub multi: bool,
-    /// MCQ only.
+    /// MCQ and DROPDOWN only.
     pub options: Vec<String>,
+    /// MCQ only: the https address of a picture for each option, in the same order; empty for one without.
+    pub pictures: Vec<String>,
+    /// An example shown in the empty box of a question that is typed.
+    pub placeholder: String,
+    /// NUMBER only: the smallest answer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min: Option<f64>,
+    /// NUMBER: the largest answer. RATING: the end of the scale, 3 to 10 (5 when left out).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
 }
+
+impl Question {
+    #[allow(clippy::cast_possible_truncation)]
+    fn scale(&self) -> i64 {
+        self.max.map_or(RATING_MAX, |m| m as i64)
+    }
+}
+
+const TYPED: [&str; 5] = ["TEXT", "TEXTAREA", "EMAIL", "PHONE", "NUMBER"];
 
 /// A survey as Settings saves it.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
@@ -60,6 +87,16 @@ pub struct SurveyInput {
     /// A lead category within the type, or empty.
     pub sub_category: String,
     pub active: Option<bool>,
+    /// The https address of a wide picture above the survey, or empty.
+    pub cover: String,
+    /// The heading of the page after sending, or empty for the usual thank you.
+    pub thanks_title: String,
+    /// The words on a button of that page; needs `thanksLink`.
+    pub thanks_button: String,
+    /// The https address the button opens.
+    pub thanks_link: String,
+    /// Shows a bar with how much is answered.
+    pub progress: bool,
     pub questions: Vec<Question>,
 }
 
@@ -81,11 +118,64 @@ pub async fn ensure_indexes(db: &mongodb::Database) -> Result<(), mongodb::error
 /// What one can pick for a question; nothing for a question answered in words.
 pub fn options_of(q: &Question) -> Vec<String> {
     match q.kind.as_str() {
-        "MCQ" => q.options.clone(),
-        "RATING" => (1..=RATING_MAX).map(|n| n.to_string()).collect(),
+        "MCQ" | "DROPDOWN" => q.options.clone(),
+        "YESNO" => vec!["Yes".to_owned(), "No".to_owned()],
+        "RATING" => (1..=q.scale()).map(|n| n.to_string()).collect(),
         "NPS" => (0..=NPS_MAX).map(|n| n.to_string()).collect(),
         _ => Vec::new(),
     }
+}
+
+/// An address on a public page (a picture, a button): https, or empty.
+fn address(given: &str, of: &str) -> ApiResult<String> {
+    let url = given.trim();
+    let plain = url.len() <= PICTURE_MAX && !url.contains(|c: char| c.is_whitespace() || c == '"');
+    if url.is_empty() || (plain && url.len() > 8 && url.starts_with("https://")) {
+        return Ok(url.to_owned());
+    }
+    Err(ApiError::bad_request(format!(
+        "{of} is an address that starts with https://"
+    )))
+}
+
+fn short(given: &str, max: usize, of: &str) -> ApiResult<String> {
+    let v = given.trim();
+    if v.chars().count() > max {
+        return Err(ApiError::bad_request(format!(
+            "{of}: keep it under {max} characters."
+        )));
+    }
+    Ok(v.to_owned())
+}
+
+/// The bounds a question keeps: a number's smallest and largest answer, the end of a rating.
+#[allow(clippy::cast_precision_loss)]
+fn bounds(q: &mut Question, at: usize) -> ApiResult<()> {
+    let wrong = |what: &str| Err(ApiError::bad_request(format!("Question {at}: {what}")));
+    match q.kind.as_str() {
+        "NUMBER" => {
+            if let (Some(min), Some(max)) = (q.min, q.max)
+                && min > max
+            {
+                return wrong("the smallest number is above the largest.");
+            }
+        }
+        "RATING" => {
+            q.min = None;
+            let whole = q
+                .max
+                .is_none_or(|m| m.fract() == 0.0 && RATING_ENDS.contains(&(q.scale())));
+            if !whole {
+                return wrong("a rating ends at a whole number from 3 to 10.");
+            }
+            q.max = q.max.filter(|m| *m != RATING_MAX as f64);
+        }
+        _ => {
+            q.min = None;
+            q.max = None;
+        }
+    }
+    Ok(())
 }
 
 /// Checks and tidies a survey.
@@ -100,6 +190,15 @@ pub fn check(input: &SurveyInput) -> ApiResult<SurveyInput> {
             "Keep the title under {TITLE_MAX} characters."
         )));
     }
+    out.cover = address(&input.cover, "Cover: a picture")?;
+    out.thanks_title = short(&input.thanks_title, TITLE_MAX, "Thank-you title")?;
+    out.thanks_button = short(&input.thanks_button, BUTTON_MAX, "Button")?;
+    out.thanks_link = address(&input.thanks_link, "Button: its link")?;
+    if out.thanks_button.is_empty() != out.thanks_link.is_empty() {
+        return Err(ApiError::bad_request(
+            "A button on the thank-you page needs both its words and its link.",
+        ));
+    }
     if input.questions.len() > QUESTIONS_MAX {
         return Err(ApiError::bad_request(format!(
             "A survey has at most {QUESTIONS_MAX} questions."
@@ -112,7 +211,7 @@ pub fn check(input: &SurveyInput) -> ApiResult<SurveyInput> {
         q.kind = q.kind.trim().to_uppercase();
         if !KINDS.contains(&q.kind.as_str()) {
             return Err(ApiError::bad_request(format!(
-                "Question {}: pick Section, Text, Long text, Choice, Rating or Recommendation.",
+                "Question {}: pick Section, Text, Long text, Email, Phone, Number, Date, Choice, Dropdown, Yes or no, Rating or Recommendation.",
                 i + 1
             )));
         }
@@ -136,22 +235,42 @@ pub fn check(input: &SurveyInput) -> ApiResult<SurveyInput> {
         while !seen.insert(q.qid.clone()) {
             q.qid = format!("{}_{}", q.qid, i + 1);
         }
-        q.options = q
-            .options
-            .iter()
-            .map(|o| o.trim().to_owned())
-            .filter(|o| !o.is_empty())
-            .collect();
-        q.options.dedup();
-        if q.kind == "MCQ" && q.options.len() < 2 {
+        let given = std::mem::take(&mut q.options);
+        let pictures = std::mem::take(&mut q.pictures);
+        for (at, option) in given.iter().map(|o| o.trim()).enumerate() {
+            if !option.is_empty() && !q.options.iter().any(|o| o == option) {
+                q.options.push(option.to_owned());
+                let url = pictures.get(at).map_or("", String::as_str);
+                q.pictures
+                    .push(address(url, &format!("Question {}: a picture", i + 1))?);
+            }
+        }
+        let picks = matches!(q.kind.as_str(), "MCQ" | "DROPDOWN");
+        if picks && q.options.len() < 2 {
             return Err(ApiError::bad_request(format!(
                 "Question {}: a choice needs at least two options.",
                 i + 1
             )));
         }
-        if q.kind != "MCQ" {
+        if !picks {
             q.options.clear();
+        }
+        if q.kind != "MCQ" {
             q.multi = false;
+            q.pictures.clear();
+        }
+        q.placeholder = if TYPED.contains(&q.kind.as_str()) {
+            short(
+                &q.placeholder,
+                PLACEHOLDER_MAX,
+                &format!("Question {}, example", i + 1),
+            )?
+        } else {
+            String::new()
+        };
+        bounds(&mut q, i + 1)?;
+        if q.options.is_empty() || q.pictures.iter().all(String::is_empty) {
+            q.pictures.clear();
         }
         if q.kind == "SECTION" {
             q.required = false;
@@ -177,13 +296,21 @@ pub fn sections(title: &str, questions: &[Question]) -> Vec<Value> {
         }
         let kind = match (q.kind.as_str(), q.multi) {
             ("TEXTAREA", _) => "textarea",
+            ("DATE", _) => "date",
+            ("EMAIL", _) => "email",
+            ("PHONE", _) => "phone",
+            ("NUMBER", _) => "number",
+            ("DROPDOWN", _) => "dropdown",
             ("MCQ", true) => "multi",
-            ("MCQ" | "RATING" | "NPS", _) => "single",
+            ("MCQ" | "YESNO" | "RATING" | "NPS", _) => "single",
             _ => "text",
         };
         out.last_mut().expect("pushed").2.push(json!({
             "key": q.qid, "label": q.label, "kind": kind, "required": q.required, "options": options_of(q),
+            "pictures": q.pictures,
             "hint": if q.help.is_empty() { Value::Null } else { json!(q.help) },
+            "placeholder": q.placeholder, "min": if kind == "number" { json!(q.min) } else { Value::Null },
+            "max": if kind == "number" { json!(q.max) } else { Value::Null },
         }));
     }
     out.into_iter()
@@ -192,6 +319,34 @@ pub fn sections(title: &str, questions: &[Question]) -> Vec<Value> {
             |(key, title, questions)| json!({ "key": key, "title": title, "questions": questions }),
         )
         .collect()
+}
+
+/// A real day as `YYYY-MM-DD`.
+fn is_day(v: &str) -> bool {
+    v.len() == 10 && DateTime::parse_rfc3339_str(format!("{v}T00:00:00Z")).is_ok()
+}
+
+/// What is wrong with a typed answer that has a form of its own: a day, an address, a number.
+fn misfit(q: &Question, v: &str) -> Option<String> {
+    let of = &q.label;
+    match q.kind.as_str() {
+        "DATE" if !is_day(v) => Some(format!("Pick a day for {of}")),
+        "EMAIL" if !portal_engine::values::is_email(v) => {
+            Some(format!("Enter an email address for {of}"))
+        }
+        "PHONE" if !valid_phone(v) => Some(format!("Enter a phone number for {of}")),
+        "NUMBER" => match v.parse::<f64>().ok().filter(|n| n.is_finite()) {
+            None => Some(format!("Enter a number for {of}")),
+            Some(n) if q.min.is_some_and(|m| n < m) => {
+                Some(format!("{of} is at least {}", q.min.unwrap_or_default()))
+            }
+            Some(n) if q.max.is_some_and(|m| n > m) => {
+                Some(format!("{of} is at most {}", q.max.unwrap_or_default()))
+            }
+            Some(_) => None,
+        },
+        _ => None,
+    }
 }
 
 /// Checks answers against the questions; returns only the known ones.
@@ -224,7 +379,7 @@ pub fn check_answers(
                     json!(list)
                 }
             }
-            ("MCQ" | "RATING" | "NPS", _) => {
+            ("MCQ" | "DROPDOWN" | "YESNO" | "RATING" | "NPS", _) => {
                 let v = a.as_str().unwrap_or_default().trim().to_owned();
                 if !v.is_empty() && !options_of(q).contains(&v) {
                     return Err(ApiError::bad_request(format!(
@@ -242,7 +397,13 @@ pub fn check_answers(
                         q.label
                     )));
                 }
-                if v.is_empty() { Value::Null } else { json!(v) }
+                if v.is_empty() {
+                    Value::Null
+                } else if let Some(wrong) = misfit(q, &v) {
+                    return Err(ApiError::bad_request(wrong));
+                } else {
+                    json!(v)
+                }
             }
         };
         if value.is_null() {
@@ -268,7 +429,9 @@ pub fn survey_view(d: &Document) -> Value {
     let qs = questions_of(d);
     json!({
         "id": s(d, "_id"), "title": s(d, "title"), "description": s(d, "description"), "category": s(d, "category"),
-        "subCategory": s(d, "subCategory"), "active": d.get_bool("active").unwrap_or(true),
+        "subCategory": s(d, "subCategory"), "active": d.get_bool("active").unwrap_or(true), "cover": s(d, "cover"),
+        "thanksTitle": s(d, "thanksTitle"), "thanksButton": s(d, "thanksButton"), "thanksLink": s(d, "thanksLink"),
+        "progress": d.get_bool("progress").unwrap_or(false),
         "questions": qs, "sections": sections(&s(d, "title"), &qs), "share": open_surveys::share_view(d),
         "createdAt": iso(d, "createdAt"), "updatedAt": iso(d, "updatedAt"),
     })
@@ -305,7 +468,8 @@ pub async fn save_survey(
     let now = DateTime::now();
     let set = doc! {
         "title": &c.title, "description": c.description.trim(), "category": c.category.trim(),
-        "subCategory": c.sub_category.trim(), "active": c.active.unwrap_or(true), "questions": qs,
+        "subCategory": c.sub_category.trim(), "active": c.active.unwrap_or(true), "questions": qs, "cover": &c.cover,
+        "thanksTitle": &c.thanks_title, "thanksButton": &c.thanks_button, "thanksLink": &c.thanks_link, "progress": c.progress,
         "updatedAt": now, "updatedBy": by,
     };
     let id = match id {
@@ -555,15 +719,22 @@ async fn page_survey(ctx: &PageCtx) -> ApiResult<(Document, Document)> {
     Ok((e, sd))
 }
 
+/// What a public page says of a survey, whoever may answer it.
+pub fn face(d: &Document, questions: &[Question]) -> Value {
+    json!({
+        "title": s(d, "title"), "description": s(d, "description"), "cover": s(d, "cover"),
+        "thanksTitle": s(d, "thanksTitle"), "thanksButton": s(d, "thanksButton"), "thanksLink": s(d, "thanksLink"),
+        "progress": d.get_bool("progress").unwrap_or(false), "sections": sections(&s(d, "title"), questions),
+    })
+}
+
 /// The public survey page (`/s/<token>`): its title, steps and whether it was answered.
 pub fn public_page() -> PublicPage {
     PublicPage::new(PAGE, |ctx: PageCtx| async move {
         let (e, sd) = page_survey(&ctx).await?;
-        let qs = questions_of(&sd);
-        Ok(json!({
-            "title": s(&sd, "title"), "description": s(&sd, "description"),
-            "sections": sections(&s(&sd, "title"), &qs), "submitted": s(&e, "status") == "filled",
-        }))
+        let mut page = face(&sd, &questions_of(&sd));
+        page["submitted"] = json!(s(&e, "status") == "filled");
+        Ok(page)
     })
     .on_submit(|ctx: PageCtx, body: Value| async move {
         let (e, sd) = page_survey(&ctx).await?;
@@ -642,6 +813,31 @@ mod unit {
             Value::Object(ok),
             json!({ "q1": "Asha", "q3": "20", "q4": ["Sun"] })
         );
+        let mut bikes = q("MCQ", "Bike", false, false, &["Red", "", "Red", "Blue"]);
+        bikes.pictures = ["", "", "", " https://cdn.test/blue.jpg "]
+            .map(str::to_owned)
+            .into();
+        let shown = |question: Question, cover: &str| {
+            check(&SurveyInput {
+                title: "x".into(),
+                cover: cover.into(),
+                questions: vec![question],
+                ..Default::default()
+            })
+        };
+        let kept = shown(bikes.clone(), " https://cdn.test/top.jpg ").unwrap();
+        assert_eq!(kept.cover, "https://cdn.test/top.jpg");
+        assert_eq!(kept.questions[0].options, ["Red", "Blue"]);
+        assert_eq!(
+            sections("x", &kept.questions)[0]["questions"][0]["pictures"],
+            json!(["", "https://cdn.test/blue.jpg"])
+        );
+        assert!(shown(bikes.clone(), "http://cdn.test/top.jpg").is_err());
+        bikes.pictures[3] = "javascript:alert(1)".into();
+        assert_eq!(
+            shown(bikes, "").unwrap_err().message,
+            "Question 1: a picture is an address that starts with https://"
+        );
         let scales = check(&SurveyInput {
             title: "x".into(),
             questions: vec![
@@ -665,6 +861,87 @@ mod unit {
         };
         assert!(given("5", "0") && given("1", ""));
         assert!(!given("6", "0") && !given("5", "11") && !given("", "3"));
+        let days = check(&SurveyInput {
+            title: "x".into(),
+            questions: vec![q("date", "Opening day", true, true, &["ignored"])],
+            ..Default::default()
+        })
+        .unwrap()
+        .questions;
+        assert_eq!(sections("x", &days)[0]["questions"][0]["kind"], "date");
+        let day = |v: &str| check_answers(&days, json!({ "q1": v }).as_object().unwrap());
+        assert_eq!(
+            Value::Object(day(" 2028-02-29 ").unwrap()),
+            json!({ "q1": "2028-02-29" })
+        );
+        let fits = |question: Question| {
+            check(&SurveyInput {
+                title: "x".into(),
+                questions: vec![question],
+                ..Default::default()
+            })
+        };
+        for (label, kind, good, bad) in [
+            ("Mail", "email", "asha@green.test", "asha at green"),
+            ("Phone", "phone", "+91 98765 43210", "call me"),
+            ("Pick", "dropdown", "b", "c"),
+            ("Open", "yesno", "Yes", "Maybe"),
+        ] {
+            let mut one = q(kind, label, false, true, &["a", "b"]);
+            one.placeholder = "example".into();
+            let kept = fits(one).unwrap().questions;
+            let given = |v: &str| check_answers(&kept, json!({ "q1": v }).as_object().unwrap());
+            assert_eq!(given(good).unwrap()["q1"], good);
+            assert!(given(bad).is_err(), "{label}");
+            assert!(!kept[0].multi);
+            assert_eq!(
+                kept[0].placeholder.is_empty(),
+                kept[0].kind != "EMAIL" && kept[0].kind != "PHONE"
+            );
+        }
+        let mut seats = q("NUMBER", "Seats", false, false, &[]);
+        (seats.min, seats.max) = (Some(10.0), Some(99.5));
+        let kept = fits(seats.clone()).unwrap().questions;
+        assert_eq!(sections("x", &kept)[0]["questions"][0]["max"], 99.5);
+        let given = |v: &str| {
+            check_answers(&kept, json!({ "q1": v }).as_object().unwrap())
+                .map_or_else(|e| e.message, |ok| ok["q1"].as_str().unwrap().to_owned())
+        };
+        assert_eq!(given(" 20 "), "20");
+        assert_eq!(given("9"), "Seats is at least 10");
+        assert_eq!(given("100"), "Seats is at most 99.5");
+        assert_eq!(given("NaN"), "Enter a number for Seats");
+        seats.max = Some(1.0);
+        assert!(fits(seats).is_err());
+        let mut stars = q("RATING", "Stars", false, false, &[]);
+        stars.max = Some(3.0);
+        assert_eq!(
+            options_of(&fits(stars.clone()).unwrap().questions[0]).len(),
+            3
+        );
+        for end in [2.0, 3.5, 11.0] {
+            stars.max = Some(end);
+            assert!(fits(stars.clone()).is_err());
+        }
+        let after = |button: &str, link: &str| {
+            check(&SurveyInput {
+                title: "x".into(),
+                thanks_button: button.into(),
+                thanks_link: link.into(),
+                questions: vec![q("TEXT", "Name", false, false, &[])],
+                ..Default::default()
+            })
+        };
+        assert!(after("See our work", "https://green.test").is_ok());
+        assert!(after("See our work", "").is_err());
+        assert!(after("See our work", "javascript:alert(1)").is_err());
+        for wrong in ["2027-02-29", "29/02/2028", "soon"] {
+            assert_eq!(
+                day(wrong).unwrap_err().message,
+                "Pick a day for Opening day"
+            );
+        }
+        assert_eq!(day("").unwrap_err().message, "Please answer Opening day");
         assert!(
             check(&SurveyInput {
                 title: "x".into(),

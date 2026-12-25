@@ -102,6 +102,10 @@ pub struct Field {
     pub currency: Option<String>,
     /// `ref`: the module of this portal whose records the field links to.
     pub module: Option<String>,
+    /// `ref`: the picker offers to make the record that is missing, from its title alone (the module may ask for
+    /// nothing else).
+    #[serde(default)]
+    pub add_new: bool,
     /// `file`: accepted types (`image/*`, `application/pdf`, …); by default every type in `files::KNOWN_TYPES`.
     pub accept: Option<Vec<String>>,
     /// `file`: the largest file in MB (1–25, default 10).
@@ -412,6 +416,9 @@ pub struct PortalDef {
     pub reactions: Vec<Reaction>,
     #[serde(default)]
     pub tours: Vec<Tour>,
+    /// A member whose role from Admin gives Manage here runs this portal like an owner or admin (`access.rs`).
+    #[serde(default, rename = "roleManagers")]
+    pub role_managers: bool,
     /// The organization's currency, in the definition made for it ([`PortalDef::for_org`]).
     #[serde(skip)]
     pub currency: Option<String>,
@@ -681,9 +688,9 @@ impl PortalDef {
 }
 
 /// The most modules one portal holds.
-pub const MAX_MODULES: usize = 20;
+pub const MAX_MODULES: usize = 32;
 /// The most fields one module holds.
-pub const MAX_FIELDS: usize = 32;
+pub const MAX_FIELDS: usize = 40;
 
 fn check_module(m: &mut Module, p: &mut Vec<String>) {
     if !slug_ok(&m.id) {
@@ -806,7 +813,8 @@ fn check_link_field(module: &str, f: &Field, p: &mut Vec<String>) {
             p.push(format!("{at}: accept needs at least one type"));
         }
         for a in list {
-            if !files::KNOWN_TYPES.iter().any(|t| files::mime_matches(a, t)) {
+            let mut all = files::KNOWN_TYPES.iter().chain(files::VIDEO_TYPES);
+            if !all.any(|t| files::mime_matches(a, t)) {
                 p.push(format!("{at}: accept {a} is not a supported file type"));
             }
         }
@@ -951,7 +959,7 @@ mod tests {
                 r#""module": "employees", "required": true, "search": true, "filter""#,
             )
             .replace(r#""maxSizeMb": 1"#, r#""maxSizeMb": 26, "filter": true"#)
-            .replace(r#""application/pdf", "image/*""#, r#""video/mp4""#)
+            .replace(r#""application/pdf", "image/*""#, r#""audio/mpeg""#)
             .replace(
                 r#""type": "email", "required": true"#,
                 r#""type": "email", "required": true, "module": "teams", "multiple": true, "maxLength": 20"#,
@@ -963,7 +971,7 @@ mod tests {
             "employees.manager: ref and file fields cannot be searched",
             "teams.logo: maxSizeMb must be 1 to 25",
             "teams.logo: file fields cannot be filters",
-            "employees.documents: accept video/mp4 is not a supported file type",
+            "employees.documents: accept audio/mpeg is not a supported file type",
             "employees.email: module goes with ref fields",
             "employees.email: accept, maxSizeMb and multiple go with file fields",
             "employees.email: maxLength goes with longtext fields and is 1 to 200000",

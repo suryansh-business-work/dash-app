@@ -4,7 +4,7 @@ import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import { useCallback, useRef, useState } from 'react';
-import { createRecord, listPath, txt, updateRecord, type Page, type Rec } from '../api.ts';
+import { listPath, post, txt, type Page, type Rec } from '../api.ts';
 import { day, useAct, useSite } from '../common.tsx';
 
 const SUBSCRIBER = y.object({ email: rules.email().lowercase().required('Enter a valid email address'), name: rules.textOrNull(120) });
@@ -22,7 +22,7 @@ export function Newsletter({ title }: Readonly<{ title: string }>) {
   const reload = () => { refetch.current!(); subscribed.reload(); left.reload(); };
   const change = async (s: Rec, on: boolean) => {
     const email = txt(s, 'email');
-    const ok = await act(() => updateRecord(org, 'subscribers', s, { status: on ? 'subscribed' : 'unsubscribed' }), {
+    const ok = await act(() => post(org, `subscribers/${encodeURIComponent(s.id)}/status`, { subscribed: on, version: s.version }), {
       done: on ? `${email} is subscribed` : `${email} is unsubscribed`,
       ask: on
         ? { title: `Subscribe ${email} again?`, message: 'Only do this when they asked for it.', confirmLabel: 'Subscribe' }
@@ -68,7 +68,7 @@ function AddDialog({ onClose, onSaved }: Readonly<{ onClose: () => void; onSaved
   const form = useSchemaForm(SUBSCRIBER, {
     defaultValues: { email: '', name: '' },
     onSubmit: async (values) => {
-      await createRecord(org, 'subscribers', { ...values, signupSource: 'admin', status: 'subscribed' });
+      await post(org, 'subscribers', values);
       onSaved();
     },
   });

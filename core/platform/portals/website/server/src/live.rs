@@ -5,6 +5,7 @@
 
 use crate::items::{Shelf, label, published};
 use crate::pricing::{self, Look};
+use crate::profiles;
 use crate::routes::{live, member};
 use crate::rules::{self, text};
 use crate::settings;
@@ -115,6 +116,7 @@ async fn one(place: &Place<'_>, kind: &str, o: &Options, size: usize) -> ApiResu
         "jobs" => jobs(place, o).await?,
         "offers" => offers(place, o).await?,
         "plans" => plans(place, o).await?,
+        "social" => social(place, o).await?,
         "videos" => videos(place, o).await?,
         "video" => video(o),
         "form" => form(place, o).await?,
@@ -417,6 +419,14 @@ async fn plans(p: &Place<'_>, o: &Options) -> ApiResult<String> {
     Ok(pricing::draw(&list, &currency, &look).unwrap_or_else(|| empty(o)))
 }
 
+/// Links to the organization's social accounts, as Marketing keeps them; without any it shows nothing at all, unless
+/// the block has words for it.
+async fn social(p: &Place<'_>, o: &Options) -> ApiResult<String> {
+    let names = o.get("names").and_then(Value::as_bool) == Some(true);
+    let links = profiles::draw(p.records, p.org, names).await?;
+    Ok(links.unwrap_or_else(|| text(o, "empty").map(|_| empty(o)).unwrap_or_default()))
+}
+
 // ---- Videos ----
 
 static YOUTUBE: LazyLock<regex::Regex> = LazyLock::new(|| {
@@ -459,7 +469,8 @@ pub fn player(url: &str) -> Option<Player> {
     let plays = [".mp4", ".webm", ".m4v", ".mov"]
         .iter()
         .any(|end| name.ends_with(end));
-    (file.scheme() == "https" && plays).then(|| Player::File(url.to_owned()))
+    let own = rules::is_own_file(url);
+    ((file.scheme() == "https" || own) && plays).then(|| Player::File(url.to_owned()))
 }
 
 /// How a video block plays. One that starts by itself is silent, as browsers allow only that.
@@ -685,6 +696,9 @@ async fn form(p: &Place<'_>, o: &Options) -> ApiResult<String> {
                     "",
                 ),
                 field("portfolioUrl", "Link to your work", "url", false, "url"),
+                field("experience", "Your experience in years", "text", false, ""),
+                field("noticePeriod", "Your notice period", "text", false, ""),
+                field("expectedPay", "The pay you expect", "text", false, ""),
                 field(
                     "coverNote",
                     "Why you, in a few words",
@@ -1036,6 +1050,7 @@ pub fn catalogue() -> Value {
             "jobs": "Roles open now. count; category: a department; layout; columns; summary: false to hide; empty.",
             "offers": "Offers that run now. count; columns; empty.",
             "plans": "The membership plans kept in Admin, with their prices. url: where the buttons go; columns; benefits: false to hide what each plan gets; table: true to compare them; empty.",
+            "social": "Links to the organization's active social accounts, as Marketing keeps them. names: true to add the name of each account; empty: words while there are none, otherwise nothing shows.",
             "videos": "The video library. kind: video or reel; topic; count; layout; columns; summary; autoplay: true to play without sound by itself; loop: true to start again at the end; empty.",
             "video": "One video. url: YouTube, Vimeo or an https video file; title; poster; upright: true for 9:16; autoplay and loop as for videos.",
             "form": "A form. form: contact, newsletter or application; button; thanks; for contact: formType (contact, demo, quote, other), phone, company: true to ask; for newsletter: name: true to ask; for application: job, the slug of the role, outside a job's own page.",

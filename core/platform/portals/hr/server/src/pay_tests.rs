@@ -597,3 +597,51 @@ async fn tools_read_and_change_the_rules() {
     assert_eq!(set["line"]["values"]["units"], 10.0);
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn an_organization_in_india_starts_from_the_usual_rules() {
+    let w = world().await;
+    let all = w.get("/pay-rules").await;
+    assert_eq!(all["starter"], 2026);
+    let path = "/pay-rules/starter";
+    let (s, _) = w.call(&w.member, Method::POST, path, Some(json!({}))).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let (s, _) = w.post(path, json!({ "version": 7 })).await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    let (s, all) = w.post(path, json!({ "version": all["version"] })).await;
+    assert_eq!(s, StatusCode::OK, "{all}");
+    assert!(all["starter"].is_null());
+    assert_eq!(all["tax"]["mode"], "slabs");
+    assert_eq!(all["taxTables"][0]["year"], all["taxYear"]);
+    assert_eq!(all["deductions"].as_array().unwrap().len(), 3);
+    assert_eq!(
+        all["log"][0]["what"],
+        "Started from the usual rules of India"
+    );
+
+    let month = format!("{}-04", all["taxYear"]);
+    let trial = async |gross: f64, basic: f64, regime: &str| {
+        let body = json!({ "month": month, "gross": gross, "basic": basic, "regime": regime });
+        let (s, v) = w.post("/pay-rules/try", body).await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        v
+    };
+    // 18 lakh a year: 17.25 lakh are taxed with 1,45,000, and 4% on it.
+    let v = trial(150_000.0, 75_000.0, "").await;
+    assert_eq!(v["yearTax"], 150_800.0, "{v}");
+    assert_eq!(v["tax"], 12_567.0);
+    assert_eq!(v["deductions"][0]["employee"], 1800.0, "{v}");
+    // 12 lakh a year is waived.
+    assert_eq!(trial(100_000.0, 50_000.0, "").await["tax"], 0.0);
+    // The old table: 11.5 lakh are taxed with 1,57,500, and 4% on it.
+    let v = trial(100_000.0, 50_000.0, "Old regime").await;
+    assert_eq!(v["yearTax"], 163_800.0, "{v}");
+    // Below the wage limit the state insurance comes off too: 0.75% of 20,000 and 3.25% from the employer.
+    let v = trial(20_000.0, 10_000.0, "").await;
+    assert_eq!(v["deductions"][1]["employee"], 150.0, "{v}");
+    assert_eq!(v["deductions"][1]["employer"], 650.0, "{v}");
+
+    let (s, _) = w.post(path, json!({})).await;
+    assert_eq!(s, StatusCode::CONFLICT, "nothing is written over");
+    w.h.drop().await;
+}

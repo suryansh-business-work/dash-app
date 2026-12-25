@@ -17,6 +17,9 @@ mod growth;
 mod home;
 mod leave;
 mod mcp;
+mod meetings;
+#[cfg(test)]
+mod meetings_tests;
 mod news;
 mod notices;
 mod papers;
@@ -33,6 +36,12 @@ mod routes;
 mod routes_desk;
 mod routes_people;
 mod rules;
+mod screens;
+mod screens_asks;
+#[cfg(test)]
+mod screens_asks_tests;
+#[cfg(test)]
+mod screens_tests;
 mod signing;
 #[cfg(test)]
 mod signing_tests;
@@ -167,6 +176,7 @@ impl Extension for Employee {
                 .map_err(|e| e.to_string())?;
             for made in [
                 news::ensure_indexes(records).await,
+                meetings::ensure_indexes(records).await,
                 people::ensure_indexes(records).await,
                 policies::ensure_indexes(records).await,
                 signing::ensure_indexes(records).await,

@@ -337,6 +337,12 @@ async fn work_out(
             )
         }
     };
+    let online_percent = match old {
+        Some(o) => o.online_percent,
+        None if input.pay_online => settings.online.percent,
+        None => 0,
+    };
+    let online_off = money::mul_div(net - points.1, online_percent, 100);
     let weight: i64 = lines.iter().map(|l| l.weight * l.quantity).sum();
     let delivery = input.delivery.cleaned("delivery")?;
     let rates = rates_for(tx, &delivery, net, weight).await?;
@@ -366,7 +372,7 @@ async fn work_out(
     };
     let terms = Terms {
         discount,
-        points: points.1,
+        points: points.1 + online_off,
         shipping: shipping + fee,
         shipping_tax_rate: settings.shipping_tax,
         inclusive: old.map_or(settings.prices_include_tax, |o| o.inclusive),
@@ -430,6 +436,8 @@ async fn work_out(
         inclusive: terms.inclusive,
         points_used: points.0,
         points_worth: points.1,
+        online_percent,
+        online_off,
         subtotal: priced.subtotal,
         discount: priced.discount,
         tax: priced.tax,
@@ -739,6 +747,9 @@ pub async fn welcome(
     if d.web && !d.test && by_hand {
         carts::ordered(tx, s(order.values(), "email"), order).await?;
     }
+    if vendors::news::to_send(order) {
+        vendors::news::ordered(tx, settings, order, d).await?;
+    }
     if d.web {
         let total = money::shown(d.total, &tx.records.currency(tx.org));
         let subject = format!("New order {} for {total}", s(order.values(), "number"));
@@ -1001,6 +1012,7 @@ pub fn invoice(o: &Stored, settings: &Settings) -> ApiResult<Value> {
         "taxes",
         "pointsUsed",
         "pointsWorth",
+        "onlineOff",
         "subtotal",
         "discount",
         "shipping",

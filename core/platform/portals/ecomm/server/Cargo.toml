@@ -7,13 +7,15 @@ description = "dashapp.cloud Ecomm portal: the online shop, with products, varia
 
 [dependencies]
 axum = "0.8.9"
+dashapp-sdui = { path = "../../../sdui/rust" }
 futures = "0.3.34"
 mongodb = { version = "3.11.0", default-features = false, features = ["compat-3-0-0", "rustls-tls"] }
 portal-engine = { path = "../../../engine" }
 schemars = "1.2.3"
+scrypt = { version = "0.11.0", default-features = false }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
-tokio = { version = "1.54.2", features = ["time"] }
+tokio = { version = "1.54.2", features = ["rt", "sync", "time"] }
 uuid = { version = "1.29.3", features = ["v4"] }
 
 [dev-dependencies]

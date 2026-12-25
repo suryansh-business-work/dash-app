@@ -63,7 +63,7 @@ pub(super) fn card(p: &Stored, brands: &Names) -> ApiResult<Value> {
     }))
 }
 
-fn sold_out(v: &Values) -> bool {
+pub(super) fn sold_out(v: &Values) -> bool {
     s(v, "stockStatus") == "out-of-stock" && !yes(v, "allowBackorder")
 }
 
@@ -93,13 +93,20 @@ pub async fn home(State(st): State<AppState>, Path(org): Path<String>, h: Header
     if !arranged.is_empty() {
         return Ok(Json(json!({ "rows": [], "sections": arranged })));
     }
-    let brands = names(&active(records, &org, "brands").await?);
+    Ok(Json(
+        json!({ "rows": usual(records, &org).await?, "sections": [] }),
+    ))
+}
+
+/// The usual rows of the first page.
+pub(super) async fn usual(records: &Records, org: &str) -> ApiResult<Vec<Value>> {
+    let brands = names(&active(records, org, "brands").await?);
     let mut wanted: Vec<(Value, Document, Document, Vec<String>)> = Vec::new();
-    for c in shown_collections(records, &org).await? {
+    for c in shown_collections(records, org).await? {
         if !yes(&c.values, "showOnHome") || wanted.len() >= 8 {
             continue;
         }
-        let (filter, chosen) = in_collection(records, &org, &c).await?;
+        let (filter, chosen) = in_collection(records, org, &c).await?;
         let title = json!({ "title": c.values["name"], "text": c.values["description"], "more": { "collection": c.values["slug"] } });
         wanted.push((title, filter, doc! { "values.sold": -1 }, chosen));
     }
@@ -131,7 +138,7 @@ pub async fn home(State(st): State<AppState>, Path(org): Path<String>, h: Header
     let mut rows = Vec::new();
     for (mut row, filter, sort, chosen) in wanted {
         let mut filter = filter;
-        filter.extend(on_sale(&org));
+        filter.extend(on_sale(org));
         // What is chosen by hand keeps its order, so the first ones are looked for by name.
         let most = if chosen.is_empty() { ROW } else { 200 };
         let mut found = find(records, filter, sort, most).await?;
@@ -147,7 +154,7 @@ pub async fn home(State(st): State<AppState>, Path(org): Path<String>, h: Header
             rows.push(row);
         }
     }
-    Ok(Json(json!({ "rows": rows, "sections": [] })))
+    Ok(rows)
 }
 
 /// What finds a collection's products, and their order when they were chosen by hand.
@@ -195,7 +202,7 @@ pub struct ListQuery {
 }
 
 /// Every word somewhere in the product: its name, codes, tags or short text.
-fn search(q: &str) -> Vec<Document> {
+pub(super) fn search(q: &str) -> Vec<Document> {
     q.split_whitespace()
         .take(8)
         .map(|word| {
@@ -218,7 +225,7 @@ fn search(q: &str) -> Vec<Document> {
         .collect()
 }
 
-fn and(parts: Vec<Document>) -> Document {
+pub(super) fn and(parts: Vec<Document>) -> Document {
     if parts.is_empty() {
         doc! {}
     } else {
@@ -565,7 +572,7 @@ pub async fn by_slug(records: &Records, org: &str, slug: &str) -> ApiResult<Stor
 }
 
 /// A variant as shoppers see it: whether it can be bought, and how many are left when it is nearly gone.
-fn variant(v: &Variant, p: &Values, settings: &Settings) -> Value {
+pub(super) fn variant(v: &Variant, p: &Values, settings: &Settings) -> Value {
     let free = !yes(p, "trackStock") || yes(p, "allowBackorder");
     let (least, most) = v.per_order(settings.max_per_line);
     let few = !free && v.stock > 0 && v.stock <= low_at(p, settings);
@@ -638,6 +645,7 @@ pub async fn product(
         "brand": brand.map(|(slug, name)| json!({ "slug": slug, "name": name })),
         "path": path.collect::<Vec<_>>(), "structured": structured, "tags": v["tags"],
         "returnable": settings.returns_on && yes(v, "returnable"), "returnDays": settings.return_days,
+        "video": super::video::of(&org, v),
         "rating": v["rating"], "reviewCount": v["reviewCount"],
         "seoTitle": v["seoTitle"], "seoDescription": v["seoDescription"],
         "related": related,

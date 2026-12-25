@@ -11,13 +11,13 @@ import { Startup } from './Startup.tsx';
 const path = `${FIN}/metrics`;
 const month = dates.monthOf(dates.todayKey());
 const figures: Meanings = {
-  computed: [{ key: 'mrr', meaning: 'What comes in each month', formula: 'invoices that repeat', setting: '' }, { key: 'burn', meaning: '', formula: '', setting: '' }],
+  computed: [{ key: 'mrr', meaning: 'What comes in each month', formula: 'invoices that repeat', setting: '' }, { key: 'burn', meaning: '', formula: '', setting: '' }, { key: 'new_leads', label: 'New leads', meaning: 'Leads that came in', formula: '', setting: null }],
   own: [
     { key: 'nps', label: 'NPS', unit: 'number', group: 'Product', meaning: 'How happy they are', formula: 'promoters less detractors', values: [{ month, value: 42 }] },
     { key: 'waiting-list', label: 'Waiting list', unit: 'number', group: 'Product', meaning: '', formula: '', values: [] },
   ],
 };
-const startup = { from: '2026-12-01', to: '2026-12-12', metrics: { mrr: { value: 2000 } }, settings: {}, own: [] };
+const startup = { from: '2026-12-01', to: '2026-12-12', metrics: { mrr: { value: 2000 } }, settings: {}, own: [], told: [{ key: 'new_leads', label: 'New leads', metric: { value: 31 }, since: '2026-12-01' }] };
 
 describe('MetricsDrawer', () => {
   it('writes each unit its own way', () => {
@@ -36,6 +36,8 @@ describe('MetricsDrawer', () => {
     expect(await within(drawer).findByText('Worked out: invoices that repeat')).toBeInTheDocument();
     expect(within(drawer).getByText(formatMoney(2000))).toBeInTheDocument();
     expect(within(drawer).getByText(`${dates.formatMonth(month)}: 42`)).toBeInTheDocument();
+    expect(within(drawer).getByText('New leads')).toBeInTheDocument();
+    expect(within(drawer).getByText('31')).toBeInTheDocument();
     expect(within(drawer).getByText('No value yet')).toBeInTheDocument();
     const closed = () => waitFor(() => expect(screen.getAllByRole('dialog')).toHaveLength(1));
     await userEvent.click(within(drawer).getByRole('button', { name: 'Add a figure' }));

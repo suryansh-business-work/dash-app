@@ -61,12 +61,16 @@ export type Screen = {
   state?: Record<string, Json>;
   root: Node;
   on?: Record<string, Action[]>;
+  /** Seconds after which the screen loads itself again. */
+  refresh?: number;
 };
 
 export type Badge = { text: string; tone: Tone };
 export type ListItem = {
   id: string;
   title: string;
+  /** A small picture before the title; it only decorates. */
+  image?: string;
   subtitle?: string;
   meta?: string[];
   badge?: Badge;

@@ -5,7 +5,7 @@ format, three runtimes:
 
 | Package | Path | Use |
 | --- | --- | --- |
-| `dashapp-sdui` (Rust) | `rust/` | Builders (`ui.rs`), the types, and `check()`, which finds mistakes before a screen is sent |
+| `dashapp-sdui` (Rust) | `rust/` | Builders (`ui.rs`), forms and their requests (`forms.rs`), the types, and `check()`, which finds mistakes before a screen is sent |
 | `@dashapp/sdui` (React + MUI) | `web/` | `SduiScreen`, the component registry, signals, the action runner and the signal feed |
 | `sdui-core` (Kotlin Multiplatform) | `kotlin/sdui-core` | Parsing, signals, templates, conditions, the action runner and the signal feed |
 | `sdui-compose` (Compose Multiplatform) | `kotlin/sdui-compose` | The Compose renderer and the website theme (light and dark) |
@@ -19,7 +19,8 @@ format, three runtimes:
   "title": "Website rebuild",
   "state": { "tab": "milestones", "ms.title": "", "ms.busy": false, "ms.errors": {} },  // state signals
   "root": { "type": "column", "children": [ … ] },
-  "on": { "project.updated": [{ "type": "reload" }] }   // server signals: exact, "family.*" or "*"
+  "on": { "project.updated": [{ "type": "reload" }] },  // server signals: exact, "family.*" or "*"
+  "refresh": 15                                          // optional: loads itself again every 5 to 300 seconds
 }
 ```
 
@@ -36,6 +37,8 @@ nothing, so an older app keeps working when the server adds a component.
 | `section` | `title`, `children`, `actions` (nodes on the right of the title) |
 | `text` | `text`, `style`: title, heading, body, caption, label, mono |
 | `badge` | `text`, `tone` |
+| `image` | `url` (https, or `/api/…` fetched with the sign-in, which no other host gets), `alt` (required), `ratio?` width / height (4/3), `fit?` cover (default) or contain. Shows `alt` when the picture does not come |
+| `qr` | `text` (at most 300 bytes in UTF-8, so 300 plain characters), `label` (required, shown under it and read out). Always black on white; a text too long to draw is written out (the web draws up to 213 bytes, the limit of `qr.ts` in `ui`) |
 | `kpi` | `label`, `value` (formatted), `hint?`, `tone?`, `onClick?` |
 | `progress` | `value` 0–1, `label?` |
 | `keyValue` | `items`: `[{ label, value }]` |
@@ -45,6 +48,7 @@ nothing, so an older app keeps working when the server adds a component.
 | `list` | `source { url, params }` answering `{ items, total, page, pageSize }`, `pageSize`, `empty`, `refreshOn`, `search { bind, placeholder }`, `filters [{ bind, label, options }]` |
 | `textField` | `bind`, `label`, `errors` (signal), `field`, `multiline?`, `inputType?` text, number, date, email |
 | `select` | `bind`, `label`, `options [{ value, label }]`, `errors`, `field` |
+| `capture` | A picture taken here: `mode` photo or signature, `bind` (gets the upload's `{ id, name, mime, size }`), `label`, `url` (takes the form part `file`), `errors`, `field` |
 | `button` | `label`, `variant` primary, secondary, text or danger, `onClick`, `busy?` (signal) |
 | `tabs` | `bind`, `tabs [{ id, label }]`; panels use `visibleWhen: { signal, op: "eq", value }` |
 | `chat` | `source { url }` answering `{ messages, canSend }`, `send { url, bind, busy }`, `refreshOn`, `placeholder` |
@@ -54,7 +58,7 @@ nothing, so an older app keeps working when the server adds a component.
 
 Tones: `neutral`, `accent`, `info`, `success`, `warning`, `error`.
 
-A list item: `{ id, title, subtitle?, meta?, badge? { text, tone }, progress?, trailing?, onClick? }`.
+A list item: `{ id, title, image?, subtitle?, meta?, badge? { text, tone }, progress?, trailing?, onClick? }`.
 
 ## Signals, templates and conditions
 
@@ -78,7 +82,13 @@ A list stops at the first action that fails or a cancelled confirm. A request se
 repeat clicks; a 422 answer's `fields` go to the `errors` signal; another failure shows its `error` as a toast unless
 `onError` is given. URLs must start with `/api/`.
 
+## In Rust
+
+`ui::*` builds nodes. `form::Form` puts a phone form together: its fields, first values, error names, body and submit
+button. The feature `testing` (dev-dependencies only) has `testing::submit(screen, label, typed)`, which answers the
+request a button sends after the fields were typed in, so a portal's tests press buttons instead of repeating bodies.
+
 ## Tests
 
-`cargo test -p dashapp-sdui`; `npx vitest run --root sdui/web` (from `core/platform`); in `portals/client/app`,
-`./gradlew :sdui-core:jvmTest :sdui-compose:jvmTest`.
+`cargo test -p dashapp-sdui`; `npx vitest run --root sdui/web` (from `core/platform`); in `mobile`,
+`bash gradlew :sdui-core:jvmTest :sdui-compose:jvmTest`.

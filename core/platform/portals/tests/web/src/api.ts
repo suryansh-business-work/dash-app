@@ -62,6 +62,10 @@ export type CodeReport = {
   bugs: number | null; vulnerabilities: number | null; hotspots: number | null; smells: number | null; duplicationPercent: number | null;
   coveragePercent: number | null; lines: number | null; debtMinutes: number | null; issues: CodeIssue[];
 };
+/** How many tests and mocks a part of the code has. */
+export type InventoryPlace = { name: string; files: number; tests: number; mocks: number };
+export type InventoryCount = { branch: string; commit: string; link: string; at: string; places: InventoryPlace[] };
+export type InventoryAnswer = { counts: InventoryCount[] };
 export type CodeAnswer = { newest: CodeReport[]; history: CodeReport[]; branches: string[] };
 
 export type Front = {

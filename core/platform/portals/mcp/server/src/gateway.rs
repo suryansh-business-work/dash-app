@@ -12,6 +12,7 @@ use axum::http::StatusCode;
 use portal_engine::catalog::catalog;
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::extension::BoxFuture;
+use portal_engine::http::AppState;
 use portal_engine::mcp::ToolCall;
 use portal_engine::mcp_access::{self, Claims, SCOPE_READ, SCOPE_WRITE};
 use portal_engine::seal::token;
@@ -253,45 +254,88 @@ pub async fn run(me: &Mcp, call: &ToolCall, ask: Ask) -> ApiResult<Value> {
                 .to_owned()
         }));
     }
-    let mode = guard::mode(records, &call.org).await?;
+    let reason = call.reason.as_deref();
+    let relayed = Relay {
+        org: &call.org,
+        email: &person.user.email,
+        name: &person.user.name,
+        gid: &person.connection,
+        client: &person.client,
+        portal: &ask.portal,
+        portal_name: &name,
+        tool: &ask.tool,
+        kind,
+        arguments: ask.arguments,
+        writes: ask.writes,
+        confirm: ask.confirm,
+        reason,
+    };
+    relay(me, &call.state, relayed).await
+}
+
+/// One call to send to a portal's `/mcp` as a person, with a signed token of one minute for that portal alone.
+pub struct Relay<'a> {
+    pub org: &'a str,
+    pub email: &'a str,
+    pub name: &'a str,
+    /// The connection or shared connector the portal writes in its log.
+    pub gid: &'a str,
+    pub client: &'a str,
+    pub portal: &'a str,
+    pub portal_name: &'a str,
+    pub tool: &'a str,
+    /// `read`, `write` or `confirm`, as the portal told it.
+    pub kind: &'a str,
+    pub arguments: Map<String, Value>,
+    pub writes: bool,
+    pub confirm: bool,
+    pub reason: Option<&'a str>,
+}
+
+/// Looks at what is sent (the guard), sends it, looks at what comes back, and answers the portal's answer.
+pub async fn relay(me: &Mcp, state: &AppState, r: Relay<'_>) -> ApiResult<Value> {
+    let (name, kind, ask_portal, ask_tool) = (r.portal_name, r.kind, r.portal, r.tool);
+    let records = &state.records;
+    let (writes, confirm) = (r.writes, r.confirm);
+    let mode = guard::mode(records, r.org).await?;
     let sent = if mode == guard::Mode::Off {
         Vec::new()
     } else {
-        guard::scan(&Value::Object(ask.arguments.clone()))
+        guard::scan(&Value::Object(r.arguments.clone()))
     };
     if mode == guard::Mode::Block && sent.iter().any(|f| f.blocking) {
         return Err(guard::refusal(&sent));
     }
 
-    let mut args = ask.arguments;
+    let mut args = r.arguments;
     for engine in ENGINES {
         args.remove(engine);
     }
-    if !WITHOUT_ORG.contains(&ask.tool.as_str()) {
-        args.insert("org".into(), json!(call.org));
+    if !WITHOUT_ORG.contains(&ask_tool) {
+        args.insert("org".into(), json!(r.org));
     }
-    if ask.writes {
-        args.insert("reason".into(), json!(call.reason));
+    if writes {
+        args.insert("reason".into(), json!(r.reason));
     }
-    if kind == "confirm" && ask.confirm {
+    if kind == "confirm" && confirm {
         args.insert("confirm".into(), json!(true));
     }
     let now = seconds();
-    let scope = if ask.writes {
+    let scope = if writes {
         format!("{SCOPE_READ} {SCOPE_WRITE}")
     } else {
         SCOPE_READ.to_owned()
     };
     let claims = Claims {
-        iss: mcp_access::issuer(&call.state.cfg),
-        aud: mcp_access::resource(&call.state.cfg, &ask.portal),
-        sub: person.user.email.clone(),
-        name: person.user.name.clone(),
-        org: call.org.clone(),
+        iss: mcp_access::issuer(&state.cfg),
+        aud: mcp_access::resource(&state.cfg, ask_portal),
+        sub: r.email.to_owned(),
+        name: r.name.to_owned(),
+        org: r.org.to_owned(),
         scope,
-        gid: person.connection.clone(),
+        gid: r.gid.to_owned(),
         client_id: "gateway".into(),
-        client: person.client.clone(),
+        client: r.client.to_owned(),
         iat: now,
         exp: now + TTL,
         jti: token(12),
@@ -304,7 +348,7 @@ pub async fn run(me: &Mcp, call: &ToolCall, ask: Ask) -> ApiResult<Value> {
         url: claims.aud,
         token: signed,
         body: json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
-            "params": { "name": ask.tool, "arguments": args } }),
+            "params": { "name": ask_tool, "arguments": args } }),
     };
     let hop = me.hop.clone().unwrap_or_else(web);
     let (status, text) = hop(hit).await.map_err(|e| {
@@ -313,7 +357,7 @@ pub async fn run(me: &Mcp, call: &ToolCall, ask: Ask) -> ApiResult<Value> {
             format!("{name} could not be reached: {e}"),
         )
     })?;
-    let result = answer(&name, status, &text)?;
+    let result = answer(name, status, &text)?;
 
     let (result, stripped, found) = if mode == guard::Mode::Off {
         (result, 0, Vec::new())
@@ -329,7 +373,7 @@ pub async fn run(me: &Mcp, call: &ToolCall, ask: Ask) -> ApiResult<Value> {
         }
         note["sent"] = json!(sent);
     }
-    let mut out = json!({ "portal": ask.portal, "tool": ask.tool, "result": result });
+    let mut out = json!({ "portal": ask_portal, "tool": ask_tool, "result": result });
     if !note.is_null() {
         out["guard"] = note;
     }

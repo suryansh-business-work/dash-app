@@ -213,6 +213,7 @@ impl Desk {
     }
 
     pub async fn library_dashboard(&self, days: Option<f64>) -> ApiResult<Value> {
+        crate::notetaker::sync_prompts(&self.records, &self.org).await?;
         let w = self.window(days).await?;
         let (rows, _) = self.feature_rows(&w).await?;
         let prompts = self.every("prompts").await?;

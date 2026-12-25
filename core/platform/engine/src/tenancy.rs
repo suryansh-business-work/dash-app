@@ -1,6 +1,7 @@
 //! Organizations and memberships. The super-admin owns them; each portal keeps its own copy (`_orgs`, `_members`)
 //! from `superadmin.*` events, so it can check access without calling anyone. Older versions never overwrite newer.
 
+use crate::access::{MANAGER, ROLE_READERS};
 use crate::auth::User;
 use crate::error::{ApiError, ApiResult};
 use base64::Engine;
@@ -73,6 +74,138 @@ fn slug_ok(s: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
 }
 
+/// What the DashApp plan of an organization allows (`plan` of `superadmin.org.upserted`). No plan: everything.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Plan {
+    pub name: String,
+    /// The portals in it; None: every portal.
+    pub portals: Option<Vec<String>>,
+    /// From then on it opens nothing, until the super-admin says otherwise.
+    pub ends_at: Option<DateTime>,
+    /// AI spending for a calendar month, in US dollars; None: no cap.
+    pub ai_monthly_usd: Option<f64>,
+}
+
+impl Plan {
+    fn of(org: &Document) -> Option<Self> {
+        let p = org.get_document("plan").ok()?;
+        Some(Self {
+            name: p.get_str("name").unwrap_or_default().to_owned(),
+            portals: p.get_array("portals").ok().map(|a| {
+                a.iter()
+                    .filter_map(|b| b.as_str().map(str::to_owned))
+                    .collect()
+            }),
+            ends_at: p.get_datetime("endsAt").ok().copied(),
+            ai_monthly_usd: p.get_f64("aiMonthlyUsd").ok(),
+        })
+    }
+
+    pub fn ended(&self, now: DateTime) -> bool {
+        self.ends_at.is_some_and(|at| at <= now)
+    }
+
+    fn opens(&self, portal: &str, now: DateTime) -> bool {
+        !self.ended(now)
+            && self
+                .portals
+                .as_ref()
+                .is_none_or(|p| p.iter().any(|p| p == portal))
+    }
+}
+
+/// The plan as it is stored: null when the event has none (also one from before there were plans).
+fn plan_doc(data: &Value) -> Result<Bson, String> {
+    let Some(plan) = data.get("plan").filter(|p| !p.is_null()) else {
+        return Ok(Bson::Null);
+    };
+    let portals = plan.get("portals").and_then(Value::as_array).map(|a| {
+        a.iter()
+            .filter_map(|p| p.as_str().map(Bson::from))
+            .collect::<Vec<_>>()
+    });
+    let ends_at = match plan.get("endsAt").and_then(Value::as_str) {
+        Some(at) => {
+            Bson::DateTime(DateTime::parse_rfc3339_str(at).map_err(|_| "endsAt is not a time")?)
+        }
+        None => Bson::Null,
+    };
+    let cap = plan.get("aiMonthlyUsd").and_then(Value::as_f64);
+    Ok(Bson::Document(doc! {
+        "name": plan.get("name").and_then(Value::as_str).unwrap_or_default(),
+        "portals": portals.map_or(Bson::Null, Bson::Array),
+        "endsAt": ends_at,
+        "aiMonthlyUsd": cap.map_or(Bson::Null, Bson::Double),
+    }))
+}
+
+/// The organization's plan, if it has one.
+pub async fn plan(db: &Database, slug: &str) -> Result<Option<Plan>, Error> {
+    let org = db
+        .collection::<Document>(ORGS)
+        .find_one(doc! { "_id": slug })
+        .projection(doc! { "plan": 1 })
+        .await?;
+    Ok(org.as_ref().and_then(Plan::of))
+}
+
+/// An organization that `user` belongs to and whose plan keeps this portal closed for them.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Stopped {
+    pub slug: String,
+    pub name: String,
+    pub plan: String,
+    /// The plan is over, or it goes on without this portal.
+    pub ended: bool,
+    /// Owners and admins can change the plan.
+    pub role: String,
+}
+
+impl Stopped {
+    pub fn message(&self) -> String {
+        let why = if self.ended {
+            format!("The {} plan of this organization has ended.", self.plan)
+        } else {
+            format!(
+                "This app is not in the {} plan of this organization.",
+                self.plan
+            )
+        };
+        format!("{why} An owner or admin can change the plan under My organizations, Plan.")
+    }
+}
+
+/// The organizations only their plan closes for `user` in `portal`. Someone who is not in one, or was not given this
+/// portal, learns nothing here.
+pub async fn stopped_by_plan(
+    db: &Database,
+    user: &User,
+    portal: &str,
+    all: &[String],
+) -> Result<Vec<Stopped>, Error> {
+    if user.admin {
+        return Ok(Vec::new());
+    }
+    let now = DateTime::now();
+    let orgs = active_orgs(db).await?;
+    let given = memberships(db, user, &orgs, all).await?;
+    Ok(given
+        .into_iter()
+        .filter(|(_, _, portals)| portals.iter().any(|p| p == portal))
+        .filter_map(|(org, role, _)| {
+            let plan = Plan::of(org).filter(|p| !p.opens(portal, now))?;
+            let text = |key: &str| org.get_str(key).unwrap_or_default().to_owned();
+            Some(Stopped {
+                slug: text("_id"),
+                name: text("name"),
+                ended: plan.ended(now),
+                plan: plan.name,
+                role,
+            })
+        })
+        .collect())
+}
+
 /// `superadmin.org.upserted`
 pub async fn apply_org(db: &Database, data: &Value) -> Result<(), String> {
     let slug = str_field(data, "slug")?;
@@ -88,6 +221,7 @@ pub async fn apply_org(db: &Database, data: &Value) -> Result<(), String> {
         "status": data.get("status").and_then(Value::as_str).unwrap_or("active"),
         "version": version,
         "logo": Bson::Null,
+        "plan": plan_doc(data)?,
     };
     if let Some(logo) = data.get("logo").filter(|l| !l.is_null()) {
         let mime = str_field(logo, "mime")?;
@@ -202,42 +336,60 @@ fn portals_for(role: &str, given: &[String], all: &[String]) -> Vec<String> {
     }
 }
 
-/// Organizations where `user` may open `portal`, sorted by name.
-pub async fn orgs_for(
+/// The organizations where a role from Admin makes `email` run this portal (see [`crate::access`]).
+async fn managed(db: &Database, email: &str) -> Result<Vec<String>, Error> {
+    db.collection::<Document>(ROLE_READERS)
+        .find(doc! { "managers": email.to_lowercase() })
+        .projection(doc! { "_id": 1 })
+        .await?
+        .map_ok(|d| d.get_str("_id").unwrap_or_default().to_owned())
+        .try_collect()
+        .await
+}
+
+/// Does `email` run this portal in `slug`: an owner, an admin, or a member who manages it by a role?
+pub async fn runs(db: &Database, slug: &str, email: &str) -> Result<bool, Error> {
+    let me = doc! { "org": slug, "email": email.to_lowercase() };
+    let me = db.collection::<Document>(MEMBERS).find_one(me).await?;
+    let Some(me) = me else { return Ok(false) };
+    Ok(me.get_str("role").unwrap_or("member") != "member"
+        || managed(db, email).await?.iter().any(|o| o == slug))
+}
+
+async fn every_org(db: &Database) -> Result<Vec<Document>, Error> {
+    db.collection::<Document>(ORGS)
+        .find(doc! {})
+        .projection(doc! { "name": 1, "status": 1, "version": 1, "logo.mime": 1, "plan": 1 })
+        .await?
+        .try_collect()
+        .await
+}
+
+async fn active_orgs(db: &Database) -> Result<Vec<Document>, Error> {
+    let mut orgs = every_org(db).await?;
+    orgs.retain(|o| o.get_str("status").unwrap_or("active") == "active");
+    Ok(orgs)
+}
+
+/// The ones of `orgs` this person is in: the organization, their role, and the portals they were given.
+async fn memberships<'a>(
     db: &Database,
     user: &User,
-    portal: &str,
+    orgs: &'a [Document],
     all: &[String],
-) -> Result<Vec<OrgAccess>, Error> {
-    let orgs: Vec<Document> = db
-        .collection::<Document>(ORGS)
-        .find(doc! {})
-        .projection(doc! { "name": 1, "status": 1, "version": 1, "logo.mime": 1 })
+) -> Result<Vec<(&'a Document, String, Vec<String>)>, Error> {
+    let members: Vec<Document> = db
+        .collection::<Document>(MEMBERS)
+        .find(doc! { "email": &user.email })
         .await?
         .try_collect()
         .await?;
-    let mut out = Vec::new();
-    if user.admin {
-        for org in &orgs {
-            out.push(org_view(org, "owner", all.to_vec()));
-        }
-    } else {
-        let members: Vec<Document> = db
-            .collection::<Document>(MEMBERS)
-            .find(doc! { "email": &user.email })
-            .await?
-            .try_collect()
-            .await?;
-        for m in &members {
-            let Some(org) = orgs
+    Ok(members
+        .iter()
+        .filter_map(|m| {
+            let org = orgs
                 .iter()
-                .find(|o| o.get_str("_id").ok() == m.get_str("org").ok())
-            else {
-                continue;
-            };
-            if org.get_str("status").unwrap_or("active") != "active" {
-                continue;
-            }
+                .find(|o| o.get_str("_id").ok() == m.get_str("org").ok())?;
             let role = m.get_str("role").unwrap_or("member");
             let given: Vec<String> = m
                 .get_array("portals")
@@ -247,8 +399,36 @@ pub async fn orgs_for(
                         .collect()
                 })
                 .unwrap_or_default();
-            let portals = portals_for(role, &given, all);
+            Some((org, role.to_owned(), portals_for(role, &given, all)))
+        })
+        .collect())
+}
+
+/// Organizations where `user` may open `portal`, sorted by name. The plan of an organization holds for its members, not
+/// for the platform team.
+pub async fn orgs_for(
+    db: &Database,
+    user: &User,
+    portal: &str,
+    all: &[String],
+) -> Result<Vec<OrgAccess>, Error> {
+    let now = DateTime::now();
+    let mut out = Vec::new();
+    if user.admin {
+        for org in &every_org(db).await? {
+            out.push(org_view(org, "owner", all.to_vec()));
+        }
+    } else {
+        let orgs = active_orgs(db).await?;
+        let managed = managed(db, &user.email).await?;
+        for (org, role, mut portals) in memberships(db, user, &orgs, all).await? {
+            if let Some(plan) = Plan::of(org) {
+                portals.retain(|p| plan.opens(p, now));
+            }
             if portals.iter().any(|p| p == portal) {
+                let slug = org.get_str("_id").unwrap_or_default();
+                let manages = role == "member" && managed.iter().any(|o| o == slug);
+                let role = if manages { MANAGER } else { role.as_str() };
                 out.push(org_view(org, role, portals));
             }
         }

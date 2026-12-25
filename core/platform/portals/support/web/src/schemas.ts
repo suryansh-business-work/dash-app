@@ -131,6 +131,8 @@ export const problemSchema = (minLength: number) => y.object({
   platform: y.string(),
   website,
 });
+/** A form of the help page that also asks a small sum. */
+export const withSum = (schema: ReturnType<typeof y.object>) => schema.shape({ sumAnswer: text(10).required('Answer the sum') });
 /** The same on the help page, with screenshots. */
 export const visitorProblemSchema = (minLength: number) => problemSchema(minLength).shape({ files: allSent });
 
@@ -155,6 +157,7 @@ export const ruleSchema = y.object({
   event: text().required('Choose when it alerts'),
   channel: text(),
   destination: text().required('Say where it goes'),
+  message: text(2000),
   active: flag,
 });
 
@@ -175,6 +178,16 @@ const versionSchema = y.object({
   }),
   durationSec: seconds(),
 });
+
+/** At most this many chapters for one learning. */
+export const MOST_CHAPTERS = 40;
+const CHAPTER_TIME = 'Write it like 1:05';
+/** A chapter as the form has it: when it starts (`1:05`) and what it is about. */
+const chapterSchema = y.object({
+  time: text().required(CHAPTER_TIME).test('clock', CHAPTER_TIME, (time) => msOf(time) !== null && msOf(time)! % 1000 === 0),
+  title: text(80).required('Name the chapter'),
+});
+export const AUDIENCES = ['everyone', 'staff', 'customers', 'chosen'] as const;
 
 /** A learning's fixed checks; the Settings rules (length window, formats, required parts) are the server's to apply. */
 export const learningSchema = y.object({
@@ -197,6 +210,33 @@ export const learningSchema = y.object({
   status: y.string().oneOf(['draft', 'published']).default('draft'),
   sortOrder: rules.whole(0, 9999, 'Use a whole number from 0 to 9999').default(0),
   thumbnail: files,
+  audience: y.string().oneOf(AUDIENCES).default('everyone')
+    .test('chosen', 'Choose at least one person or role', (audience, { parent }) => audience !== 'chosen' || parent.audienceEmails.length > 0 || parent.audienceRoles.length > 0),
+  audienceEmails: y.array(email().required('Use email addresses')).default([]),
+  audienceRoles: y.array(y.string().defined()).default([]),
+  area: text(),
+  playlist: text(),
+  chapters: y.array(chapterSchema).max(MOST_CHAPTERS, `Add at most ${MOST_CHAPTERS} chapters`).default([])
+    .test('apart', 'Another chapter starts at this time', function apart(list) {
+      const seen = new Set<number>();
+      const again = list.findIndex((c) => {
+        const at = msOf(c.time);
+        if (at === null) return false;
+        const twice = seen.has(at);
+        seen.add(at);
+        return twice;
+      });
+      return again < 0 || this.createError({ path: `chapters.${again}.time`, message: 'Another chapter starts at this time' });
+    }),
+});
+
+/** A playlist's form. */
+export const playlistSchema = y.object({
+  title: text(80).required('Give the playlist a name'),
+  description: text(300),
+  area: text(),
+  sortOrder: rules.whole(0, 9999, 'Use a whole number from 0 to 9999').default(0),
+  active: y.boolean().default(true),
 });
 
 export const MOST_SUBTITLE_BYTES = 200_000;

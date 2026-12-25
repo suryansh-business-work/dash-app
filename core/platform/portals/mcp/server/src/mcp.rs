@@ -2,9 +2,9 @@
 //! end a connection, but never make one, make a token or change the organization's rules for AI apps: that takes the
 //! person in the portal.
 
-use crate::connections::{self, End, MODULE, rows, theirs};
+use crate::connections::{self, End, MODULE, owned, rows, theirs};
 use crate::gateway::{self, Ask};
-use crate::{Mcp, calls, coverage, guard, prompts, rules, tools as catalogue};
+use crate::{Mcp, calls, coverage, guard, prompts, rules, sharing, tools as catalogue};
 use portal_engine::error::ApiResult;
 use portal_engine::mcp::{McpTool, ToolCall};
 use portal_engine::records::ListQuery;
@@ -137,6 +137,21 @@ pub fn tools(me: Arc<Mcp>) -> Vec<McpTool> {
             "End an AI app's connection or a personal token, so it stops working in every portal. It cannot be undone: \
              the person connects again. Members may end their own.",
             end_connection,
+        )
+        .confirmed()
+        .for_members(),
+        McpTool::read(
+            "list_shared_connectors",
+            "The connectors members shared with people outside (a partner, a client): who it is for, the portal, how many \
+             tools, read or change, working or ended, last used. Members see their own.",
+            |call: ToolCall, a: ConnectionsArgs| async move { list_in(call, a, sharing::MODULE).await },
+        )
+        .for_members(),
+        McpTool::write(
+            "end_shared_connector",
+            "Stop a shared connector at once: the link and the address stop working. It cannot be undone: the member \
+             shares a new one. Members may stop their own.",
+            end_shared,
         )
         .confirmed()
         .for_members(),
@@ -276,6 +291,24 @@ async fn list_prompts(call: ToolCall, _: Nothing) -> ApiResult<Value> {
 }
 
 async fn list_connections(call: ToolCall, a: ConnectionsArgs) -> ApiResult<Value> {
+    list_in(call, a, MODULE).await
+}
+
+async fn end_shared(call: ToolCall, a: EndArgs) -> ApiResult<Value> {
+    let (records, email) = (&call.state.records, &call.actor.email);
+    let own = (sharing::MODULE, "sharedBy");
+    owned(records, own, &call.org, &a.id, email, mine(&call).is_none()).await?;
+    let how = End {
+        status: "revoked",
+        by: email,
+        why: call.reason.as_deref().unwrap_or_default(),
+    };
+    sharing::end(records, &call.org, &a.id, how).await?;
+    Ok(json!({ "ended": a.id }))
+}
+
+/// The rows of `module` (connections or shared connectors) for the caller.
+async fn list_in(call: ToolCall, a: ConnectionsArgs, module: &str) -> ApiResult<Value> {
     let mut q = ListQuery {
         page: a.page.unwrap_or(1),
         page_size: 25,
@@ -285,7 +318,7 @@ async fn list_connections(call: ToolCall, a: ConnectionsArgs) -> ApiResult<Value
     if a.ended != Some(true) {
         q.filters.push(("status".into(), "active".into()));
     }
-    let (items, total) = call.state.records.list(&call.org, MODULE, &q).await?;
+    let (items, total) = call.state.records.list(&call.org, module, &q).await?;
     let items = rows(&call.state, &items, &call.actor.email).await?;
     Ok(json!({ "items": items, "total": total }))
 }

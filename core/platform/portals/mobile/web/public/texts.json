@@ -1,0 +1,22 @@
+{
+  "screen": [],
+  "message": [
+    "Change this one in App Store Connect: Apple lets nobody else do it.",
+    "Choose android or ios.",
+    "Choose internal or production.",
+    "Everyone has it already, or it is halted. Release a newer build instead.",
+    "It can only go to more people. Halt it instead.",
+    "Only a release to everyone that is in the store can change.",
+    "Send an apk, aab or ipa file.",
+    "The store takes only a build that is ready and signed for it.",
+    "This app is being made right now. Wait for it, or cancel it.",
+    "This build is over.",
+    "This build is there already, or on its way.",
+    "This file is not kept any more. Make the app again.",
+    "This key does not fit, or the work is over.",
+    "This was decided already.",
+    "Use 1 to 100.",
+    "Use a version such as 1.2.0.",
+    "Use up to 500 letters."
+  ]
+}

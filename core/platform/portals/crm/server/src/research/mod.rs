@@ -4,6 +4,7 @@
 
 pub mod candidate;
 pub mod discovery;
+pub mod places;
 pub mod repeat;
 pub mod service;
 
@@ -51,6 +52,7 @@ pub fn router(crm: Arc<Crm>) -> Router<AppState> {
         .route("/o/{org}/crm/research/approve", post(approve))
         .route("/o/{org}/crm/research/reject", post(reject))
         .route("/o/{org}/crm/research/check-duplicates", post(duplicates))
+        .route("/o/{org}/crm/research/places", post(find_places))
         .route(
             "/o/{org}/crm/research/discoveries",
             get(discoveries).post(discover),
@@ -226,6 +228,17 @@ async fn duplicates(
     Ok(Json(
         service::check_duplicates(&state.records, &org, &b).await?,
     ))
+}
+
+async fn find_places(
+    State(state): State<AppState>,
+    Extension(crm): Ext,
+    headers: HeaderMap,
+    Path(org): Path<String>,
+    Json(b): Json<places::Search>,
+) -> Res {
+    who(&state, &headers, &org).await?;
+    Ok(Json(places::search(&crm, &state.records, &org, &b).await?))
 }
 
 // ---- Discoveries ----
@@ -653,7 +666,7 @@ fn eq(field: &str, v: Option<String>) -> Option<Filter> {
 
 #[allow(clippy::too_many_lines)]
 pub fn mcp_tools(crm: Arc<Crm>) -> Vec<McpTool> {
-    let (c1, c2, c3, c4) = (crm.clone(), crm.clone(), crm.clone(), crm);
+    let (c0, c1, c2, c3, c4) = (crm.clone(), crm.clone(), crm.clone(), crm.clone(), crm);
     vec![
         McpTool::read(
             "list_lead_candidates",
@@ -705,6 +718,16 @@ pub fn mcp_tools(crm: Arc<Crm>) -> Vec<McpTool> {
                     ..Input::default()
                 };
                 service::check_duplicates(&call.state.records, &call.org, &input).await
+            },
+        ),
+        McpTool::read(
+            "find_places_on_map",
+            "Businesses of one kind inside a circle (lat, lng, radiusKm) or a drawn area (its corners), from the \
+             organization's web search provider: name, address, phone, website, rating and place, and which lead or \
+             company of the CRM each already is. Saves nothing: queue the good ones with save_lead_candidates.",
+            move |call: ToolCall, a: places::Search| {
+                let crm = c0.clone();
+                async move { places::search(&crm, &call.state.records, &call.org, &a).await }
             },
         ),
         McpTool::write(

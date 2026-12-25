@@ -2,11 +2,13 @@
  * Email validations: check an address (syntax, mail server, mailbox, throwaway and role addresses), see how checks
  * went over the last days and by portal, and read the log of every check with what each test found.
  */
-import { Card, formatDateTime, FormDialog, FormText, KeyValues, ScrollBox, SectionHeader, Stat, StatusChip, useApi, useDebounced, usePortal, useSchemaForm, type PortalRecord, type Tone } from '@dashapp/platform-ui';
+import {
+  Card, DataTable, formatDateTime, FormDialog, FormText, KeyValues, msg, request, ScrollBox, SectionHeader, Stat, StatusChip, t, useApi, usePortal, useSchemaForm,
+  type DataColumn, type FetchRows, type PortalRecord, type Tone,
+} from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import Link from '@mui/material/Link';
 import MenuItem from '@mui/material/MenuItem';
 import Stack from '@mui/material/Stack';
 import Table from '@mui/material/Table';
@@ -18,9 +20,9 @@ import TextField from '@mui/material/TextField';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
-import { useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { bool, CHECK_LABELS, checkEmail, logPath, revalidate, statsPath, str, type Check, type EmailStats, type LogPage, type Validation } from './api.ts';
-import { Empty, Loading, Problem, text, useManager } from './common.tsx';
+import { Empty, Loading, Problem, useManager } from './common.tsx';
 import { usePortalNames } from './people.tsx';
 import { emailSchema } from './schemas.ts';
 
@@ -191,77 +193,40 @@ function Dashboard() {
   );
 }
 
-const PAGE = 25;
-const NO_FILTER = { q: '', verdict: '', mode: '', portal: '', from: '', to: '' };
-const MODES: Record<string, string> = { single: 'One by one', bulk: 'From a list' };
+const MODES: Record<string, string> = { single: msg('One by one'), bulk: msg('From a list') };
 
 function Log({ onOpen }: Readonly<{ onOpen: (r: PortalRecord) => void }>) {
   const { org } = usePortal();
   const names = usePortalNames();
-  const [filter, setFilter] = useState(NO_FILTER);
-  const q = useDebounced(filter.q, 300);
-  const [page, setPage] = useState(1);
-  const list = useApi<LogPage>(logPath(org.slug, { ...filter, q }, page, PAGE));
-  const set = (key: keyof typeof NO_FILTER) => text((value) => {
-    setFilter((f) => ({ ...f, [key]: value }));
-    setPage(1);
-  });
-  const choice = (key: 'verdict' | 'mode' | 'portal', label: string, options: Array<[string, string]>) => (
-    <TextField select label={label} value={filter[key]} onChange={set(key)} size="small" sx={{ minWidth: 130 }}>
-      <MenuItem value="">Any</MenuItem>
-      {options.map(([value, name]) => <MenuItem key={value} value={value}>{name}</MenuItem>)}
-    </TextField>
-  );
-  const day = (key: 'from' | 'to', label: string) => (
-    <TextField type="date" label={label} value={filter[key]} onChange={set(key)} size="small" slotProps={{ inputLabel: { shrink: true } }} />
-  );
-  const items = list.data?.items ?? [];
-  const total = list.data?.total ?? 0;
-
+  const [portals, setPortals] = useState<string[]>([]);
+  const columns = useMemo<DataColumn<PortalRecord>[]>(() => {
+    const choices = (all: Array<[string, string]>) => all.map(([value, label]) => ({ value, label }));
+    return [
+      { field: 'email', header: t('Email'), value: (r) => r.values.email, hideable: false, sortable: false, filterable: false },
+      { field: 'verdict', header: t('Verdict'), type: 'enum', options: choices(Object.entries(VERDICT).map(([value, v]) => [value, v.label])), value: (r) => r.values.verdict, render: (r) => <Verdict value={r.values.verdict} />, sortable: false },
+      { field: 'mode', header: t('How'), type: 'enum', options: choices(Object.entries(MODES).map(([value, label]) => [value, t(label)])), value: (r) => r.values.mode ?? 'single', render: (r) => t(MODES[str(r.values.mode)] ?? MODES.single!), sortable: false },
+      { field: 'portal', header: t('Portal'), type: 'enum', options: choices(portals.map((p) => [p, names([p])])), value: (r) => r.values.portal, render: (r) => names([str(r.values.portal)]) || '—', sortable: false },
+      { field: 'checkedBy', header: t('Checked by'), value: (r) => str(r.values.checkedBy) || r.createdBy, sortable: false, filterable: false },
+      { field: 'createdAt', header: t('When'), type: 'datetime', sortable: false },
+    ];
+  }, [portals, names]);
+  const fetchRows = useCallback<FetchRows<PortalRecord>>(async (query, signal) => {
+    const page = await request<LogPage>(logPath(org.slug, query), { signal });
+    setPortals(page.portals);
+    return { rows: page.items, total: page.total };
+  }, [org.slug]);
   return (
-    <Card>
-      <Stack direction="row" useFlexGap spacing={1} sx={{ mb: 1, flexWrap: 'wrap' }}>
-        <TextField label="Search" value={filter.q} onChange={set('q')} size="small" />
-        {choice('verdict', 'Verdict', Object.entries(VERDICT).map(([value, v]) => [value, v.label]))}
-        {choice('mode', 'How', Object.entries(MODES))}
-        {choice('portal', 'Portal', (list.data?.portals ?? []).map((p) => [p, names([p])]))}
-        {day('from', 'From')}
-        {day('to', 'To')}
-      </Stack>
-      {list.loading && !list.data ? <Loading /> : list.error && !list.data ? <Problem error={list.error} retry={list.reload} /> : items.length === 0 ? <Empty>No checks match.</Empty> : (
-        <>
-          <ScrollBox label="Checks">
-            <Table size="small" aria-label="Checks">
-              <TableHead>
-                <TableRow>
-                  <TableCell>Email</TableCell>
-                  <TableCell>Verdict</TableCell>
-                  <TableCell>Portal</TableCell>
-                  <TableCell>Checked by</TableCell>
-                  <TableCell>When</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {items.map((r) => (
-                  <TableRow key={r.id} hover>
-                    <TableCell><Link component="button" type="button" underline="hover" onClick={() => onOpen(r)}>{str(r.values.email)}</Link></TableCell>
-                    <TableCell><Verdict value={r.values.verdict} /></TableCell>
-                    <TableCell>{names([str(r.values.portal)]) || '—'}</TableCell>
-                    <TableCell>{str(r.values.checkedBy) || r.createdBy}</TableCell>
-                    <TableCell>{formatDateTime(r.createdAt)}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </ScrollBox>
-          <Stack direction="row" spacing={1} sx={{ mt: 1, alignItems: 'center', justifyContent: 'flex-end' }}>
-            <Typography variant="caption" color="text.secondary">{(page - 1) * PAGE + 1}–{Math.min(page * PAGE, total)} of {total}</Typography>
-            <Button size="small" color="inherit" disabled={page === 1} onClick={() => setPage((p) => p - 1)}>Previous</Button>
-            <Button size="small" color="inherit" disabled={page * PAGE >= total} onClick={() => setPage((p) => p + 1)}>Next</Button>
-          </Stack>
-        </>
-      )}
-    </Card>
+    <DataTable<PortalRecord>
+      tableId="admin-email-checks"
+      ariaLabel={t('Checks')}
+      columns={columns}
+      fetchRows={fetchRows}
+      getRowId={(r) => r.id}
+      rowLabel={(r) => str(r.values.email)}
+      onRowClick={onOpen}
+      searchPlaceholder={t('Search')}
+      emptyText={t('No checks match.')}
+    />
   );
 }
 

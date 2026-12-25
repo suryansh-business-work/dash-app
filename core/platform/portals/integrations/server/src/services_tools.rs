@@ -201,7 +201,12 @@ pub async fn sign_in_options(
         if let Ok(d) = dispatch::pick(records, org, portal, requester, slot).await
             && let Ok(conn) = store::open(&ext.vault, &d)
         {
-            items.push(json!({ "provider": provider, "clientId": conn.cfg("client_id") }));
+            let mut item = json!({ "provider": provider, "clientId": conn.cfg("client_id") });
+            // The page opens the Truecaller app itself, which shows this name.
+            if provider == "truecaller" {
+                item["name"] = json!(conn.cfg("app_name"));
+            }
+            items.push(item);
         }
     }
     json!({ "items": items })

@@ -200,7 +200,7 @@ export type Analytics = {
     byFormat: Tally;
   };
   social: {
-    accounts: Array<{ id: string; name: string | null; network: string | null; handle: string | null; followers: number; growth: number; posts: number; engagement: number; engagementRate: number; status: string | null }>;
+    accounts: Array<{ id: string; name: string | null; network: string | null; handle: string | null; followers: number; growth: number; history: Array<number | null>; posts: number; engagement: number; engagementRate: number; status: string | null }>;
     sentiment: Tally;
     inboxByStatus: Tally;
   };

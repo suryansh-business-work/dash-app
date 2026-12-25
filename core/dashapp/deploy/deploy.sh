@@ -79,7 +79,7 @@ if [ -f portal-allowed-emails ]; then
 fi
 
 # ---- Organization portals (core/platform): SSO key pair, RabbitMQ, their MongoDB and one env file per portal ----
-PORTALS="admin analytics logs ai integrations crm marketing website communications finance legal support tech developers hr employee client ecomm uploads workflows agents intel localization mcp tests tracker bookings realstate laundry pos"
+PORTALS="admin analytics logs ai integrations crm marketing website communications finance legal support tech developers hr employee client ecomm uploads workflows agents intel localization mcp tests tracker bookings realstate laundry pos salon customers dine fleet inventory mobile"
 install -d -m 0755 sso platform
 if [ ! -f sso/private.pem ]; then
   # The super-admin signs the dashapp_sso cookie with the private key; the portals only verify it.
@@ -144,6 +144,48 @@ internal_token=$(sed -n 's/^INTERNAL_TOKEN=//p' platform/reel-render.env)
 for id in marketing uploads; do
   grep -v '^INTERNAL_TOKEN=' "platform/$id.env" > "platform/$id.env.tmp" || true
   printf 'INTERNAL_TOKEN=%s\n' "$internal_token" >> "platform/$id.env.tmp"
+  install -m 600 "platform/$id.env.tmp" "platform/$id.env"
+  rm -f "platform/$id.env.tmp"
+done
+# Records for apps with an organization's API key: the Developers portal holds RECORDS_KEY, every other portal only the
+# token made from it for that portal (HMAC-SHA256 of its id), so what one portal holds opens no other.
+if ! grep -q '^RECORDS_KEY=' platform/developers.env; then
+  printf 'RECORDS_KEY=%s\n' "$(rand 48)" >> platform/developers.env
+fi
+records_key=$(sed -n 's/^RECORDS_KEY=//p' platform/developers.env)
+for id in $PORTALS; do
+  [ "$id" = developers ] && continue
+  grep -v '^RECORDS_TOKEN=' "platform/$id.env" > "platform/$id.env.tmp" || true
+  printf 'RECORDS_TOKEN=%s\n' "$(printf %s "$id" | openssl dgst -sha256 -hmac "$records_key" -r | cut -d' ' -f1)" >> "platform/$id.env.tmp"
+  install -m 600 "platform/$id.env.tmp" "platform/$id.env"
+  rm -f "platform/$id.env.tmp"
+done
+
+# The server tools (backups, restore, containers, commands) answer Tech alone: the same token in both files, nowhere else.
+# Their backups and audit log stay in /srv/dashapp-backups. STAGING_DATABASE=<compose project>/<service> in
+# platform/server-tools.env opens the copy to staging; without it nothing can be copied.
+if [ ! -f platform/server-tools.env ]; then
+  printf 'SERVER_TOOLS_TOKEN=%s\nINSTALLERS_DIR=/builds\nRUST_LOG=info\n' "$(rand 48)" > platform/server-tools.env
+fi
+install -d -m 0700 /srv/dashapp-backups
+install -d -m 0755 /srv/dashapp-builds /srv/dashapp-builds/tracker
+grep -v '^SERVER_TOOLS_' platform/tech.env > platform/tech.env.tmp || true
+{
+  printf 'SERVER_TOOLS_URL=http://worker-server-tools:8080\n'
+  grep '^SERVER_TOOLS_TOKEN=' platform/server-tools.env
+} >> platform/tech.env.tmp
+install -m 600 platform/tech.env.tmp platform/tech.env
+rm -f platform/tech.env.tmp
+
+# The AI portal's look at new pictures: it holds FILES_KEY, every other portal only its own token made from it.
+if ! grep -q '^FILES_KEY=' platform/ai.env; then
+  printf 'FILES_KEY=%s\n' "$(rand 48)" >> platform/ai.env
+fi
+files_key=$(sed -n 's/^FILES_KEY=//p' platform/ai.env)
+for id in $PORTALS; do
+  [ "$id" = ai ] && continue
+  grep -v '^FILES_TOKEN=' "platform/$id.env" > "platform/$id.env.tmp" || true
+  printf 'FILES_TOKEN=%s\n' "$(printf %s "$id" | openssl dgst -sha256 -hmac "$files_key" -r | cut -d' ' -f1)" >> "platform/$id.env.tmp"
   install -m 600 "platform/$id.env.tmp" "platform/$id.env"
   rm -f "platform/$id.env.tmp"
 done

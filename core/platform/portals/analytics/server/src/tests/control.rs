@@ -52,7 +52,12 @@ async fn the_platform_team_sees_the_jobs_and_runs_one_now() {
         StatusCode::NOT_FOUND
     );
     let ran = w.h.run_schedules().await;
-    for job in ["analytics.notices", "analytics.sweep", "analytics.storage"] {
+    for job in [
+        "analytics.notices",
+        "analytics.sweep",
+        "analytics.storage",
+        "analytics.stores",
+    ] {
         assert!(ran.iter().any(|r| r == job), "{ran:?}");
     }
     let (s, v) = w.call(&root, Method::GET, "/analytics/jobs", None).await;

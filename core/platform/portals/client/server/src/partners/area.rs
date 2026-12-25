@@ -3,8 +3,10 @@
 //! the same 404, also owners and admins: they work in the Admin portal. Every read filters by organization and partner.
 
 use super::cases::{self, Ask, MODULE, Reply, get, shown};
+use super::hear::VIDEOS;
 use super::uploads::{self, Piece};
 use super::{ACCOUNTS, Form, READING, form_of, gigs, money, rows, text, withdraw as ask_money};
+use super::{bookings, phones};
 use crate::store::{Values, field_error, live};
 use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
@@ -13,10 +15,13 @@ use axum::response::Response;
 use axum::routing::{get as reads, post};
 use axum::{Json, Router};
 use mongodb::bson::doc;
+use portal_engine::catalog::catalog;
+use portal_engine::config::portal_url;
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::files;
 use portal_engine::http::AppState;
-use portal_engine::ratelimit::Limit;
+use portal_engine::mcp_access::plain_user;
+use portal_engine::ratelimit::{Limit, client_ip};
 use portal_engine::records::{RecordView, Records};
 use portal_engine::tenancy;
 use serde::{Deserialize, Serialize};
@@ -26,6 +31,8 @@ use serde_json::{Value, json};
 const WAITING: usize = 20;
 /// Withdrawals one person may ask for in a minute.
 const ASKS: Limit = Limit::per_minute(20, 20);
+/// Codes one person may ask for in a minute.
+const CODES: Limit = Limit::per_minute(3, 3);
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -45,6 +52,10 @@ pub fn router() -> Router<AppState> {
             reads(download),
         )
         .route("/partner/{org}/{partner}/files", post(add_file))
+        .route(
+            "/partner/{org}/{partner}/phone",
+            reads(phone).post(prove_phone),
+        )
         .route("/partner/{org}/{partner}/reading", reads(reading))
         .route("/partner/{org}/{partner}/money", reads(wallet))
         .route("/partner/{org}/{partner}/withdrawals", post(ask_withdrawal))
@@ -106,7 +117,7 @@ pub(super) async fn me(
     })
 }
 
-/// Every partner the person works for, in any organization.
+/// Every partner the person works for, in any organization, and the organizations they are a member of.
 async fn home(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Json<Value>> {
     let user = state.user(&headers)?;
     let records = &state.records;
@@ -121,7 +132,17 @@ async fn home(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Js
             );
         }
     }
-    Ok(Json(json!({ "email": user.email, "partners": out })))
+    // Whoever is a member somewhere too goes there from the same switch. A platform admin would see every organization.
+    let plain = plain_user(&state.auth, &user.email, &user.name);
+    let here = &records.def.id;
+    let member = tenancy::orgs_for(&records.db, &plain, here, &catalog().ids()).await?;
+    let member: Vec<Value> = member
+        .iter()
+        .map(|o| json!({ "slug": o.slug, "name": o.name }))
+        .collect();
+    Ok(Json(
+        json!({ "email": user.email, "partners": out, "member": member }),
+    ))
 }
 
 /// The partner's requests, newest first.
@@ -171,7 +192,8 @@ async fn dashboard(
         "papers": cases::papers(&me.form.papers, &oldest), "maxMb": uploads::MAX_MB, "maxFiles": uploads::MAX_FILES,
         "open": count(&["open", "in-review"]), "waiting": count(&["waiting"]),
         "money": { "currency": money["currency"], "paid": money["paid"], "coming": money["coming"], "waiting": money["waiting"] },
-        "trend": money["trend"], "gigs": gigs::setup(records, &org).await?.is_some(),
+        "trend": money["trend"], "gigs": gigs::setup(records, &org).await?.is_some(), "videos": videos(records, &org).await?,
+        "bookings": bookings::figures(records, &me).await?, "phone": phones::shown(records, &org, &me.email).await?,
         "recent": all.iter().take(5).map(shown).collect::<Vec<_>>(),
     })))
 }
@@ -254,13 +276,18 @@ async fn ask(
             "Many requests wait already. Wait for an answer first.",
         ));
     }
+    let mut more = Values::from_iter([("company".to_owned(), json!(me.name))]);
+    if let Some((number, at)) = phones::proven(records, &org, &me.email).await? {
+        more.insert("phone".into(), json!(number));
+        more.insert("phoneConfirmedAt".into(), json!(at));
+    }
     let case = Ask {
         kind,
         title,
         email: me.email,
         partner: me.id,
         about,
-        more: Values::from_iter([("company".to_owned(), json!(me.name))]),
+        more,
         files,
         message,
     };
@@ -332,6 +359,31 @@ async fn add_file(
     Ok(Json(done))
 }
 
+/// How the person's own phone number stands.
+async fn phone(
+    State(state): State<AppState>,
+    Path((org, id)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> ApiResult<Json<Value>> {
+    let me = me(&state, &headers, &org, &id).await?;
+    let own = phones::shown(&state.records, &me.org, &me.email).await?;
+    Ok(Json(own))
+}
+
+async fn prove_phone(
+    State(state): State<AppState>,
+    Path((org, id)): Path<(String, String)>,
+    headers: HeaderMap,
+    Json(b): Json<phones::Input>,
+) -> ApiResult<Json<Value>> {
+    let me = me(&state, &headers, &org, &id).await?;
+    let who = format!("{}|{}", me.org, me.email);
+    state.limiter.check("partner-phone", None, &who, CODES)?;
+    let ip = client_ip(&headers);
+    let done = phones::ask(&state.records, &me.org, &me.email, &b.phone, ip.as_deref());
+    Ok(Json(done.await?))
+}
+
 #[derive(Serialize, Deserialize)]
 struct Text {
     kind: String,
@@ -342,6 +394,13 @@ struct Text {
     order: f64,
 }
 
+/// The learning videos on the organization's help page, when it shows them.
+async fn videos(records: &Records, org: &str) -> ApiResult<Option<String>> {
+    let on = doc! { "orgId": org, "kind": VIDEOS, "shown": true };
+    let on = super::coll(records, READING).find_one(on).await?.is_some();
+    Ok(on.then(|| format!("{}/help/{org}?tab=learnings", portal_url("support"))))
+}
+
 /// The organization's published policies, and the answers it shows everyone.
 async fn reading(
     State(state): State<AppState>,
@@ -349,7 +408,7 @@ async fn reading(
     headers: HeaderMap,
 ) -> ApiResult<Json<Value>> {
     let me = me(&state, &headers, &org, &id).await?;
-    let shown = doc! { "orgId": &me.org, "shown": true };
+    let shown = doc! { "orgId": &me.org, "shown": true, "kind": { "$ne": VIDEOS } };
     let all: Vec<Text> = rows(
         &state.records,
         READING,

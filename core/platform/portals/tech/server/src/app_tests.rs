@@ -525,6 +525,28 @@ async fn a_portal_closes_and_every_portal_hears_it() {
 }
 
 #[tokio::test]
+async fn the_length_of_a_sign_in_is_told_to_the_accounts() {
+    let w = world_of(Tech::default()).await;
+    let heard = "tech.sign-in-length.snapshot";
+    let ask = || Envelope::new(SNAPSHOT_REQUEST, "crm", "", "", 0, json!({}));
+    w.h.send(ask()).await;
+    assert_eq!(w.told(heard).await, 0, "nobody chose one yet");
+    let path = "/settings/authentication";
+    let short = json!({ "jwtExpiresIn": "5m", "jwtNoExpiry": false });
+    assert_eq!(w.status(&w.root, PUT, path, Some(short)).await, REFUSED);
+    let day = json!({ "jwtExpiresIn": "1d", "jwtNoExpiry": false });
+    let v = w.ok(&w.root, PUT, path, Some(day)).await;
+    assert_eq!(v["settings"]["authentication"]["jwtExpiresIn"], "1d");
+    assert_eq!(w.told("\"minutes\":1440").await, 1);
+    let never = json!({ "jwtNoExpiry": true });
+    w.ok(&w.root, PUT, path, Some(never)).await;
+    assert_eq!(w.told("\"minutes\":null").await, 1);
+    w.h.send(ask()).await;
+    assert_eq!(w.told(heard).await, 3);
+    w.h.drop().await;
+}
+
+#[tokio::test]
 async fn the_servers_keys_open_with_a_code() {
     let file = std::env::temp_dir().join(format!("tech-unlock-{}.list", std::process::id()));
     std::fs::write(&file, "platform/hr.env:HR_SEAL_KEY=abc\n").unwrap();

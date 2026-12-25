@@ -447,6 +447,9 @@ pub async fn browser_event(
     let now = DateTime::now();
     if status == "IN_PROGRESS" {
         set.insert("answeredAt", now);
+        set.insert("phase", "TALKING");
+    } else if status == "RINGING" {
+        set.insert("phase", "CUSTOMER_RINGING");
     } else if !comms::is_live(&status)
         && let Ok(at) = d.get_datetime("answeredAt")
     {

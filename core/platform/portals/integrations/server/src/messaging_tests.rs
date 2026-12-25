@@ -327,8 +327,12 @@ async fn a_call_rings_the_agent_first() {
     assert_eq!(
         form(&seen),
         json!({ "To": "+919000011111", "From": "+14155550100", "StatusCallback": "https://integrations.example/r/1",
-            "Twiml": "<Response><Dial callerId=\"+14155550100\">+919876543210</Dial></Response>" })
+            "StatusCallbackEvent": "completed",
+            "Twiml": "<Response><Dial callerId=\"+14155550100\"><Number statusCallback=\"https://integrations.example/r/1\" statusCallbackEvent=\"ringing answered completed\">+919876543210</Number></Dial></Response>" })
     );
+    for event in ["ringing", "answered"] {
+        assert!(seen.body.contains(&format!("StatusCallbackEvent={event}")));
+    }
 
     let mut exotel = conn(
         "exotel",
@@ -374,10 +378,11 @@ async fn carriers_that_fetch_instructions_get_a_signed_address() {
         assert_eq!(sent.unwrap(), "q-1");
         let m = seen.json();
         assert_eq!(
-            (&m["from"], &m["to"], &m["hangup_url"]),
+            (&m["from"], &m["to"], &m["hangup_url"], &m["ring_url"]),
             (
                 &json!("911234567890"),
                 &json!("919000011111"),
+                &json!("https://integrations.example/r/1"),
                 &json!("https://integrations.example/r/1")
             )
         );

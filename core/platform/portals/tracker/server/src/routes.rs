@@ -123,7 +123,7 @@ async fn link_no(
 async fn all_releases(State(s): State<AppState>, headers: HeaderMap) -> Answer {
     releases::must_be_platform(&s.user(&headers)?)?;
     Ok(Json(
-        json!({ "releases": releases::list(&s.records, false).await? }),
+        json!({ "releases": releases::list(&s.records, &s.cfg.public_origin, false).await? }),
     ))
 }
 
@@ -716,7 +716,7 @@ async fn devices(State(s): State<AppState>, headers: HeaderMap, Path(org): Path<
     for r in &mut rows {
         r["person"] = json!(names.get(r["email"].as_str().unwrap_or_default()));
     }
-    let newest = releases::list(&s.records, true)
+    let newest = releases::list(&s.records, &s.cfg.public_origin, true)
         .await?
         .first()
         .map(|r| r["version"].clone());

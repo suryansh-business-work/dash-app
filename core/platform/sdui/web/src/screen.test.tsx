@@ -76,6 +76,27 @@ describe('opening screens', () => {
     expect(screen.getByRole('button', { name: 'Reload' })).toHaveFocus();
   });
 
+  it('loads itself again as often as it says, unless nobody sees it', async () => {
+    vi.useFakeTimers();
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    let n = 0;
+    const { fetcher } = show('s', {
+      [`${SCREENS}/s`]: () => (++n === 2 ? { ok: false, status: 500, data: null } : { data: { ...(screenOf({ type: 'text', text: `Version ${n}` }) as object), refresh: 15 } }),
+    });
+    const after = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    await after(0);
+    expect(screen.getByText('Version 1')).toBeInTheDocument();
+    // One that fails changes nothing; the next one brings the news.
+    await after(15_000);
+    expect(screen.getByText('Version 1')).toBeInTheDocument();
+    await after(15_000);
+    expect(screen.getByText('Version 3')).toBeInTheDocument();
+    hidden.mockReturnValue(true);
+    await after(60_000);
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    hidden.mockRestore();
+  });
+
   it('works without live updates or a screen listener', async () => {
     const fetcher = async () => ({ ok: true, status: 200, data: { schema: 1, id: 'r', title: 'R', root: { type: 'text', text: 'Bare' } } });
     render(<SduiScreen screensUrl="/s" route="r" fetcher={fetcher} navigate={() => {}} />);

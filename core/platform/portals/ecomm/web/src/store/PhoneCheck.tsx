@@ -1,5 +1,5 @@
 /** Proves the phone number of an order that is paid at the door: a code goes to it and is typed in on a page of its own, which this browser never hears the code from. */
-import { ApiError, errorMessage, StatusChip } from '@dashapp/platform-ui';
+import { ApiError, errorMessage, StatusChip, t } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
@@ -34,17 +34,17 @@ export function PhoneCheck({ at, phone, error, onWrong }: Readonly<{ at: string;
   const verified = status === 'verified';
   const over = status === 'failed' || status === 'expired';
   return (
-    <Stack spacing={1} role="group" aria-label="Confirm your phone number" sx={{ mt: 1.5, alignItems: 'flex-start' }}>
+    <Stack spacing={1} role="group" aria-label={t('Confirm your phone number')} sx={{ mt: 1.5, alignItems: 'flex-start' }}>
       <Stack direction="row" role="status" sx={{ gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
-        {verified && <StatusChip label="Number confirmed" tone="good" />}
-        {status === '' && <Typography variant="body2">To pay at the door, confirm your phone number first. The shop sends a code to it.</Typography>}
-        {status === 'asked' && <Typography variant="body2">The code is on its way to {phone}.</Typography>}
-        {status === 'sent' && <Typography variant="body2">The code was sent to {phone}. Type it in on the page below, then come back here.</Typography>}
-        {over && <Typography variant="body2">{status === 'failed' ? 'The code could not be sent, or was typed in wrong too often.' : 'The code is too old now.'} Ask for a new one.</Typography>}
+        {verified && <StatusChip label={t('Number confirmed')} tone="good" />}
+        {status === '' && <Typography variant="body2">{t('To pay at the door, confirm your phone number first. The shop sends a code to it.')}</Typography>}
+        {status === 'asked' && <Typography variant="body2">{t('The code is on its way to {{phone}}.', { phone })}</Typography>}
+        {status === 'sent' && <Typography variant="body2">{t('The code was sent to {{phone}}. Type it in on the page below, then come back here.', { phone })}</Typography>}
+        {over && <Typography variant="body2">{status === 'failed' ? t('The code could not be sent, or was typed in wrong too often.') : t('The code is too old now.')} {t('Ask for a new one.')}</Typography>}
       </Stack>
       <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap' }}>
-        {check?.page && !verified && !over && <Button component="a" href={check.page} target="_blank" rel="noopener noreferrer" variant="contained" color="inherit">Type in the code</Button>}
-        {!verified && <Button variant="outlined" color="inherit" disabled={busy || !phone.trim()} onClick={() => void send()}>{check ? 'Send a new code' : 'Send me the code'}</Button>}
+        {check?.page && !verified && !over && <Button component="a" href={check.page} target="_blank" rel="noopener noreferrer" variant="contained" color="inherit">{t('Type in the code')}</Button>}
+        {!verified && <Button variant="outlined" color="inherit" disabled={busy || !phone.trim()} onClick={() => void send()}>{check ? t('Send a new code') : t('Send me the code')}</Button>}
       </Stack>
       {(problem || (error && !verified)) && <Alert severity="error">{problem || error}</Alert>}
     </Stack>

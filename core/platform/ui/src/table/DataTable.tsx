@@ -161,13 +161,19 @@ export function DataTable<T>(props: DataTableProps<T>) {
 
   // ---- The query and its rows ----
   const external = useMemo(() => [...(externalFilters ?? [])], [JSON.stringify(externalFilters ?? [])]);
+  // Another search starts at its first page. Set while rendering, so the old page is never asked for with the new words.
+  const asked = JSON.stringify([applied, external]);
+  const [askedBefore, setAskedBefore] = useState(asked);
+  if (asked !== askedBefore) {
+    setAskedBefore(asked);
+    setPage(1);
+  }
   const query = useMemo<TableQuery>(() => ({ search: applied, page, pageSize, sort, filters: [...external, ...filters] }), [applied, page, pageSize, sort, external, filters]);
   const viewKey = JSON.stringify({ s: applied, sort, f: query.filters });
   const [tick, setTick] = useState(0);
   const reload = useCallback(() => setTick((t) => t + 1), []);
   if (refetchRef) refetchRef.current = reload;
 
-  useEffect(() => setPage(1), [applied, JSON.stringify(external)]);
 
   const clientPage = useMemo<TablePage<T> | null>(() => (rows ? queryRows(rows, query, columnsRef.current) : null), [rows, query, tick]);
   const [serverPage, setServerPage] = useState<TablePage<T> | null>(null);

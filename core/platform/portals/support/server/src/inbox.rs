@@ -66,7 +66,7 @@ pub async fn init(records: &Records) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-fn duplicate(e: &Error) -> bool {
+pub fn duplicate(e: &Error) -> bool {
     matches!(&*e.kind, ErrorKind::Write(WriteFailure::WriteError(w)) if w.code == 11000)
 }
 

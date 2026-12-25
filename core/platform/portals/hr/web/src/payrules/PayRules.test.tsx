@@ -51,6 +51,26 @@ describe('Payroll rules', () => {
     await waitFor(() => expect(api.to(`GET ${RULES}`)).toHaveLength(3));
   }, SLOW);
 
+  it('starts from the usual rules of India', async () => {
+    const api = mockApi({ [`GET ${RULES}`]: payRules({ starter: 2026, deductions: [], taxTables: [] }), [`POST ${RULES}/starter`]: { status: 409, body: { error: 'Changed a moment ago' } } });
+    open();
+    const start = await screen.findByRole('button', { name: 'Start from India’s' });
+    await userEvent.click(start);
+    expect(dialog().getByText(/the tax year from April 2026/)).toBeInTheDocument();
+    await userEvent.click(dialog().getByRole('button', { name: 'Cancel' }));
+    await closed();
+    await userEvent.click(start);
+    await userEvent.click(dialog().getByRole('button', { name: 'Add them' }));
+    expect(await screen.findByText('Changed a moment ago')).toBeInTheDocument();
+    api.set(`POST ${RULES}/starter`, {});
+    api.set(`GET ${RULES}`, payRules());
+    await userEvent.click(start);
+    await userEvent.click(dialog().getByRole('button', { name: 'Add them' }));
+    expect(await screen.findByText(/^The usual rules are added/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Start from India’s' })).not.toBeInTheDocument());
+    expect(api.to(`POST ${RULES}/starter`)[1]!.body).toEqual({ version: 3 });
+  }, SLOW);
+
   it('says which attendance marks count as time worked', async () => {
     const api = mockApi({ [`GET ${RULES}`]: payRules(), [`PUT ${RULES}/marks/rule`]: {} });
     open();

@@ -654,7 +654,17 @@ async fn file_route(
 ) -> ApiResult<Response> {
     person(&state, &headers, &org).await?;
     live(&state.records, &org, "learnings", &id).await?;
-    let found = track(&state.records, &org, &id, &language).await?;
+    file_of(&state.records, &org, &id, &language).await
+}
+
+/// The WebVTT answer for one track of a learning.
+pub async fn file_of(
+    records: &Records,
+    org: &str,
+    id: &str,
+    language: &str,
+) -> ApiResult<Response> {
+    let found = track(records, org, id, language).await?;
     let found =
         found.ok_or_else(|| ApiError::not_found("There are no subtitles in this language."))?;
     let kind = [

@@ -40,6 +40,8 @@ data class Screen(
     val state: JsonObject = JsonObject(emptyMap()),
     val root: Node,
     val on: Map<String, @Serializable(with = ActionListSerializer::class) List<Action>> = emptyMap(),
+    /** Seconds after which the screen loads itself again; 0 for never. */
+    val refresh: Int = 0,
 ) {
     val supported: Boolean get() = schema <= SCHEMA_VERSION
 
@@ -140,6 +142,8 @@ data class Badge(
 data class ListItem(
     val id: String,
     val title: String,
+    /** A small picture before the title; it only decorates. */
+    val image: String? = null,
     val subtitle: String? = null,
     val meta: List<String> = emptyList(),
     val badge: Badge? = null,

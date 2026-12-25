@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { DayDetail } from '../../shared/api.ts';
 import { settingsOf, START } from '../../main/test/answers.ts';
@@ -22,14 +22,17 @@ const DETAIL: DayDetail = {
   ],
   apps: [{ name: 'Editor', ms: HOUR }],
   screenshots: [
-    { id: 'shot-1', takenAt: START, screen: 1, blurred: true, webcam: true, deletableUntil: START + HOUR },
-    { id: 'shot-2', takenAt: START, screen: 2, blurred: false, webcam: false, deletableUntil: START - 1 },
+    { id: 'shot-1', takenAt: START, screen: 1, blurred: true, webcam: true, activity: 90, deletableUntil: START + HOUR },
+    { id: 'shot-2', takenAt: START, screen: 2, blurred: false, webcam: false, activity: null, deletableUntil: START - 1 },
   ],
+  attendance: { at: START, status: 'remote', label: 'Working remotely', note: 'Back at noon' },
 };
+const PICTURE = 'data:image/jpeg;base64,AQID';
 
 async function openTime(prepare: NonNullable<Parameters<typeof open>[1]> = () => {}, change: Parameters<typeof open>[0] = {}) {
   const view = await open(change, (fake) => {
     fake.answer('time.days', MONTH);
+    fake.answer('shot.picture', PICTURE);
     prepare(fake);
   });
   await view.go('My time');
@@ -120,7 +123,8 @@ describe('a day', () => {
     expect(plain(day.textContent!)).toContain(`${at(START)} to ${at(START + HOUR)} · 1:00Website · Homepage40 keys, 7 clicks`);
     expect(plain(day.textContent!)).toContain(`${at(START + 2 * HOUR)} to now · 0:00No project · Mail`);
     expect(day).toHaveTextContent('Editor1:00');
-    expect(day).toHaveTextContent('Blurred, With a photo');
+    expect(day).toHaveTextContent('90% active, Blurred, With a photo');
+    expect(plain(day.textContent!)).toContain(`Attendance at ${at(START)}: Working remotely. Back at noon`);
     expect(day).toHaveTextContent('Can no longer be deleted');
     reply('open', failure('There is no browser.'));
     await press('Open my page');
@@ -153,5 +157,52 @@ describe('a day', () => {
   it('offers no deleting when the organization does not allow it', async () => {
     await openTime((fake) => fake.answer('time.day', DETAIL), { settings: settingsOf({ deleteScreenshots: { allowed: false } }) });
     expect(screen.getAllByText('Can no longer be deleted')).toHaveLength(2);
+  });
+
+  it('shows the pictures small, and one large', async () => {
+    const { press, sent, reply } = await openTime((fake) => fake.answer('time.day', DETAIL));
+    const show = await screen.findByRole('button', { name: /^Show the screenshot of screen 1/ });
+    expect(sent('shot.picture')).toEqual([{ id: 'shot-1', size: 'thumb' }, { id: 'shot-2', size: 'thumb' }]);
+    expect(show.querySelector('img')).toHaveAttribute('src', PICTURE);
+    await expectAccessible();
+    await press(/^Show the screenshot of screen 1/);
+    expect(await screen.findByRole('img', { name: /^Screen 1 at/ })).toHaveAttribute('src', PICTURE);
+    expect(sent('shot.picture').at(-1)).toEqual({ id: 'shot-1', size: 'full' });
+    await press('Close');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    reply('shot.picture', failure('This is not there any more.'));
+    await press(/^Show the screenshot of screen 2/);
+    expect(await screen.findByText('This is not there any more.')).toBeInTheDocument();
+  });
+
+  it('loads a long day in steps, and says when a picture did not come', async () => {
+    const many = Array.from({ length: 30 }, (_, n) => ({ ...DETAIL.screenshots[1]!, id: `shot-${n}` }));
+    const { press } = await openTime((fake) => {
+      fake.answer('time.day', { ...DETAIL, screenshots: many, attendance: { ...DETAIL.attendance!, note: '' } });
+      fake.reply('shot.picture', failure('No.'));
+    });
+    expect(await screen.findAllByText('The picture did not load')).toHaveLength(24);
+    await press('Show more');
+    expect(await screen.findAllByText('The picture did not load')).toHaveLength(30);
+    expect(screen.queryByRole('button', { name: 'Show more' })).not.toBeInTheDocument();
+  });
+
+  it('loads no picture when the organization shows them in the browser only', async () => {
+    const { sent } = await openTime((fake) => fake.answer('time.day', DETAIL), { settings: settingsOf({ screenshots: { inApp: false } }) });
+    expect(screen.getByText(/^Your organization shows pictures only on your page/)).toBeInTheDocument();
+    expect(sent('shot.picture')).toEqual([]);
+  });
+
+  it('lists the places, and opens a map only when asked', async () => {
+    const place = { id: 'p1', day: '2026-09-21', at: START, latitude: 38.72, longitude: -9.14, accuracy: 40.4, kind: 'attendance' } as const;
+    const { press, sent, reply } = await openTime((fake) => fake.answer('places.list', [place, { ...place, id: 'p2', at: START + HOUR, kind: 'track' }]));
+    const day = screen.getByRole('region', { name: longDay('2026-09-21') });
+    expect(plain(day.textContent!)).toContain(`${at(START)}, within 40 mWith your attendance`);
+    expect(day).toHaveTextContent('While you tracked');
+    expect(sent('places.list')).toEqual([{ day: '2026-09-21' }]);
+    reply('place.open', failure('There is no browser.'));
+    await press(new RegExp(`^Open the map of ${timeOf(START, 'UTC').replace(/\s/g, '\\s')}$`));
+    expect(sent('place.open')).toEqual([{ latitude: 38.72, longitude: -9.14 }]);
+    expect(day).toHaveTextContent('There is no browser.');
   });
 });

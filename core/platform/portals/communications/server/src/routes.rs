@@ -4,7 +4,7 @@
 
 use crate::rules::{self, CallRow, Change, Fragment, LogRow, OtpRow, Turn};
 use crate::{
-    design, desk, library, mailboxes, outbox, preferences, secrets, traffic, whatsapp_routes,
+    design, desk, library, mailboxes, mjml, outbox, preferences, secrets, traffic, whatsapp_routes,
 };
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -166,6 +166,8 @@ pub struct RenderBody {
     body: String,
     /// The blocks it is made of, instead of HTML.
     design: Option<design::Design>,
+    /// The MJML it is written in, instead of HTML.
+    mjml: String,
     subject: String,
     /// The fragment's id, for its header and footer.
     fragment: Option<String>,
@@ -188,17 +190,28 @@ async fn render(
 pub async fn render_of(records: &Records, org: &str, b: &RenderBody) -> ApiResult<Value> {
     let vars = vars_of(&b.vars)?;
     let frag = fragment(records, org, b.fragment.as_deref()).await?;
-    // The HTML of the blocks is answered too, for whoever goes on by hand.
-    let body = match &b.design {
-        Some(d) => design::html(d).map_err(refuse)?,
-        None => b.body.clone(),
+    // The HTML of the blocks or the MJML is answered too, for whoever goes on by hand.
+    let made = match &b.design {
+        Some(d) => Some(design::html(d).map_err(refuse)?),
+        None => None,
     };
+    let mjml = match (&made, b.mjml.trim()) {
+        (None, source) if !source.is_empty() => Some(mjml::html(source).map_err(refuse)?),
+        _ => None,
+    };
+    let (made, odd) = match mjml {
+        Some(m) => (Some(m.html), m.warnings),
+        None => (made, Vec::new()),
+    };
+    let body = made.clone().unwrap_or_else(|| b.body.clone());
     let mut template = Map::new();
     template.insert("body".into(), json!(body));
     template.insert("subject".into(), json!(b.subject));
     template.insert("footerNote".into(), json!(b.footer_note));
-    let mut out = json!(rendered(&template, frag, &vars));
-    if b.design.is_some() {
+    let mut shown = rendered(&template, frag, &vars);
+    shown.warnings.splice(0..0, odd);
+    let mut out = json!(shown);
+    if made.is_some() {
         out["body"] = json!(body);
     }
     Ok(out)

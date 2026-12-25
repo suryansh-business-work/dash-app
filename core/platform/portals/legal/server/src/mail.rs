@@ -31,6 +31,8 @@ pub struct Letter {
     pub button: Option<(&'static str, String)>,
     /// Facts under the text: "Reference", "GRV-000001". Blank ones are left out.
     pub facts: Vec<(&'static str, String)>,
+    /// The address of a file to attach, on this portal. It opens for whoever has it.
+    pub attachment: Option<String>,
 }
 
 /// The kinds of notice that carry a link only their reader may open.
@@ -87,6 +89,9 @@ impl Letter {
             .value("kind", self.kind)
             .value("name", self.name.trim())
             .value("secret", PERSONAL.contains(&self.kind));
+        if let Some(file) = &self.attachment {
+            mail = mail.value("attachments", file.as_str());
+        }
         for (field, value) in about {
             mail = mail.value(field, value.clone());
         }
@@ -123,6 +128,7 @@ mod tests {
             quote: "Soon,\nplease <script>".into(),
             button: Some(("Read and sign", "https://x.io/s/abc?a=1&b=2".into())),
             facts: vec![("Reference", "CTR-1".into()), ("Phone", " ".into())],
+            attachment: None,
         }
         .html("Acme \"Legal\"");
         for part in [

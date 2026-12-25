@@ -3,9 +3,9 @@
  * renderer that puts a page inside an open organization, as `PortalApp` does. Used by this package's tests and by
  * every portal's `web/` tests (their vitest setup imports `@dashapp/platform-ui/test/setup`).
  */
-import { render } from '@testing-library/react';
-import type { ReactElement } from 'react';
-import { MemoryRouter } from 'react-router-dom';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import type { ComponentType, ReactElement } from 'react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { vi } from 'vitest';
 import { ValidationError, type AnySchema, type InferType } from 'yup';
 import { PortalContext } from './context.ts';
@@ -18,7 +18,7 @@ import { translateDefinition } from './i18n/definition.ts';
 import { LanguageTheme } from './i18n/LanguageTheme.tsx';
 import { NO_TEXTS, setUiLanguage, t, type UiLanguage } from './i18n/texts.ts';
 import { applySetup, withSetup } from './setup.ts';
-import type { OrgRole, PortalDefinition, Session } from './types.ts';
+import type { OrgRole, PortalDefinition, PortalRecord, Session } from './types.ts';
 
 export { jsonResponse, record };
 
@@ -35,7 +35,7 @@ export function checkForm<S extends AnySchema>(schema: S, values: unknown): { va
 export const sampleSessionValue = sampleSession;
 
 /** The sample session, signed in as `email` with `role` in the organization "acme" (which opens `portal`). */
-export function sessionAs(portal: string, role: OrgRole = 'admin', email = 'asha@acme.com', admin = false): Session {
+export function sessionAs(portal: string, role: OrgRole | 'manager' = 'admin', email = 'asha@acme.com', admin = false): Session {
   return {
     ...sampleSession,
     user: { email, name: 'Asha Rao', admin },
@@ -104,4 +104,52 @@ export function mockApi(routes: Routes) {
     /** The calls to "METHOD /path". */
     to: (key: string) => calls.filter((c) => `${c.method} ${c.path}` === key),
   };
+}
+
+/** A record of the organization "acme"; `titles` are those of the records its `ref` fields link to. */
+export const rec = (id: string, values: Record<string, unknown>, titles: Record<string, string> = {}): PortalRecord => ({
+  id, values, version: 1, createdAt: '2026-12-01T10:00:00Z', updatedAt: '2026-12-01T10:00:00Z', createdBy: 'asha@acme.com', updatedBy: 'asha@acme.com', deletedAt: null, source: null,
+  refs: Object.fromEntries(Object.entries(titles).map(([k, title]) => [k, { id: `${k}1`, title, deleted: false }])),
+});
+export const list = (...items: PortalRecord[]) => ({ items, total: items.length, page: 1, pageSize: 100 });
+
+let place = '';
+function Where() {
+  const { pathname, search } = useLocation();
+  place = pathname.replace('/o/acme', '') + search;
+  return null;
+}
+/** Where the portal is now, after `/o/acme`. */
+export const here = () => place;
+
+/** How a portal's tests open its own pages: a section's page at `path`, as an admin or a member, with `choices` answered always. */
+export const opener = (definition: PortalDefinition, choices: Routes) => (Page: ComponentType<{ title: string }>, path: string, routes: Routes = {}, role: 'admin' | 'member' = 'admin') => {
+  const api = mockApi({ ...choices, ...routes });
+  const view = renderPage(<><Page title="Page" /><Where /></>, { definition, session: sessionAs(definition.id, role), path: `/o/acme/${path}` });
+  return { ...view, api };
+};
+
+type Name = string | RegExp;
+export const click = async (name: Name, role = 'button') => fireEvent.click(await screen.findByRole(role, { name }));
+export const type = (label: Name, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+/** Picks `option` in the select named `label`. */
+export async function pick(label: Name, option: Name) {
+  fireEvent.mouseDown(await screen.findByRole('combobox', { name: label }));
+  fireEvent.click(await within(await screen.findByRole('listbox')).findByRole('option', { name: option }));
+}
+/** Finds a record in the field that searches while typing. */
+export async function find(label: Name, option: Name, words = 'Ida') {
+  const input = await screen.findByRole('combobox', { name: label });
+  fireEvent.mouseDown(input);
+  fireEvent.change(input, { target: { value: words } });
+  fireEvent.click(await screen.findByRole('option', { name: option }));
+}
+/** Answers the question that is open. */
+export const answer = async (name: Name) => fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name }));
+export const refused = (error: string, status = 409) => ({ status, body: { error } });
+/** An answer that comes only when `come` is called. */
+export function late(body: unknown) {
+  let come!: (body: unknown) => void;
+  const answered = new Promise((done) => { come = done; });
+  return { route: () => answered, come: () => come(body) };
 }

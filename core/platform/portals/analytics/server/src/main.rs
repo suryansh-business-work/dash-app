@@ -15,9 +15,13 @@ mod components;
 mod dashboards;
 mod departments;
 mod dept_buyers;
+mod dept_files;
 mod dept_money;
 mod dept_people;
+mod dept_quality;
 mod dept_reach;
+mod dept_social;
+mod dept_tech;
 mod dept_tests;
 mod erase;
 mod explain;
@@ -67,6 +71,7 @@ mod rules;
 mod settings;
 mod storage;
 mod store;
+mod store_days;
 mod target_reminders;
 mod targets;
 mod team_targets;
@@ -178,6 +183,7 @@ impl Extension for Analytics {
                 .await
                 .map_err(|e| e.to_string())?;
             facts::hear(records, ev).await?;
+            dept_files::hear(&records.db, ev).await?;
             readings::hear(&records.db, ev)
                 .await
                 .map_err(|e| e.to_string())?;
@@ -248,6 +254,10 @@ impl Extension for Analytics {
                 }
             })
             .lease(jobs::STORAGE.lease),
+            Schedule::every(jobs::STORES.key, jobs::STORES.every, |records| async move {
+                jobs::booked(&records, &jobs::STORES, store_days::pull_all(&records)).await
+            })
+            .lease(jobs::STORES.lease),
         ]
     }
 

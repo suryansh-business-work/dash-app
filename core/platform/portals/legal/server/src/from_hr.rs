@@ -14,10 +14,9 @@ use portal_engine::reactions::source_ref;
 use portal_engine::records::Records;
 use serde_json::{Map, Value, json};
 
-pub const EVENTS: [&str; 3] = [
+pub const EVENTS: [&str; 2] = [
     "hr.legal-assignments.created",
     "hr.legal-assignments.updated",
-    "hr.legal-assignments.deleted",
 ];
 /// The answer to what could not be asked. No record stands behind it: its id is HR's own.
 const REFUSED: &str = "legal.signature-requests.refused";
@@ -35,7 +34,7 @@ pub async fn take(records: &Records, ev: &Envelope) -> ApiResult<()> {
     }
     let status = text(v, "status").unwrap_or_default();
     let back = matches!(status.as_str(), "cancelled" | "withdrawn");
-    if back || ev.kind == EVENTS[2] {
+    if back {
         take_back(records, ev, &source).await?;
     }
     Ok(())
@@ -93,14 +92,17 @@ async fn try_ask(
             designation: get("designation"),
         }],
         message: get("message"),
+        read_only: v.get("readOnly") == Some(&json!(true)),
         source: Some(source.to_owned()),
         ..AskInput::default()
     };
     let done = signing::ask(records, &ev.org_id, &ev.actor, module, &paper.id, &input).await?;
     if done["asked"] == 0 {
-        return Err(ApiError::bad_request(
-            "This person has already accepted it or is being asked",
-        ));
+        return Err(ApiError::bad_request(if input.read_only {
+            "This person has it to read already"
+        } else {
+            "This person has already accepted it or is being asked"
+        }));
     }
     Ok(())
 }
@@ -139,7 +141,7 @@ async fn refuse(
 async fn take_back(records: &Records, ev: &Envelope, source: &str) -> ApiResult<()> {
     let org = &ev.org_id;
     if let Some(r) = records.find_by_source(org, REQUESTS, source).await?
-        && signing::unanswered(&r)
+        && (signing::unanswered(&r) || signing::to_read(&r))
     {
         signing::cancel(records, org, &ev.actor, &r.id).await?;
     }

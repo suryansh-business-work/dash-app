@@ -16,7 +16,7 @@ export type TimelineEvent = { at: string; kind: string; text: string; note: stri
 
 /** The money of an order or of a quote. */
 export type Figures = {
-  subtotal: number; discount: number; pointsUsed: number; pointsWorth: number; pointsEarned: number; shipping: number; shippingName: string;
+  subtotal: number; discount: number; pointsUsed: number; pointsWorth: number; onlineOff: number; pointsEarned: number; shipping: number; shippingName: string;
   /** The charge for paying on delivery. */
   fee: number; shippingTax: number; pricesIncludeTax: boolean; tax: number; taxes: Array<{ name: string; rate: number; taxable: number; tax: number }>;
   roundOff: { minus: boolean; amount: number }; total: number;
@@ -94,7 +94,9 @@ export type Need = {
   id: string; order: string; n: number; number: string; customerName: string; phone: string | null; city: string | null; total: number; payOnDelivery: boolean; orderStatus: string; case: ParcelCase;
   status: string; text: string; error: string; courier: string; awb: string; trackingUrl: string; since: number; waiting: string | null;
 };
-export type Needs = { items: Need[]; total: number; counts: Record<ParcelCase, number> };
+/** How the courier connection in Integrations stands. `low`: the last thing said about a wallet that runs out. */
+export type CourierLine = { state: string; message: string; provider: string; low: { text: string; at: number } | null };
+export type Needs = { items: Need[]; total: number; counts: Record<ParcelCase, number>; courier: CourierLine | null };
 /** What became of one of many orders; `done`: what was asked of it, such as its label. */
 export type SentOrder = { id: string; n: number; number: string; ok: boolean; error?: string; done?: unknown };
 
@@ -230,7 +232,7 @@ export type Settings = {
   codBlocked: string[]; payLaterOn: boolean; payNote: string; holdDays: number; shoppersCancel: boolean; reviewsOn: boolean; stockAlertsOn: boolean;
   customerEmails: boolean; teamEmail: string;
   /** Paying at the gateway; how refunds go back through it; the code for paying at the door, and the country of phone numbers without one. */
-  onlineOn: boolean; onlineMinutes: number; onlineRefunds: 'off' | 'ask' | 'auto'; codCode: '' | 'sms' | 'whatsapp'; phoneCountry: string;
+  onlineOn: boolean; onlinePercent: number; onlineMinutes: number; onlineRefunds: 'off' | 'ask' | 'auto'; codCode: '' | 'sms' | 'whatsapp'; phoneCountry: string;
   testOn: boolean; postcodesOnly: boolean; accountsOn: boolean; guestCheckout: boolean; creditOn: boolean; creditDays: number;
   giftCardsOn: boolean; giftAmounts: number[]; giftMin: number; giftMax: number; giftDays: number; giftMost: number;
   referralsOn: boolean; referralReward: 'credit' | 'coupon'; referralAmount: number; referralCoupon: string; referralFriendCoupon: string; referralMinOrder: number; referralMessage: string;

@@ -68,10 +68,14 @@ fn part(r: &RecordView, key: &str) -> Option<String> {
     text(&r.values, key)
 }
 
-/// The organization's published policies by their sort order; consent forms are personal and stay out.
+/// The organization's published policies by their sort order. Those for staff or HR stay out, and so do consent
+/// forms: they are personal.
 async fn published(records: &Records, org: &str) -> ApiResult<Vec<RecordView>> {
     let mut all = having(records, org, "policies", "status", "published").await?;
-    all.retain(|p| part(p, "category").as_deref() != Some("consent"));
+    all.retain(|p| {
+        part(p, "category").as_deref() != Some("consent")
+            && rules::audience(&p.values) == rules::EVERYONE
+    });
     let order = |p: &RecordView| {
         p.values
             .get("sortOrder")

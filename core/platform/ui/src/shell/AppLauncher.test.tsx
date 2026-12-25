@@ -50,8 +50,8 @@ describe('AppLauncher tiles', () => {
   });
 
   it('draws each portal its own dual-tone icon, with real cut-outs and a generic icon for an unknown portal', () => {
-    expect(iconParts('fleet')).toBe(iconParts('generic'));
-    for (const app of ['admin', 'ai', 'crm', 'laundry', 'pos', 'tracker', 'superadmin']) expect(iconParts(app)).not.toBe(iconParts('generic'));
+    expect(iconParts('unknown')).toBe(iconParts('generic'));
+    for (const app of ['admin', 'ai', 'crm', 'laundry', 'pos', 'tracker', 'superadmin', 'customers', 'mobile', 'fleet', 'rider', 'track', 'dine', 'salon', 'inventory']) expect(iconParts(app)).not.toBe(iconParts('generic'));
 
     const { container, unmount } = renderPage(<AppIcon id="laundry" size={50} />);
     const svg = container.querySelector('svg[aria-hidden="true"]')!;

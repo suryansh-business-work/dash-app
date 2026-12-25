@@ -5,7 +5,8 @@
 use crate::notices::{self, Notice};
 use crate::rules::{self, same_email, text};
 use crate::{
-    attendance, checklists, growth, news, people, policies, requests, signing, store, team, tracked,
+    attendance, checklists, expenses, growth, meetings, news, people, policies, requests, signing,
+    store, team, tracked,
 };
 use portal_engine::error::ApiResult;
 use portal_engine::events::Envelope;
@@ -28,12 +29,14 @@ pub fn bindings() -> Vec<String> {
         .iter()
         .chain(&attendance::EVENTS)
         .chain(&checklists::EVENTS)
+        .chain(&meetings::EVENTS)
         .chain(&news::EVENTS)
         .chain(&people::EVENTS)
         .chain(&policies::EVENTS)
         .chain(&signing::EVENTS)
         .chain(&tracked::EVENTS)
         .chain(&requests::EVENTS)
+        .chain(&expenses::EVENTS)
         .map(|k| (*k).to_owned())
         .collect()
 }
@@ -53,6 +56,9 @@ async fn handle(records: &Records, ev: &Envelope) -> ApiResult<()> {
     }
     if news::EVENTS.contains(&kind) {
         return news::on_event(records, ev).await;
+    }
+    if meetings::EVENTS.contains(&kind) {
+        return meetings::on_event(records, ev).await;
     }
     if policies::EVENTS.contains(&kind) {
         return policies::on_event(records, ev).await;
@@ -89,6 +95,11 @@ async fn handle(records: &Records, ev: &Envelope) -> ApiResult<()> {
         for one in requests::on_event(records, ev, &values_of(ev), decided).await? {
             told.push((mine.clone(), one));
         }
+    }
+    if expenses::EVENTS.contains(&kind)
+        && let Some(one) = expenses::on_event(records, ev).await?
+    {
+        told.push((mine.clone(), one));
     }
     for (key, (to, n)) in told {
         notices::tell(records, &ev.org_id, &key, &to, &n, actor.hops).await?;

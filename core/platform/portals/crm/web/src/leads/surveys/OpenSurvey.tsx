@@ -13,7 +13,7 @@ import Typography from '@mui/material/Typography';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { surveyCodeSchema, surveyEmailSchema } from '../../schemas.ts';
 import { act, deviceOf, sourceOf, type Begun, type OpenPage, type Sent } from './openApi.ts';
-import { SurveyIntro, toSections } from './publicParts.tsx';
+import { SurveyIntro, Thanks, toSections } from './publicParts.tsx';
 
 /** Typing that pauses this long is kept. */
 const PAUSE = 600;
@@ -117,22 +117,21 @@ export function OpenSurvey({ token, page }: Readonly<{ token: string; page: Open
     case 'failed':
       return (
         <>
-          <SurveyIntro title={page.title} description={page.description} />
+          <SurveyIntro title={page.title} description={page.description} cover={page.cover} />
           <Alert severity="error" sx={{ mt: 2 }} action={<Button color="inherit" size="small" onClick={() => void begin(visits.read(token))}>Try again</Button>}>{step.message}</Alert>
         </>
       );
     case 'done':
       return (
         <>
-          <SurveyIntro title={page.title} description="" />
-          <Alert severity="success" sx={{ mt: 2, whiteSpace: 'pre-line' }}>{step.note}</Alert>
+          <Thanks title={page.title} frame={page} note={step.note} />
           <Button color="inherit" sx={{ mt: 2 }} onClick={() => void begin('')}>Answer once more</Button>
         </>
       );
     case 'answers':
       return (
         <>
-          <SurveyIntro title={page.title} description={page.description} />
+          <SurveyIntro title={page.title} description={page.description} cover={page.cover} />
           <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
             {page.mode === 'verified' ? 'At the end we ask for your email address and send a code to it.' : 'We do not ask who you are.'}
           </Typography>
@@ -140,6 +139,7 @@ export function OpenSurvey({ token, page }: Readonly<{ token: string; page: Open
             <SurveyStepper
               sections={toSections(page.sections)}
               answers={answers}
+              progress={page.progress}
               onChange={typed}
               submitLabel={page.mode === 'verified' ? 'Continue' : undefined}
               onSubmit={() => (page.mode === 'verified' ? setStep({ at: 'email' }) : finish(''))}

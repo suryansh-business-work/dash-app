@@ -468,7 +468,13 @@ async fn a_call_is_connected_only_by_its_own_link() {
     crate::voice::init("https://integrations.dashapp.cloud/", b"k");
     let (ctx, _) = mock(vec![]).await;
     let h = harness(ctx).await;
-    let url = crate::voice::answer_url("911140000000", "+919876543210", true).unwrap();
+    let url = crate::voice::answer_url(&crate::voice::Dial {
+        from: "911140000000".into(),
+        to: "+919876543210".into(),
+        record: true,
+        ..Default::default()
+    })
+    .unwrap();
     let path = url
         .strip_prefix("https://integrations.dashapp.cloud")
         .unwrap();

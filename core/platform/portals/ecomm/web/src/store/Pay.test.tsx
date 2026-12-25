@@ -149,6 +149,12 @@ describe('the checkout', () => {
     expect(kept('cart')).toEqual([]);
   });
 
+  test('says what paying online saves', async () => {
+    start({ [POST('/cart')]: quote({ due: 18, total: 18, onlineOff: 2 }) }, { onlinePercent: 10 });
+    expect(await screen.findByLabelText('Pay online now (10% off)')).toBeInTheDocument();
+    expect(screen.getByText('Discount for paying online')).toBeInTheDocument();
+  });
+
   test('nothing is paid online while the shop is tried out', async () => {
     start({}, { testOn: true });
     expect(await screen.findByLabelText('Pay for the test')).toBeInTheDocument();

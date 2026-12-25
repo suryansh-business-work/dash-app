@@ -3,18 +3,21 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { Settings as All } from './api.ts';
-import { definition, member, options, TECH } from './fixtures.ts';
+import { definition, member, noteTakerRules, options, TECH } from './fixtures.ts';
 import { parseExpiry, Settings, TableApi } from './Settings.tsx';
 
 const settings: All = {
   'rate-limits': { enabled: true, monitorOnly: false, exemptRoles: [], allowIps: '', blockIps: '', defaultMessage: 'Too many requests. Please slow down and try again shortly.', headers: true, logBlocks: true, logDays: 30, alertAfter: 10, portals: false },
   authentication: { jwtExpiresIn: '12h', jwtNoExpiry: false },
   deletions: { retentionDays: 30, places: ['Shop'], autoComplete: false, pageTitle: 'Delete your account', pageIntro: '' },
+  it: { warnDays: 30, tell: ['desk@acme.com'] },
   releases: { recipients: ['ana@example.com'], auto: false },
   builds: { enabled: false, channelId: '', channelName: '', problemChannelId: '', problemChannelName: '', events: ['build-failed'] },
   'sign-ins': { keepDays: 180, logDays: 365, exceptionHours: 24 },
   'status-page': { title: 'Service status', intro: '', acceptReports: true, acceptSubscribers: true },
   backups: { enabled: false, frequency: 'daily', timeOfDay: '03:00', weekday: 0, keepLast: 7, utcOffset: '+00:00' },
+  installers: { auto: false, keep: 5 },
+  'note-taker': noteTakerRules,
 };
 
 describe('Settings', () => {
@@ -132,6 +135,16 @@ describe('Settings', () => {
     renderPage(<Settings title="Settings" />, options());
     expect(await screen.findByLabelText('Days before an account is deleted')).toHaveValue(30);
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Account deletions', 'Table API']);
+  });
+
+  it('says when people hear that something ends, and who', async () => {
+    const api = mockApi({ [`GET ${TECH}/settings`]: { settings, canManage: true }, [`PUT ${TECH}/settings/it`]: { settings } });
+    renderPage(<Settings title="Settings" />, options());
+    fireEvent.click(await screen.findByRole('tab', { name: 'IT' }));
+    expect(screen.getByLabelText('Who gets the emails')).toHaveValue('desk@acme.com');
+    fireEvent.change(screen.getByLabelText('Days before something ends'), { target: { value: '14' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.to(`PUT ${TECH}/settings/it`)[0]?.body).toEqual({ warnDays: 14, tell: 'desk@acme.com' }));
   });
 
   it('keeps the settings read-only for members', async () => {

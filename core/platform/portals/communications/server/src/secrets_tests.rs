@@ -7,6 +7,7 @@ use crate::tests::{ORG, World, world};
 use axum::body::{Body, to_bytes};
 use axum::http::{Method, StatusCode};
 use mongodb::bson::{Bson, DateTime, Document, doc};
+use portal_engine::config::portal_url;
 use portal_engine::events::Envelope;
 use portal_engine::testing::{said, sso};
 use serde_json::{Value, json};
@@ -263,6 +264,12 @@ async fn gift_cards_signing_links_and_marked_messages_are_hidden_too() {
     .await;
     w.hear_from("legal.notices.created", "n2", json!({ "policyTitle": "Sign the lease", "email": "b@example.com", "kind": "signature", "summary": format!("Open {link}"), "status": "queued" }))
         .await;
+    let pdf = format!("{}/api/signing/{}/pdf", portal_url("legal"), "a".repeat(43));
+    w.hear_from("legal.notices.created", "n9", json!({ "policyTitle": "Signed copy", "email": "f@example.com", "kind": "copy", "summary": format!("Open {link}"), "attachments": pdf, "status": "queued" }))
+        .await;
+    w.echo().await;
+    let with_file = |ev: &Envelope| ev.data["values"]["attachments"] == json!(pdf);
+    assert!(w.handed().await.iter().any(with_file));
     // A link is found whoever sends it; a sender's own mark needs no rule here.
     w.hear_from("support.outbox.created", "n3", json!({ "to": "c@example.com", "channel": "email", "subject": "Re: ticket 104233", "body": format!("All your tickets: {link}"), "status": "queued" }))
         .await;
@@ -286,7 +293,8 @@ async fn gift_cards_signing_links_and_marked_messages_are_hidden_too() {
         let v = one(to);
         json!([v["secret"], v["status"], v["subject"], v["body"]])
     };
-    assert_eq!(all.len(), 5);
+    assert_eq!(all.len(), 6);
+    assert_eq!(one("f@example.com")["attachments"], json!(null));
     assert_eq!(
         shown("b@example.com"),
         json!([true, "sending", "Sign the lease", null])

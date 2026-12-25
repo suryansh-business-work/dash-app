@@ -334,7 +334,7 @@ pub async fn setup(records: &Records, v: &Viewer) -> ApiResult<Value> {
             { "id": "app", "done": computers },
         ],
         "hidden": flag(&d, "hidden"), "consent": text.json(), "login": s.login_link,
-        "releases": releases::list(records, true).await?.len(),
+        "releases": releases::list(records, "", true).await?.len(),
     }))
 }
 

@@ -400,7 +400,7 @@ pub async fn releases(records: &Records, org: &str) -> ApiResult<Value> {
     shipped.sort_by_key(|r| std::cmp::Reverse((day(r), r.created_at.clone())));
     shipped.truncate(20);
     let groups = every(records, org, GROUPS).await?;
-    let first = shipped.last().map(&day).unwrap_or_default();
+    let first = shipped.last().map(day).unwrap_or_default();
     let from = day_start(&first).map_or(first, |t| day_of(t - AROUND * DAY_MS));
     let counts = per_day(records, org, &from).await?;
     let today = now_ms();

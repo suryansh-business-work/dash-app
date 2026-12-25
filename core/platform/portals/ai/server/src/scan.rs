@@ -22,6 +22,8 @@ const RULES: &str = "monitoring.look.rules";
 const AT_ONCE: i64 = 10;
 /// A check that waited this long was not meant to be done.
 const TOO_OLD: i64 = 24 * 3_600_000;
+/// How long a picture that cannot be had is asked for again.
+const PATIENCE: i64 = 10 * 60_000;
 /// What is looked for until the organization writes its own prompt.
 const USUAL: &str = "Rate the risk that this picture breaks the rules of a workplace: violence or weapons, nudity, hate symbols, drugs, \
 self-harm, or private papers of a person such as an identity card, a bank card or a medical record.
@@ -53,11 +55,28 @@ fn failed(error: String) -> VerdictInput {
     }
 }
 
+/// The bytes, when the model takes them.
+fn taken(bytes: Vec<u8>) -> ApiResult<Vec<u8>> {
+    let mime = sniff(&bytes, "");
+    if bytes.len() > IMAGE_BYTES_MAX
+        || !matches!(mime, Some("image/png" | "image/jpeg" | "image/webp"))
+    {
+        let mb = IMAGE_BYTES_MAX / 1024 / 1024;
+        let why = format!("Only PNG, JPEG and WebP pictures up to {mb} MB can be checked.");
+        return Err(refuse(why));
+    }
+    Ok(bytes)
+}
+
 impl Desk {
     /// The picture of a check, as the model takes it.
     async fn picture_of(&self, check: &RecordView) -> ApiResult<(String, Vec<u8>)> {
         let id = check.values.get("image").and_then(|i| i["id"].as_str());
         let Some(id) = id else {
+            if let Some((portal, file)) = crate::watch::elsewhere(check) {
+                let bytes = crate::watch::fetch(&self.org, portal, file).await?;
+                return Ok((text_or(&check.values, "fileName"), taken(bytes)?));
+            }
             return Err(refuse(
                 "This check has no picture, so it cannot be looked at.",
             ));
@@ -66,15 +85,7 @@ impl Desk {
         let found = stored(&self.records.db, here, IMAGE_BYTES_MAX).await?;
         let (name, bytes) =
             found.ok_or_else(|| ApiError::not_found("The picture is no longer there."))?;
-        let mime = sniff(&bytes, &name);
-        if bytes.len() > IMAGE_BYTES_MAX
-            || !matches!(mime, Some("image/png" | "image/jpeg" | "image/webp"))
-        {
-            let mb = IMAGE_BYTES_MAX / 1024 / 1024;
-            let why = format!("Only PNG, JPEG and WebP pictures up to {mb} MB can be checked.");
-            return Err(refuse(why));
-        }
-        Ok((name, bytes))
+        Ok((name, taken(bytes)?))
     }
 
     /// Has the AI look at the picture of the check, and files what it says.
@@ -119,11 +130,18 @@ impl Desk {
     }
 }
 
+fn is_late(check: &RecordView) -> bool {
+    let at = mongodb::bson::DateTime::parse_rfc3339_str(&check.created_at);
+    at.is_ok_and(|t| now_ms() - t.timestamp_millis() > PATIENCE)
+}
+
 /// Looks at the pictures that wait, for whoever uploaded them. Runs every minute.
 pub async fn waiting(records: Records) -> Result<(), String> {
     let why = |e: mongodb::error::Error| e.to_string();
     let open = doc! {
-        "deletedAt": Bson::Null, "values.status": "pending", "values.image.id": { "$type": "string" },
+        "deletedAt": Bson::Null, "values.status": "pending", "$or": [
+            { "values.image.id": { "$type": "string" } }, { "source": { "$regex": r"^[a-z0-9-]+\.files:" } },
+        ],
         "createdAt": { "$gte": mongodb::bson::DateTime::from_millis(now_ms() - TOO_OLD) },
     };
     let mut rows = records
@@ -145,6 +163,8 @@ pub async fn waiting(records: Records) -> Result<(), String> {
         let desk = Desk::background(&records, [&org, &by.to_lowercase(), "", &check.id]);
         let done = match desk.look_at_upload().await {
             Err(e) if e.status.is_client_error() => desk.skip_check(&check, &e.message).await,
+            // The portal that holds it may be starting again; after some minutes a person looks at why.
+            Err(e) if is_late(&check) => desk.file_verdict(&failed(e.message)).await.map(|_| ()),
             done => done.map(|_| ()),
         };
         if let Err(e) = done {

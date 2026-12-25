@@ -12,6 +12,7 @@ use crate::live::{self, Look};
 use crate::locations::{self, Place, Zone};
 use crate::onboarding::{self, Act, Settings, Which};
 use crate::partners::{self, Contact};
+use crate::payments;
 use crate::people::{self, Ask, Caller, ProfileInput};
 use crate::place;
 use crate::plan_letters::{self, Tell};
@@ -816,6 +817,17 @@ pub fn tools(ext: &Arc<Admin>) -> Vec<McpTool> {
                 let who = Caller::of_tool(&call).await?;
                 let email = if a.email.trim().is_empty() { who.email.clone() } else { a.email };
                 health::read(&call.state.records, &call.org, &who, &email).await
+            },
+        )
+        .for_members(),
+        McpTool::read(
+            "get_member_payments",
+            "What a person paid, as Finance told it: the totals paid and refunded, and their newest payments (up to 100). A plain member sees only their own.",
+            |call: ToolCall, a: WhoseArgs| async move {
+                let who = Caller::of_tool(&call).await?;
+                let email = if a.email.trim().is_empty() { who.email.clone() } else { a.email };
+                let look = payments::Page { page: 1, page_size: 100 };
+                payments::read(&call.state.records, &call.org, &who, &email, &look).await
             },
         )
         .for_members(),

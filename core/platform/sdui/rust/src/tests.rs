@@ -147,6 +147,8 @@ fn every_builder_makes_a_known_component() {
         section("s", []),
         text("t", "body"),
         badge("b", tone::INFO),
+        image("/api/o/acme/files/f1", "The front door"),
+        qr("https://a.example/t/1", "Scan to follow"),
         kpi("Open", "3", Some("tickets".into())),
         progress(1.7, None),
         key_values([("a".to_owned(), "b".to_owned())]),
@@ -161,6 +163,14 @@ fn every_builder_makes_a_known_component() {
         list("l", "/api/x", json!({}), "Nothing yet", &["x.changed"]),
         text_field("a", "A", "e", "a"),
         select("a", "A", &[("x", "X")], "e", "a"),
+        capture(
+            "photo",
+            "a.photo",
+            "Take a photo",
+            "/api/o/acme/files",
+            "a.errors",
+            "photo",
+        ),
         button("Go", "secondary", vec![]),
         tabs("tab", &[("a", "A")]),
         chat("/api/c", None, &["c".into()]),
@@ -172,11 +182,11 @@ fn every_builder_makes_a_known_component() {
     let kinds: Vec<&str> = nodes.iter().map(Node::kind).collect();
     assert_eq!(kinds, KNOWN_TYPES);
     assert_eq!(
-        nodes[8].get("value"),
+        nodes[10].get("value"),
         Some(&json!(1.0)),
         "progress is clamped"
     );
-    assert_eq!(nodes[18].get("send"), None);
+    assert_eq!(nodes[21].get("send"), None);
     assert_eq!(
         chat("/api/c", Some(("/api/c/send", "msg")), &[]).get("send"),
         Some(&json!({ "url": "/api/c/send", "bind": "msg", "busy": "msg.busy" }))
@@ -277,6 +287,44 @@ fn the_check_finds_every_kind_of_mistake() {
 }
 
 #[test]
+fn pictures_and_codes_are_checked() {
+    let problems = |n: Node| check(&Screen::new("s", "S", n));
+    for fine in [
+        image("https://cdn.example/a.jpg", "A cake")
+            .set("ratio", 1.5)
+            .set("fit", "contain"),
+        image("/api/o/acme/files/f1", "A cake").set("fit", "cover"),
+        qr("a".repeat(QR_MAX), "Scan me"),
+    ] {
+        assert_eq!(problems(fine), Vec::<String>::new());
+    }
+    for url in [
+        "",
+        "http://a.example/a.jpg",
+        "tel:+911",
+        "//a.example/a.jpg",
+        "/files/a.jpg",
+        "data:image/png;base64,AA",
+    ] {
+        let p = problems(image(url, "A cake"));
+        assert!(p.len() == 1 && p[0].contains("is neither https"), "{p:?}");
+    }
+    for (bad, words) in [
+        (image("/api/a", " "), "`alt` is missing"),
+        (image("/api/a", "A").set("ratio", 0), "`ratio`"),
+        (image("/api/a", "A").set("ratio", "4:3"), "`ratio`"),
+        (image("/api/a", "A").set("fit", "fill"), "`fit`"),
+        (qr("", "Scan me"), "`text` is missing"),
+        (qr("a", ""), "`label` is missing"),
+        (qr("a".repeat(301), "Scan me"), "300 bytes of text, not 301"),
+        (qr("क".repeat(101), "Scan me"), "not 303"),
+    ] {
+        let p = problems(bad);
+        assert!(p.len() == 1 && p[0].contains(words), "{words}: {p:?}");
+    }
+}
+
+#[test]
 fn conditions_list_their_signals() {
     let c = Condition {
         any: Some(vec![Condition::truthy("a")]),
@@ -307,4 +355,85 @@ fn list_pages_and_items_use_the_shared_field_names() {
     assert_eq!(page["items"][0]["onClick"][0]["route"], "project/p1");
     assert!(page["items"][0].get("subtitle").is_none());
     assert!(page["items"][0].get("meta").is_none());
+}
+
+#[test]
+fn a_form_declares_what_its_request_uses() {
+    let go = Action::send(
+        "POST",
+        "/api/go",
+        json!({ "a": signal("f.a") }),
+        "f",
+        vec![Action::Reload],
+    );
+    let root = || button("Go", "primary", vec![go.clone()]);
+    let s = Screen::new("f", "F", root()).form("f", &[("a", json!(1))]);
+    let sent = s.checked().unwrap();
+    assert_eq!(
+        sent["state"],
+        json!({ "f.a": 1, "f.busy": false, "f.errors": {} })
+    );
+    assert_eq!(sent["root"]["onClick"][0]["busy"], "f.busy");
+    let wrong = Screen::new("f", "F", root()).checked().unwrap_err();
+    assert!(
+        wrong.starts_with("screen f is invalid") && wrong.contains("`f.a`"),
+        "{wrong}"
+    );
+}
+
+#[test]
+fn a_screen_may_load_itself_again() {
+    let s = || Screen::new("s", "S", text("Now", "body"));
+    assert_eq!(s().json().get("refresh"), None);
+    assert_eq!(s().every(15).checked().unwrap()["refresh"], 15);
+    let wrong = s().every(1).checked().unwrap_err();
+    assert!(wrong.contains("5 to 300 seconds"), "{wrong}");
+}
+
+#[test]
+fn a_screen_says_where_it_leads() {
+    use crate::testing::{Link, follow, links};
+    let go = |to: &str| Action::navigate(to);
+    let ask = Action::confirm("Sure?", "", "Yes", vec![go("asked")]);
+    let send = Action::send(
+        "POST",
+        "/api/x",
+        json!({}),
+        "f",
+        vec![go("sent"), go("$event.route")],
+    );
+    let all = list(
+        "all",
+        "/api/o/a/all",
+        json!({ "q": signal("f.q"), "to": "one" }),
+        "None",
+        &[],
+    );
+    let root = column([
+        button("A", "primary", vec![ask]),
+        button("B", "primary", vec![send]),
+        all,
+    ]);
+    let sent = Screen::new("s", "S", root)
+        .form("f", &[("q", json!("ida"))])
+        .checked()
+        .unwrap();
+    let list = "/api/o/a/all?page=1&pageSize=25&q=ida&to=one";
+    let to = |r: &str| Link::Screen(r.into());
+    let found: Vec<Link> = links(&sent).into_iter().collect();
+    assert_eq!(found, [to("asked"), to("sent"), Link::List(list.into())]);
+
+    let opened = std::cell::Cell::new(0);
+    let open = async |_: &Link| {
+        opened.set(opened.get() + 1);
+        sent.clone()
+    };
+    let mut walk = std::pin::pin!(follow(&["home"], |r| r == "sent", open));
+    let mut now = std::task::Context::from_waker(std::task::Waker::noop());
+    let std::task::Poll::Ready(seen) = walk.as_mut().poll(&mut now) else {
+        panic!("nothing to wait for")
+    };
+    assert!(seen.contains(&to("home")) && !seen.contains(&to("sent")));
+    assert_eq!(seen.len(), 3);
+    assert_eq!(opened.get(), 3, "each once");
 }

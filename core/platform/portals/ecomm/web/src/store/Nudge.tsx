@@ -1,4 +1,5 @@
 /** A small note on the shop page: the cart still waits. Once for a cart nobody touched, and never where it is paid. */
+import { t } from '@dashapp/platform-ui';
 import Close from '@mui/icons-material/Close';
 import Button from '@mui/material/Button';
 import IconButton from '@mui/material/IconButton';
@@ -21,10 +22,10 @@ export function Nudge() {
   const close = () => setDue(false);
   return (
     <Snackbar open={due} autoHideDuration={(nudge?.seconds ?? 0) * 1000} onClose={(_, reason) => { if (reason !== 'clickaway') close(); }} anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
-      message={pieces === 1 ? 'One product waits in your cart.' : `${pieces} products wait in your cart.`}
+      message={pieces === 1 ? t('One product waits in your cart.') : t('{{pieces}} products wait in your cart.', { pieces })}
       action={<>
-        <Button component={RouterLink} to="/cart" color="inherit" size="small">Open the cart</Button>
-        <IconButton color="inherit" aria-label="Close the note" onClick={close}><Close fontSize="small" /></IconButton>
+        <Button component={RouterLink} to="/cart" color="inherit" size="small">{t('Open the cart')}</Button>
+        <IconButton color="inherit" aria-label={t('Close the note')} onClick={close}><Close fontSize="small" /></IconButton>
       </>} />
   );
 }

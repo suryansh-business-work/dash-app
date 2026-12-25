@@ -6,19 +6,29 @@ import { z } from 'zod';
 import {
   confirmAppSchema, confirmContactSchema, confirmMessageSchema, contactSchema, deletionSchema, orgSecuritySchema, policySchema, proofSchema, resetSchema, secondStepSchema,
 } from '../../server/account/schemas.ts';
+import { DATE_FORMATS, TIME_FORMATS } from '../../server/account/formatRules.ts';
+import { formatsSchema } from '../../server/account/formats.ts';
 import { emailChangeSchema, passwordChangeSchema, passwordResetSchema, profileSchema, resetRequestSchema, signInSchema, signUpSchema } from '../../server/authSchemas.ts';
 import { CATALOG, fieldsFor, type IntegrationDef } from '../../server/catalog/index.ts';
 import { buildSchema } from '../../server/catalog/schema.ts';
 import { EMAIL } from '../../server/email.ts';
 import { releaseConfigSchema } from '../../server/integrationSchemas.ts';
+import { companySchema } from '../../server/platform/companySchemas.ts';
 import { linkSlugSchema, loginPageSchema, portalLookSchema, standardPageSchema } from '../../server/platform/loginPageSchemas.ts';
+import { orgProfileSchema } from '../../server/platform/orgProfileSchemas.ts';
+import { EMPTY_PROFILE } from '../../server/platform/orgProfileRules.ts';
+import { assignSchema, planSchema } from '../../server/platform/planSchemas.ts';
 import { buildRecordSchema } from '../../server/portals/recordSchema.ts';
 import type { ModuleField } from '../../server/portals/types.ts';
 import { confirmAppForm, confirmContactForm, confirmMessageForm, contactForms, deletionForm, orgSecurityForm, policyForm, proofForm, reasonForm, secondStepForm } from './account.ts';
 import { emailChangeForm, passwordChangeForm, passwordResetForm, profileForm, resetRequestForm, signInForm, signUpForm } from './auth.ts';
 import { check, checkWith } from './check.ts';
+import { companyForm } from './company.ts';
+import { formatsForm } from './formats.ts';
 import { integrationForm } from './integration.ts';
 import { linkSlug, loginPageForm, portalLookForm, standardPageForm } from './loginPage.ts';
+import { orgProfileForm } from './orgProfile.ts';
+import { assignForm, planForm } from './plan.ts';
 import { recordForm } from './record.ts';
 import { releaseForm } from './release.ts';
 
@@ -33,9 +43,17 @@ function server(schema: z.ZodType, values: Values): Answer {
   return { errors };
 }
 
+/** Errors inside a list, such as `prices.0.amount`, by their whole name; `root` is the list itself. */
+function flat(errors: object, before = ''): Array<[string, string]> {
+  return Object.entries(errors).flatMap(([name, error]: [string, { message?: unknown }]) => {
+    if (typeof error?.message === 'string') return [[name === 'root' ? before.slice(0, -1) : before + name, error.message] as [string, string]];
+    return error && typeof error === 'object' && !('type' in error) ? flat(error, `${before}${name}.`) : [];
+  });
+}
+
 async function web(schema: AnyObjectSchema, values: Values): Promise<Answer> {
   const { values: made, errors } = await checkWith<Values>(schema)(values, undefined, { fields: {}, shouldUseNativeValidation: false });
-  const named = Object.entries(errors).map(([name, error]) => [name, String((error as { message?: string }).message)]);
+  const named = flat(errors);
   return named.length ? { errors: Object.fromEntries(named) } : { values: made };
 }
 
@@ -68,6 +86,7 @@ test('signing in and up, passwords and the profile', async () => {
   await same(resetRequestSchema.omit({ page: true }), resetRequestForm, { email: 'a@b.co' }, { email: EMAILS });
   await same(passwordResetSchema.omit({ token: true }), passwordResetForm, { password: 'long enough' }, { password: PASSWORDS });
   await same(passwordChangeSchema, passwordChangeForm, { currentPassword: 'x', newPassword: 'long enough' }, { currentPassword: PASSWORDS, newPassword: PASSWORDS });
+  await same(formatsSchema, formatsForm, { timeZone: '', dateFormat: '', timeFormat: '' }, { timeZone: ['UTC', 'Asia/Kolkata', 'Mars/Base', '<b>'], dateFormat: [...DATE_FORMATS, 'QQQ'], timeFormat: [...TIME_FORMATS, 'x'] });
   await same(profileSchema, profileForm, { name: 'Asha', dob: '' }, { name: NAMES, dob: DAYS });
   await same(emailChangeSchema, emailChangeForm, { email: 'a@b.co', currentPassword: 'x' }, { email: EMAILS, currentPassword: PASSWORDS });
 });
@@ -110,6 +129,22 @@ test('the login pages: link, words, colour and contact', async () => {
   await same(loginPageSchema, loginPageForm, { ...page, enabled: true, slug: 'acme' }, tries);
   await same(standardPageSchema, standardPageForm, { ...panel, imageSide: 'left' }, { ...words, heading: [], text: [], imageSide: ['full'] });
   await same(portalLookSchema, portalLookForm, { heading: '', text: '', ...panel, brandColor: '' }, { ...words, brandColor: COLORS });
+});
+
+test('a company that signs itself up', async () => {
+  const good = { company: 'Acme', plan: 'a'.repeat(24), name: 'Asha', email: 'a@b.co', password: 'long enough', dob: '' };
+  await same(companySchema, companyForm, good, { company: ['', ' a ', ' ab ', 'x'.repeat(81)], plan: ['', 'x'], name: NAMES, email: EMAILS, password: PASSWORDS, dob: DAYS });
+});
+
+test('plans, and giving one', async () => {
+  const plan = { name: 'Start', description: '', interval: 'month', prices: [], trialDays: 14, seats: null, portals: null, aiMonthlyUsd: null, offered: true, version: 0 };
+  const price = (currency: string, amount: string) => ({ currency, amount });
+  await same(planSchema, planForm, plan, {
+    name: NAMES, description: ['x'.repeat(301)], interval: ['year', 'week'], trialDays: [0, 365, 366, -1, 1.5, Number.NaN], seats: [1, 0, 1.5, 100_000, 100_001, Number.NaN], portals: [[], ['crm']],
+    aiMonthlyUsd: [0, 0.5, -1, 1_000_001, Number.NaN], offered: [false],
+    prices: [[price('USD', ' 49.00 ')], [price('USD', '')], [price('USD', '1'), price('INR', '1.005')], [price('JPY', '1.5')], [price('XXX', '1')], [price('USD', '1'), price('USD', '2')]],
+  });
+  await same(assignSchema, assignForm, { plan: '', trial: false, lastDay: '', version: 1 }, { plan: ['a'.repeat(24), 'x'], trial: [true], lastDay: ['2026-01-31', '2026-13-01', '31-01-2026', 'soon'] });
 });
 
 test('the release settings of an app', async () => {
@@ -178,4 +213,16 @@ test('DNS records say which one is wrong and how', async () => {
 
 test('a fault in a check is not shown as a wrong value', () => {
   assert.throws(() => check(linkSlug.test('broken', 'x', () => { throw new TypeError('broken'); }), 'acme'), /broken/);
+});
+
+test('the details of an organization', async () => {
+  const long = (max: number) => ['', ' Acme ', 'x'.repeat(max), 'x'.repeat(max + 1)];
+  const good = { ...EMPTY_PROFILE, version: 1 };
+  await same(orgProfileSchema, orgProfileForm, good, {
+    legalName: long(200), registrationNumber: long(60), addressLine1: long(200), addressLine2: long(200), city: long(100), region: long(100), postalCode: long(20), industry: long(80),
+    country: ['IN', 'in', 'XX'], currency: ['INR', 'inr', 'XYZ'], language: ['hi', 'xx'], timeZone: ['Asia/Kolkata', 'UTC', 'Mars/Base', 'a b'], fiscalYearStart: [4, 0, 13, 1.5, Number.NaN],
+    taxSystem: ['none', 'sales'], taxNumber: ['27AAPFU0939F1ZV'], size: ['11-50', '7'],
+  });
+  await same(orgProfileSchema, orgProfileForm, { ...good, taxSystem: 'gst', taxNumber: ' 27 aapfu0939f-1zv ' }, { taxNumber: ['', '27AAPFU0939F1ZW', '27AAPFU0939F1Z', 'DE136695976'] });
+  await same(orgProfileSchema, orgProfileForm, { ...good, taxSystem: 'vat', taxNumber: 'de 136.695.976' }, { taxNumber: ['', '136695976', 'DE1'] });
 });

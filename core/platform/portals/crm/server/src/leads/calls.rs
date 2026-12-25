@@ -1,20 +1,23 @@
 //! Calls from a lead page: the call window's setup, starting a
 //! call, its controls and reconciling its state. A call is a `calls` record set to Queued; Integrations rings the
-//! agent's phone first and then the contact through the organization's default call connection, and writes the
-//! status back. Every call writes a communication log; the lead page follows it live.
+//! agent's phone first and then the contact through the chosen call connection (the organization's default without a
+//! choice), and writes the status back. Every call writes a communication log; the lead page follows it live.
 
+use crate::leads::calling::LINE;
 use crate::leads::comms::{self, NewLog};
 use crate::leads::model::valid_phone;
 use crate::leads::service;
 use crate::rules::text;
 use futures::TryStreamExt;
 use mongodb::bson::{Document, doc};
+use portal_engine::asks::Asked;
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::live::Audience;
 use portal_engine::records::{Actor, Records};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 /// The carrier every CRM call goes through: the organization's default call connection in Integrations.
 pub const DEFAULT_CARRIER: &str = "DEFAULT";
@@ -43,7 +46,7 @@ async fn last_agent_phone(records: &Records, org: &str, by: &str) -> ApiResult<O
 }
 
 /// What the call window shows before a call: the carrier (Integrations' default call connection), the numbers, and
-/// what the carrier can do. Mute and hold are not offered: click-to-call through Integrations cannot hold a call.
+/// what the carrier can do. Mute and hold are for calls from the browser: on a phone call the agent's phone has them.
 pub async fn setup(records: &Records, org: &str, by: &str) -> ApiResult<Value> {
     let agent = last_agent_phone(records, org, by).await?;
     let carrier = json!({
@@ -65,8 +68,26 @@ pub async fn setup(records: &Records, org: &str, by: &str) -> ApiResult<Value> {
         "recordingEnabled": false,
         "liveTranscription": false,
         "talkFrom": ["PHONE", "BROWSER"],
-        "note": "Calls go through the organization's default call connection in Integrations: your phone rings first, then the contact. Talking from the browser needs calling switched on for you in Integrations.",
+        "note": "Your phone rings first, then the contact. Talking from the browser needs calling switched on for you in Integrations.",
     }))
+}
+
+/// Integrations answers this fast or the window goes on without it.
+const SOON: Duration = Duration::from_secs(8);
+
+/// The call connections of Integrations this portal may use, with their numbers. Without an answer the list is empty
+/// and says why: calls then go through the default one.
+pub async fn connections(records: &Records, org: &str, by: &str) -> Value {
+    let asked = Asked {
+        kind: "call.connections",
+        connection: "",
+        args: json!({}),
+        by,
+    };
+    match LINE.ask_within(records, org, asked, SOON).await {
+        Ok(v) => json!({ "connections": v["connections"], "reason": null }),
+        Err(why) => json!({ "connections": [], "reason": why.0 }),
+    }
 }
 
 /// Starting a call.
@@ -83,6 +104,8 @@ pub struct StartCall {
     pub agent_phone: String,
     /// A call script's id to show during the call.
     pub script: Option<String>,
+    /// The call connection of Integrations to go through; empty: the default one.
+    pub connection: Option<String>,
     /// PHONE (the default: the agent's phone rings first) or BROWSER (the agent talks from the browser, which dials).
     pub talk_from: Option<String>,
 }
@@ -148,6 +171,14 @@ pub async fn start(records: &Records, org: &str, input: &StartCall, by: &str) ->
     if let Some(script) = input.script.as_deref().filter(|s| !s.is_empty()) {
         values.insert("script".into(), json!(script));
     }
+    if let Some(through) = input
+        .connection
+        .as_deref()
+        .map(str::trim)
+        .filter(|c| !c.is_empty())
+    {
+        values.insert("connection".into(), json!(through));
+    }
     let call = records
         .create(org, "calls", &values, None, &Actor::person(by))
         .await?;
@@ -183,8 +214,21 @@ pub async fn start(records: &Records, org: &str, input: &StartCall, by: &str) ->
 /// A control from the live call window.
 pub const ACTIONS: [&str; 5] = ["END", "MUTE", "UNMUTE", "HOLD", "RESUME"];
 
-/// End, mute or hold a call. Click-to-call through Integrations cannot mute or hold, so those are refused; End closes
-/// the call on the CRM's side (the carrier hangs up when either phone does).
+/// Hangs up at the carrier; why it could not when it could not.
+async fn hang_up(records: &Records, org: &str, record: &str, by: &str) -> Option<String> {
+    let asked = Asked {
+        kind: "call.end",
+        connection: "",
+        args: json!({ "record": record }),
+        by,
+    };
+    let said = LINE.ask_within(records, org, asked, SOON).await;
+    said.err().map(|why| why.0)
+}
+
+/// End, mute or hold a call. Mute and hold are in the browser that talks, or on the agent's phone, so they are
+/// refused here. End hangs up at the carrier and closes the call in the CRM; when the carrier could not, `warning`
+/// says why, and the phones have to hang up.
 pub async fn control(
     records: &Records,
     org: &str,
@@ -204,7 +248,7 @@ pub async fn control(
     }
     if action != "END" {
         return Err(ApiError::bad_request(
-            "Mute and hold are not available on calls placed through Integrations.",
+            "Mute and hold are on the phone or the browser that talks, not here.",
         ));
     }
     if !comms::is_live(d.get_str("status").unwrap_or_default()) {
@@ -213,6 +257,10 @@ pub async fn control(
             "This call is already over.",
         ));
     }
+    let warning = match d.get_str("record") {
+        Ok(record) => hang_up(records, org, record, by).await,
+        Err(_) => None,
+    };
     comms::set_flags(
         records,
         org,
@@ -231,7 +279,9 @@ pub async fn control(
             Audience::people([by]),
         )
         .await;
-    comms::get(records, org, id).await
+    let mut v = comms::get(records, org, id).await?;
+    v["warning"] = json!(warning);
+    Ok(v)
 }
 
 /// A call's state now (the window polls this when the live stream drops).

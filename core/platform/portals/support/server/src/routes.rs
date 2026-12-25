@@ -5,6 +5,7 @@
 use crate::Support;
 use crate::mail_in::{InboundInput, receive_mail};
 use crate::mail_rules;
+use crate::playlists;
 use crate::probe;
 use crate::rich::Words;
 use crate::rules::{
@@ -78,6 +79,14 @@ pub fn router(_ext: Arc<Support>) -> Router<AppState> {
         .route(
             "/o/{org}/support/learnings/{id}/status",
             post(learning_status),
+        )
+        .route(
+            "/o/{org}/support/learnings/{id}/audience",
+            put(learning_placement),
+        )
+        .route(
+            "/o/{org}/support/learnings/{id}/chapters",
+            put(learning_chapters),
         )
         .route(
             "/o/{org}/support/learnings/{id}/activity",
@@ -200,7 +209,11 @@ pub async fn alert(
         if flag(&rule.values, "active") == Some(false) {
             continue;
         }
-        let (subject, body) = rules::alert_message(event, title, detail);
+        let (subject, usual) = rules::alert_message(event, title, detail);
+        let body = match text(&rule.values, "message") {
+            Some(words) => rules::own_words(&words, title, detail),
+            None => usual,
+        };
         let mut v = json!({
             "subject": subject, "kind": "alert", "event": event, "body": body,
             "channel": text(&rule.values, "channel").unwrap_or_else(|| "slack".into()),
@@ -2217,8 +2230,9 @@ fn learning_problems(
     input: &LearningInput,
     rules: &rules::LearningRules,
     previous: Option<&str>,
+    mut e: FieldErrors,
 ) -> ApiResult<()> {
-    let mut e = rules::check_learning(input, rules, previous);
+    e.extend(rules::check_learning(input, rules, previous));
     e.extend(crate::versions::check(
         input,
         rules,
@@ -2294,8 +2308,12 @@ async fn create_learning(
     let s = settings(records, &org).await?;
     let video = video_of(records, &org, &mut input, &s.learning, None).await?;
     let metas = versions_of(records, &org, &mut input, &s.learning, None).await?;
-    learning_problems(records, &org, &input, &s.learning, None)?;
+    let (placed, mut wrong) = playlists::place(records, &org, None, &input.placement).await?;
+    let held = placed_chapters(&input, &mut wrong);
+    learning_problems(records, &org, &input, &s.learning, None, wrong)?;
     let mut v = learning_values(&input, video.as_ref(), &metas);
+    v.extend(placed);
+    v.extend(held);
     for m in rules::METRICS {
         v.insert(m.into(), json!(0));
     }
@@ -2304,6 +2322,7 @@ async fn create_learning(
         video::attach(records, m.get_str("_id").unwrap_or_default(), &made.id).await?;
     }
     keep_versions(records, &made.id, &[], &metas).await?;
+    playlists::announce(records, &org, &made, false, &email).await?;
     Ok((
         StatusCode::CREATED,
         Json(json!({ "learning": view(&made) })),
@@ -2333,16 +2352,22 @@ async fn update_learning(
     let previous = text(&current.values, "videoUrl");
     let video = video_of(records, &org, &mut body.input, &s.learning, Some(&id)).await?;
     let metas = versions_of(records, &org, &mut body.input, &s.learning, Some(&id)).await?;
-    learning_problems(records, &org, &body.input, &s.learning, previous.as_deref())?;
-    let saved = save(
+    let (placed, mut wrong) =
+        playlists::place(records, &org, Some(&current.values), &body.input.placement).await?;
+    let held = placed_chapters(&body.input, &mut wrong);
+    learning_problems(
         records,
         &org,
-        "learnings",
-        &current,
-        learning_values(&body.input, video.as_ref(), &metas),
-        &email,
-    )
-    .await?;
+        &body.input,
+        &s.learning,
+        previous.as_deref(),
+        wrong,
+    )?;
+    let mut set = learning_values(&body.input, video.as_ref(), &metas);
+    set.extend(placed);
+    set.extend(held);
+    let saved = save(records, &org, "learnings", &current, set, &email).await?;
+    playlists::announce(records, &org, &saved, false, &email).await?;
     keep_versions(
         records,
         &id,
@@ -2396,6 +2421,78 @@ pub async fn set_versions(
     Ok(saved)
 }
 
+/// The chapters of an edit, checked against the video's length: what to keep, and the problems added to `wrong`.
+fn placed_chapters(input: &LearningInput, wrong: &mut FieldErrors) -> Values {
+    let mut out = Values::new();
+    if let Some(list) = &input.chapters {
+        let (kept, e) = playlists::chapters(list, input.duration_sec);
+        wrong.extend(e);
+        out.insert("chapters".into(), kept);
+    }
+    out
+}
+
+/// Changes who may watch a learning, its area and its playlist; what is left out stays as it is.
+pub async fn set_placement(
+    records: &Records,
+    org: &str,
+    id: &str,
+    asked: &crate::audience::Placement,
+    email: &str,
+) -> ApiResult<RecordView> {
+    let current = live(records, org, "learnings", id).await?;
+    let (set, wrong) = playlists::place(records, org, Some(&current.values), asked).await?;
+    check(wrong)?;
+    let saved = save(records, org, "learnings", &current, set, email).await?;
+    playlists::announce(records, org, &saved, false, email).await?;
+    Ok(saved)
+}
+
+/// Puts the chapters of a learning in place of the ones it has; an empty list takes them off.
+pub async fn set_chapters(
+    records: &Records,
+    org: &str,
+    id: &str,
+    list: &[crate::audience::Chapter],
+    email: &str,
+) -> ApiResult<RecordView> {
+    let current = live(records, org, "learnings", id).await?;
+    let (kept, wrong) = playlists::chapters(list, number(&current.values, "durationSec"));
+    check(wrong)?;
+    let set = obj(json!({ "chapters": kept }));
+    let saved = save(records, org, "learnings", &current, set, email).await?;
+    playlists::announce(records, org, &saved, false, email).await?;
+    Ok(saved)
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct ChaptersInput {
+    chapters: Vec<crate::audience::Chapter>,
+}
+
+async fn learning_placement(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+    Json(asked): Json<crate::audience::Placement>,
+) -> ApiResult<Json<Value>> {
+    let (email, _) = person(&state, &headers, &org).await?;
+    let saved = set_placement(&state.records, &org, &id, &asked, &email).await?;
+    Ok(Json(json!({ "learning": view(&saved) })))
+}
+
+async fn learning_chapters(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+    Json(input): Json<ChaptersInput>,
+) -> ApiResult<Json<Value>> {
+    let (email, _) = person(&state, &headers, &org).await?;
+    let saved = set_chapters(&state.records, &org, &id, &input.chapters, &email).await?;
+    Ok(Json(json!({ "learning": view(&saved) })))
+}
+
 /// Publishes a learning or takes it back to draft.
 pub async fn publish_learning(
     records: &Records,
@@ -2412,7 +2509,9 @@ pub async fn publish_learning(
         return Ok(current);
     }
     let set = obj(json!({ "status": status }));
-    save(records, org, "learnings", &current, set, email).await
+    let saved = save(records, org, "learnings", &current, set, email).await?;
+    playlists::announce(records, org, &saved, false, email).await?;
+    Ok(saved)
 }
 
 async fn learning_status(
@@ -2462,6 +2561,8 @@ pub async fn remove_learning(records: &Records, org: &str, id: &str, email: &str
     for key in crate::versions::files(&held.values) {
         video::discard(records, &key).await;
     }
+    crate::progress::forget(records, org, id).await?;
+    playlists::announce(records, org, &held, true, email).await?;
     crate::subtitles::delete_all(records, org, id, email).await
 }
 

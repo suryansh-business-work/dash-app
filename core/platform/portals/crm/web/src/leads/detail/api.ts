@@ -1,7 +1,8 @@
 /** The lead page's calls (`/api/o/:org/crm/leads/:id/view`, notes, comms, compose, calls) and their shapes. */
-import { request, type EmailStatus, type PortalRecord } from '@dashapp/platform-ui';
+import { request, type EmailStatus, type FileValue, type PortalRecord } from '@dashapp/platform-ui';
 import { crmPath, type CustomField, type GroupId, type Shown, type Stage } from '../../api.ts';
 import type { Contact, Profile, QualitySummary } from '../api.ts';
+import type { KnownPeople } from './meetingsApi.ts';
 
 const enc = encodeURIComponent;
 
@@ -23,7 +24,9 @@ export type LeadView = {
   emailStatuses: Record<string, { status: EmailStatus }>;
   history: HistoryEntry[];
   variables: Record<string, string>;
-  counts: { contacts: number; social: number; services: number; notes: number; communications: number; whatsapp?: number; media?: number; chats?: number; surveys?: number; formResponses?: number; websitePages?: number };
+  /** The people of the organization this lead is the same as (told by the other portals). */
+  known?: KnownPeople;
+  counts: { contacts: number; social: number; services: number; notes: number; communications: number; whatsapp?: number; media?: number; chats?: number; surveys?: number; formResponses?: number; websitePages?: number; meetings?: number };
 };
 
 export type CampaignEvent = { id: string; event: 'queued' | 'sent' | 'delivered' | 'opened' | 'clicked' | 'failed'; status: string; channel: string | null; recipient: string | null; subject: string | null; error: string | null; at: string;
@@ -82,13 +85,17 @@ export type CallSummary = {
   error: string;
   generatedAt: string | null;
 };
+export type CallStep = { workflow: string; step: string; what: string; note: string; ok: boolean; result: string; at: string };
+
 export type CommLog = {
   id: string;
   type: 'EMAIL' | 'CALL';
   /** INBOUND: the person wrote to us. */
   direction: string;
   lead: string;
-  /** File names of an email they sent; the files stay in the mailbox. */
+  /** Who else got the email. */
+  cc?: string;
+  /** File names of an email; those of one they sent stay in the mailbox. */
   attachments?: string[];
   providerName: string;
   contactName: string;
@@ -103,11 +110,20 @@ export type CommLog = {
   transcriptStatus: 'NONE' | 'PENDING' | 'READY' | 'FAILED' | string;
   transcriptSegments: Segment[];
   summary: CallSummary;
+  /** What the AI did on a call while it talked. */
+  steps?: CallStep[];
   fromNumber: string | null;
   callProvider: string | null;
   costAmount: number | null;
   costCurrency: string | null;
   billedSeconds: number | null;
+  /** BROWSER, DEVICE or AI; empty for a call that rings the agent's phone. */
+  mode?: string;
+  /** Who rings, or that both talk, as long as the carrier or the browser says so. */
+  phase?: string | null;
+  answeredAt?: string | null;
+  /** Said once, by ending a call: why the carrier could not hang up. */
+  warning?: string | null;
   /** How long the two talked, once the phone carrier says so. */
   talkSeconds?: number | null;
   hangupCause: string | null;
@@ -131,11 +147,15 @@ export type ComposeOptions = {
 };
 export type Rendered = { subject: string; html: string; errors: string[]; attachments: unknown[] };
 export type EmailMode = 'template' | 'text' | 'rich';
-export type SendEmail = { to: string; contactName?: string; mode: EmailMode; template?: string; values?: Record<string, string>; subject: string; body: string; provider?: string };
+export type SendEmail = { to: string; contactName?: string; mode: EmailMode; template?: string; values?: Record<string, string>; subject: string; body: string; provider?: string; cc?: string; files?: string[]; answers?: string };
+/** The emails that belong together, oldest first, and whom an answer goes to. */
+export type Conversation = { subject: string; to: string; contactName: string; cc: string; messages: CommLog[] };
 
 export type CallProvider = { provider: string; label: string; configured: boolean; fromNumber: string | null; recordingEnabled: boolean; liveTranscription: boolean; supportsHold: boolean; realtimeAi: boolean };
 export type CallSetup = { configured: boolean; provider: string; providers: CallProvider[]; fromNumber: string | null; agentNumber: string | null; recordingEnabled: boolean; liveTranscription: boolean; note: string };
-export type StartCall = { lead: string; to: string; contactName?: string; agentPhone: string; script?: string };
+export type StartCall = { lead: string; to: string; contactName?: string; agentPhone: string; script?: string; connection?: string; talkFrom?: 'PHONE' | 'BROWSER' };
+/** A call connection of Integrations. */
+export type CallConnection = { id: string; name: string; provider: string; from: string; recording: boolean; isDefault: boolean };
 
 const lead = (org: string, id: string) => `${crmPath(org)}/leads/${enc(id)}`;
 
@@ -180,9 +200,13 @@ export const renderEmail = (org: string, id: string, template: string, values: R
 export const sendEmail = (org: string, id: string, email: SendEmail) =>
   request<{ ok: boolean; message: string; log: CommLog }>(`${lead(org, id)}/email`, { method: 'POST', body: email });
 
+/** What an email is told of the files that go with it. */
+export const idsOf = (files: readonly FileValue[]) => files.map((f) => f.id);
+export const conversationPath = (org: string, log: string) => `${crmPath(org)}/comms/${enc(log)}/conversation`;
+
 export const callsPath = (org: string) => `${crmPath(org)}/calls`;
 export const callSetup = (org: string) => request<CallSetup>(`${callsPath(org)}/setup`);
-export const startCall = (org: string, input: StartCall) => request<{ log: CommLog; call: PortalRecord }>(callsPath(org), { method: 'POST', body: input });
+export const startCall = (org: string, input: StartCall) => request<{ log: CommLog; call?: PortalRecord; dial?: string }>(callsPath(org), { method: 'POST', body: input });
 export const callStatus = (org: string, log: string) => request<CommLog>(`${callsPath(org)}/${enc(log)}`);
 export const controlCall = (org: string, log: string, action: 'END' | 'MUTE' | 'UNMUTE' | 'HOLD' | 'RESUME') =>
   request<CommLog>(`${callsPath(org)}/${enc(log)}/control`, { method: 'POST', body: { action } });
@@ -251,6 +275,7 @@ export const CALL_STATUS_LABEL: Record<string, string> = {
   QUEUED: 'Connecting…', INITIATED: 'Connecting…', RINGING: 'Ringing…', IN_PROGRESS: 'In call', COMPLETED: 'Call over',
   NO_ANSWER: 'No answer', BUSY: 'Busy', FAILED: 'Failed',
 };
+export const CALL_PHASE_LABEL: Record<string, string> = { AGENT_RINGING: 'Your phone rings…', CUSTOMER_RINGING: 'Their phone rings…', TALKING: 'In call' };
 
 // ---- WhatsApp chat with one lead ----
 

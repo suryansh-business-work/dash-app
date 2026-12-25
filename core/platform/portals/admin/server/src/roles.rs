@@ -21,7 +21,7 @@ use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const HISTORY: &str = "role-history";
-type Matrix = BTreeMap<String, String>;
+pub type Matrix = BTreeMap<String, String>;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -46,7 +46,7 @@ fn system(values: &Map<String, Value>) -> bool {
 }
 
 /// What a role with these values opens now: an archived one opens nothing.
-fn opens(values: &Map<String, Value>) -> Matrix {
+pub fn opens(values: &Map<String, Value>) -> Matrix {
     if archived(values) {
         Matrix::new()
     } else {

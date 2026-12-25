@@ -125,6 +125,8 @@ async fn a_payslip_is_a_pdf_for_its_own_person_only() {
             "deductions": 5_000, "payOn": "2026-11-30", "daysInMonth": 30, "payableDays": 30,
             "breakdown": json!([{ "label": "Basic", "kind": "earning", "amount": 50_000 }]).to_string() })
     };
+    w.rules(json!({ "payslipAddress": "12 Park Road", "payslipContact": "hr@acme.com" }))
+        .await;
     let asha = w.seed("payslips", slip("asha@acme.com", "Asha Rao")).await;
     let ravi = w.seed("payslips", slip("ravi@acme.com", "रवि कुमार")).await;
 
@@ -140,6 +142,10 @@ async fn a_payslip_is_a_pdf_for_its_own_person_only() {
     assert!(named.contains("payslip-2026-11-EMP-0042.pdf"), "{named}");
     let bytes = to_bytes(res.into_body(), 1 << 20).await.unwrap();
     assert!(bytes.starts_with(b"%PDF-"));
+    for said in ["(Park)", "(hr@acme.com)"] {
+        let found = bytes.windows(said.len()).any(|w| w == said.as_bytes());
+        assert!(found, "{said}");
+    }
 
     // Nobody else's: not a colleague's, not for the manager, not for an admin.
     for who in [&w.ravi, &w.meera, &boss] {

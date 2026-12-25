@@ -1,16 +1,28 @@
 /** The section for parcels that need somebody: not booked, not fetched, not delivered or coming back, the oldest first. */
 import { errorMessage, formatDateTime, notifyError, request, SectionHeader, type BulkAction, type DataColumn } from '@dashapp/platform-ui';
+import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Link from '@mui/material/Link';
 import Stack from '@mui/material/Stack';
 import { useMemo, useRef, useState } from 'react';
-import type { Need, Needs, Order } from '../api.ts';
+import type { CourierLine, Need, Needs, Order } from '../api.ts';
 import { act, RecordLink, useShop } from '../common.tsx';
 import { CASE_LABELS } from '../labels.ts';
 import { PARCEL_LABELS } from '../parcel.tsx';
 import { Answers, Chip, plain, Tiles } from '../programs/Answers.tsx';
 import { AnswerButtons } from './answers.tsx';
 import { sendOut } from './many.ts';
+
+/** How the connection stands that parcels go out with; nothing before Integrations said anything. */
+function Connection({ line }: Readonly<{ line: CourierLine }>) {
+  const works = line.state === 'working' && !line.low;
+  return (
+    <Alert severity={works ? 'success' : 'warning'} role="status" sx={{ overflowWrap: 'anywhere' }}>
+      Courier connection{line.provider && ` (${line.provider})`}: {line.message}
+      {line.low && ` ${line.low.text} That was on ${formatDateTime(new Date(line.low.at).toISOString())}. Fill the wallet at the courier: without money nothing is booked.`}
+    </Alert>
+  );
+}
 
 export function ShippingPage({ title }: Readonly<{ title: string }>) {
   const { api } = useShop();
@@ -46,6 +58,7 @@ export function ShippingPage({ title }: Readonly<{ title: string }>) {
   return (
     <Stack spacing={1.5}>
       <SectionHeader title={title} description="Parcels that wait for an answer from the shop. Parcels that go their way are not here: those are on their orders." />
+      {answer?.courier && <Connection line={answer.courier} />}
       {answer && <Tiles items={Object.entries(CASE_LABELS).map(([key, label]) => ({ label, value: answer.counts[key as keyof Needs['counts']] }))} />}
       <Answers<Need, Needs> path="shipping" label="Parcels" columns={columns} tabs={CASE_LABELS} onAnswer={setAnswer} reload={reload} rowLabel={(n) => n.number} bulk={bulk}
         search="Search order, customer, courier or tracking number" empty="No parcel needs you. Good." />

@@ -147,10 +147,15 @@ export type UploadTarget = { module: string; field: string };
  * XMLHttpRequest because fetch cannot report upload progress.
  */
 export function uploadFile(org: string, file: File, target: UploadTarget | null, onProgress?: (fraction: number) => void, signal?: AbortSignal): Promise<FileValue> {
+  const query = target ? `?${new URLSearchParams(target).toString()}` : '';
+  return uploadTo(`${orgApi(org)}/files${query}`, file, onProgress, signal);
+}
+
+/** The same for any address that takes the form part `file`. */
+export function uploadTo(url: string, file: File, onProgress?: (fraction: number) => void, signal?: AbortSignal): Promise<FileValue> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    const query = target ? `?${new URLSearchParams(target).toString()}` : '';
-    xhr.open('POST', `${orgApi(org)}/files${query}`);
+    xhr.open('POST', url);
     xhr.setRequestHeader('accept', 'application/json');
     xhr.setRequestHeader('x-portal-request', '1');
     xhr.upload.onprogress = (event) => {

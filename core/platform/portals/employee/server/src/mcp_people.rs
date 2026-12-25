@@ -4,7 +4,7 @@
 use super::{IdArgs, MonthArgs, NoArgs, all, me, shown, strip};
 use crate::rules::TeamDecision;
 use crate::store::{self, Me};
-use crate::{attendance, checklists, growth, news, notices, people, requests, team};
+use crate::{attendance, checklists, expenses, growth, news, notices, people, requests, team};
 use portal_engine::error::ApiResult;
 use portal_engine::mcp::{McpTool, ToolCall, schemars};
 use serde::Deserialize;
@@ -350,7 +350,7 @@ fn managers() -> Vec<McpTool> {
         McpTool::read(
             "get_my_team",
             "For managers: your people with today's attendance and leave, their goals, trainings and reviews, and what \
-             waits for your answer (leave, requests, reviews, checklist steps).",
+             waits for your answer (leave, requests, expense claims, reviews, checklist steps).",
             |c: ToolCall, _: NoArgs| async move {
                 let me = me(&c)?;
                 let mut t = team::overview(&me).await?;
@@ -360,6 +360,7 @@ fn managers() -> Vec<McpTool> {
                 for (key, module) in [
                     ("leave", "leave-requests"),
                     ("requests", "requests"),
+                    ("expenses", "expense-claims"),
                     ("reviews", "reviews"),
                 ] {
                     strip_all(&me, module, &mut t["waiting"][key]);
@@ -378,6 +379,20 @@ fn managers() -> Vec<McpTool> {
                 };
                 let r = requests::decide(&me, &a.id, &input).await?;
                 Ok(shown(&me, "requests", &r))
+            },
+        )
+        .confirmed(),
+        McpTool::write(
+            "decide_team_expense",
+            "For managers: approves or declines an expense claim of someone you answer for. Finance has the last word.",
+            |c: ToolCall, a: DecideRequestArgs| async move {
+                let me = me(&c)?;
+                let input = TeamDecision {
+                    decision: Some(a.decision),
+                    note: a.note,
+                };
+                let r = expenses::decide(&me, &a.id, &input).await?;
+                Ok(shown(&me, "expense-claims", &r))
             },
         )
         .confirmed(),

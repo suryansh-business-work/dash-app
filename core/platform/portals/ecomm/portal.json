@@ -217,6 +217,27 @@
           "defaultValue": true
         },
         {
+          "key": "noCod",
+          "label": "No pay on delivery",
+          "type": "boolean",
+          "defaultValue": false,
+          "help": "An order with it cannot be paid at the door on the shop page."
+        },
+        {
+          "key": "video",
+          "label": "Video",
+          "type": "url",
+          "help": "A YouTube or Vimeo link, or the address of an MP4 file. A file uploaded below is shown instead."
+        },
+        {
+          "key": "videoFile",
+          "label": "Video file",
+          "type": "file",
+          "accept": ["video/mp4", "video/webm", "video/quicktime"],
+          "maxSizeMb": 25,
+          "help": "An MP4 plays everywhere."
+        },
+        {
           "key": "sold",
           "label": "Units sold",
           "type": "number"
@@ -762,6 +783,11 @@
         {
           "key": "deliveredAt",
           "label": "Delivered at",
+          "type": "datetime"
+        },
+        {
+          "key": "deliveryFailedAt",
+          "label": "Could not be delivered at",
           "type": "datetime"
         },
         {
@@ -2435,6 +2461,10 @@
         {
           "value": "duplicate-order",
           "label": "Duplicate order"
+        },
+        {
+          "value": "not-delivered",
+          "label": "Could not be delivered"
         },
         {
           "value": "other",

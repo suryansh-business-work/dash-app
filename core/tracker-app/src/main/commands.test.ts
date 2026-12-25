@@ -29,7 +29,7 @@ describe('what a window may ask', () => {
     const { call, tracker, log, onState } = await ready();
     const wrong: [unknown, unknown?][] = [
       ['rm -rf'], [null], ['constructor'], ['record.start'], ['record.start', { ...WORK, more: 1 }], ['record.pause', {}], ['open', { what: 'https://evil.test' }], ['time.day', { day: '../../x' }],
-      ['prefs.set', { opacity: 5 }],
+      ['prefs.set', { opacity: 5 }], ['shot.picture', { id: '../day', size: 'thumb' }], ['place.open', { latitude: 91, longitude: 0 }],
     ];
     for (const [command, payload] of wrong) await expect(call(command, payload)).resolves.toMatchObject({ ok: false, error: { code: 'bad-request' } });
     expect(tracker.busy).toBe(false);
@@ -103,6 +103,41 @@ describe('what a window may ask', () => {
       `"2026-09-01","Holiday","'=HYPERLINK(""x"")","2:00","0:00","1:30","0:30","0:01","98"`,
       '"2026-09-02","Target reached","","2:00","0:00","1:30","0:30","0:01",""', '',
     ]);
+  });
+
+  it('marks the attendance, with the place when the computer knows it, and asks at once whether it may record', async () => {
+    const { call, server, at, machine } = await ready();
+    const day = { asked: true, marked: false };
+    server.answers['attendance'] = () => ({ body: day });
+    expect(await call('attendance.get', undefined)).toEqual({ ok: true, value: day });
+    const mark = { status: 'remote', note: '', place: false };
+    server.calls = [];
+    expect(await call('attendance.mark', mark)).toEqual({ ok: true, value: { placed: false } });
+    expect(machine.locate).not.toHaveBeenCalled();
+    expect(server.calls.map(({ path }) => path)).toEqual(['attendance', 'heartbeat']);
+    expect(await call('attendance.mark', { ...mark, place: true })).toEqual({ ok: true, value: { placed: true } });
+    at.fix = null;
+    expect(await call('attendance.mark', { ...mark, place: true })).toEqual({ ok: true, value: { placed: false } });
+    const [without, placed, unknown] = server.to('attendance');
+    expect([without, unknown]).toEqual([{ status: 'remote', note: '' }, { status: 'remote', note: '' }]);
+    expect(placed).toEqual({ status: 'remote', note: '', place: { latitude: 1, longitude: 2, accuracy: 3 } });
+  });
+
+  it('gives the pictures and places of the person, and opens a map in the browser', async () => {
+    const { call, server, tracker, opened, files } = await ready();
+    const id = randomUUID();
+    vi.spyOn(tracker.api, 'picture').mockResolvedValue({ type: 'image/webp', bytes: Buffer.from([1, 2, 3]) });
+    const before = files();
+    expect(await call('shot.picture', { id, size: 'thumb' })).toEqual({ ok: true, value: 'data:image/webp;base64,AQID' });
+    await call('shot.picture', { id, size: 'full' });
+    expect(vi.mocked(tracker.api.picture).mock.calls).toEqual([[id, true], [id, false]]);
+    expect(files()).toEqual(before);
+    server.answers['locations'] = () => ({ body: { day: '2026-09-21', places: [{ id }] } });
+    server.answers['notices'] = () => ({ body: { notices: [{ id }] } });
+    expect(await call('places.list', { day: '2026-09-21' })).toEqual({ ok: true, value: [{ id }] });
+    expect(await call('notices.list', { before: null })).toEqual({ ok: true, value: [{ id }] });
+    await call('place.open', { latitude: 38.72, longitude: -9.14 });
+    expect(opened().slice(-1)).toEqual(['https://www.openstreetmap.org/?mlat=38.72&mlon=-9.14#map=16/38.72/-9.14']);
   });
 
   it('puts a notice away once the server knows', async () => {

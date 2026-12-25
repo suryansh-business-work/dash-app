@@ -130,8 +130,8 @@ describe('one event', () => {
     { ...row({ id: 'b1', name: 'Ida Moe', attended: 1 }), email: 'ida@example.com', phone: '', price: 15, people: [] }, { ...row({ id: 'b2', name: 'Olaf', guests: 2 }), email: 'olaf@example.com', phone: '+47 1', price: 0, people: [] },
   ];
   const waitlist = [
-    { id: 'w1', name: 'Zoe', email: 'zoe@example.com', guests: 1, status: 'offered', offeredUntil: from(5) }, { id: 'w2', name: 'Max', email: 'max@example.com', guests: 2, status: 'waiting', offeredUntil: '' },
-    { id: 'w3', name: 'Tom', email: 'tom@example.com', guests: 1, status: 'left', offeredUntil: '' },
+    { id: 'w1', name: 'Zoe', email: 'zoe@example.com', guests: 1, ticketType: '', status: 'offered', offeredUntil: from(5) }, { id: 'w2', name: 'Max', email: 'max@example.com', guests: 2, ticketType: '', status: 'waiting', offeredUntil: '' },
+    { id: 'w3', name: 'Tom', email: 'tom@example.com', guests: 1, ticketType: '', status: 'left', offeredUntil: '' },
   ];
 
   it('shows who comes and who waits', async () => {
@@ -207,6 +207,31 @@ describe('one event', () => {
     fireEvent.click((await dialog()).getByRole('button', { name: 'Copy' }));
     await waitFor(() => expect(here()).toBe('/events/e9'));
     expect(api.to(at('copy'))[0]!.body).toEqual({ start: '2027-04-01T18:00' });
+  });
+
+  it('writes one message to everybody who booked, and keeps what was sent', async () => {
+    const said = [{ at: from(-2), by: 'asha@acme.com', text: 'Bring a mat.', to: 1 }, { at: from(-1), by: 'ben@acme.com', text: 'We start late.', to: 2 }];
+    const booked = [{ ...row({ id: 'b2', status: 'confirmed' }), email: 'ida@example.com', phone: '', price: 15, people: [] }];
+    const { api, unmount } = show(event({}, { bookings: booked }), { [at('say')]: event({}, { bookings: booked, said }) }, 'member');
+    await press('Write to everybody');
+    fireEvent.click((await dialog()).getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText('Write a message.')).toBeInTheDocument();
+    fireEvent.change((await dialog()).getByLabelText(/^Message/), { target: { value: 'We start late.' } });
+    fireEvent.click((await dialog()).getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText('The message is on its way.')).toBeInTheDocument();
+    expect(api.to(at('say'))[0]!.body).toEqual({ text: 'We start late.' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    click(/^Messages/, 'tab');
+    expect(await screen.findByText(/ben@acme\.com · 2 bookings$/)).toBeInTheDocument();
+    expect(screen.getByText(/asha@acme\.com · 1 booking$/)).toBeInTheDocument();
+    click('Write to everybody');
+    fireEvent.click((await dialog()).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    unmount();
+    // Nobody comes: there is nobody to write to.
+    show(event({}, { bookings: [{ ...booked[0]!, status: 'cancelled' }] }));
+    expect(await screen.findByRole('button', { name: 'Copy' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Write to everybody' })).toBeNull();
   });
 
   it('is called off by owners with a reason, and members cannot', async () => {
@@ -306,5 +331,23 @@ describe('repeating events', () => {
   it('say when they cannot be read', async () => {
     one({ status: 404, body: { error: 'No such rule.' } });
     expect(await screen.findByText('No such rule.')).toBeInTheDocument();
+  });
+});
+
+describe('what an event costs', () => {
+  const GET = `GET ${API}/events/e1`;
+
+  it('shows how much the bookings do not pay for yet', async () => {
+    open(EventsPage, 'events/e1', { [GET]: event({}, { plan: plan({ cost: 100 }), worth: 30 }) });
+    await press('About', 'tab');
+    expect(await screen.findByText('Not paid for by bookings yet')).toBeInTheDocument();
+    expect(screen.getByText(/70/)).toBeInTheDocument();
+  });
+
+  it('may be left empty', async () => {
+    const { api } = open(EventsPage, 'events/e1/edit', { [GET]: event({}, { plan: plan({ cost: 100 }) }), [`PUT ${API}/events/e1`]: event() });
+    fireEvent.change(await screen.findByLabelText(/^What it costs you/), { target: { value: '' } });
+    fireEvent.submit(screen.getByLabelText(/^What it costs you/).closest('form')!);
+    await waitFor(() => expect(api.to(`PUT ${API}/events/e1`)[0]?.body).toMatchObject({ plan: { cost: 0, price: 15 } }));
   });
 });

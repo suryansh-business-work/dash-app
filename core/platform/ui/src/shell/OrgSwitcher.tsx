@@ -16,10 +16,10 @@ import { useId, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { msg, t } from '../i18n/texts.ts';
 import { sectionPath } from '../context.ts';
-import type { OrgRole, SessionOrg } from '../types.ts';
+import type { SessionOrg } from '../types.ts';
 import { OrgAvatar } from './OrgAvatar.tsx';
 
-const ROLE: Readonly<Record<OrgRole, string>> = { owner: msg('owner'), admin: msg('admin'), member: msg('member') };
+const ROLE: Readonly<Record<SessionOrg['role'], string>> = { owner: msg('owner'), admin: msg('admin'), manager: msg('manager'), member: msg('member') };
 
 /** Organizations whose name or slug contains the search text. */
 export function filterOrgs(orgs: readonly SessionOrg[], search: string): SessionOrg[] {

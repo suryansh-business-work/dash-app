@@ -4,6 +4,10 @@
 //! read marks give the unread counts. Every change goes at once to the open pages of the people of the thread through
 //! the engine's live stream (`admin.chat`). Nothing leaves the portal: no other portal is told.
 
+use crate::chat_emoji;
+use crate::chat_files;
+use crate::chat_links;
+use crate::chat_me;
 use crate::live;
 use crate::people::{Caller, PROFILES};
 use crate::routes::{one, str_of};
@@ -30,8 +34,14 @@ const READS: &str = "_chat_reads";
 /// The live event every change of a thread goes out as (`admin.chat`).
 pub const EVENT: &str = "chat";
 const PAGE: i64 = 50;
+/// The most characters of the name of a place.
+const MOST_LABEL: usize = 200;
 const MOST_TEXT: usize = 4000;
-const REACTIONS: [&str; 8] = ["👍", "❤️", "😂", "🎉", "😮", "😢", "🙏", "✅"];
+/// How many messages are forwarded or taken back at once, and to how many places.
+const MOST_CHOSEN: usize = 50;
+const MOST_PLACES: usize = 10;
+/// The different reactions one person gives to one message.
+const MOST_REACTIONS: usize = 20;
 
 pub fn coll(db: &Database, name: &str) -> Collection<Document> {
     db.collection(name)
@@ -59,6 +69,9 @@ fn duplicate(e: &mongodb::error::Error) -> bool {
 
 pub async fn ensure(records: &Records) -> Result<(), mongodb::error::Error> {
     let db = &records.db;
+    chat_files::ensure(records).await?;
+    chat_me::ensure(records).await?;
+    chat_links::ensure(records).await?;
     coll(db, THREADS)
         .create_indexes([
             IndexModel::builder()
@@ -111,7 +124,7 @@ pub async fn member(records: &Records, org: &str, email: &str, manages: bool) ->
     })
 }
 
-/// The people of the organization: email, name, and whether they are here now.
+/// The people of the organization: email, name, and how they show now (`chat_me`).
 pub async fn people(records: &Records, org: &str) -> ApiResult<Vec<Value>> {
     let members = tenancy::members(&records.db, org).await?;
     let profiles = records.all(org, PROFILES, &Map::new()).await?;
@@ -120,12 +133,14 @@ pub async fn people(records: &Records, org: &str) -> ApiResult<Vec<Value>> {
         .map(|p| (str_of(&p.values, "email"), str_of(&p.values, "name")))
         .collect();
     let here = live::here_now(records, org).await?;
+    let own = chat_me::chosen(&records.db, org).await?;
     let mut out: Vec<Value> = members
         .iter()
         .map(|m| {
             let name = names.get(m.email.as_str()).copied().filter(|n| !n.is_empty());
             let name = name.unwrap_or_else(|| m.email.split('@').next().unwrap_or_default());
-            json!({ "email": m.email, "name": name, "role": m.role, "online": here.contains(&m.email) })
+            let shown = chat_me::shown(here.contains(&m.email), own.get(&m.email));
+            json!({ "email": m.email, "name": name, "role": m.role, "online": shown != "offline", "status": shown })
         })
         .collect();
     out.sort_by_key(|p| p["name"].as_str().unwrap_or_default().to_lowercase());
@@ -134,12 +149,12 @@ pub async fn people(records: &Records, org: &str) -> ApiResult<Vec<Value>> {
 
 // ---- Threads ----
 
-fn iso(d: Option<DateTime>) -> Value {
+pub fn iso(d: Option<DateTime>) -> Value {
     d.and_then(|d| d.try_to_rfc3339_string().ok())
         .map_or(Value::Null, Value::String)
 }
 
-fn strings(d: &Document, k: &str) -> Vec<String> {
+pub fn strings(d: &Document, k: &str) -> Vec<String> {
     d.get_array(k)
         .map(|a| {
             a.iter()
@@ -238,6 +253,90 @@ async fn read_marks(db: &Database, org: &str, me: &str) -> ApiResult<HashMap<Str
         .collect())
 }
 
+/// How far the others of the thread are: until when they read it, and until when it reached them.
+async fn marks_of(db: &Database, org: &str, t: &Document, me: &str) -> ApiResult<Vec<Value>> {
+    let mut others = strings(t, "members");
+    others.retain(|m| m != me);
+    let id = t.get_str("_id").unwrap_or_default();
+    let rows = coll(db, READS)
+        .find(doc! { "orgId": org, "thread": id, "email": { "$in": others } })
+        .await?
+        .gather()
+        .await?;
+    Ok(rows.iter().map(mark_json).collect())
+}
+
+fn mark_json(r: &Document) -> Value {
+    let read = r.get_datetime("at").ok().copied();
+    // What was read has arrived.
+    let got = r.get_datetime("got").ok().copied().max(read);
+    json!({ "email": r.get_str("email").unwrap_or_default(), "readAt": iso(read), "gotAt": iso(got) })
+}
+
+/// Everything written to `me` until now has reached a page of theirs; the writers see it.
+pub async fn received(records: &Records, org: &str, me: &Me) -> ApiResult<Value> {
+    let db = &records.db;
+    let mine = doc! { "orgId": org, "members": &me.email };
+    let rows = coll(db, READS)
+        .find(doc! { "orgId": org, "email": &me.email })
+        .await?
+        .gather()
+        .await?;
+    let until = |id: &str| {
+        let row = rows.iter().find(|r| r.get_str("thread") == Ok(id))?;
+        let time = |k: &str| row.get_datetime(k).ok().copied();
+        time("got").max(time("at"))
+    };
+    let mut new = 0;
+    for t in coll(db, THREADS).find(mine).await?.gather().await? {
+        let id = t.get_str("_id").unwrap_or_default();
+        if t.get_datetime("lastAt").ok().copied() > until(id) {
+            stamp(records, org, me, &t, &["got"]).await?;
+            new += 1;
+        }
+    }
+    Ok(json!({ "conversations": new }))
+}
+
+/// Writes the time into these marks of `me` for the thread and tells its people.
+async fn stamp(
+    records: &Records,
+    org: &str,
+    me: &Me,
+    t: &Document,
+    marks: &[&str],
+) -> ApiResult<()> {
+    let row = put_marks(
+        records,
+        org,
+        me,
+        t.get_str("_id").unwrap_or_default(),
+        marks,
+    )
+    .await?;
+    tell(records, org, t, "mark", json!({ "mark": mark_json(&row) })).await
+}
+
+async fn put_marks(
+    records: &Records,
+    org: &str,
+    me: &Me,
+    id: &str,
+    marks: &[&str],
+) -> ApiResult<Document> {
+    let mut set = doc! { "orgId": org, "email": &me.email, "thread": id };
+    let now = DateTime::now();
+    set.extend(marks.iter().map(|m| ((*m).to_owned(), Bson::DateTime(now))));
+    coll(&records.db, READS)
+        .update_one(
+            doc! { "_id": format!("{org}|{}|{id}", me.email) },
+            doc! { "$set": &set },
+        )
+        .upsert(true)
+        .await?;
+    Ok(set)
+}
+
 /// The threads `me` reads: their channels, the public ones, their direct messages; newest first, with unread counts.
 pub async fn threads(records: &Records, org: &str, me: &Me) -> ApiResult<Value> {
     let db = &records.db;
@@ -263,8 +362,10 @@ pub async fn threads(records: &Records, org: &str, me: &Me) -> ApiResult<Value> 
         };
         out.push(thread_json(t, &me.email, unread));
     }
+    let own = chat_me::chosen(db, org).await?;
+    let mine = own.get(&me.email);
     Ok(
-        json!({ "me": me.email, "manages": me.manages, "people": people(records, org).await?, "threads": out }),
+        json!({ "me": me.email, "manages": me.manages, "status": chat_me::status(mine), "settings": chat_me::settings(mine), "people": people(records, org).await?, "threads": out }),
     )
 }
 
@@ -504,7 +605,49 @@ pub fn message_json(m: &Document) -> Value {
         "at": iso(m.get_datetime("at").ok().copied()), "editedAt": iso(m.get_datetime("editedAt").ok().copied()),
         "deletedAt": iso(m.get_datetime("deletedAt").ok().copied()), "pinnedAt": iso(m.get_datetime("pinnedAt").ok().copied()),
         "pinnedBy": m.get_str("pinnedBy").ok(), "edits": m.get_array("edits").map(Vec::len).unwrap_or(0),
+        "files": if deleted { Vec::new() } else { files_of(m) }, "forwardedFrom": m.get_str("forwardedFrom").ok(),
+        "place": if deleted { Value::Null } else { place_json(m) },
     })
+}
+
+fn files_of(m: &Document) -> Vec<Value> {
+    m.get_array("files")
+        .map(|a| {
+            a.iter()
+                .filter_map(Bson::as_document)
+                .map(chat_files::file_json)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// What a message is in one line: its words, or what came with it.
+fn in_short(m: &Document) -> String {
+    let words = m.get_str("text").unwrap_or_default();
+    if !words.is_empty() {
+        return words.chars().take(120).collect();
+    }
+    if let Ok(p) = m.get_document("place") {
+        let label = p.get_str("label").unwrap_or_default();
+        let named = if label.is_empty() {
+            "on the map"
+        } else {
+            label
+        };
+        return format!("Place: {named}").chars().take(120).collect();
+    }
+    let files = files_of(m);
+    if files.iter().any(|f| !f["voice"].is_null()) {
+        return "Voice note".into();
+    }
+    let names: Vec<String> = files
+        .iter()
+        .filter_map(|f| f["name"].as_str().map(str::to_owned))
+        .collect();
+    format!("File: {}", names.join(", "))
+        .chars()
+        .take(120)
+        .collect()
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -551,7 +694,8 @@ pub async fn messages(
         .await?;
     Ok(
         json!({ "thread": thread_json(&t, &me.email, 0), "messages": rows.iter().map(message_json).collect::<Vec<_>>(),
-        "pinned": pinned.iter().map(message_json).collect::<Vec<_>>(), "more": more }),
+        "pinned": pinned.iter().map(message_json).collect::<Vec<_>>(), "more": more,
+        "marks": marks_of(&records.db, org, &t, &me.email).await? }),
     )
 }
 
@@ -579,6 +723,47 @@ async fn mentions(
 pub struct NewMessage {
     pub text: String,
     pub reply_to: Option<String>,
+    /// The ids of files added to the conversation (`chat_files`).
+    pub files: Vec<String>,
+    pub place: Option<Place>,
+}
+
+/// A place on the map, sent as a message.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Place {
+    pub lat: f64,
+    pub lng: f64,
+    pub label: String,
+}
+
+fn check_place(p: &Place) -> ApiResult<Document> {
+    let on_earth =
+        p.lat.is_finite() && p.lat.abs() <= 90.0 && p.lng.is_finite() && p.lng.abs() <= 180.0;
+    let label = p.label.trim();
+    if !on_earth || label.chars().count() > MOST_LABEL {
+        let why =
+            format!("Choose a place on the map, with at most {MOST_LABEL} characters of name.");
+        return Err(one("place", &why));
+    }
+    Ok(doc! { "lat": p.lat, "lng": p.lng, "label": label })
+}
+
+fn place_json(m: &Document) -> Value {
+    m.get_document("place").map_or(Value::Null, |p| {
+        let at = |k: &str| p.get_f64(k).unwrap_or_default();
+        json!({ "lat": at("lat"), "lng": at("lng"), "label": p.get_str("label").unwrap_or_default() })
+    })
+}
+
+/// Nothing new is written in an archived channel.
+pub fn still_open(t: &Document) -> ApiResult<()> {
+    if t.get_bool("archived").unwrap_or(false) {
+        return Err(ApiError::bad_request(
+            "This channel is archived: nothing new is written in it.",
+        ));
+    }
+    Ok(())
 }
 
 fn check_text(text: &str) -> ApiResult<String> {
@@ -599,12 +784,15 @@ pub async fn send(
 ) -> ApiResult<Value> {
     let db = &records.db;
     let mut t = thread(db, org, id, &me.email).await?;
-    if t.get_bool("archived").unwrap_or(false) {
-        return Err(ApiError::bad_request(
-            "This channel is archived: nothing new is written in it.",
-        ));
-    }
-    let text = check_text(&m.text)?;
+    still_open(&t)?;
+    let files = chat_files::unsent(db, org, me, id, &m.files).await?;
+    let place = m.place.as_ref().map(check_place).transpose()?;
+    // A file or a place needs no words.
+    let text = if files.is_empty() && place.is_none() || !m.text.trim().is_empty() {
+        check_text(&m.text)?
+    } else {
+        String::new()
+    };
     if let Some(r) = &m.reply_to
         && coll(db, MESSAGES)
             .find_one(doc! { "_id": r, "thread": id })
@@ -616,34 +804,162 @@ pub async fn send(
             "The message this answers is not in this conversation.",
         ));
     }
-    if !joined(&t, &me.email) {
-        coll(db, THREADS)
-            .update_one(
-                doc! { "_id": id },
-                doc! { "$addToSet": { "members": &me.email } },
-            )
-            .await?;
-        t = thread(db, org, id, &me.email).await?;
-    }
-    let named = mentions(records, org, &t, &text).await?;
-    let now = DateTime::now();
-    let mut row = doc! { "_id": token(12), "orgId": org, "thread": id, "from": &me.email, "text": &text, "mentions": &named,
-    "reactions": [], "edits": [], "at": now };
+    t = enter(records, org, me, t).await?;
+    let mut extra = Document::new();
     if let Some(r) = &m.reply_to {
-        row.insert("replyTo", r);
+        extra.insert("replyTo", r);
     }
+    if let Some(p) = place {
+        extra.insert("place", p);
+    }
+    keep(records, org, me, &t, &text, &files, extra).await
+}
+
+/// `me` is in the thread now: writing in a public channel joins it.
+async fn enter(records: &Records, org: &str, me: &Me, t: Document) -> ApiResult<Document> {
+    if joined(&t, &me.email) {
+        return Ok(t);
+    }
+    let id = t.get_str("_id").unwrap_or_default();
+    coll(&records.db, THREADS)
+        .update_one(
+            doc! { "_id": id },
+            doc! { "$addToSet": { "members": &me.email } },
+        )
+        .await?;
+    thread(&records.db, org, id, &me.email).await
+}
+
+/// Keeps a checked message in the thread and tells its people.
+async fn keep(
+    records: &Records,
+    org: &str,
+    me: &Me,
+    t: &Document,
+    text: &str,
+    files: &[Document],
+    extra: Document,
+) -> ApiResult<Value> {
+    let db = &records.db;
+    let id = t.get_str("_id").unwrap_or_default();
+    let named = mentions(records, org, t, text).await?;
+    let now = DateTime::now();
+    let mid = token(12);
+    let mut row = doc! { "_id": &mid, "orgId": org, "thread": id, "from": &me.email, "text": text, "mentions": &named,
+    "reactions": [], "edits": [], "files": files, "at": now };
+    row.extend(extra);
+    chat_files::sent(db, files, &mid).await?;
     coll(db, MESSAGES).insert_one(&row).await?;
-    let short: String = text.chars().take(120).collect();
     coll(db, THREADS)
         .update_one(
             doc! { "_id": id },
-            doc! { "$set": { "lastAt": now, "lastText": &short } },
+            doc! { "$set": { "lastAt": now, "lastText": in_short(&row) } },
         )
         .await?;
-    read(records, org, me, id).await?;
+    put_marks(records, org, me, id, &["at", "got"]).await?;
     let out = message_json(&row);
-    tell(records, org, &t, "message", json!({ "message": out })).await?;
+    tell(records, org, t, "message", json!({ "message": out })).await?;
     Ok(out)
+}
+
+/// Which messages go where: to conversations `me` reads, and to people of the organization.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Forward {
+    pub messages: Vec<String>,
+    pub threads: Vec<String>,
+    pub people: Vec<String>,
+}
+
+/// The messages a person chose, oldest first, none of them taken back.
+async fn chosen(db: &Database, org: &str, me: &Me, ids: &[String]) -> ApiResult<Vec<Document>> {
+    let ids: HashSet<&String> = ids.iter().collect();
+    if ids.is_empty() || ids.len() > MOST_CHOSEN {
+        return Err(one(
+            "messages",
+            &format!("Choose 1 to {MOST_CHOSEN} messages."),
+        ));
+    }
+    let mut out = Vec::new();
+    for id in ids {
+        let (_, m) = message(db, org, me, id).await?;
+        if m.get_datetime("deletedAt").is_ok() {
+            return Err(one("messages", "One of the messages was taken back."));
+        }
+        out.push(m);
+    }
+    out.sort_by_key(|m| m.get_datetime("at").map_or(0, |d| d.timestamp_millis()));
+    Ok(out)
+}
+
+/// Writes the chosen messages again in other conversations, with their files, saying who wrote them first.
+pub async fn forward(records: &Records, org: &str, me: &Me, f: &Forward) -> ApiResult<Value> {
+    let db = &records.db;
+    let messages = chosen(db, org, me, &f.messages).await?;
+    if f.threads.is_empty() && f.people.is_empty() || f.threads.len() + f.people.len() > MOST_PLACES
+    {
+        return Err(one(
+            "to",
+            &format!("Choose 1 to {MOST_PLACES} conversations or people."),
+        ));
+    }
+    let mut ids = f.threads.clone();
+    for email in &f.people {
+        let t = direct(records, org, me, email).await?;
+        ids.push(t["id"].as_str().unwrap_or_default().to_owned());
+    }
+    // Every place is checked before anything is written.
+    let mut places: Vec<Document> = Vec::new();
+    for id in ids {
+        let t = thread(db, org, &id, &me.email).await?;
+        still_open(&t)?;
+        if !places.iter().any(|p| p.get_str("_id") == t.get_str("_id")) {
+            places.push(t);
+        }
+    }
+    let mut to = Vec::new();
+    for t in places {
+        let t = enter(records, org, me, t).await?;
+        let id = t.get_str("_id").unwrap_or_default();
+        for m in &messages {
+            let files = chat_files::again(db, org, me, id, m).await?;
+            let first = m.get_str("forwardedFrom").or(m.get_str("from"));
+            let mut extra = doc! { "forwardedFrom": first.unwrap_or_default() };
+            if let Ok(p) = m.get_document("place") {
+                extra.insert("place", p);
+            }
+            let text = m.get_str("text").unwrap_or_default();
+            keep(records, org, me, &t, text, &files, extra).await?;
+        }
+        to.push(id.to_owned());
+    }
+    Ok(json!({ "forwarded": messages.len(), "to": to }))
+}
+
+/// Takes several messages back at once; when one may not be, none is.
+pub async fn delete_many(
+    records: &Records,
+    org: &str,
+    me: &Me,
+    ids: &[String],
+) -> ApiResult<Value> {
+    let messages = chosen(&records.db, org, me, ids).await?;
+    for m in &messages {
+        may_delete(m, me)?;
+    }
+    for m in &messages {
+        delete(records, org, me, m.get_str("_id").unwrap_or_default()).await?;
+    }
+    Ok(json!({ "takenBack": messages.len() }))
+}
+
+fn may_delete(m: &Document, me: &Me) -> ApiResult<()> {
+    if m.get_str("from") == Ok(me.email.as_str()) || me.manages {
+        return Ok(());
+    }
+    Err(ApiError::forbidden(
+        "Only the writer, an owner or an admin takes a message back.",
+    ))
 }
 
 /// A message of a thread `me` reads.
@@ -705,14 +1021,11 @@ pub async fn edits(records: &Records, org: &str, me: &Me, mid: &str) -> ApiResul
 /// The writer or a manager takes a message back: its place stays, its words and earlier wordings go.
 pub async fn delete(records: &Records, org: &str, me: &Me, mid: &str) -> ApiResult<Value> {
     let (t, m) = message(&records.db, org, me, mid).await?;
-    if m.get_str("from") != Ok(me.email.as_str()) && !me.manages {
-        return Err(ApiError::forbidden(
-            "Only the writer, an owner or an admin takes a message back.",
-        ));
-    }
+    may_delete(&m, me)?;
     coll(&records.db, MESSAGES)
-        .update_one(doc! { "_id": mid }, doc! { "$set": { "text": "", "edits": [], "reactions": [], "deletedAt": DateTime::now() }, "$unset": { "pinnedAt": "", "pinnedBy": "" } })
+        .update_one(doc! { "_id": mid }, doc! { "$set": { "text": "", "edits": [], "reactions": [], "files": [], "deletedAt": DateTime::now() }, "$unset": { "pinnedAt": "", "pinnedBy": "", "place": "" } })
         .await?;
+    chat_files::taken_back(&records.db, org, mid).await?;
     changed(records, org, &t, mid).await
 }
 
@@ -724,20 +1037,24 @@ pub async fn react(
     mid: &str,
     emoji: &str,
 ) -> ApiResult<Value> {
-    if !REACTIONS.contains(&emoji) {
-        return Err(one(
-            "emoji",
-            &format!("Choose one of {}.", REACTIONS.join(" ")),
-        ));
+    if !chat_emoji::is_emoji(emoji) {
+        return Err(one("emoji", "Choose one emoji."));
     }
     let (t, m) = message(&records.db, org, me, mid).await?;
     if m.get_datetime("deletedAt").is_ok() {
         return Err(ApiError::bad_request("This message was taken back."));
     }
     let mine = doc! { "by": &me.email, "emoji": emoji };
-    let had = m
+    let given: Vec<&Document> = m
         .get_array("reactions")
-        .is_ok_and(|a| a.iter().any(|r| r.as_document() == Some(&mine)));
+        .map(|a| a.iter().filter_map(Bson::as_document).collect())
+        .unwrap_or_default();
+    let had = given.contains(&&mine);
+    let own = given.iter().filter(|r| r.get_str("by") == Ok(&me.email));
+    if !had && own.count() >= MOST_REACTIONS {
+        let why = format!("Give a message at most {MOST_REACTIONS} different reactions.");
+        return Err(one("emoji", &why));
+    }
     let change = if had {
         doc! { "$pull": { "reactions": &mine } }
     } else {
@@ -768,12 +1085,13 @@ pub async fn pin(records: &Records, org: &str, me: &Me, mid: &str) -> ApiResult<
 
 /// Marks everything of the thread as read by `me`.
 pub async fn read(records: &Records, org: &str, me: &Me, id: &str) -> ApiResult<Value> {
-    thread(&records.db, org, id, &me.email).await?;
-    let key = format!("{org}|{}|{id}", me.email);
-    coll(&records.db, READS)
-        .update_one(doc! { "_id": key }, doc! { "$set": { "orgId": org, "email": &me.email, "thread": id, "at": DateTime::now() } })
-        .upsert(true)
-        .await?;
+    let t = thread(&records.db, org, id, &me.email).await?;
+    let before = read_marks(&records.db, org, &me.email).await?;
+    if t.get_datetime("lastAt").ok() > before.get(id) && joined(&t, &me.email) {
+        stamp(records, org, me, &t, &["at", "got"]).await?;
+    } else {
+        put_marks(records, org, me, id, &["at", "got"]).await?;
+    }
     Ok(json!({ "read": true }))
 }
 
@@ -800,7 +1118,8 @@ pub async fn search(records: &Records, org: &str, me: &Me, s: &Search) -> ApiRes
         .filter(|id| s.thread.as_deref().is_none_or(|w| w == id.as_str()))
         .collect();
     let pattern = regex_escape(q);
-    let mut f = doc! { "orgId": org, "thread": { "$in": &readable }, "deletedAt": Bson::Null, "text": { "$regex": pattern, "$options": "i" } };
+    let mut f = doc! { "orgId": org, "thread": { "$in": &readable }, "deletedAt": Bson::Null,
+    "$or": [{ "text": { "$regex": &pattern, "$options": "i" } }, { "files.name": { "$regex": &pattern, "$options": "i" } }] };
     if let Some(from) = s.from.as_deref().filter(|f| !f.is_empty()) {
         f.insert("from", from.to_lowercase());
     }
@@ -824,6 +1143,24 @@ fn regex_escape(s: &str) -> String {
     })
 }
 
+/// The words of a message with its place and the names of its files.
+fn exported_words(m: &Document) -> String {
+    let words = m.get_str("text").unwrap_or_default();
+    let names = files_of(m);
+    let names = names.iter().filter_map(|f| f["name"].as_str());
+    let place = m.get_document("place").map_or(String::new(), |p| {
+        let at = |k: &str| p.get_f64(k).unwrap_or_default();
+        let label = p.get_str("label").unwrap_or_default();
+        format!(" [place: {label} {}, {}]", at("lat"), at("lng"))
+    });
+    names
+        .fold(format!("{words}{place}"), |out, n| {
+            format!("{out} [file: {n}]")
+        })
+        .trim()
+        .to_owned()
+}
+
 /// The whole thread as text, oldest first: who, when, what (taken-back messages say so).
 pub async fn export(records: &Records, org: &str, me: &Me, id: &str) -> ApiResult<Value> {
     let t = thread(&records.db, org, id, &me.email).await?;
@@ -842,7 +1179,7 @@ pub async fn export(records: &Records, org: &str, me: &Me, id: &str) -> ApiResul
     for m in &rows {
         let v = message_json(m);
         let words = if v["deletedAt"].is_null() {
-            v["text"].as_str().unwrap_or_default().to_owned()
+            exported_words(m)
         } else {
             "(taken back)".to_owned()
         };
@@ -860,9 +1197,12 @@ pub async fn export(records: &Records, org: &str, me: &Me, id: &str) -> ApiResul
     Ok(json!({ "name": title, "count": rows.len(), "text": text }))
 }
 
-/// Tells the others of the thread that `me` is typing.
+/// Tells the others of the thread that `me` is typing, unless `me` wants to appear offline.
 pub async fn typing(records: &Records, org: &str, me: &Me, id: &str) -> ApiResult<Value> {
     let t = thread(&records.db, org, id, &me.email).await?;
+    if chat_me::hides(&records.db, org, &me.email).await? {
+        return Ok(json!({ "told": false }));
+    }
     tell(records, org, &t, "typing", json!({ "by": me.email })).await?;
     Ok(json!({ "told": true }))
 }
@@ -891,6 +1231,12 @@ struct With {
 #[serde(default, deny_unknown_fields)]
 struct Archive {
     archived: bool,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Chosen {
+    messages: Vec<String>,
 }
 
 type Org = Path<String>;
@@ -982,6 +1328,15 @@ async fn mark(
     Ok(Json(read(&s.records, &org, &me, &id).await?))
 }
 
+async fn arrived(
+    State(s): State<AppState>,
+    h: HeaderMap,
+    Path(org): Org,
+) -> ApiResult<Json<Value>> {
+    let me = me(&s, &h, &org).await?;
+    Ok(Json(received(&s.records, &org, &me).await?))
+}
+
 async fn types(
     State(s): State<AppState>,
     h: HeaderMap,
@@ -1017,6 +1372,26 @@ async fn taken_back(
 ) -> ApiResult<Json<Value>> {
     let me = me(&s, &h, &org).await?;
     Ok(Json(delete(&s.records, &org, &me, &id).await?))
+}
+
+async fn forwarded(
+    State(s): State<AppState>,
+    h: HeaderMap,
+    Path(org): Org,
+    Json(f): Json<Forward>,
+) -> ApiResult<Json<Value>> {
+    let me = me(&s, &h, &org).await?;
+    Ok(Json(forward(&s.records, &org, &me, &f).await?))
+}
+
+async fn many_taken_back(
+    State(s): State<AppState>,
+    h: HeaderMap,
+    Path(org): Org,
+    Json(c): Json<Chosen>,
+) -> ApiResult<Json<Value>> {
+    let me = me(&s, &h, &org).await?;
+    Ok(Json(delete_many(&s.records, &org, &me, &c.messages).await?))
 }
 
 async fn wordings(
@@ -1061,6 +1436,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/o/{org}/admin/chat", get(list))
         .route("/o/{org}/admin/chat/search", get(found))
+        .route("/o/{org}/admin/chat/received", post(arrived))
         .route("/o/{org}/admin/chat/channels", post(new_channel))
         .route("/o/{org}/admin/chat/channels/{id}", put(change_channel))
         .route("/o/{org}/admin/chat/channels/{id}/archive", put(archived))
@@ -1080,10 +1456,19 @@ pub fn router() -> Router<AppState> {
             "/o/{org}/admin/chat/messages/{id}",
             put(edited).delete(taken_back),
         )
+        .route("/o/{org}/admin/chat/messages/forward", post(forwarded))
+        .route(
+            "/o/{org}/admin/chat/messages/take-back",
+            post(many_taken_back),
+        )
         .route("/o/{org}/admin/chat/messages/{id}/edits", get(wordings))
         .route("/o/{org}/admin/chat/messages/{id}/reactions", post(reacted))
         .route("/o/{org}/admin/chat/messages/{id}/pin", post(pinned))
         .merge(crate::calls::router())
+        .merge(crate::call_records::router())
+        .merge(chat_files::router())
+        .merge(chat_me::router())
+        .merge(chat_links::router())
 }
 
 #[cfg(test)]

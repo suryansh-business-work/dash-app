@@ -16,11 +16,12 @@ import Typography from '@mui/material/Typography';
 import { useState, type ReactNode } from 'react';
 import type { Booking } from '../api.ts';
 import { act, Choice, free, Line, Lines, money, people, send, span, useDesk, when, longDay } from '../common.tsx';
+import { BookingMeetings } from '../meetings/Meetings.tsx';
 import { AskRefund, CancelBooking, DecideResult, EditBooking, MoneyDialog, MoveBooking, type DialogProps } from './BookingDialogs.tsx';
 
 type Values = {
   number: string; name: string; what: string; kind: string; status: string; payment: string; startsAt: string; endsAt: string; timeZone: string; guests: number; price: number; discount: number; coupon?: string;
-  paid: number; refunded: number; refundDue: number; email: string; phone?: string; note?: string; teamNote?: string; channel?: string; cancelReason?: string; cancelNote?: string; event?: string;
+  paid: number; refunded: number; refundDue: number; email: string; phone?: string; note?: string; teamNote?: string; channel?: string; cancelReason?: string; cancelNote?: string; event?: string; ticketType?: string;
 };
 export const valuesOf = (b: Booking) => b.record.values as unknown as Values;
 
@@ -100,9 +101,9 @@ function Details({ b }: Readonly<{ b: Booking }>) {
       <Card title="Details">
         <KeyValues items={[
           ['What', v.event ? <Link component="button" onClick={() => open('events', `/${v.event}`)}>{v.what}</Link> : v.what], ['When', `${longDay(v.startsAt, v.timeZone)}, ${span(v.startsAt, v.endsAt, v.timeZone)} (${v.timeZone})`],
-          ['Place', b.place], ['With', b.crew.join(', ')], ['Email', <Link key="mail" href={`mailto:${v.email}`}>{v.email}</Link>], ['Phone', v.phone && <Link href={`tel:${v.phone}`}>{v.phone}</Link>],
+          ['Ticket', v.ticketType], ['Place', b.place], ['With', b.crew.join(', ')], ['Email', <Link key="mail" href={`mailto:${v.email}`}>{v.email}</Link>], ['Phone', v.phone && <Link href={`tel:${v.phone}`}>{v.phone}</Link>],
           ['Join online', b.link && <Link key="link" href={b.link} target="_blank" rel="noopener noreferrer">{b.link}</Link>],
-          ['Note', v.note], ['Note of the team', v.teamNote], ...b.answers.map((a): [string, ReactNode] => [a.question, a.answer]),
+          ['Booked by', b.partner], ['Note', v.note], ['Note of the team', v.teamNote], ...b.answers.map((a): [string, ReactNode] => [a.question, a.answer]),
           ...(v.status === 'cancelled' ? [['Why it was cancelled', [v.cancelReason && reason.label(v.cancelReason), v.cancelNote].filter(Boolean).join('. ')] as [string, ReactNode]] : []),
         ]} />
       </Card>
@@ -148,7 +149,7 @@ function Money({ b, show, take }: Readonly<{ b: Booking; show: Show; take: Take 
     <Stack spacing={2}>
       <Card title="Price">
         <KeyValues columns={3} items={[
-          ['Price', free(v.price)], ['Discount', v.discount > 0 && `${money(v.discount)} with ${v.coupon}`], ['Price rule', b.rule], ['Paid', money(v.paid)], ['Given back', money(v.refunded)], ['To give back', money(v.refundDue)],
+          ['Price', free(v.price)], ['Discount', v.discount > 0 && `${money(v.discount)} with ${v.coupon}`], ['Cleaning fee in it', b.fee > 0 && money(b.fee)], ['Price rule', b.rule], ['Paid', money(v.paid)], ['Given back', money(v.refunded)], ['To give back', money(v.refundDue)],
         ]} />
       </Card>
       <Lines
@@ -228,6 +229,7 @@ export function BookingView({ id }: Readonly<{ id: string }>) {
         tabs={[
           { value: 'details', label: 'Details', content: <Details b={b} /> }, { value: 'people', label: 'People and tickets', content: <Guests b={b} take={take} /> },
           { value: 'messages', label: 'Messages', content: <Talk b={b} onDone={setAfter} /> }, { value: 'money', label: 'Money', content: <Money b={b} show={setOpen} take={take} /> },
+          { value: 'notetaker', label: 'Note taker', content: <BookingMeetings b={b} /> },
           { value: 'history', label: 'History', content: <Lines title="What happened" empty="Nothing yet.">{b.log.map((l) => <Line key={l.at + l.what} main={l.what} detail={`${l.by}, ${when(l.at, v.timeZone)}`} />)}</Lines> },
         ]}
       />

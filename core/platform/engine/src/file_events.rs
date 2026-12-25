@@ -17,7 +17,7 @@ use std::collections::HashSet;
 
 const SYNC: &str = "uploads.sync-requests.created";
 /// The values of a file event. None of them is private.
-pub(crate) const KEYS: [&str; 10] = [
+pub(crate) const KEYS: [&str; 11] = [
     "name",
     "mime",
     "size",
@@ -27,6 +27,7 @@ pub(crate) const KEYS: [&str; 10] = [
     "field",
     "record",
     "uploadedBy",
+    "storedAt",
     "url",
 ];
 /// How many stored files one round of [`announce`] tells about.
@@ -62,6 +63,7 @@ struct Stored {
     meta: FileMeta,
     org: String,
     by: String,
+    at: Option<String>,
     size: Option<(i64, i64)>,
 }
 
@@ -73,6 +75,7 @@ impl Stored {
             meta: FileMeta::from_doc(d)?,
             org: m.get_str("orgId").ok()?.to_owned(),
             by: m.get_str("uploadedBy").unwrap_or_default().to_owned(),
+            at: (d.get_datetime("uploadDate").ok()).and_then(|t| t.try_to_rfc3339_string().ok()),
             size: side("width").zip(side("height")),
         })
     }
@@ -108,7 +111,7 @@ fn envelope(records: &Records, f: &Stored, action: &str, place: &Place, actor: &
         json!({ "id": f.meta.id, "title": f.meta.name, "changed": [], "source": null, "values": {
             "name": f.meta.name, "mime": f.meta.mime, "size": f.meta.size, "width": width, "height": height,
             "module": place.module, "field": place.field, "record": place.record,
-            "uploadedBy": f.by, "url": url,
+            "uploadedBy": f.by, "storedAt": f.at, "url": url,
         } }),
     )
 }
@@ -148,11 +151,32 @@ pub(crate) async fn created(
             queue(records, &envelope(records, &f, "created", place, &f.by)).await?;
         }
     }
-    mark(records, id).await
+    // The place it is meant for stays known until a record takes it up (`file_checks`).
+    files::files_coll(&records.db)
+        .update_one(
+            doc! { "_id": id },
+            doc! { "$set": { "metadata.announced": true, "metadata.module": &place.module, "metadata.field": &place.field } },
+        )
+        .await?;
+    Ok(())
+}
+
+/// The place a file was uploaded for.
+pub(crate) async fn meant_for(records: &Records, org: &str, id: &str) -> Result<Place, Error> {
+    let found = files::files_coll(&records.db)
+        .find_one(doc! { "_id": id, "metadata.orgId": org })
+        .await?;
+    let meta = found.as_ref().and_then(|d| d.get_document("metadata").ok());
+    let text = |k| Some(meta?.get_str(k).ok()?.to_owned());
+    Ok(Place {
+        module: text("module"),
+        field: text("field"),
+        record: None,
+    })
 }
 
 /// Is this the place of a file nobody outside hears about?
-fn hidden(records: &Records, place: &Place) -> bool {
+pub(crate) fn hidden(records: &Records, place: &Place) -> bool {
     let (Some(module), Some(field)) = (&place.module, &place.field) else {
         return false;
     };
@@ -256,7 +280,7 @@ pub(crate) fn changes(
 }
 
 /// The record a file hangs on, if any.
-async fn place_of(records: &Records, org: &str, id: &str) -> Result<Place, Error> {
+pub(crate) async fn place_of(records: &Records, org: &str, id: &str) -> Result<Place, Error> {
     for m in &records.def.modules {
         for f in m.fields.iter().filter(|f| f.kind == FieldType::File) {
             let path = format!("values.{}.id", f.key);

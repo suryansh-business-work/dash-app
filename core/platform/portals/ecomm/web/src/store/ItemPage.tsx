@@ -1,5 +1,5 @@
 /** One product: photos, variants, whether it can be delivered, everything the shop says about it, and what others think. */
-import { Card, formatDate, formatDateTime, KeyValues, StatusChip, useApi } from '@dashapp/platform-ui';
+import { Card, formatDate, formatDateTime, KeyValues, StatusChip, t, tn, useApi } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Breadcrumbs from '@mui/material/Breadcrumbs';
@@ -19,20 +19,30 @@ import { post, useStore, type DeliveryAnswer, type Item, type ItemVariant, type 
 import { Quantity, useForm } from './forms.tsx';
 import { SubscribeCard } from './Subscriptions.tsx';
 import { useFacts, useTitle } from './head.ts';
-import { Cards, Picture, Price, Prose, SaveButton, Shown, Stars, Title, To, useAdd } from './parts.tsx';
+import { Cards, Picture, Price, Prose, SaveButton, Shown, Stars, Title, To, useAdd, With } from './parts.tsx';
 
-function Gallery({ images, name }: Readonly<{ images: string[]; name: string }>) {
+function Film({ video, name }: Readonly<{ video: NonNullable<Item['video']>; name: string }>) {
+  const title = t('Video of {{name}}', { name });
+  const look = { width: '100%', aspectRatio: '1', border: 0, borderRadius: 1, bgcolor: 'action.hover' };
+  if (video.kind === 'file') return <Box component="video" controls playsInline preload="metadata" aria-label={title} src={video.src} sx={look} />;
+  return <Box component="iframe" title={title} src={video.src} allow="encrypted-media; fullscreen; picture-in-picture" referrerPolicy="strict-origin-when-cross-origin" sx={look} />;
+}
+
+function Gallery({ images, video, name }: Readonly<{ images: string[]; video: Item['video']; name: string }>) {
+  /** The photo that is shown; the video comes after the last one. */
   const [at, setAt] = useState(0);
+  const film = video && at === images.length;
   return (
     <Stack spacing={1}>
-      <Picture id={images[at]} alt={name} />
-      {images.length > 1 && (
+      {film ? <Film video={video} name={name} /> : <Picture id={images[at]} alt={name} />}
+      {images.length + (video ? 1 : 0) > 1 && (
         <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap' }}>
           {images.map((id, i) => (
-            <Button key={id} aria-label={`Photo ${i + 1} of ${images.length}`} aria-pressed={i === at} onClick={() => setAt(i)} sx={{ p: 0.25, minWidth: 0, border: 2, borderColor: i === at ? 'primary.main' : 'transparent' }}>
+            <Button key={id} aria-label={t('Photo {{value}} of {{count}}', { value: i + 1, count: images.length })} aria-pressed={i === at} onClick={() => setAt(i)} sx={{ p: 0.25, minWidth: 0, border: 2, borderColor: i === at ? 'primary.main' : 'transparent' }}>
               <Picture id={id} size={60} />
             </Button>
           ))}
+          {video && <Button variant="outlined" color="inherit" aria-pressed={!!film} onClick={() => setAt(images.length)} sx={{ minHeight: 64 }}>{t('Video')}</Button>}
         </Stack>
       )}
     </Stack>
@@ -68,16 +78,16 @@ function TellMe({ variant }: Readonly<{ variant: ItemVariant }>) {
   const [email, setEmail] = useState(contact?.email ?? '');
   const [done, setDone] = useState(false);
   const form = useForm();
-  if (done) return <Alert severity="success">We will send one email to {email} when it is back.</Alert>;
+  if (done) return <Alert severity="success">{t('We will send one email to {{email}} when it is back.', { email })}</Alert>;
   return (
-    <Box component="form" noValidate aria-label="Tell me when it is back" onSubmit={form.submit(async () => {
+    <Box component="form" noValidate aria-label={t('Tell me when it is back')} onSubmit={form.submit(async () => {
       await post(`${api}/alerts`, { variant: variant.id, email });
       setDone(true);
     })}>
-      <Typography variant="body2" sx={{ mb: 1 }}>Sold out. Leave your email and we tell you once when it is back.</Typography>
+      <Typography variant="body2" sx={{ mb: 1 }}>{t('Sold out. Leave your email and we tell you once when it is back.')}</Typography>
       <Stack direction="row" sx={{ gap: 1, alignItems: 'flex-start' }}>
-        <Field label="Email" type="email" value={email} onChange={setEmail} error={form.errors.email} />
-        <Button type="submit" variant="outlined" disabled={form.busy}>Tell me</Button>
+        <Field label={t('Email')} type="email" value={email} onChange={setEmail} error={form.errors.email} />
+        <Button type="submit" variant="outlined" disabled={form.busy}>{t('Tell me')}</Button>
       </Stack>
       {form.problem}
     </Box>
@@ -92,24 +102,24 @@ function Delivery({ variant }: Readonly<{ variant: ItemVariant }>) {
   const [answer, setAnswer] = useState<DeliveryAnswer | null>(null);
   const form = useForm();
   return (
-    <Card title="Delivery">
-      <Box component="form" noValidate aria-label="Delivery to you" onSubmit={form.submit(async () => setAnswer(await post<DeliveryAnswer>(`${api}/delivery`, { postalCode, country, variant: variant.id })))}>
+    <Card title={t('Delivery')}>
+      <Box component="form" noValidate aria-label={t('Delivery to you')} onSubmit={form.submit(async () => setAnswer(await post<DeliveryAnswer>(`${api}/delivery`, { postalCode, country, variant: variant.id })))}>
         <Stack direction="row" sx={{ gap: 1, alignItems: 'flex-start' }}>
-          <Field label="Postal code" value={postalCode} onChange={setPostal} error={form.errors.postalCode} />
-          <Field label="Country" value={country} onChange={setCountry} />
-          <Button type="submit" variant="outlined" disabled={form.busy}>Check</Button>
+          <Field label={t('Postal code')} value={postalCode} onChange={setPostal} error={form.errors.postalCode} />
+          <Field label={t('Country')} value={country} onChange={setCountry} />
+          <Button type="submit" variant="outlined" disabled={form.busy}>{t('Check')}</Button>
         </Stack>
         {form.problem}
       </Box>
       <Box role="status">
-        {answer && !answer.delivers && <Typography variant="body2" sx={{ mt: 1 }}>The shop does not deliver there.</Typography>}
+        {answer && !answer.delivers && <Typography variant="body2" sx={{ mt: 1 }}>{t('The shop does not deliver there.')}</Typography>}
         {answer?.delivers && (
           <Stack spacing={0.5} sx={{ mt: 1 }}>
-            {answer.rates.length === 0 && <Typography variant="body2">The shop delivers there.</Typography>}
-            {answer.rates.map((r) => <Typography key={r.id} variant="body2">{r.name}: {r.amount > 0 ? money(r.amount) : 'free'}{r.deliveryTime && `, ${r.deliveryTime}`}</Typography>)}
+            {answer.rates.length === 0 && <Typography variant="body2">{t('The shop delivers there.')}</Typography>}
+            {answer.rates.map((r) => <Typography key={r.id} variant="body2">{r.name}: {r.amount > 0 ? money(r.amount) : t('free')}{r.deliveryTime && `, ${r.deliveryTime}`}</Typography>)}
             {answer.place && <Typography variant="body2">{answer.place}</Typography>}
-            {answer.days && <Typography variant="body2">It takes about {answer.days} {answer.days === 1 ? 'day' : 'days'}.</Typography>}
-            {answer.cod && <Typography variant="body2">You can pay when it arrives.</Typography>}
+            {answer.days && <Typography variant="body2">{tn(answer.days, 'It takes about {{count}} day.', 'It takes about {{count}} days.')}</Typography>}
+            {answer.cod && <Typography variant="body2">{t('You can pay when it arrives.')}</Typography>}
           </Stack>
         )}
       </Box>
@@ -131,39 +141,39 @@ function Buy({ item }: Readonly<{ item: Item }>) {
   const images = variant.image ? [variant.image, ...item.images.filter((i) => i !== variant.image)] : item.images;
   return (
     <Box sx={{ display: 'grid', gap: 3, gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'repeat(2, minmax(0, 1fr))' } }}>
-      <Gallery key={variant.image} images={images} name={item.name} />
+      <Gallery key={variant.image} images={images} video={item.video} name={item.name} />
       <Stack spacing={2}>
         {item.brand && <Typography variant="body2"><To to={`/shop?brand=${encodeURIComponent(item.brand.slug)}`}>{item.brand.name}</To></Typography>}
-        {item.seller && <Typography variant="body2">Sold by <To to={`/sellers/${encodeURIComponent(item.seller.slug)}`}>{item.seller.name}</To></Typography>}
+        {item.seller && <Typography variant="body2"><With text={t('Sold by {{it}}')} it={<To to={`/sellers/${encodeURIComponent(item.seller.slug)}`}>{item.seller.name}</To>} /></Typography>}
         <Title text={item.shortDescription}>{item.name}</Title>
         {item.badge && <Box><StatusChip label={item.badge} tone="info" /></Box>}
         <Stars rating={item.rating} count={item.reviewCount} />
         <Box>
           <Price price={variant.price} before={variant.compareAtPrice} large />
-          <Typography variant="caption" color="text.secondary">{facts.pricesIncludeTax ? 'Tax included.' : 'Tax is added in the cart.'}</Typography>
+          <Typography variant="caption" color="text.secondary">{facts.pricesIncludeTax ? t('Tax included.') : t('Tax is added in the cart.')}</Typography>
         </Box>
         {item.options.length > 0 && <Options item={item} variant={variant} onChoose={setVariant} />}
-        {variant.left !== null && <Typography color="warning.main">Only {variant.left} left.</Typography>}
-        {least > 1 && <Typography variant="body2">Sold from {least} pieces.</Typography>}
-        {variant.expiresOn && !variant.soldOut && <Typography variant="body2">Best before {formatDate(variant.expiresOn)}.</Typography>}
+        {variant.left !== null && <Typography color="warning.main">{t('Only {{left}} left.', { left: variant.left })}</Typography>}
+        {least > 1 && <Typography variant="body2">{t('Sold from {{least}} pieces.', { least })}</Typography>}
+        {variant.expiresOn && !variant.soldOut && <Typography variant="body2">{t('Best before {{expiresOn}}.', { expiresOn: formatDate(variant.expiresOn) })}</Typography>}
         {!variant.soldOut && (
           <Stack direction="row" sx={{ gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
-            <Quantity label="Quantity" value={quantity} least={least} most={most} onChange={setQuantity} />
-            <Button variant="contained" color="inherit" onClick={() => add(variant.id, title, quantity)}>Add to cart</Button>
-            <Button variant="outlined" onClick={() => { add(variant.id, title, quantity); void navigate('/cart'); }}>Buy now</Button>
+            <Quantity label={t('Quantity')} value={quantity} least={least} most={most} onChange={setQuantity} />
+            <Button variant="contained" color="inherit" onClick={() => add(variant.id, title, quantity)}>{t('Add to cart')}</Button>
+            <Button variant="outlined" onClick={() => { add(variant.id, title, quantity); void navigate('/cart'); }}>{t('Buy now')}</Button>
             <SaveButton slug={item.slug} name={item.name} />
           </Stack>
         )}
-        {variant.soldOut && (facts.alertsOn ? <TellMe key={variant.id} variant={variant} /> : <Box><StatusChip label="Sold out" /></Box>)}
+        {variant.soldOut && (facts.alertsOn ? <TellMe key={variant.id} variant={variant} /> : <Box><StatusChip label={t('Sold out')} /></Box>)}
         {item.subscribe && !variant.soldOut && <SubscribeCard key={`again-${variant.id}`} item={item} offer={item.subscribe} variant={variant} quantity={quantity} />}
         <Delivery key={`at-${variant.id}`} variant={variant} />
         {facts.returnsOn && (
           <Typography variant="body2" color="text.secondary">
-            {!item.returnable && 'This product cannot be sent back.'}
-            {item.returnable && (item.returnDays > 0 ? `You can send it back within ${item.returnDays} days.` : 'You can send it back.')}
+            {!item.returnable && t('This product cannot be sent back.')}
+            {item.returnable && (item.returnDays > 0 ? tn(item.returnDays, 'You can send it back within {{count}} day.', 'You can send it back within {{count}} days.') : t('You can send it back.'))}
           </Typography>
         )}
-        <Typography variant="caption" color="text.secondary">Code {variant.sku}</Typography>
+        <Typography variant="caption" color="text.secondary">{t('Code {{sku}}', { sku: variant.sku })}</Typography>
       </Stack>
     </Box>
   );
@@ -178,13 +188,13 @@ function About({ item }: Readonly<{ item: Item }>) {
   const facts: Pair[] = [...item.facts, ...specifications];
   return (
     <>
-      {highlights.length > 0 && <Part title="Highlights"><Box component="ul" sx={{ m: 0, pl: 3 }}>{highlights.map((h) => <Typography key={h} component="li">{h}</Typography>)}</Box></Part>}
-      {item.description && <Part title="About this product"><Prose text={item.description} /></Part>}
-      {facts.length > 0 && <Part title="Details"><KeyValues items={facts.map((f) => [f.name, f.value])} /></Part>}
-      {howToUse && <Part title="How to use it"><Prose text={howToUse} /></Part>}
-      {care && <Part title="Care"><Prose text={care} /></Part>}
+      {highlights.length > 0 && <Part title={t('Highlights')}><Box component="ul" sx={{ m: 0, pl: 3 }}>{highlights.map((h) => <Typography key={h} component="li">{h}</Typography>)}</Box></Part>}
+      {item.description && <Part title={t('About this product')}><Prose text={item.description} /></Part>}
+      {facts.length > 0 && <Part title={t('Details')}><KeyValues items={facts.map((f) => [f.name, f.value])} /></Part>}
+      {howToUse && <Part title={t('How to use it')}><Prose text={howToUse} /></Part>}
+      {care && <Part title={t('Care')}><Prose text={care} /></Part>}
       {questions.length > 0 && (
-        <Part title="Questions and answers">
+        <Part title={t('Questions and answers')}>
           <Stack spacing={1}>{questions.map((q) => <Box key={q.name}><Typography sx={{ fontWeight: 600 }}>{q.name}</Typography><Typography>{q.value}</Typography></Box>)}</Stack>
         </Part>
       )}
@@ -197,28 +207,28 @@ function Opinions({ item }: Readonly<{ item: Item }>) {
   const [page, setPage] = useState(1);
   const state = useApi<Reviews>(`${api}/products/${encodeURIComponent(item.slug)}/reviews?page=${page}`);
   return (
-    <Part title="Reviews">
+    <Part title={t('Reviews')}>
       <Shown state={state}>
         {({ items, stars, total, pages }) => (total === 0
-          ? <Typography color="text.secondary">Nobody has reviewed this yet. Whoever bought it can do so from their order.</Typography>
+          ? <Typography color="text.secondary">{t('Nobody has reviewed this yet. Whoever bought it can do so from their order.')}</Typography>
           : (
             <Stack spacing={2}>
               <Stack spacing={0.5} sx={{ maxWidth: 320 }}>
                 {[5, 4, 3, 2, 1].map((n) => (
                   <Stack key={n} direction="row" sx={{ gap: 1, alignItems: 'center' }}>
-                    <Typography variant="caption" sx={{ width: 52 }}>{n === 1 ? '1 star' : `${n} stars`}</Typography>
-                    <LinearProgress variant="determinate" value={((stars[n] ?? 0) / total) * 100} aria-label={`${stars[n] ?? 0} of ${total} gave ${n}`} sx={{ flexGrow: 1 }} />
+                    <Typography variant="caption" sx={{ width: 52 }}>{tn(n, '{{count}} star', '{{count}} stars')}</Typography>
+                    <LinearProgress variant="determinate" value={((stars[n] ?? 0) / total) * 100} aria-label={t('{{value}} of {{total}} gave {{n}}', { value: stars[n] ?? 0, total, n })} sx={{ flexGrow: 1 }} />
                     <Typography variant="caption" sx={{ width: 28, textAlign: 'right' }}>{stars[n] ?? 0}</Typography>
                   </Stack>
                 ))}
               </Stack>
-              <Box component="ul" aria-label="Reviews" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 2 }}>
+              <Box component="ul" aria-label={t('Reviews')} sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 2 }}>
                 {items.map((r) => (
                   <Box key={r.id} component="li">
-                    <Rating value={r.rating} size="small" readOnly aria-label={`${r.rating} of 5 stars`} />
+                    <Rating value={r.rating} size="small" readOnly aria-label={t('{{rating}} of 5 stars', { rating: r.rating })} />
                     {r.comment && <Typography sx={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{r.comment}</Typography>}
-                    <Typography variant="caption" color="text.secondary">{r.name} · {formatDateTime(r.at)}{r.verified && ' · Bought here'}</Typography>
-                    {r.reply && <Typography variant="body2" sx={{ borderLeft: 2, borderColor: 'divider', pl: 1.5, mt: 0.5, whiteSpace: 'pre-line' }}>The shop: {r.reply}</Typography>}
+                    <Typography variant="caption" color="text.secondary">{r.name} · {formatDateTime(r.at)}{r.verified && ` · ${t('Bought here')}`}</Typography>
+                    {r.reply && <Typography variant="body2" sx={{ borderLeft: 2, borderColor: 'divider', pl: 1.5, mt: 0.5, whiteSpace: 'pre-line' }}>{t('The shop: {{reply}}', { reply: r.reply })}</Typography>}
                   </Box>
                 ))}
               </Box>
@@ -237,14 +247,14 @@ function ItemBody({ item }: Readonly<{ item: Item }>) {
   return (
     <Stack spacing={4}>
       <Breadcrumbs>
-        <To to="/shop">All products</To>
+        <To to="/shop">{t('All products')}</To>
         {item.path.map((c) => <To key={c.slug} to={`/shop?category=${encodeURIComponent(c.slug)}`}>{c.name}</To>)}
         <Typography color="text.secondary">{item.name}</Typography>
       </Breadcrumbs>
       <Buy item={item} />
       <About item={item} />
       {facts.reviewsOn && <Opinions item={item} />}
-      {item.related.length > 0 && <Part title="You may also like"><Cards products={item.related} label="You may also like" /></Part>}
+      {item.related.length > 0 && <Part title={t('You may also like')}><Cards products={item.related} label={t('You may also like')} /></Part>}
     </Stack>
   );
 }

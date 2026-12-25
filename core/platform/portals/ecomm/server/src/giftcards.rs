@@ -4,6 +4,7 @@
 //! signed in with it, once. The cards bought, given or printed together are one order of the desk ([`desk`]).
 
 pub mod desk;
+pub mod online;
 
 use crate::money::{self, Money};
 use crate::notices::{Letter, page_url};
@@ -448,7 +449,10 @@ pub async fn buy(
     if i.from_name.trim().is_empty() {
         return Err(bad_field("fromName", "Fill this in."));
     }
-    let answer = |c: &Card, n: i64| json!({ "number": c.purchase, "total": money::major(c.amount * n), "payNote": settings.page.pay_note });
+    // Whoever can pay online gets the way there, here and in the email.
+    let pay = (settings.online.on && online::fits(key)).then(|| online::link(org, key));
+    let key = &token_hash(key);
+    let answer = |c: &Card, n: i64| json!({ "number": c.purchase, "total": money::major(c.amount * n), "payNote": settings.page.pay_note, "online": pay.is_some() });
     let first = doc! { "orgId": org, "key": format!("{key}:1") };
     if let Some(c) = own::some(records, COLL, first, 1).await?.into_iter().next() {
         return Ok(answer(&read(c)?, quantity));
@@ -480,13 +484,18 @@ pub async fn buy(
                 subject: format!("Your gift card order {number}"),
                 name: one.from_name.clone(),
                 lines: vec![
-                    format!("Thank you. Please pay {total} and name {number}."),
+                    if pay.is_some() {
+                        format!("Thank you. Please pay {total} for {number}.")
+                    } else {
+                        format!("Thank you. Please pay {total} and name {number}.")
+                    },
                     settings.page.pay_note.clone(),
                     format!(
                         "We email the code to {} once we have the money.",
                         one.to_email
                     ),
                 ],
+                button: pay.clone().map(|url| ("Pay online", url)),
                 ..Letter::default()
             };
             letter.send(tx, settings, &one.from_email).await?;
@@ -494,10 +503,14 @@ pub async fn buy(
         let team = Letter {
             kind: "team",
             subject: format!("Gift card order {number} for {total}"),
-            lines: vec![format!(
-                "{} ordered it on the shop page. Record the payment to send the code.",
-                one.from_name
-            )],
+            lines: vec![
+                format!("{} ordered it on the shop page.", one.from_name),
+                if pay.is_some() {
+                    "The code goes out by itself once it is paid online. Record the payment if the money comes another way.".into()
+                } else {
+                    "Record the payment to send the code.".into()
+                },
+            ],
             button: Some((
                 "Open the gift cards",
                 format!("{}/o/{org}/gift-cards", portal_url("ecomm")),
@@ -918,7 +931,8 @@ pub async fn sweep(records: Records) -> Result<(), String> {
             failed = Some(format!("{org}: {}", e.message));
         }
     }
-    failed.map_or(Ok(()), Err)
+    let paid = online::sweep(&records).await;
+    failed.map_or(paid, Err)
 }
 
 #[cfg(test)]

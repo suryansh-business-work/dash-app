@@ -260,7 +260,13 @@ async fn settings_belong_to_owners_and_admins() {
     assert_eq!(s, StatusCode::OK);
     assert_eq!(saved["settings"]["deletions"]["retentionDays"], 10);
     // What dashapp runs for everyone is the platform team's, even for an owner.
-    for section in ["rate-limits", "authentication", "backups"] {
+    for section in [
+        "rate-limits",
+        "authentication",
+        "backups",
+        "installers",
+        "note-taker",
+    ] {
         assert!(saved["settings"].get(section).is_none(), "{section}");
         let (s, _) = w
             .call(
@@ -273,7 +279,7 @@ async fn settings_belong_to_owners_and_admins() {
         assert_eq!(s, StatusCode::FORBIDDEN, "{section}");
     }
     let (_, all) = w.call(&w.root, Method::GET, "/settings", None).await;
-    assert_eq!(all["settings"].as_object().unwrap().len(), 8);
+    assert_eq!(all["settings"].as_object().unwrap().len(), 11);
     let (s, _) = w
         .call(&w.owner, Method::PUT, "/settings/nope", Some(json!({})))
         .await;

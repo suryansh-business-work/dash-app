@@ -98,6 +98,11 @@ pub trait Extension: Send + Sync + 'static {
         Vec::new()
     }
 
+    /// Whether this portal answers the organization's customers: it then knows who is signed in ([`crate::customer`]).
+    fn customers(&self) -> bool {
+        false
+    }
+
     /// Every write of the generic module API, the generic MCP tools, the reactions and workflows, before it is checked and
     /// saved: change `draft.values`, or answer an error to refuse it (a reaction logs the reason and skips).
     /// The extension's own calls to [`Records`] do not come through here.
@@ -128,6 +133,13 @@ pub trait Extension: Send + Sync + 'static {
         Router::new()
     }
 
+    /// Parts of the API that the pages of the organization's other portals may use with the person's sign-in, such as
+    /// `assistant/questions`: paths after `/o/{org}/`, with everything under them, for GET and POST. Every route there
+    /// must decide by who is signed in alone, as it does for this portal's own page ([`crate::sisters`]).
+    fn shared(&self) -> &'static [&'static str] {
+        &[]
+    }
+
     /// Routes outside `/api`, at the root of the portal's address: discovery documents under `/.well-known/`. They get
     /// no write guard, so only answer GET with public facts.
     fn root_routes(self: Arc<Self>) -> Router<AppState> {
@@ -139,6 +151,17 @@ pub trait Extension: Send + Sync + 'static {
     /// So they must never act on the session cookie: they authenticate with a key the caller sends, or take only
     /// anonymous input, rate limited with `AppState::limiter`. Paths must not overlap `routes`.
     fn public_routes(self: Arc<Self>) -> Router<AppState> {
+        Router::new()
+    }
+
+    /// Public write routes that take whole files (under `/api/public/…`), up to the size of an upload.
+    fn public_uploads(self: Arc<Self>) -> Router<AppState> {
+        Router::new()
+    }
+
+    /// Signed-in routes under `/api` that take large bodies, up to the size of an upload; every other guard of
+    /// [`Extension::routes`] is theirs too. Paths must not overlap `routes`.
+    fn uploads(self: Arc<Self>) -> Router<AppState> {
         Router::new()
     }
 

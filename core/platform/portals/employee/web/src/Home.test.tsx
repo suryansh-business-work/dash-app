@@ -39,7 +39,7 @@ describe('Home', () => {
     expect(await screen.findByRole('heading', { name: 'Hello, Asha Rao' })).toBeInTheDocument();
     expect(screen.getByText('1 leave request of your team waits for you.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Answer' })).toHaveAttribute('href', '/o/acme/leave?selectedtab=team');
-    expect(screen.getByText('1 request, review or step of your team waits for you.')).toBeInTheDocument();
+    expect(screen.getByText('1 request, claim, review or step of your team waits for you.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'My team' })).toHaveAttribute('href', '/o/acme/team');
     expect(screen.getByRole('link', { name: 'Sign the contract' })).toHaveAttribute('href', '/o/acme/checklists');
     expect(screen.getByText(`Was due ${formatDate('2026-12-01')}`)).toBeInTheDocument();
@@ -70,7 +70,7 @@ describe('Home', () => {
     api.set(HOME, { ...quiet, teamWaiting: 2, approvals: 4, targets: two, payslip: record({ month: '2026-11', net: 1 }, { id: 's' }) });
     page();
     expect(await screen.findByText('2 leave requests of your team wait for you.')).toBeInTheDocument();
-    expect(screen.getByText('2 requests, reviews or steps of your team wait for you.')).toBeInTheDocument();
+    expect(screen.getByText('2 requests, claims, reviews or steps of your team wait for you.')).toBeInTheDocument();
     expect(screen.getByText('2 targets of this month wait for your report.')).toBeInTheDocument();
     expect(screen.getByText('November 2026')).toBeInTheDocument();
   });

@@ -68,6 +68,15 @@ describe('mail automation', () => {
     expect(screen.getByText(/Only owners and admins/)).toBeInTheDocument();
   });
 
+  it('leaves the password of a mailbox read over IMAP to Integrations', async () => {
+    open(all([mailbox('shop', 'Shop', { kind: 'smtp', provider: 'SMTP' })]));
+    const shop = await card('shop@acme.com');
+    expect(shop.getByRole('link', { name: 'Settings in Integrations' })).toHaveAttribute('href', 'https://integrations.example/o/acme/connections');
+    expect(shop.getByRole('button', { name: 'Stop reading: Shop' })).toBeInTheDocument();
+    expect(shop.queryByRole('button', { name: /onnect/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Connect another mailbox' })).not.toBeInTheDocument();
+  });
+
   it('goes to the sign-in page, and only to a safe one', async () => {
     const assign = leaving();
     const api = open(all([mailbox('none', 'Nobody', { state: 'disconnected' }), mailbox('sends', 'Sends', { reads: false }), mailbox('bad', 'Bad', { state: 'error' })]));

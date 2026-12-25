@@ -504,7 +504,7 @@ async fn managers_see_their_team_and_the_calendar_shows_colleagues() {
 async fn targets_are_reported_by_their_owner_until_reviewed() {
     let w = world().await;
     let id = w
-        .seed("targets", json!({ "title": "Close 10 deals", "employee": "asha@acme.com", "month": "2026-12", "status": "assigned" }))
+        .seed("targets", json!({ "title": "Close 10 deals", "employee": "asha@acme.com", "month": "2026-12", "status": "assigned", "goals": "New customers: 10\nCalls: 200 calls" }))
         .await;
     let path = format!("/me/targets/{id}/submit");
     let (s, e) = w
@@ -521,8 +521,15 @@ async fn targets_are_reported_by_their_owner_until_reviewed() {
         "Completion must be between 0 and 100"
     );
     assert_eq!(e["fields"]["selfComment"], "Say what you achieved");
-    let body =
-        json!({ "selfPercent": 80, "achievedValue": 8, "selfComment": "Closed eight deals" });
+    let wrong = json!([{ "goal": "Calls", "achieved": -1 }, { "goal": "Mails", "achieved": 2 }]);
+    let wrong =
+        json!({ "selfPercent": 80, "selfComment": "Closed eight deals", "goalResults": wrong });
+    let (s, e) = w.call(&w.asha, Method::POST, &path, Some(wrong)).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(e["fields"]["goalResults.0.achieved"], "Enter 0 or more");
+    assert_eq!(e["fields"]["goalResults.1.goal"], "There is no such goal");
+    let reached = json!([{ "goal": "Calls", "achieved": 180.5 }, { "goal": "New customers", "achieved": null }]);
+    let body = json!({ "selfPercent": 80, "achievedValue": 8, "selfComment": "Closed eight deals", "goalResults": reached });
     let (s, _) = w
         .call(&w.ravi, Method::POST, &path, Some(body.clone()))
         .await;
@@ -533,6 +540,10 @@ async fn targets_are_reported_by_their_owner_until_reviewed() {
     assert_eq!(s, StatusCode::OK, "{t}");
     assert_eq!(t["target"]["values"]["status"], "submitted");
     assert_eq!(t["target"]["values"]["selfPercent"], 80);
+    assert_eq!(
+        t["target"]["values"]["goalResults"],
+        "Calls: 180.5 of 200 calls"
+    );
     assert!(t["target"]["values"]["submittedAt"].is_string());
     assert_eq!(t["target"]["values"]["submissions"], 1);
 

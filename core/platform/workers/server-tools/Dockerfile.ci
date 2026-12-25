@@ -1,0 +1,13 @@
+# syntax=docker/dockerfile:1
+# The server tools from a binary that is already built (the images job of dashapp-deploy.yml):
+# out/workers/server-tools/worker. To build everything inside Docker, use Dockerfile.
+FROM debian:trixie-slim
+RUN apt-get update && apt-get install -y --no-install-recommends procps \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=docker:28-cli /usr/local/bin/docker /usr/local/bin/docker
+COPY out/workers/server-tools/worker /app/worker
+ENV STORE_DIR=/backups RUST_LOG=info
+VOLUME /backups
+# Root, because the Docker socket and the folders of the server are root's; compose drops every capability.
+HEALTHCHECK --interval=30s --timeout=5s CMD ["/app/worker", "healthcheck"]
+ENTRYPOINT ["/app/worker"]

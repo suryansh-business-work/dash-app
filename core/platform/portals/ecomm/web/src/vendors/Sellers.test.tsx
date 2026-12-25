@@ -6,7 +6,8 @@ import { SellersPage } from './SellersPage.tsx';
 
 vi.mock('react-chartjs-2', () => import('../test/charts.tsx'));
 
-const gone = () => waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+/** Waits until the dialog is unmounted, not just hidden: a closing dialog keeps the page aria-hidden until its exit transition ends. */
+const gone = () => waitFor(() => expect(screen.queryByRole('dialog', { hidden: true })).not.toBeInTheDocument());
 const refused = (fields: Record<string, string>) => ({ status: 422, body: { error: 'Look again.', fields } });
 const list = <T,>(items: T[]) => ({ ...page(items), counts: {} });
 const show = (tab = 'sellers', role: 'admin' | 'member' = 'admin') => open(<SellersPage title="Sellers" />, `/o/acme/sellers?selectedtab=${tab}`, role);
@@ -360,9 +361,10 @@ describe('offers and terms', () => {
     click('Save the terms');
     expect(await screen.findByText('Too long.')).toBeInTheDocument();
     api.set(PUT, {});
+    fireEvent.click(screen.getByLabelText(/^Sellers may book the shop's couriers/));
     click('Save the terms');
     await waitFor(() => expect(api.to(PUT)).toHaveLength(2));
-    expect(api.to(PUT)[1]!.body).toEqual({ agreement: 'Be kind.', papersNeeded: 2, noticeDays: 7 });
+    expect(api.to(PUT)[1]!.body).toEqual({ agreement: 'Be kind.', papersNeeded: 2, noticeDays: 7, couriers: true });
   });
 
   test('terms are read-only for a member', async () => {

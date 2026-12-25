@@ -358,10 +358,10 @@ impl Open {
     }
 
     fn view(&self) -> Value {
-        json!({
-            "title": self.title(), "description": s(&self.survey, "description"), "mode": self.asks("mode"),
-            "thanks": self.asks("thanks"), "sections": surveys::sections(&self.title(), &self.questions),
-        })
+        let mut page = surveys::face(&self.survey, &self.questions);
+        page["mode"] = json!(self.asks("mode"));
+        page["thanks"] = json!(self.asks("thanks"));
+        page
     }
 
     /// The visit a key belongs to. One that is done takes nothing more.

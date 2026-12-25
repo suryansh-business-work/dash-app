@@ -840,8 +840,17 @@ pub async fn send(ctx: &Ctx, conn: &mut Conn, out: &Outbound) -> Result<Sent, St
             match c.provider.id.as_str() {
                 "twilio-voice" => {
                     let sid = c.cfg("account_sid");
+                    // The customer's leg reports for itself: only it knows that the customer's phone rings.
+                    let number = if c.report_to.is_empty() {
+                        to
+                    } else {
+                        format!(
+                            "<Number statusCallback=\"{}\" statusCallbackEvent=\"ringing answered completed\">{to}</Number>",
+                            xml_escape(&c.report_to)
+                        )
+                    };
                     let twiml = format!(
-                        "<Response><Dial callerId=\"{}\"{}>{to}</Dial></Response>",
+                        "<Response><Dial callerId=\"{}\"{}>{number}</Dial></Response>",
                         xml_escape(&c.cfg("from")),
                         if record {
                             " record=\"record-from-answer\""
@@ -852,6 +861,9 @@ pub async fn send(ctx: &Ctx, conn: &mut Conn, out: &Outbound) -> Result<Sent, St
                     let mut form = vec![("To", agent), ("From", c.cfg("from")), ("Twiml", twiml)];
                     if !c.report_to.is_empty() {
                         form.push(("StatusCallback", c.report_to.clone()));
+                        for event in ["ringing", "answered", "completed"] {
+                            form.push(("StatusCallbackEvent", event.into()));
+                        }
                     }
                     let v = send_json(
                         ctx.http
@@ -892,8 +904,13 @@ pub async fn send(ctx: &Ctx, conn: &mut Conn, out: &Outbound) -> Result<Sent, St
                     Ok(Sent::new(value_str(&v["Call"]["Sid"]), "initiated"))
                 }
                 "vobiz" | "plivo-voice" => {
-                    let answer = crate::voice::answer_url(&c.cfg("from"), &to, record)
-                        .ok_or("Calling is not set up on this server (PUBLIC_ORIGIN).")?;
+                    let answer = crate::voice::answer_url(&crate::voice::Dial {
+                        from: c.cfg("from"),
+                        to,
+                        record,
+                        report_to: c.report_to.clone(),
+                    })
+                    .ok_or("Calling is not set up on this server (PUBLIC_ORIGIN).")?;
                     let req = if c.provider.id == "vobiz" {
                         let id = c.cfg("auth_id");
                         ctx.http
@@ -912,6 +929,8 @@ pub async fn send(ctx: &Ctx, conn: &mut Conn, out: &Outbound) -> Result<Sent, St
                     if !c.report_to.is_empty() {
                         m["hangup_url"] = json!(c.report_to);
                         m["hangup_method"] = json!("POST");
+                        m["ring_url"] = json!(c.report_to);
+                        m["ring_method"] = json!("POST");
                     }
                     let v = send_json(req.json(&m)).await?;
                     Ok(Sent::new(value_str(&v["request_uuid"]), "initiated"))

@@ -3,9 +3,10 @@
 
 use super::{
     Application, Change, LinkAnswer, LinkInput, NewSeller, Review, RulesInput, Submit, Vendor,
-    bank, listings, offers, orders, payouts, places, removal,
+    bank, listings, offers, orders, payouts, places, removal, sending,
 };
 use crate::own::Find;
+use crate::parcels::packs::At;
 use crate::routes::Staff;
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
@@ -38,6 +39,18 @@ pub fn router() -> Router<AppState> {
         .route("/o/{org}/shop/seller/orders", get(seller_orders))
         .route("/o/{org}/shop/seller/orders/{id}", get(seller_order))
         .route("/o/{org}/shop/seller/orders/{id}/ship", post(seller_ship))
+        .route(
+            "/o/{org}/shop/seller/orders/{id}/parcel/{what}",
+            post(seller_parcel),
+        )
+        .route(
+            "/o/{org}/shop/seller/orders/{id}/address",
+            post(seller_address),
+        )
+        .route(
+            "/o/{org}/shop/seller/orders/{id}/cancel",
+            post(seller_cancel),
+        )
         .route("/o/{org}/shop/seller/products", get(seller_products))
         .route("/o/{org}/shop/seller/products/{id}", get(seller_product))
         .route("/o/{org}/shop/seller/lookups", get(seller_lookups))
@@ -229,6 +242,47 @@ async fn seller_ship(
     s.live()?;
     Ok(Json(
         orders::ship(&s.records, &org, &s.vendor, &id, &read(body)?, &s.actor).await?,
+    ))
+}
+
+async fn seller_parcel(
+    State(st): State<AppState>,
+    Path((org, id, what)): Path<(String, String, String)>,
+    Query(At { n }): Query<At>,
+    h: HeaderMap,
+    Json(body): Json<Value>,
+) -> Answer {
+    let s = Seller::of(&st, &h, &org).await?;
+    s.live()?;
+    let step = (id.as_str(), n, what.as_str());
+    Ok(Json(
+        sending::parcel(&s.records, &org, &s.vendor, step, body, &s.actor).await?,
+    ))
+}
+
+async fn seller_address(
+    State(st): State<AppState>,
+    Path((org, id)): One,
+    h: HeaderMap,
+    Json(body): Json<Value>,
+) -> Answer {
+    let s = Seller::of(&st, &h, &org).await?;
+    s.live()?;
+    Ok(Json(
+        sending::readdress(&s.records, &org, &s.vendor, &id, read(body)?, &s.actor).await?,
+    ))
+}
+
+async fn seller_cancel(
+    State(st): State<AppState>,
+    Path((org, id)): One,
+    h: HeaderMap,
+    Json(body): Json<Value>,
+) -> Answer {
+    let s = Seller::of(&st, &h, &org).await?;
+    s.live()?;
+    Ok(Json(
+        sending::cancel(&s.records, &org, &s.vendor, &id, &read(body)?, &s.actor).await?,
     ))
 }
 

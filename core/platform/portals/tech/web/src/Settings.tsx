@@ -16,13 +16,13 @@ import Typography from '@mui/material/Typography';
 import { useState, type ReactNode } from 'react';
 import {
   revokeToken, rotateToken, saveSettings, settingsPath, tableUrl, tokenPath,
-  type AuthSettings, type BackupSettings, type DeletionSettings, type RateLimitSettings, type ReleaseSettings, type Settings as All, type SettingsAnswer, type SignInSettings, type StatusPageSettings, type TokenInfo,
+  type AuthSettings, type BackupSettings, type DeletionSettings, type ItSettings, type RateLimitSettings, type ReleaseSettings, type Settings as All, type SettingsAnswer, type SignInSettings, type StatusPageSettings, type TokenInfo,
 } from './api.ts';
 import { BuildForm } from './Builds.tsx';
 import { Loading, message, Problem } from './common.tsx';
-import { authSettingsSchema, backupSettingsSchema, deletionSettingsSchema, rateLimitSettingsSchema, releaseSettingsSchema, signInSettingsSchema, statusPageSettingsSchema } from './schemas.ts';
+import { authSettingsSchema, backupSettingsSchema, deletionSettingsSchema, itSettingsSchema, rateLimitSettingsSchema, releaseSettingsSchema, signInSettingsSchema, statusPageSettingsSchema } from './schemas.ts';
 
-const TABS = [['rate-limits', 'Rate limiting'], ['authentication', 'Authentication'], ['status-page', 'Status page'], ['deletions', 'Account deletions'], ['releases', 'Release notes'], ['builds', 'Build messages'], ['sign-ins', 'Sign-ins'], ['backups', 'Backups'], ['table-api', 'Table API']] as const;
+const TABS = [['rate-limits', 'Rate limiting'], ['authentication', 'Authentication'], ['status-page', 'Status page'], ['deletions', 'Account deletions'], ['releases', 'Release notes'], ['builds', 'Build messages'], ['sign-ins', 'Sign-ins'], ['it', 'IT'], ['backups', 'Backups'], ['table-api', 'Table API']] as const;
 type TabId = (typeof TABS)[number][0];
 
 export function Settings({ title }: Readonly<{ title: string }>) {
@@ -48,6 +48,7 @@ export function Settings({ title }: Readonly<{ title: string }>) {
       {tab === 'releases' && <ReleaseForm initial={settings.releases!} disabled={!manage} onSaved={data.reload} />}
       {tab === 'builds' && <BuildForm initial={settings.builds!} disabled={!manage} onSaved={data.reload} />}
       {tab === 'sign-ins' && <SignInForm initial={settings['sign-ins']!} disabled={!manage} onSaved={data.reload} />}
+      {tab === 'it' && <ItForm initial={settings.it!} disabled={!manage} onSaved={data.reload} />}
       {tab === 'backups' && <BackupForm initial={settings.backups!} disabled={!manage} onSaved={data.reload} />}
       {tab === 'table-api' && <TableApi />}
     </Stack>
@@ -136,7 +137,7 @@ function AuthForm({ initial, disabled, onSaved }: SectionProps<AuthSettings>) {
         <FormNumber name="value" label="Duration" disabled={unused} sx={{ maxWidth: 160 }} />
         <FormSelect name="unit" label="Unit" options={UNITS} disabled={unused} sx={{ maxWidth: 160 }} />
       </Stack>
-      <Typography variant="caption" color="text.secondary">How long a sign-in lasts before the person signs in again.</Typography>
+      <Typography variant="caption" color="text.secondary">How long a sign-in lasts before the person signs in again, on every portal: 15 minutes to 400 days. It also counts for people who are signed in now. Until somebody saves it here, a sign-in lasts 30 days at most and ends after a day without use. The phone apps ask again after 12 hours at the latest.</Typography>
     </Section>
   );
 }
@@ -156,6 +157,16 @@ function DeletionForm({ initial, disabled, onSaved }: SectionProps<DeletionSetti
       <FormSwitch name="autoComplete" label="Close a request by itself when its day has come and every place is ticked" disabled={disabled} />
       <FormText name="pageTitle" label="Title of the public page" hint="The page where customers ask themselves; Account deletions puts it online." disabled={disabled} />
       <FormText name="pageIntro" label="Introduction of the public page" hint="What is deleted and what you have to keep, and why. Leave it empty for none." multiline minRows={3} disabled={disabled} />
+    </Section>
+  );
+}
+
+function ItForm({ initial, disabled, onSaved }: SectionProps<ItSettings>) {
+  const form = useSection('it', itSettingsSchema, { ...initial, tell: initial.tell.join('\n') }, onSaved);
+  return (
+    <Section title="IT reminders" form={form} disabled={disabled}>
+      <FormNumber name="warnDays" label="Days before something ends" hint="From 1 to 180. A warranty, licence, domain, certificate or cloud resource shows on the IT desk from then on." disabled={disabled} />
+      <FormText name="tell" label="Who gets the emails" hint="Email addresses, one per line: reminders and new requests. Empty: every owner and admin. The owner of a licence always gets its reminder." multiline minRows={3} disabled={disabled} />
     </Section>
   );
 }

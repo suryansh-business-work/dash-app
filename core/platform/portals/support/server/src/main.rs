@@ -10,11 +10,11 @@ mod alerts;
 mod answer_tests;
 mod approvals;
 mod ask;
+mod audience;
 mod customers;
 mod dashboard;
 #[cfg(test)]
 mod dashboard_tests;
-mod docx;
 mod feed;
 #[cfg(test)]
 mod feed_tests;
@@ -24,17 +24,27 @@ mod help;
 mod inbox;
 #[cfg(test)]
 mod inbox_tests;
+mod learn;
+mod learn_mcp;
+#[cfg(test)]
+mod learn_tests;
 mod mail_in;
 mod mail_rules;
 mod mcp;
+mod me;
+#[cfg(test)]
+mod me_tests;
 #[cfg(test)]
 mod more_tests;
 mod my_tickets;
 #[cfg(test)]
 mod new_tests;
+mod orders;
 mod payments;
 mod playbook;
+mod playlists;
 mod probe;
+mod progress;
 mod rating;
 mod rich;
 mod routes;
@@ -44,6 +54,7 @@ mod sos;
 mod subtitles;
 #[cfg(test)]
 mod subtitles_tests;
+mod sums;
 mod table;
 #[cfg(test)]
 mod tests;
@@ -56,6 +67,9 @@ mod video;
 #[cfg(test)]
 mod video_tests;
 mod visitor_chat;
+mod visitor_live;
+#[cfg(test)]
+mod visitor_live_tests;
 
 use portal_engine::ai::PromptDef;
 use portal_engine::error::{ApiError, ApiResult};
@@ -64,9 +78,9 @@ use portal_engine::extension::{BoxFuture, Draft, Extension, WriteKind};
 use portal_engine::links::PublicPage;
 use portal_engine::mcp::McpTool;
 use portal_engine::reactions::source_ref;
-use portal_engine::records::Records;
+use portal_engine::records::{Actor, Records};
 use portal_engine::schedule::Schedule;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
@@ -115,6 +129,31 @@ async fn finish_ticket(records: &Records, ev: &Envelope) -> Result<(), String> {
     routes::acknowledge(records, &ev.org_id, &made, SYSTEM)
         .await
         .map_err(|e| e.message)
+}
+
+/// A question from the contact page of the shop, which the shop itself does not keep.
+const SHOP_QUESTION: &str = "ecomm.questions.created";
+
+/// Opens the ticket of a shop question, once.
+async fn shop_question(records: &Records, ev: &Envelope) -> ApiResult<()> {
+    let Some(source) = source_ref(ev) else {
+        return Ok(());
+    };
+    let known = records.find_by_source(&ev.org_id, "tickets", &source);
+    if known.await?.is_some() {
+        return Ok(());
+    }
+    let v = &ev.data["values"];
+    let ticket = routes::obj(json!({
+        "subject": v["subject"], "customer": v["name"], "email": v["email"], "phone": v["phone"], "description": v["message"],
+        "channel": "web-form", "category": if v["topic"] == "payment" { "billing" } else { "question" },
+        "priority": "medium", "status": "open",
+    }));
+    let by = Actor::person(SYSTEM);
+    records
+        .create(&ev.org_id, "tickets", &ticket, Some(source), &by)
+        .await?;
+    Ok(())
 }
 
 /// Somebody answered a handed over question in the AI portal: its ticket says so, once, so that nobody answers again.
@@ -183,9 +222,12 @@ impl Extension for Support {
         Box::pin(async move {
             visitor_chat::init(records).await?;
             uploads::init(records).await?;
+            sums::init(records).await?;
+            orders::init(records).await?;
             video::init(records).await?;
             feed::init(records).await?;
             subtitles::init(records).await?;
+            progress::init(records).await?;
             slack::LINE
                 .ensure_indexes(&records.db)
                 .await
@@ -197,9 +239,11 @@ impl Extension for Support {
     fn bindings(&self) -> Vec<String> {
         let mut all = payments::EVENTS.map(str::to_owned).to_vec();
         let more = [
+            orders::DELETED,
             inbox::EVENT,
             inbox::HEALTH,
             HANDOVER_ANSWERED,
+            SHOP_QUESTION,
             approvals::ANSWERED,
             alerts::SURVEY,
             portal_engine::asks::HEARD,
@@ -259,6 +303,10 @@ impl Extension for Support {
                 "website.submissions.created" | "ai.assistant-handovers.created" => {
                     finish_ticket(records, ev).await
                 }
+                SHOP_QUESTION => {
+                    shop_question(records, ev).await.map_err(|e| e.message)?;
+                    finish_ticket(records, ev).await
+                }
                 HANDOVER_ANSWERED => handover_answered(records, ev).await.map_err(|e| e.message),
                 approvals::ANSWERED => approvals::answered(records, ev)
                     .await
@@ -277,8 +325,12 @@ impl Extension for Support {
                     message_result(records, ev).await
                 }
                 kind if payments::EVENTS.contains(&kind) => {
+                    if kind.starts_with("ecomm.orders.") {
+                        orders::heard(records, ev).await.map_err(|e| e.message)?;
+                    }
                     payments::take(records, ev).await.map_err(|e| e.message)
                 }
+                orders::DELETED => orders::heard(records, ev).await.map_err(|e| e.message),
                 _ => Ok(()),
             }
         })
@@ -309,6 +361,8 @@ impl Extension for Support {
             .merge(alerts::router())
             .merge(visitor_chat::router())
             .merge(video::router())
+            .merge(learn::router())
+            .merge(playlists::router())
     }
 
     fn public_routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
@@ -319,6 +373,16 @@ impl Extension for Support {
             .merge(uploads::public_router())
             .merge(feed::public_router())
             .merge(visitor_chat::public_router())
+            .merge(me::router())
+    }
+
+    fn public_uploads(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
+        me::uploads_router()
+    }
+
+    /// The customers of the organization's apps are known here, for `me.rs`.
+    fn customers(&self) -> bool {
+        true
     }
 
     fn public_pages(self: Arc<Self>) -> Vec<PublicPage> {

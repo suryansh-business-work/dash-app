@@ -99,11 +99,15 @@ pub fn bindings(records: &Records) -> Vec<String> {
     keys.extend(records.def.subscribe.iter().cloned());
     if let Some(ext) = &records.ext {
         keys.extend(ext.bindings());
+        if ext.customers() {
+            keys.extend(crate::customer::HEARD.map(str::to_owned));
+        }
     }
     keys.extend(crate::ai::bindings(records));
     keys.extend(crate::lookups::bindings(records));
     keys.extend(crate::record_actions::bindings(records));
     keys.extend(crate::file_events::bindings(records));
+    keys.extend(crate::file_checks::bindings(records));
     keys.extend(crate::mcp_access::bindings(records));
     keys.extend(crate::i18n::bindings(records));
     keys.push(crate::tours::SEEN.to_owned());
@@ -111,6 +115,7 @@ pub fn bindings(records: &Records) -> Vec<String> {
     keys.push(crate::limits::RULES.to_owned());
     keys.extend(crate::modes::bindings(records));
     keys.push(crate::brand::EVENT.to_owned());
+    keys.push(crate::access::BY_ROLE.to_owned());
     // What an organization made its own (`setup`): its currency, and the lists this portal shares with others.
     keys.push("admin.app-settings.*".to_owned());
     if !records.def.option_lists.is_empty() {
@@ -525,6 +530,7 @@ pub async fn handle(records: &Records, ev: &Envelope) -> Result<(), String> {
     crate::lookups::on_event(records, ev).await?;
     crate::record_actions::on_event(records, ev).await?;
     crate::file_events::on_event(records, ev).await?;
+    crate::file_checks::on_event(records, ev).await?;
     crate::mcp_access::on_event(records, ev).await?;
     crate::i18n::on_event(records, ev).await?;
     crate::tours::on_event(records, ev).await?;
@@ -532,6 +538,10 @@ pub async fn handle(records: &Records, ev: &Envelope) -> Result<(), String> {
     crate::limits::on_event(records, ev).await?;
     crate::modes::on_event(records, ev).await?;
     crate::brand::on_event(records, ev).await?;
+    crate::access::on_event(records, ev).await?;
+    if records.ext.as_ref().is_some_and(|e| e.customers()) {
+        crate::customer::heard(records, ev).await?;
+    }
     if let Some(ext) = &records.ext {
         let dressed = crate::brand::dressed(records, ev).await;
         ext.on_event(records, dressed.as_ref().unwrap_or(ev))

@@ -8,6 +8,16 @@ import { admin, definition, FIN, member, settingsAnswer, toast } from './fixture
 const cardOf = async (title: string) => (await screen.findByText(title)).closest('.MuiPaper-root') as HTMLElement;
 
 describe('Deductions', () => {
+  it('turns the default commission on for partners without their own', async () => {
+    const api = mockApi({ [`GET ${FIN}/settings`]: settingsAnswer(), [`PUT ${FIN}/settings`]: settingsAnswer() });
+    renderPage(<Deductions title="Default deductions" />, { session: admin, definition });
+    const card = await cardOf('Deductions');
+    await userEvent.click(await within(card).findByLabelText('Use it for partners without a commission of their own'));
+    await userEvent.click(within(card).getByRole('button', { name: 'Save' }));
+    await toast('Saved.');
+    expect(api.to(`PUT ${FIN}/settings`)[0]?.body).toMatchObject({ partnerCommissionPct: 10, partnerCommissionDefault: true });
+  });
+
   it('needs a tax number to turn the tax on, and saves it in capitals', async () => {
     const api = mockApi({ [`GET ${FIN}/settings`]: settingsAnswer(), [`PUT ${FIN}/settings`]: settingsAnswer() });
     renderPage(<Deductions title="Default deductions" />, { session: admin, definition });

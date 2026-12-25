@@ -16,6 +16,7 @@ use crate::routes::{
 };
 use crate::rules::{self, Settings, iso, now_ms, number, parse_ms, text};
 use crate::uploads::{self, Purpose};
+use crate::visitor_live;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
@@ -162,8 +163,24 @@ async fn for_visitor(
     }))
 }
 
+/// The row of a key that still opens its chat.
+fn by_key(org: &str, key: &str) -> Document {
+    doc! {
+        "tokenHash": token_hash(key), "orgId": org,
+        "createdAt": { "$gt": DateTime::from_millis(now_ms() - VALID_MS) },
+    }
+}
+
+/// Whether a key still opens a chat, without counting the visitor as there.
+pub async fn is_open(records: &Records, org: &str, key: &str) -> ApiResult<bool> {
+    Ok(visitors(records)
+        .find_one(by_key(org, key))
+        .await?
+        .is_some())
+}
+
 /// The chat a key opens, its visitor row and the settings.
-async fn opened(
+pub async fn opened(
     state: &AppState,
     headers: &HeaderMap,
     org: &str,
@@ -174,10 +191,7 @@ async fn opened(
     let records = &state.records;
     let row = visitors(records)
         .find_one_and_update(
-            doc! {
-                "tokenHash": token_hash(key), "orgId": org,
-                "createdAt": { "$gt": DateTime::from_millis(now_ms() - VALID_MS) },
-            },
+            by_key(org, key),
             doc! { "$set": { "seenAt": DateTime::now() } },
         )
         .return_document(ReturnDocument::After)
@@ -235,8 +249,8 @@ fn short(message: &str) -> ApiResult<()> {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct KeyInput {
-    key: String,
+pub struct KeyInput {
+    pub key: String,
     #[serde(default)]
     typing: Option<bool>,
     #[serde(default)]
@@ -531,6 +545,7 @@ pub fn public_router() -> Router<AppState> {
     Router::new()
         .route(&at(""), post(start))
         .route(&at("/look"), post(look))
+        .route(&at("/live"), post(visitor_live::listen))
         .route(&at("/messages"), post(say))
         .route(&at("/file"), post(file))
         .route(&at("/assistant"), post(assistant))
@@ -554,6 +569,13 @@ async fn agent_typing(
             doc! { "$set": { "agentTypingAt": DateTime::now() } },
         )
         .await?;
+    // For the visitor's open page alone: no colleague is in the audience.
+    let data = json!({ "chat": id });
+    state
+        .records
+        .live()
+        .publish(&org, visitor_live::TYPING, data, Audience::default())
+        .await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -595,6 +617,40 @@ pub async fn name_visitor(
     save(records, org, "chats", &chat, set, by).await
 }
 
+/// CRM tells people apart by at least this many digits of a number.
+const PHONE_DIGITS: usize = 8;
+
+/// Passes the visitor to CRM as a customer, once: CRM hears `customerAt` on the chat and adds the contact it does not
+/// have yet.
+pub async fn keep_customer(
+    records: &Records,
+    org: &str,
+    id: &str,
+    by: &str,
+) -> ApiResult<RecordView> {
+    let chat = live(records, org, "chats", id).await?;
+    if text(&chat.values, "customerAt").is_some() {
+        return Ok(chat);
+    }
+    let phone = text(&chat.values, "phone").unwrap_or_default();
+    let digits = phone.chars().filter(char::is_ascii_digit).count();
+    if text(&chat.values, "email").is_none() && digits < PHONE_DIGITS {
+        return Err(refuse("Write down the visitor's email or phone first."));
+    }
+    let set = obj(json!({ "customerAt": iso(now_ms()) }));
+    save(records, org, "chats", &chat, set, by).await
+}
+
+async fn customer_route(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+) -> ApiResult<Json<Value>> {
+    let (email, _) = person(&state, &headers, &org).await?;
+    let chat = keep_customer(&state.records, &org, &id, &email).await?;
+    Ok(Json(chat_answer(&state.records, &org, chat).await?))
+}
+
 async fn visitor_route(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -610,6 +666,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/o/{org}/support/chats/{id}/typing", post(agent_typing))
         .route("/o/{org}/support/chats/{id}/visitor", put(visitor_route))
+        .route("/o/{org}/support/chats/{id}/customer", post(customer_route))
 }
 
 #[cfg(test)]

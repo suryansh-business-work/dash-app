@@ -11,6 +11,11 @@ import { Empty, Loading, Problem } from '../../common.tsx';
 import { surveyInsightsPath, type QuestionNumbers, type SurveyNumbers } from './openApi.ts';
 import { GroupCards, Partial, Tiles, TrendCard, usePeriod } from './surveyParts.tsx';
 
+const averageOf = (q: QuestionNumbers) => {
+  if (q.type === 'NUMBER') return 'Of the numbers given';
+  return q.type === 'NPS' ? 'From 0 to 10' : `From 1 to ${q.scale ?? 5}`;
+};
+
 function Question({ q }: Readonly<{ q: QuestionNumbers }>) {
   return (
     <Card title={q.label}>
@@ -22,7 +27,7 @@ function Question({ q }: Readonly<{ q: QuestionNumbers }>) {
           <>
             {q.average !== null && (
               <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 1.5 }}>
-                <Stat label="Average" value={fixed(q.average)} hint={q.type === 'NPS' ? 'From 0 to 10' : 'From 1 to 5'} />
+                <Stat label="Average" value={fixed(q.average)} hint={averageOf(q)} />
                 {q.nps && <Stat label="NPS" value={q.nps.score} hint="From -100 to 100: the share of 9 and 10 less the share of 0 to 6." />}
                 {q.nps && <Stat label="Would recommend" value={q.nps.promoters} hint={`${q.nps.passives} undecided, ${q.nps.detractors} would not`} />}
               </Box>

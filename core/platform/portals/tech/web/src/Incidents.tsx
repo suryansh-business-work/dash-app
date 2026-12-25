@@ -12,6 +12,7 @@ import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { incidentMailsPath, postUpdate, removeUpdate, rewordUpdate, str, timelinePath, type Mail, type Timeline, type Update } from './api.ts';
 import { EmbeddedModule, Empty, Loaded, Mails, Status, useAct } from './common.tsx';
+import { AboutMeetings } from './Meetings.tsx';
 import { INCIDENT_STEPS, updateSchema } from './schemas.ts';
 
 const LIVE = ['incidents'];
@@ -28,6 +29,7 @@ export function Incidents({ title }: Readonly<{ title: string }>) {
           const current = items.find((i) => i.id === picked) ?? items.find((i) => i.values.status !== 'resolved') ?? items[0];
           if (!current) return null;
           return (
+            <>
             <Card title="Updates">
               <Stack spacing={2}>
                 <TextField select label="Incident" value={current.id} onChange={(e) => setPicked(e.target.value)} sx={{ maxWidth: 480 }}>
@@ -43,6 +45,8 @@ export function Incidents({ title }: Readonly<{ title: string }>) {
                 )}
               </Stack>
             </Card>
+            <AboutMeetings key={current.id} module="incidents" id={current.id} title="Post-mortem notes" />
+            </>
           );
         }}
       </Loaded>

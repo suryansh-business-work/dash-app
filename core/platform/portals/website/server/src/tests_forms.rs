@@ -1,12 +1,14 @@
 //! The public forms end to end: the emails they queue, files in pieces, what is held back, the trap, the sum, one
 //! application per person and job, and the unsubscribe link of the welcome email.
 
+use crate::forms::SHOP_SIGNUP;
 use crate::tests::{ADMIN, ORG, World, world};
 use crate::tests_sites::tool;
 use crate::uploads;
 use axum::body::{Body, to_bytes};
 use axum::http::{Method, StatusCode, header};
-use serde_json::{Value, json};
+use portal_engine::events::Envelope;
+use serde_json::{Map, Value, json};
 
 const OK: StatusCode = StatusCode::OK;
 const CREATED: StatusCode = StatusCode::CREATED;
@@ -80,7 +82,14 @@ async fn an_application_is_kept_once_and_everyone_hears_of_it() {
     w.seed("career-settings", hr).await;
     w.job().await;
     let apply = "/jobs/qa-tester/apply";
-    let mut asha = json!({ "name": "Asha  Rao", "email": "Asha@x.co", "coverNote": "I <3 tests" });
+    let mut asha = json!({ "name": "Asha  Rao", "email": "Asha@x.co", "coverNote": "I <3 tests",
+        "experience": " 4  years", "noticePeriod": "One month", "expectedPay": "x".repeat(121) });
+    let (st, b) = w
+        .visitor("203.0.113.1", "/jobs/qa-tester/apply", asha.clone())
+        .await;
+    assert_eq!(st, REFUSED, "{b}");
+    assert!(b["fields"]["expectedPay"].is_string());
+    asha["expectedPay"] = json!("12 lakh a year");
     let (st, b) = w.visitor("203.0.113.1", apply, asha.clone()).await;
     assert_eq!(
         (st, b["error"].as_str()),
@@ -97,6 +106,14 @@ async fn an_application_is_kept_once_and_everyone_hears_of_it() {
     let kept = w.record("applications", &id).await;
     assert_eq!(kept["values"]["name"], "Asha Rao");
     assert_eq!(kept["values"]["resume"]["name"], "cv.pdf");
+    let file = kept["values"]["resume"]["id"].as_str().unwrap();
+    let link = kept["values"]["resumeFileUrl"].as_str().unwrap();
+    assert!(
+        link.ends_with(&format!("/api/o/{ORG}/files/{file}")),
+        "{link}"
+    );
+    assert_eq!(kept["values"]["experience"], "4 years");
+    assert_eq!(kept["values"]["expectedPay"], "12 lakh a year");
 
     let (st, b) = w.visitor("203.0.113.1", apply, asha.clone()).await;
     assert_eq!(
@@ -534,5 +551,220 @@ async fn the_tools_change_statuses_and_form_settings() {
     let out = tool(&mut c, "application_totals", json!({})).await;
     assert_eq!(out["byStatus"]["hired"], 1);
     tool(&mut c, "delete_job", write(json!({ "job": job }))).await;
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn the_team_answers_deletes_and_subscribes_through_its_own_routes() {
+    let w = world().await;
+    let sent = json!({ "name": "Ana", "email": "ana@x.com", "formType": "contact", "status": "new", "message": "Hi" });
+    let s = w.seed("submissions", sent).await;
+    let sub = format!("/submissions/{s}");
+    let send = |method: Method, path: String, body: Value| {
+        let w = &w;
+        async move { w.call(&w.member, method, &path, Some(body)).await }
+    };
+
+    // The generic records API does not write what the forms made.
+    let values = json!({ "values": { "status": "spam" }, "version": 1 });
+    let (st, _) = send(Method::PUT, format!("/m{sub}"), values).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+
+    let given = json!({ "values": { "status": "resolved", "note": "Called", "message": "Changed" }, "version": 1 });
+    let (st, b) = send(Method::PUT, sub.clone(), given.clone()).await;
+    assert_eq!(st, OK, "{b}");
+    assert_eq!(b["values"]["status"], "resolved");
+    assert_eq!(b["values"]["message"], "Hi", "what the visitor wrote stays");
+    let (st, b) = send(Method::PUT, sub.clone(), given).await;
+    assert_eq!(st, StatusCode::CONFLICT, "{b}");
+    let stranger = json!({ "values": { "assignee": "who@else.com" } });
+    let (st, b) = send(Method::PUT, sub.clone(), stranger).await;
+    assert_eq!(st, REFUSED);
+    assert!(b["fields"]["assignee"].is_string(), "{b}");
+    let (st, _) = send(Method::DELETE, format!("{sub}?version=1"), json!({})).await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    let (st, _) = send(Method::DELETE, format!("{sub}?version=2"), json!({})).await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let (st, _) = send(Method::DELETE, sub, json!({})).await;
+    assert_eq!(st, MISSING);
+
+    let a = json!({ "name": "Asha", "email": "a@x.co", "role": "QA Tester", "status": "new" });
+    let a = w.seed("applications", a).await;
+    let path = format!("/careers/applications/{a}");
+    let (st, _) = send(Method::DELETE, format!("{path}?version=1"), json!({})).await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let (st, _) = send(Method::DELETE, path, json!({})).await;
+    assert_eq!(st, MISSING);
+
+    let new = json!({ "email": "Fan@X.co", "name": " Fan  Club " });
+    let (st, fan) = send(Method::POST, "/subscribers".into(), new.clone()).await;
+    assert_eq!(st, CREATED, "{fan}");
+    let v = &fan["values"];
+    assert_eq!(
+        json!([v["email"], v["name"], v["signupSource"], v["status"]]),
+        json!(["fan@x.co", "Fan Club", "admin", "subscribed"])
+    );
+    let (st, b) = send(Method::POST, "/subscribers".into(), new).await;
+    assert!(st.is_client_error(), "an address is there once: {b}");
+    let path = format!("/subscribers/{}/status", fan["id"].as_str().unwrap());
+    let off = json!({ "subscribed": false, "version": 1 });
+    let (st, b) = send(Method::POST, path.clone(), off.clone()).await;
+    assert_eq!(st, OK, "{b}");
+    assert!(b["values"]["unsubscribedAt"].is_string(), "{b}");
+    let (st, _) = send(Method::POST, path.clone(), off).await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    let (_, b) = send(Method::POST, path, json!({ "subscribed": true })).await;
+    assert_eq!(b["values"]["status"], "subscribed");
+    assert!(b["values"]["unsubscribedAt"].is_null());
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn the_tools_answer_and_clear_what_people_sent() {
+    let w = world().await;
+    let s = json!({ "name": "Ana", "email": "ana@x.com", "formType": "contact", "status": "new", "note": "Old" });
+    let s = w.seed("submissions", s).await;
+    let a = json!({ "name": "Asha", "email": "a@x.co", "role": "QA Tester", "status": "new" });
+    let a = w.seed("applications", a).await;
+    let mut c = w.h.mcp_as(ORG, ADMIN, true).await;
+    let write = |mut v: Value| {
+        v["reason"] = json!("test");
+        v["confirm"] = json!(true);
+        v
+    };
+    let answer = json!({ "submission": s, "status": "archived", "note": "", "reason": "test" });
+    let out = tool(&mut c, "answer_submission", answer).await;
+    assert_eq!(out["values"]["status"], "archived");
+    assert!(out["values"]["note"].is_null(), "{out}");
+    tool(
+        &mut c,
+        "delete_submission",
+        write(json!({ "submission": s })),
+    )
+    .await;
+    tool(
+        &mut c,
+        "delete_application",
+        write(json!({ "application": a })),
+    )
+    .await;
+    assert!(w.list("submissions").await.is_empty());
+    assert!(w.list("applications").await.is_empty());
+    let fan = json!({ "email": "fan@x.co", "reason": "test" });
+    let fan = tool(&mut c, "add_subscriber", fan).await;
+    let off = json!({ "subscriber": fan["id"], "subscribed": false, "reason": "test" });
+    let off = tool(&mut c, "set_subscribed", off).await;
+    assert_eq!(off["values"]["status"], "unsubscribed");
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn a_sign_up_in_the_shop_joins_the_newsletter_once() {
+    let w = world().await;
+    let tell = |email: &str| {
+        let data = json!({ "id": email, "title": "", "changed": [], "source": null, "values": { "email": email } });
+        w.h.send(Envelope::new(
+            SHOP_SIGNUP,
+            "ecomm",
+            ORG,
+            "shop@ecomm",
+            0,
+            data,
+        ))
+    };
+    for email in ["fan@x.co", "fan@x.co", "no address"] {
+        tell(email).await;
+    }
+    let everyone = Map::new();
+    let all = w.h.records.all(ORG, "subscribers", &everyone);
+    let all = all.await.unwrap();
+    assert_eq!(all.len(), 1);
+    let v = &all[0].values;
+    assert_eq!(
+        (&v["email"], &v["signupSource"], &v["status"]),
+        (&json!("fan@x.co"), &json!("shop"), &json!("subscribed"))
+    );
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn a_visitor_hears_the_answer_and_the_date() {
+    let w = world().await;
+    let msg = json!({ "name": "Asha", "email": "asha@x.co", "subject": "A cake", "message": "For Sunday?" });
+    let (st, b) = w.visitor("203.0.113.40", "/contact", msg).await;
+    assert_eq!(st, CREATED, "{b}");
+    let list = w.list("submissions").await;
+    let id = list[0]["id"].as_str().unwrap().to_owned();
+    let path = format!("/submissions/{id}/reply");
+    let reply = |body: Value| w.call(&w.member, Method::POST, &path, Some(body));
+    let (st, b) = reply(json!({ "text": " " })).await;
+    assert_eq!(st, REFUSED);
+    assert!(b["fields"]["text"].is_string());
+
+    let first = json!({ "text": "Yes, gladly.\n\nWe bring it.", "date": "2099-01-04", "time": "10:30", "version": 1 });
+    let (st, b) = reply(first.clone()).await;
+    assert_eq!(st, OK, "{b}");
+    let v = &b["values"];
+    assert_eq!(v["status"], "in-progress");
+    assert_eq!(v["answerDate"], "2099-01-04");
+    assert_eq!(v["answeredBy"], crate::tests::MEMBER);
+    // A second click sends nothing.
+    assert_eq!(reply(first).await.0, StatusCode::CONFLICT);
+    let sent = w.mails("visitor-answer").await;
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["email"], "asha@x.co");
+    assert_eq!(sent[0]["subject"], "Re: A cake");
+    let text = sent[0]["message"].as_str().unwrap();
+    for part in ["Yes, gladly.", "4 Jan 2099", "10:30", "For Sunday?"] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+
+    // Another day, then only words: the date is gone and nothing is left to do.
+    let sure =
+        json!({ "submission": id, "date": "2099-01-05", "reason": "Moved", "confirm": true });
+    let mut meera = w.h.mcp_as(ORG, ADMIN, true).await;
+    let r = tool(&mut meera, "reply_to_submission", sure).await;
+    assert_eq!(r["values"]["answer"], Value::Null);
+    let (_, b) = reply(json!({ "text": "Done." })).await;
+    assert_eq!(b["values"]["status"], "resolved");
+    assert_eq!(b["values"]["answerDate"], Value::Null);
+    let sent = w.mails("visitor-answer").await;
+    assert_eq!(sent.len(), 3);
+    let moved = |m: &&Value| m["message"].as_str().unwrap().contains("has changed");
+    assert_eq!(sent.iter().filter(moved).count(), 1);
+
+    let spam = json!({ "values": { "status": "spam" } });
+    w.call(
+        &w.member,
+        Method::PUT,
+        &format!("/submissions/{id}"),
+        Some(spam),
+    )
+    .await;
+    assert_eq!(reply(json!({ "text": "Hi" })).await.0, REFUSED);
+    let (st, _) = w
+        .call(
+            &w.member,
+            Method::POST,
+            "/submissions/none/reply",
+            Some(json!({ "text": "Hi" })),
+        )
+        .await;
+    assert_eq!(st, MISSING);
+    let nobody = json!({ "name": "Lee", "email": "lee@x.co", "formType": "contact" });
+    let id = w.seed("submissions", nobody).await;
+    let day = json!({ "date": "2099-01-04" });
+    let (st, _) = w
+        .call(
+            &w.member,
+            Method::POST,
+            &format!("/submissions/{id}/reply"),
+            Some(day),
+        )
+        .await;
+    assert_eq!(st, OK);
+    let sent = w.mails("visitor-answer").await;
+    let last = sent.iter().find(|m| m["email"] == "lee@x.co").unwrap();
+    assert_eq!(last["subject"], "About your request");
     w.h.drop().await;
 }

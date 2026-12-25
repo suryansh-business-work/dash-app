@@ -70,6 +70,15 @@ pub fn follower_growth(snapshots: &[(String, f64)], from: &str, to: &str) -> f64
     closing - opening
 }
 
+/// The followers of an account on each of these days: what was counted last by then, none before the first count.
+pub fn followers_daily(snapshots: &[(String, f64)], days: &[String]) -> Vec<Option<f64>> {
+    let known = |day: &String| {
+        let by_then = snapshots.iter().filter(|(d, _)| d <= day);
+        by_then.max_by(|a, b| a.0.cmp(&b.0)).map(|(_, n)| *n)
+    };
+    days.iter().map(known).collect()
+}
+
 pub fn rung(stage: &str) -> Option<usize> {
     LADDER.iter().position(|s| *s == stage)
 }
@@ -173,7 +182,7 @@ pub fn week_on_week(daily: &[f64]) -> Option<f64> {
     let n = whole.len();
     let before: f64 = whole[n - 14..n - 7].iter().sum();
     let after: f64 = whole[n - 7..].iter().sum();
-    (before > 0.0).then(|| (after - before) / before * 100.0)
+    (before > 0.0).then_some((after - before) / before * 100.0)
 }
 
 /// Completed out of the runs that finished (running and cancelled ones are left out).
@@ -421,6 +430,16 @@ fn fmt_pct(n: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn followers_of_each_day_are_the_last_count() {
+        let snaps = [("2026-01-04", 12.0), ("2026-01-02", 10.0)].map(|(d, n)| (d.to_owned(), n));
+        let days = ["01", "02", "03", "04", "05"].map(|d| format!("2026-01-{d}"));
+        assert_eq!(
+            followers_daily(&snaps, &days),
+            [None, Some(10.0), Some(10.0), Some(12.0), Some(12.0)]
+        );
+    }
 
     #[test]
     fn windows() {

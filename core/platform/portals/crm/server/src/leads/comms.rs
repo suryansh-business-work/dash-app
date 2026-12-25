@@ -77,6 +77,19 @@ pub async fn ensure_indexes(db: &mongodb::Database) -> Result<(), mongodb::error
                 .build(),
         )
         .await?;
+    // The address an AI call's agent posts to.
+    store::coll(db, COMMS)
+        .create_index(
+            mongodb::IndexModel::builder()
+                .keys(doc! { "stepsKey": 1 })
+                .options(
+                    mongodb::options::IndexOptions::builder()
+                        .sparse(true)
+                        .build(),
+                )
+                .build(),
+        )
+        .await?;
     Ok(())
 }
 
@@ -91,22 +104,25 @@ pub struct Received {
     pub contact: String,
     /// File names only: the files stay in the mailbox.
     pub attachments: Vec<String>,
+    /// The email's own id and those of the emails before it, as its headers say.
+    pub message_id: String,
+    pub references: String,
 }
 
 /// A text of a stored record, empty when it has none.
-pub(super) fn s(d: &Document, k: &str) -> String {
+pub(crate) fn s(d: &Document, k: &str) -> String {
     d.get_str(k).unwrap_or_default().to_owned()
 }
 
 /// A time of a stored record as RFC 3339, null when it has none.
-pub(super) fn iso(d: &Document, k: &str) -> Value {
+pub(crate) fn iso(d: &Document, k: &str) -> Value {
     match d.get(k) {
         Some(Bson::DateTime(t)) => json!(t.try_to_rfc3339_string().unwrap_or_default()),
         _ => Value::Null,
     }
 }
 
-fn strings(d: &Document, k: &str) -> Vec<String> {
+pub(crate) fn strings(d: &Document, k: &str) -> Vec<String> {
     d.get_array(k)
         .map(|a| {
             a.iter()
@@ -226,6 +242,7 @@ pub fn view(d: &Document) -> Value {
         "contact": s(d, "contact"),
         "attachments": strings(d, "attachments"),
         "providerName": s(d, "providerName"),
+        "cc": s(d, "cc"),
         "contactName": s(d, "contactName"),
         "contactValue": s(d, "contactValue"),
         "subject": s(d, "subject"),
@@ -238,6 +255,8 @@ pub fn view(d: &Document) -> Value {
         "transcriptStatus": d.get_str("transcriptStatus").unwrap_or("NONE"),
         "transcriptSegments": segments(d),
         "summary": summary_view(d),
+        // What the AI did on a call while it talked.
+        "steps": crate::leads::call_steps::view(d),
         "fromNumber": d.get_str("fromNumber").ok().filter(|x| !x.is_empty()),
         "callProvider": d.get_str("callProvider").ok().filter(|x| !x.is_empty()),
         "costAmount": num("amount"),
@@ -246,6 +265,9 @@ pub fn view(d: &Document) -> Value {
         "hangupCause": cost.and_then(|c| c.get_str("hangupCause").ok()),
         // How long the two talked, as the phone carrier says; null until it does.
         "talkSeconds": d.get_i64("talkSeconds").ok(),
+        // Who rings and that both talk, as the carrier or the browser says; null when nobody does.
+        "phase": d.get_str("phase").ok(),
+        "answeredAt": iso(d, "answeredAt"),
         "muted": d.get_bool("muted").unwrap_or(false),
         "onHold": d.get_bool("onHold").unwrap_or(false),
         "ended": d.get_bool("ended").unwrap_or(false),
@@ -278,6 +300,10 @@ pub struct NewLog {
     pub direction: String,
     /// How a call was made: empty for click-to-call, BROWSER, DEVICE (the agent's own phone) or AI.
     pub mode: String,
+    /// Who else got an email.
+    pub cc: String,
+    /// The names of the files that went with it.
+    pub files: Vec<String>,
 }
 
 /// Writes a log (and the lead's EMAIL / CALL activity entry) and tells the lead page.
@@ -330,7 +356,7 @@ pub async fn receive(records: &Records, org: &str, n: NewLog, r: &Received) -> A
     let at = DateTime::parse_rfc3339_str(&r.at).map_or(now, |t| t.min(now));
     d.extend(doc! {
         "_id": id, "direction": "INBOUND", "contact": &r.contact,
-        "attachments": &r.attachments, "createdAt": at,
+        "attachments": &r.attachments, "createdAt": at, "messageId": &r.message_id, "references": &r.references,
     });
     let known = doc! { "_id": s(&d, "_id") };
     if coll(records).count_documents(known).await? > 0 {
@@ -365,6 +391,7 @@ fn document(org: &str, n: &NewLog) -> Document {
         "providerName": &n.provider, "callProvider": &n.call_provider,
         "record": n.record.clone().map_or(Bson::Null, Bson::String), "fromNumber": &n.from_number,
         "recordingUrl": "", "transcript": "", "transcriptStatus": "NONE", "segments": [],
+        "cc": &n.cc, "attachments": &n.files,
         "summary": { "status": "NONE" }, "createdBy": &n.by, "createdAt": now, "updatedAt": now,
     }
 }
@@ -382,7 +409,7 @@ pub async fn changed(records: &Records, org: &str, lead: &str, id: &str) {
         .await;
 }
 
-/// Writes how long a call lasted on its log when the phone carrier says so.
+/// Writes on a call's log what the phone carrier says of it: who rings, that both talk, and how long they talked.
 pub async fn on_event(records: &Records, ev: &Envelope) -> Result<(), String> {
     if ev.kind != CALL_EVENTS || ev.source != "integrations" {
         return Ok(());
@@ -391,20 +418,75 @@ pub async fn on_event(records: &Records, ev: &Envelope) -> Result<(), String> {
     let call = ev.data["source"]
         .as_str()
         .and_then(|s| s.strip_prefix(&prefix));
-    let (Some(call), Some(seconds)) = (call, talk_seconds(&ev.data["values"])) else {
+    let Some(call) = call else { return Ok(()) };
+    let values = &ev.data["values"];
+    let mut set = doc! { "updatedAt": DateTime::now() };
+    if let Some(seconds) = talk_seconds(values) {
+        set.insert("talkSeconds", seconds);
+    }
+    let mut which = doc! { "org": &ev.org_id, "type": "CALL", "record": call };
+    if let Some(phase) = phase(values) {
+        // The same step is told again with every later change of the delivery.
+        which.insert("phase", doc! { "$ne": phase });
+        set.insert("phase", phase);
+        if phase == "TALKING" {
+            set.insert("answeredAt", DateTime::now());
+        }
+    }
+    if let Some(amount) = values["cost"].as_f64() {
+        let currency = values["currency"].as_str().unwrap_or_default();
+        set.insert("cost", doc! { "amount": amount, "currency": currency });
+    }
+    if let Some(url) = values["recordingUrl"].as_str().filter(|u| !u.is_empty()) {
+        set.insert("recordingUrl", url);
+    }
+    if set.len() == 1 {
         return Ok(());
-    };
+    }
+    if let Some(from) = values["fromNumber"].as_str() {
+        set.insert("fromNumber", from);
+    }
     let found = coll(records)
-        .find_one_and_update(
-            doc! { "org": &ev.org_id, "type": "CALL", "record": call },
-            doc! { "$set": { "talkSeconds": seconds, "updatedAt": DateTime::now() } },
-        )
+        .find_one_and_update(which, doc! { "$set": set })
+        .return_document(ReturnDocument::After)
         .await
         .map_err(|e| e.to_string())?;
-    if let Some(d) = found {
-        changed(records, &ev.org_id, &s(&d, "lead"), &s(&d, "_id")).await;
+    let Some(d) = found else { return Ok(()) };
+    let (lead, id) = (s(&d, "lead"), s(&d, "_id"));
+    changed(records, &ev.org_id, &lead, &id).await;
+    if s(&d, "transcriptStatus") == "PENDING" && !s(&d, "recordingUrl").is_empty() {
+        // Somebody asked for the transcript before there was a recording. Reading a long one takes minutes, and the
+        // other events do not wait for it.
+        let (records, org, log) = (records.clone(), ev.org_id.clone(), id.clone());
+        tokio::spawn(async move {
+            // What went wrong is written on the call itself.
+            let _ = request_transcript(&records, &org, &log).await;
+        });
     }
+    let news = json!({ "lead": lead, "log": id, "status": s(&d, "status"), "phase": d.get_str("phase").ok() });
+    records
+        .live()
+        .publish(
+            &ev.org_id,
+            "call",
+            news,
+            Audience::people([s(&d, "createdBy")]),
+        )
+        .await;
     Ok(())
+}
+
+/// The step of a call that goes on.
+fn phase(v: &Value) -> Option<&'static str> {
+    if v["status"].as_str() != Some("initiated") {
+        return None;
+    }
+    match v["phase"].as_str()? {
+        "agent-ringing" => Some("AGENT_RINGING"),
+        "customer-ringing" => Some("CUSTOMER_RINGING"),
+        "talking" => Some("TALKING"),
+        _ => None,
+    }
 }
 
 /// The talk time of a finished call. `durationMs` is how long the request to the carrier took until the carrier

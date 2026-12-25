@@ -74,6 +74,12 @@ pub fn amount(cents: i64) -> Value {
     json!(cents as f64 / 100.0)
 }
 
+/// The hundredths of an amount.
+#[allow(clippy::cast_possible_truncation)]
+pub fn cents_of(amount: f64) -> i64 {
+    (amount * 100.0).round() as i64
+}
+
 pub fn now() -> i64 {
     DateTime::now().timestamp_millis()
 }

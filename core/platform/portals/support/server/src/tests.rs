@@ -652,5 +652,15 @@ async fn a_website_message_becomes_a_numbered_ticket() {
     let replies = w.all("ticket-replies").await;
     assert_eq!(replies.len(), 1);
     assert_eq!(replies[0]["values"]["body"], "Do you ship to Pune?");
+    // The shop's contact page.
+    let asked = json!({ "subject": "Delivery: order ORD-1", "name": "Asha", "email": "asha@example.com", "topic": "delivery", "orderNumber": "ORD-1", "message": "When?" });
+    let data = json!({ "id": "q-1", "title": "Delivery: order ORD-1", "values": asked });
+    let ev = Envelope::new("ecomm.questions.created", "ecomm", ORG, "", 0, data);
+    w.h.send(ev).await;
+    let tickets = w.all("tickets").await;
+    let mut all = tickets.iter().map(|t| &t["values"]);
+    let shop = all.find(|v| v["customer"] == "Asha").unwrap();
+    assert_eq!(shop["subject"], "Delivery: order ORD-1");
+    assert!(shop["ticketNo"].as_str().unwrap().starts_with("ST-"));
     w.h.drop().await;
 }

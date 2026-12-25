@@ -329,6 +329,17 @@ async fn a_policy_is_read_and_signed_once_for_each_wording() {
     w.hears("legal.acceptances.created", "a2", &[], guest).await;
     assert_eq!(page(&w.asha).await["policies"][0]["waits"], false);
 
+    // A small correction asks nobody again and tells nobody again.
+    let told = w.says(ASHA, "To read and sign: Code of conduct").await;
+    let mut fixed = policy("security", "h4");
+    fixed["stillAccepted"] = json!("h3");
+    w.hears(on, "p1", &[], fixed).await;
+    let v = page(&w.asha).await["policies"][0].clone();
+    assert_eq!((&v["waits"], &v["changed"]), (&json!(false), &json!(false)));
+    assert_eq!(page(&w.ravi).await["policies"][0]["waits"], true);
+    let again = w.says(ASHA, "To read and sign: Code of conduct").await;
+    assert_eq!(told, again);
+
     let (_, none) = w.elsewhere("/me/policies").await;
     assert_eq!(none["policies"], json!([]));
     assert_eq!(w.elsewhere("/me/policies/p1").await.0, GONE);
@@ -416,6 +427,17 @@ async fn tracked_hours_are_counted_by_month() {
     assert_eq!(v["total"]["targetMinutes"].as_f64(), Some(960.0));
     assert_eq!(v["days"][0]["day"], "2026-11-03", "newest first");
     assert_eq!(v["details"], Value::Null, "no Time Tracker for her");
+    assert_eq!(v["earned"], Value::Null, "no rate");
+    let paid = "tracker.pay-rates.updated";
+    let rate = |rate: Value| json!({ "employee": ASHA, "rate": rate, "currency": "INR" });
+    w.hears(paid, ASHA, &[], rate(json!(300))).await;
+    assert_eq!(
+        w.see(&w.asha, november).await["earned"],
+        json!({ "rate": 300.0, "currency": "INR", "amount": 4600.0 })
+    );
+    assert_eq!(w.see(&w.ravi, november).await["earned"], Value::Null);
+    w.hears(paid, ASHA, &[], rate(Value::Null)).await;
+    assert_eq!(w.see(&w.asha, november).await["earned"], Value::Null);
     w.h.send(member_event(
         ORG,
         ASHA,
@@ -519,5 +541,34 @@ async fn ai_apps_do_the_same() {
     assert_eq!(done["signedName"], "Asha Rao");
     let hours = asha.call("get_my_tracked_hours", json!({})).await.unwrap();
     assert_eq!(hours["days"], json!([]));
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn a_policy_for_hr_only_is_shown_to_whom_legal_asked() {
+    let w = world_that(true).await;
+    w.change(
+        ("work-rules", "name", "default"),
+        "staffPolicies",
+        json!(["security"]),
+    )
+    .await;
+    let mut p = policy("security", "h1");
+    p["audience"] = json!("hr");
+    w.hears("legal.policies.created", "p1", &[], p).await;
+    let page = async |who: &str| w.see(who, "/me/policies").await["policies"].clone();
+    assert_eq!(page(&w.asha).await, json!([]));
+    assert_eq!(w.says(ASHA, "To read and sign").await, 0);
+    let on = "legal.signature-requests.created";
+    w.hears(on, "r1", &[], request("policy", "p1", "sent"))
+        .await;
+    assert_eq!(page(&w.asha).await[0]["waits"], true);
+    assert_eq!(page(&w.ravi).await, json!([]));
+
+    // For all staff, it is there for everybody.
+    let mut p = policy("security", "h1");
+    p["audience"] = json!("staff");
+    w.hears("legal.policies.updated", "p1", &[], p).await;
+    assert_eq!(page(&w.ravi).await[0]["waits"], true);
     w.h.drop().await;
 }

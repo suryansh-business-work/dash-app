@@ -10,7 +10,7 @@ import { TeamChat } from './TeamChat.tsx';
 const PAGE = `GET ${CHAT}/threads/c-1/messages`;
 const SEND = `POST ${CHAT}/threads/c-1/messages`;
 const READ = `POST ${CHAT}/threads/c-1/read`;
-const page = (messages = [message()], extra = {}) => ({ thread: thread(), messages, pinned: [], more: false, ...extra });
+const page = (messages = [message()], extra = {}) => ({ thread: thread(), messages, pinned: [], more: false, marks: [], ...extra });
 const base = (over = {}) => ({
   [`GET ${CHAT}`]: overview(), [`GET ${CHAT}/calls`]: { items: [], ice: [] }, [PAGE]: page(), [READ]: { read: true },
   [`POST ${CHAT}/threads/c-1/typing`]: { told: true }, ...over,
@@ -19,6 +19,11 @@ const show = () => renderPage(<TeamChat title="Team chat" />, { definition, sess
 const toast = async (text: string) => {
   const said = (await screen.findByText(text)).closest<HTMLElement>('.MuiAlert-root')!;
   await userEvent.click(said.querySelector('button')!);
+};
+const more = async (line: ReturnType<typeof within>, name: string) => {
+  await userEvent.click(line.getByRole('button', { name: 'More' }));
+  await userEvent.click(await screen.findByRole('menuitem', { name }));
+  await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
 };
 const openSales = async () => {
   await userEvent.click(await screen.findByRole('button', { name: /# sales/ }));
@@ -40,7 +45,7 @@ describe('TeamChat', () => {
     const api = mockApi(base({ [`GET ${CHAT}`]: overview({ threads }) }));
     show();
     expect(await screen.findByLabelText('2 unread')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Asha ●/ })).toHaveTextContent('No message yet');
+    expect(screen.getByRole('button', { name: /Available\s*Asha/ })).toHaveTextContent('No message yet');
     expect(screen.getByRole('button', { name: /# old \(archived\)/ })).toHaveTextContent('Not joined');
     expect(screen.getByText('Choose a conversation.')).toBeInTheDocument();
     const list = within(await openSales());
@@ -74,10 +79,10 @@ describe('TeamChat', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await userEvent.click(screen.getByRole('button', { name: 'Reply' }));
     await userEvent.click(screen.getByRole('button', { name: 'Send' }));
-    await waitFor(() => expect(api.to(SEND)[0]?.body).toEqual({ text: 'Hi', replyTo: 'm1' }));
+    await waitFor(() => expect(api.to(SEND)[0]?.body).toEqual({ text: 'Hi', replyTo: 'm1', files: [] }));
     await userEvent.type(box, 'Again');
     await userEvent.click(screen.getByRole('button', { name: 'Send' }));
-    await waitFor(() => expect(api.to(SEND)[1]?.body).toEqual({ text: 'Again', replyTo: null }));
+    await waitFor(() => expect(api.to(SEND)[1]?.body).toEqual({ text: 'Again', replyTo: null, files: [] }));
 
     tell('admin.chat', { type: 'typing', thread: 'c-1', by: 'owner@acme.com' });
     expect(screen.queryByText(/is writing/)).not.toBeInTheDocument();
@@ -115,31 +120,34 @@ describe('TeamChat', () => {
     await waitFor(() => expect(api.to(`POST ${CHAT}/messages/m1/reactions`)[0]?.body).toEqual({ emoji: '❤️' }));
     await userEvent.click(screen.getByRole('button', { name: '👍 from Asha, ravi' }));
     await waitFor(() => expect(api.to(`POST ${CHAT}/messages/m2/reactions`)[0]?.body).toEqual({ emoji: '👍' }));
-    await userEvent.click(first.getByRole('button', { name: 'Pin' }));
+    await more(first, 'Pin');
     await waitFor(() => expect(api.to(`POST ${CHAT}/messages/m1/pin`)).toHaveLength(1));
 
     const own = within(screen.getAllByRole('listitem', { name: 'Message of Olga' })[0]!);
-    expect(own.getByRole('button', { name: 'Unpin' })).toBeInTheDocument();
+    await userEvent.click(own.getByRole('button', { name: 'More' }));
+    expect(await screen.findByRole('menuitem', { name: 'Unpin' })).toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
     await userEvent.click(own.getByRole('button', { name: '(edited)' }));
     expect(await screen.findByText(/Old words/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Close' }));
-    await userEvent.click(own.getByRole('button', { name: 'Edit' }));
+    await more(own, 'Edit');
     const edit = within(await screen.findByRole('dialog', { name: 'Change the message' }));
     await userEvent.clear(edit.getByRole('textbox', { name: /Message/ }));
     await userEvent.type(edit.getByRole('textbox', { name: /Message/ }), 'Better');
     await userEvent.click(edit.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(api.to(`PUT ${CHAT}/messages/m2`)[0]?.body).toEqual({ text: 'Better' }));
 
-    await userEvent.click(own.getByRole('button', { name: 'Take back' }));
+    await more(own, 'Take back');
     await userEvent.click(within(await screen.findByRole('dialog', { name: 'Take this message back?' })).getByRole('button', { name: 'Cancel' }));
     expect(api.to(`DELETE ${CHAT}/messages/m2`)).toHaveLength(0);
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(own.getByRole('button', { name: 'Take back' }));
+    await more(own, 'Take back');
     await userEvent.click(within(await screen.findByRole('dialog', { name: 'Take this message back?' })).getByRole('button', { name: 'Take back' }));
     await toast('Database down');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     api.set(`POST ${CHAT}/messages/m1/pin`, { status: 500, body: { error: 'No pin' } });
-    await userEvent.click(first.getByRole('button', { name: 'Pin' }));
+    await more(first, 'Pin');
     await toast('No pin');
   });
 
@@ -217,9 +225,9 @@ describe('TeamChat', () => {
     show();
     await screen.findByRole('button', { name: /# sales/ });
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Message someone' }));
-    expect(screen.getByRole('option', { name: 'Asha · here' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Available Asha' })).toBeInTheDocument();
     api.set(`GET ${CHAT}`, overview({ threads: [thread(), direct] }));
-    fireEvent.click(screen.getByRole('option', { name: 'ravi' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Not here ravi' }));
     await waitFor(() => expect(api.to(`POST ${CHAT}/direct`)[0]?.body).toEqual({ email: 'ravi@acme.com' }));
     expect(await screen.findByText('No message yet. Say hello.')).toBeInTheDocument();
 
@@ -231,10 +239,10 @@ describe('TeamChat', () => {
     await userEvent.type(screen.getByRole('textbox', { name: 'Search messages' }), 'zz');
     expect(await screen.findByText('Nothing found.')).toBeInTheDocument();
 
-    api.set(`POST ${CHAT}/direct`, { status: 422, body: { error: 'Not here', fields: {} } });
+    api.set(`POST ${CHAT}/direct`, { status: 422, body: { error: 'Cannot open', fields: {} } });
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Message someone' }));
-    fireEvent.click(screen.getByRole('option', { name: 'ravi' }));
-    await toast('Not here');
+    fireEvent.click(screen.getByRole('option', { name: 'Not here ravi' }));
+    await toast('Cannot open');
   });
 
   it('exports a conversation as a file, and says when it cannot', async () => {

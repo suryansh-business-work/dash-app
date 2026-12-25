@@ -71,7 +71,7 @@ internal fun ListNode(
             Panel {
                 view.items.forEachIndexed { i, item ->
                     if (i > 0) HorizontalDivider(color = LocalDashPalette.current.border)
-                    ItemRow(item) { launcher.launch { s.runner.run(item.onClick) } }
+                    ItemRow(item, s.pictures) { launcher.launch { s.runner.run(item.onClick) } }
                 }
             }
         }
@@ -114,11 +114,13 @@ private fun ListControls(
 @Composable
 private fun ItemRow(
     item: ListItem,
+    pictures: Pictures,
     onClick: () -> Unit,
 ) {
     val p = LocalDashPalette.current
     val m = if (item.onClick.isEmpty()) Modifier else Modifier.clickable(onClick = onClick)
     Row(m.fillMaxWidth().testTag("item:${item.id}").padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        item.image?.let { Thumb(it, pictures, Modifier.padding(end = 12.dp)) }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(item.title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)

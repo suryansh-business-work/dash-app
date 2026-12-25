@@ -5,6 +5,7 @@ use crate::clients::{self, ClientBody};
 use crate::common::{CLIENTS, HOOKS, KEYS, manager, today};
 use crate::hooks::{self, Change};
 use crate::issue::{self, KeyBody};
+use crate::records::Access;
 use crate::{Developers, catalogue, deliveries, health, stats};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -26,6 +27,7 @@ pub fn router(ext: Arc<Developers>) -> Router<AppState> {
     let (one, two, three, four) = (ext.clone(), ext.clone(), ext.clone(), ext);
     Router::new()
         .route("/o/{org}/keys", post(create_key))
+        .route("/o/{org}/keys/{id}/records", put(key_access))
         .route("/o/{org}/keys/{id}/rotate", post(rotate_key))
         .route("/o/{org}/keys/{id}/revoke", post(revoke_key))
         .route("/o/{org}/clients", post(create_client))
@@ -91,6 +93,26 @@ async fn create_key(
     Ok((
         StatusCode::CREATED,
         Json(json!({ "key": key, "secret": secret })),
+    ))
+}
+
+#[derive(Deserialize)]
+struct AccessBody {
+    records: Access,
+    version: i64,
+}
+
+async fn key_access(
+    State(state): State<AppState>,
+    Path((org, id)): Of,
+    headers: HeaderMap,
+    Json(body): Json<AccessBody>,
+) -> Answer {
+    let actor = who(&state, &headers, &org).await?;
+    let (records, access) = (&state.records, &body.records);
+    let saved = issue::set_access(records, &org, &id, access, body.version, &actor).await?;
+    Ok(Json(
+        json!({ "key": with_refs(&state, &org, KEYS, saved).await? }),
     ))
 }
 
@@ -255,7 +277,8 @@ async fn reference(
         .collect();
     Ok(Json(json!({
         "origin": state.cfg.public_origin, "base": catalogue::BASE, "header": crate::keys::HEADER,
-        "endpoints": catalogue::reference(), "scopes": catalogue::scopes(), "errors": catalogue::errors(),
+        "endpoints": catalogue::reference(), "scopes": catalogue::scopes(),
+        "recordScopes": catalogue::record_scopes(), "errors": catalogue::errors(),
         "events": catalogue::events(&book), "model": model,
     })))
 }

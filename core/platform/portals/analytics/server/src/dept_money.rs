@@ -225,7 +225,7 @@ fn is_waiting(f: &Fact) -> bool {
 /// Days from asking to being paid.
 fn days_to_pay(f: &Fact) -> Option<f64> {
     let took = paid_at(f)? - f.created?;
-    (took >= 0).then(|| took as f64 / DAY_MS as f64)
+    (took >= 0).then_some(took as f64 / DAY_MS as f64)
 }
 
 pub fn inside(at: Option<i64>, (from, to): (i64, i64)) -> bool {

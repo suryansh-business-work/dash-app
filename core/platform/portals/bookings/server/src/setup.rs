@@ -52,6 +52,8 @@ pub struct Settings {
     /// How to pay, and a link where `{number}` and `{amount}` are filled in.
     pub pay_note: String,
     pub pay_link: String,
+    /// Visitors may pay on a page of the payment gateway that is connected in Integrations.
+    pub pay_online: bool,
     /// How long a place is kept for somebody who still has to pay.
     pub hold_minutes: i64,
     /// How long a freed place is offered to the first one waiting.
@@ -62,6 +64,8 @@ pub struct Settings {
     pub whatsapp: bool,
     /// Who hears about new, moved and cancelled bookings besides the person booked.
     pub team_email: String,
+    /// Other systems may book with an API key of the organization.
+    pub partner_api: bool,
     /// How far ahead repeating events are added.
     pub series_days: i64,
     pub version: i64,
@@ -86,11 +90,13 @@ impl Default for Settings {
             time_zone: none(),
             pay_note: none(),
             pay_link: none(),
+            pay_online: true,
             hold_minutes: 60,
             offer_hours: 12,
             reminders: vec![24, 2],
             whatsapp: false,
             team_email: none(),
+            partner_api: false,
             series_days: 60,
             version: 0,
         }

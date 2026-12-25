@@ -6,7 +6,7 @@
 use crate::leads::media::{self, AddMedia, UpdateMedia};
 use crate::leads::reminders::{self, Filter, ReminderInput};
 use crate::leads::surveys::{self, SurveyInput};
-use crate::leads::{ai, social, website};
+use crate::leads::{ai, site_emails, social, website};
 use axum::Json;
 use axum::Router;
 use axum::extract::{Path, Query, State};
@@ -85,6 +85,10 @@ pub fn router() -> Router<AppState> {
             axum::routing::delete(delete_page),
         )
         .route("/o/{org}/crm/website-pages/{page}/fetch", post(fetch_page))
+        .route(
+            "/o/{org}/crm/{module}/{id}/website-emails",
+            get(find_emails).put(keep_emails),
+        )
 }
 
 /// The signed-in member's email.
@@ -488,6 +492,44 @@ async fn scrape(
     let limit = b.limit.unwrap_or(i64::from(website::LIMIT_INITIAL));
     Ok(Json(
         website::scrape(&state.records, &org, &id, limit).await?,
+    ))
+}
+
+#[derive(Deserialize)]
+struct Picked {
+    emails: Vec<String>,
+}
+
+/// Leads and companies have a website; nothing else does.
+fn with_website(module: &str) -> ApiResult<()> {
+    if matches!(module, "leads" | "companies") {
+        return Ok(());
+    }
+    Err(ApiError::not_found("Not found."))
+}
+
+async fn find_emails(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((org, module, id)): Path<(String, String, String)>,
+) -> Res {
+    member(&state, &headers, &org).await?;
+    with_website(&module)?;
+    Ok(Json(
+        site_emails::find(&state.records, &org, &module, &id).await?,
+    ))
+}
+
+async fn keep_emails(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((org, module, id)): Path<(String, String, String)>,
+    Json(b): Json<Picked>,
+) -> Res {
+    let who = member(&state, &headers, &org).await?;
+    with_website(&module)?;
+    Ok(Json(
+        site_emails::keep(&state.records, &org, &module, &id, &b.emails, &who).await?,
     ))
 }
 

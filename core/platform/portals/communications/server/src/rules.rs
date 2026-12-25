@@ -876,6 +876,8 @@ pub struct OtpRow {
     pub whatsapp: f64,
     pub email: f64,
     pub voice: f64,
+    /// Another portal checks it: whether it was typed is not known here.
+    pub own: bool,
 }
 
 impl OtpRow {
@@ -899,6 +901,7 @@ impl OtpRow {
             whatsapp: n("whatsappCount"),
             email: n("emailCount"),
             voice: n("voiceCount"),
+            own: flag(values, "ownCode"),
         }
     }
 }
@@ -937,7 +940,7 @@ impl OtpDay {
 pub struct OtpAnalytics {
     pub days: Vec<OtpDay>,
     pub total: OtpDay,
-    /// Verified ÷ requests, rounded to a whole percent; None when nothing was asked.
+    /// Verified ÷ requests checked here, rounded to a whole percent; None when there was none.
     pub verify_rate: Option<i64>,
 }
 
@@ -954,16 +957,18 @@ pub fn otp_analytics(rows: &[OtpRow], start: &str, end: &str) -> OtpAnalytics {
         date: "total".into(),
         ..OtpDay::default()
     };
+    let mut checked = 0_i64;
     for r in rows {
         if let Some(d) = days.iter_mut().find(|d| d.date == r.day) {
             d.add(r);
             total.add(r);
+            checked += i64::from(!r.own);
         }
     }
     days.reverse();
     #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
-    let verify_rate = (total.total > 0)
-        .then(|| (total.verified as f64 / total.total as f64 * 100.0).round() as i64);
+    let verify_rate =
+        (checked > 0).then(|| (total.verified as f64 / checked as f64 * 100.0).round() as i64);
     OtpAnalytics {
         days,
         total,
@@ -1797,6 +1802,7 @@ mod tests {
                 whatsapp: wa,
                 email: 0.0,
                 voice: 0.0,
+                own: false,
             };
         let rows = vec![
             row("2026-12-10", true, true, 0.0, 1.0, 0.0),

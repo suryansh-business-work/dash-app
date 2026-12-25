@@ -67,6 +67,25 @@ async fn a_case_has_at_most_ten_files() {
 }
 
 #[tokio::test]
+async fn a_case_takes_a_screen_recording() {
+    let w = world().await;
+    let path = format!("/api/o/{ORG}/files?module=cases&field=attachments");
+    let mp4 = b"\0\0\0\x18ftypisom\0\0\x02\0isom";
+    let (s, f) = w.h.upload(&path, "run.mp4", mp4, Some(&w.member)).await;
+    assert_eq!((s, &f["mime"]), (StatusCode::CREATED, &json!("video/mp4")));
+    let project = w.project("Shop").await;
+    let case = w
+        .case_with(&project, "Pay", &[f["id"].as_str().unwrap()])
+        .await;
+    assert_eq!(case["values"]["attachments"][0]["mime"], "video/mp4");
+    // A field that does not name videos takes none.
+    let plain = format!("/api/o/{ORG}/files?module=case-results&field=evidence");
+    let (s, _) = w.h.upload(&plain, "run.mp4", mp4, Some(&w.member)).await;
+    assert_ne!(s, StatusCode::CREATED);
+    w.h.drop().await;
+}
+
+#[tokio::test]
 async fn deleting_a_case_takes_its_own_files_and_leaves_the_shared_ones() {
     let w = world().await;
     let project = w.project("Shop").await;

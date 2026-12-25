@@ -51,6 +51,22 @@ export const githubActions = (address: string, chunkBytes: number): string => `-
     send results junit.xml
     send coverage coverage/lcov.info`;
 
+/** Counts the tests and mocks of each folder and sends them. */
+export const curlInventory = (address: string): string => `folders="src/*/"
+tests='\\b(it|test)\\(|#\\[(tokio::)?test\\]|def test_|@Test'
+mocks='\\b(vi|jest)\\.(mock|fn|spyOn)\\(|MagicMock|@patch|@Mock|mockall'
+count() { grep -rIohE --exclude-dir=node_modules "$2" "$1" | wc -l; }
+places=""
+for dir in $folders; do
+  files=$(find "$dir" -type f -not -path '*/node_modules/*' | wc -l)
+  places="$places{\\"name\\":\\"$dir\\",\\"files\\":$((files)),\\"tests\\":$(($(count "$dir" "$tests"))),\\"mocks\\":$(($(count "$dir" "$mocks")))},"
+done
+echo "{\\"places\\":[\${places%,}]}" | curl --fail-with-body -X POST "${address}/inventory" \\
+  -H "Authorization: Bearer $TESTS_TOKEN" \\
+  --url-query "branch=$BRANCH" \\
+  --url-query "commit=$COMMIT" \\
+  --data-binary @-`;
+
 /** What a code scanner found. The scanner's own address and token stay in the CI. */
 export const curlQuality = (address: string): string => `curl --fail-with-body -X POST "${address}/quality" \\
   -H "Authorization: Bearer $TESTS_TOKEN" \\

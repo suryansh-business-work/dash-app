@@ -16,10 +16,10 @@ export function merged<T extends object>(base: T, change: Deep<T> = {}): T {
 }
 
 const settings: Settings = {
-  version: 1, intervalMinutes: 10, syncMinutes: 5, screenshots: { perInterval: 0, random: false, blur: false, maxWidth: 1280, quality: 80, sound: true },
+  version: 1, intervalMinutes: 10, syncMinutes: 5, screenshots: { perInterval: 0, random: false, blur: false, maxWidth: 1280, quality: 80, sound: true, inApp: true },
   windowTitles: true, webcam: { enabled: false, corner: 'bottom-right' }, idle: { afterSeconds: 300, pauseMinutes: 15 },
   schedule: { enabled: false, days: ['mon', 'tue', 'wed', 'thu', 'fri'], start: '09:00', stop: '18:00' }, location: { enabled: false, everyMinutes: 15, minMeters: 200 },
-  offComputer: { enabled: true, maxDaysBack: 30, reasons: [{ value: 'meeting', label: 'Meeting' }] }, deleteScreenshots: { allowed: true, withinMinutes: 60 }, consentName: false,
+  offComputer: { enabled: true, maxDaysBack: 30, reasons: [{ value: 'meeting', label: 'Meeting' }] }, deleteScreenshots: { allowed: true, withinMinutes: 60 }, consentName: false, askAttendance: false,
 };
 export const settingsOf = (change: Deep<Settings> = {}): Settings => merged(settings, change);
 

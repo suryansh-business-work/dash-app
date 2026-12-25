@@ -19,6 +19,7 @@ const NOTES: &str = "_notetaker_notes";
 const LINES: &str = "_notetaker_lines";
 const PARTS: &str = "_notetaker_parts";
 const ACTIVITY: &str = "_notetaker_activity";
+const SHARES: &str = "_notetaker_shares";
 /// Who the system's own steps are written as.
 pub const ACTOR: &str = "notetaker@dashapp.cloud";
 /// The most activity entries of one meeting that are read.
@@ -45,6 +46,9 @@ pub async fn ensure_indexes(records: &Records) -> Result<(), mongodb::error::Err
         .await?;
     coll(records, ACTIVITY)
         .create_index(keys(doc! { "orgId": 1, "meeting": 1, "at": -1 }))
+        .await?;
+    coll(records, SHARES)
+        .create_index(keys(doc! { "orgId": 1, "emails": 1 }))
         .await?;
     Ok(())
 }
@@ -157,6 +161,58 @@ pub async fn save_notes(
     Ok(())
 }
 
+/* --------------------------------- sharing -------------------------------- */
+
+/// The people a meeting is shared with.
+pub async fn read_shares(records: &Records, org: &str, meeting: &str) -> ApiResult<Vec<String>> {
+    let found = coll(records, SHARES)
+        .find_one(doc! { "_id": meeting, "orgId": org })
+        .await?;
+    Ok(found
+        .and_then(|d| d.get_array("emails").ok().cloned())
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|b| b.as_str().map(str::to_owned))
+        .collect())
+}
+
+/// Replaces the people a meeting is shared with; nobody removes the entry.
+pub async fn save_shares(
+    records: &Records,
+    org: &str,
+    meeting: &str,
+    emails: &[String],
+    by: &str,
+) -> ApiResult<()> {
+    let all = coll(records, SHARES);
+    if emails.is_empty() {
+        all.delete_one(doc! { "_id": meeting, "orgId": org })
+            .await?;
+        return Ok(());
+    }
+    all.replace_one(
+        doc! { "_id": meeting },
+        doc! { "_id": meeting, "orgId": org, "emails": emails, "by": by, "at": DateTime::now() },
+    )
+    .upsert(true)
+    .await?;
+    Ok(())
+}
+
+/// The meetings somebody shared with this person.
+pub async fn shared_with(records: &Records, org: &str, email: &str) -> ApiResult<Vec<String>> {
+    let mut rows = coll(records, SHARES)
+        .find(doc! { "orgId": org, "emails": email.to_lowercase() })
+        .await?;
+    let mut out = Vec::new();
+    while rows.advance().await? {
+        if let Ok(id) = rows.deserialize_current()?.get_str("_id") {
+            out.push(id.to_owned());
+        }
+    }
+    Ok(out)
+}
+
 /* -------------------------------- transcript ------------------------------ */
 
 fn line_doc(org: &str, meeting: &str, l: &Line) -> ApiResult<Document> {
@@ -168,6 +224,23 @@ fn line_doc(org: &str, meeting: &str, l: &Line) -> ApiResult<Document> {
 
 fn line_of(d: &Document) -> Option<Line> {
     mongodb::bson::from_document(d.clone()).ok()
+}
+
+/// Gives every line of `from` the name `to`; answers how many lines.
+pub async fn rename_speaker(
+    records: &Records,
+    org: &str,
+    meeting: &str,
+    from: &str,
+    to: &str,
+) -> ApiResult<u64> {
+    let done = coll(records, LINES)
+        .update_many(
+            doc! { "orgId": org, "meeting": meeting, "speaker": from },
+            doc! { "$set": { "speaker": to } },
+        )
+        .await?;
+    Ok(done.matched_count)
 }
 
 /// Replaces every line of the meeting.
@@ -353,6 +426,9 @@ pub async fn purge_all(records: &Records, org: &str, meeting: &str) -> ApiResult
         .await?;
     coll(records, ACTIVITY)
         .delete_many(doc! { "orgId": org, "meeting": meeting })
+        .await?;
+    coll(records, SHARES)
+        .delete_one(doc! { "_id": meeting, "orgId": org })
         .await?;
     Ok(())
 }

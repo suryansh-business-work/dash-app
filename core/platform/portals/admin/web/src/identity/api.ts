@@ -1,6 +1,6 @@
 /** What the pages for identity documents ask the server. */
-import { request, withQuery } from '@dashapp/platform-ui';
-import { adminApi } from '../api.ts';
+import { request, withQuery, type TableQuery } from '@dashapp/platform-ui';
+import { adminApi, tableParams } from '../api.ts';
 
 export type Kind = { key: string; label: string; on: boolean; hint: string; number: 'none' | 'last' | 'full'; format: string; file: boolean; expires: boolean };
 export type Paper = {
@@ -17,10 +17,9 @@ export type Settings = { ready: boolean; intro: string; kinds: Kind[]; perDay: n
 export type Asked = { asked: number; skipped: Array<{ person: string; label: string; why: string }> };
 
 const base = (org: string) => `${adminApi(org)}/identity`;
-const query = (path: string, all: Record<string, string>) => withQuery(path, new URLSearchParams(Object.entries(all).filter(([, v]) => v)).toString());
 export const minePath = (org: string) => `${base(org)}/mine`;
-export const papersPath = (org: string, all: Record<string, string>) => query(base(org), all);
-export const logPath = (org: string, all: Record<string, string>) => query(`${base(org)}/log`, all);
+export const papersPath = (org: string, query: TableQuery) => withQuery(base(org), tableParams(query));
+export const logPath = (org: string, query: TableQuery) => withQuery(`${base(org)}/log`, tableParams(query));
 export const settingsPath = (org: string) => `${base(org)}/settings`;
 export const paperPath = (org: string, id: string) => `${base(org)}/documents/${encodeURIComponent(id)}`;
 export const filePath = (org: string, id: string) => `${base(org)}/files/${encodeURIComponent(id)}`;

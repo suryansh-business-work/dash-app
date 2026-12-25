@@ -1,8 +1,15 @@
+import type { RichTextEditorProps } from '@dashapp/platform-ui';
 import { checkForm } from '@dashapp/platform-ui/testing';
 import { screen, waitFor, within } from '@testing-library/react';
 import type { Settings as Values } from './api.ts';
 import { SETTINGS as SCHEMA, Settings } from './Settings.tsx';
 import { boss, click, consentText, nobody, open, pick, saved, SETTINGS, type } from './test/fixtures.ts';
+
+// jsdom cannot lay out the real editor; its own tests are in the ui package.
+vi.mock('@dashapp/platform-ui', async (original) => ({
+  ...(await original<object>()),
+  RichTextEditor: ({ label, value, onChange, helperText }: RichTextEditorProps) => <><textarea aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} /><p>{helperText}</p></>,
+}));
 
 const SAVE = 'PUT settings';
 const show = (routes: Record<string, unknown> = {}) => open(<Settings title="Settings" />, boss(), { 'GET settings': saved(), ...routes });
@@ -39,12 +46,12 @@ test('an owner sets what is recorded; parts that are off ask for nothing more', 
 test('a new consent text asks everybody again; a change by somebody else wins', async () => {
   const { api } = show({ [SAVE]: { status: 409, body: { error: 'Changed' } } });
   await ready();
-  type('Your own words', 'Ask Olaf.');
+  type('Your own words', '<p>Ask Olaf.</p>');
   api.set('GET /api/o/acme/settings', saved({ version: 5, settings: { ...SETTINGS, syncMinutes: 9 } }));
   click(/^Save/);
   expect(await screen.findByText(/^Somebody else changed the settings/)).toBeInTheDocument();
   await waitFor(() => expect(screen.getByLabelText('Send every … minutes')).toHaveValue(9));
-  type('Your own words', 'Ask Olaf.');
+  type('Your own words', '<p>Ask Olaf.</p>');
   api.set('PUT /api/o/acme/settings', { status: 500, body: { error: 'Not now' } });
   click(/^Save/);
   expect(await screen.findByText('Not now')).toBeInTheDocument();
@@ -58,17 +65,26 @@ test('the preview is what people will read, once the fields are right', async ()
   const { api, sent } = show({ 'POST settings/preview': { status: 500, body: { error: 'Not now' } } });
   await ready();
   type('Minutes a day', 'many');
-  type('Your own words', 'Ask Olaf.');
+  type('Your own words', '<p>Ask Olaf.</p>');
   click('Show what people will read');
   expect(await screen.findByText('Correct the marked fields first.')).toBeInTheDocument();
   type('Minutes a day', '450');
   click('Show what people will read');
   expect(await screen.findByText('Not now')).toBeInTheDocument();
-  api.set('POST /api/o/acme/settings/preview', saved({ consent: consentText({ own: 'Ask Olaf.' }) }));
+  api.set('POST /api/o/acme/settings/preview', saved({ consent: consentText({ own: '<p>Ask Olaf.</p>' }) }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Show what people will read' })).toBeEnabled());
   click('Show what people will read');
   expect(within(await screen.findByRole('region', { name: 'What people will read' })).getByText('Ask Olaf.')).toBeInTheDocument();
-  expect(sent('POST settings/preview').at(-1)!.body).toMatchObject({ settings: { consentText: 'Ask Olaf.', work: { targetMinutes: 450 } }, version: 3 });
+  expect(sent('POST settings/preview').at(-1)!.body).toMatchObject({ settings: { consentText: '<p>Ask Olaf.</p>', work: { targetMinutes: 450 } }, version: 3 });
+});
+
+test('own words of before the editor open as paragraphs, and too many are refused', async () => {
+  show({ 'GET settings': saved({ settings: { ...SETTINGS, consentText: 'R&D <only>\nfor bills\n\nAsk Lee' } }) });
+  await ready();
+  expect(screen.getByLabelText('Your own words')).toHaveValue('<p>R&amp;D &lt;only&gt;<br>for bills</p><p>Ask Lee</p>');
+  type('Your own words', `<p>${'x'.repeat(20_000)}</p>`);
+  click(/^Save/);
+  expect(await screen.findAllByText(/at most 20/i)).not.toHaveLength(0);
 });
 
 test('a policy of Legal goes with the text, breaks are kept, and time without a project has a home', async () => {

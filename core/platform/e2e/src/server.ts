@@ -77,10 +77,11 @@ export async function startPortal(id: string, tries = 3): Promise<PortalServer> 
   const name = `e2e_${id}_${randomBytes(4).toString('hex')}`;
   const client = await MongoClient.connect(MONGODB_URI);
   const output: string[] = [];
+  const keys = secrets();
   const child: ChildProcess = spawn(binary, [], {
     env: {
       PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, TEMP: process.env.TEMP,
-      ...secrets(),
+      ...keys,
       PORT: String(port), STATIC_DIR: web, PUBLIC_ORIGIN: url, RUST_LOG: 'warn',
       APP_URL_PATTERN: 'http://localhost:1/{id}', SUPERADMIN_URL: 'http://localhost:1/superadmin',
       SSO_PUBLIC_KEY: publicKey.export({ type: 'spki', format: 'pem' }).toString(),

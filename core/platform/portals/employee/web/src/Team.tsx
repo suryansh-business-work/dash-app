@@ -1,24 +1,28 @@
 /** My team: what waits for my answer, who is here today, and how the goals, trainings and reviews of my own reports stand. */
 import {
-  Card, FormDialog, FormNumber, FormSelect, FormText, formatDate, SectionHeader, StatusChip, UrlTabs, useApi, useChoices, usePortal, useSchemaForm, type PortalRecord,
+  Card, FormDialog, FormNumber, FormSelect, FormText, formatDate, formatMoney, SectionHeader, StatusChip, UrlTabs, useApi, useChoices, usePortal, useSchemaForm, type PortalRecord,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
+import Link from '@mui/material/Link';
 import Stack from '@mui/material/Stack';
+import ToggleButton from '@mui/material/ToggleButton';
+import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
 import { useState, type ReactNode } from 'react';
 import { AnswerDialog, type Decision } from './AnswerDialog.tsx';
-import { decideTeamLeave, str } from './api.ts';
+import { decideTeamLeave, num, str } from './api.ts';
 import { TeamSteps } from './care.tsx';
 import { Empty, Loaded, Said, Status } from './common.tsx';
 import { GoalFacts, ReviewFacts } from './growth.tsx';
 import { leaveRange } from './Leave.tsx';
-import { decideRequest, finishReview, noteGoal, teamOverviewPath, type Member, type TeamOverview } from './people.ts';
+import { decideExpense, decideRequest, finishReview, noteGoal, teamBillPath, teamOverviewPath, type Member, type TeamOverview } from './people.ts';
 import { goalNoteSchema, managerSchema } from './peopleSchemas.ts';
 
 type DialogProps = Readonly<{ record: PortalRecord; who: string; onClose: () => void; onDone: () => void }>;
-/** What is open: an answer on leave or a request, a review to finish, a note on a goal. */
-type Open = { kind: 'leave' | 'request'; record: PortalRecord; decision: Decision } | { kind: 'review' | 'goal'; record: PortalRecord };
+type Asked = 'leave' | 'request' | 'expense claim';
+/** What is open: an answer on leave, a request or a claim, a review to finish, a note on a goal. */
+type Open = { kind: Asked; record: PortalRecord; decision: Decision } | { kind: 'review' | 'goal'; record: PortalRecord };
 type PartProps = Readonly<{ team: TeamOverview; nameOf: (r: PortalRecord) => string; onOpen: (open: Open) => void }>;
 
 const LIST = { m: 0, p: 0, listStyle: 'none' } as const;
@@ -83,18 +87,43 @@ function Lines<T>({ title, items, children }: Readonly<{ title: string; items: T
 
 const ANSWERS: Array<[Decision, string]> = [['approved', 'Approve'], ['declined', 'Decline']];
 
-const countOf = ({ leave, requests, reviews, steps }: TeamOverview['waiting']) => leave.length + requests.length + reviews.length + steps.length;
+const countOf = ({ leave, requests, expenses, reviews, steps }: TeamOverview['waiting']) => leave.length + requests.length + expenses.length + reviews.length + steps.length;
+
+type Kind = keyof TeamOverview['waiting'];
+const KINDS: Array<[Kind, string]> = [['leave', 'Leave'], ['requests', 'Requests'], ['expenses', 'Expenses'], ['reviews', 'Reviews'], ['steps', 'Steps']];
+const NOTHING: TeamOverview['waiting'] = { leave: [], requests: [], expenses: [], reviews: [], steps: [] };
+
+/** Only one kind of what waits, with how many there are of each. */
+function KindFilter({ waiting, value, onChange }: Readonly<{ waiting: TeamOverview['waiting']; value: Kind | 'all'; onChange: (kind: Kind | 'all') => void }>) {
+  return (
+    <ToggleButtonGroup size="small" exclusive value={value} aria-label="Show" sx={{ flexWrap: 'wrap' }} onChange={(_, kind: Kind | 'all' | null) => onChange(kind ?? 'all')}>
+      <ToggleButton value="all">{`All (${countOf(waiting)})`}</ToggleButton>
+      {KINDS.filter(([kind]) => waiting[kind].length > 0).map(([kind, label]) => <ToggleButton key={kind} value={kind}>{`${label} (${waiting[kind].length})`}</ToggleButton>)}
+    </ToggleButtonGroup>
+  );
+}
 
 function Waiting({ team, nameOf, onOpen, onReload }: PartProps & Readonly<{ onReload: () => void }>) {
   const leaveKinds = useChoices('leave-requests', 'leaveType');
   const requestKinds = useChoices('requests', 'type');
-  const { leave, requests, reviews, steps } = team.waiting;
-  if (countOf(team.waiting) === 0) return <Empty>Nothing waits for your answer.</Empty>;
-  const buttons = (kind: 'leave' | 'request', record: PortalRecord, title: string) => ANSWERS.map(([decision, label]) => (
-    <Button key={decision} size="small" color="inherit" variant="outlined" aria-label={`${label}: ${title}`} onClick={() => onOpen({ kind, record, decision })}>{label}</Button>
+  const categories = useChoices('expense-claims', 'category');
+  const { org } = usePortal();
+  const [only, setOnly] = useState<Kind | 'all'>('all');
+  // The last one of a kind was answered: show everything again.
+  const kind = only !== 'all' && team.waiting[only].length > 0 ? only : 'all';
+  const { leave, requests, expenses, reviews, steps }: TeamOverview['waiting'] = kind === 'all' ? team.waiting : { ...NOTHING, [kind]: team.waiting[kind] };
+  const elsewhere = team.timeApprovals && (
+    <Typography variant="body2" color="text.secondary">
+      Off-computer time is answered in the Time Tracker. <Link href={team.timeApprovals}>Open its approvals</Link>
+    </Typography>
+  );
+  if (countOf(team.waiting) === 0) return <Stack spacing={1}><Empty>Nothing waits for your answer.</Empty>{elsewhere}</Stack>;
+  const buttons = (asked: Asked, record: PortalRecord, title: string) => ANSWERS.map(([decision, label]) => (
+    <Button key={decision} size="small" color="inherit" variant="outlined" aria-label={`${label}: ${title}`} onClick={() => onOpen({ kind: asked, record, decision })}>{label}</Button>
   ));
   return (
     <Stack spacing={2}>
+      <KindFilter waiting={team.waiting} value={kind} onChange={setOnly} />
       <Lines title="Leave" items={leave}>
         {(r) => {
           const title = `${nameOf(r)}, ${leaveKinds.label(r.values.leaveType)}`;
@@ -108,6 +137,20 @@ function Waiting({ team, nameOf, onOpen, onReload }: PartProps & Readonly<{ onRe
           return <Line key={r.id} title={title} about={about.filter(Boolean).join(' · ')}>{buttons('request', r, title)}</Line>;
         }}
       </Lines>
+      <Lines title="Expense claims" items={expenses}>
+        {(r) => {
+          const v = r.values;
+          const title = `${nameOf(r)}, ${formatMoney(num(v.amount))}`;
+          const bill = v.bill ? teamBillPath(org.slug, r.id) : str(v.receipt);
+          const about = [str(v.description), categories.label(v.category), formatDate(str(v.date)), str(v.merchant), str(v.notes), !bill && 'no receipt'];
+          return (
+            <Line key={r.id} title={title} about={about.filter(Boolean).join(' · ')}>
+              {bill && <Button size="small" color="inherit" href={bill} target="_blank" rel="noreferrer" aria-label={`Open the receipt of ${str(v.description)}`}>Receipt</Button>}
+              {buttons('expense claim', r, `${str(v.description)}, ${nameOf(r)}`)}
+            </Line>
+          );
+        }}
+      </Lines>
       <Lines title="Reviews to finish" items={reviews}>
         {(r) => (
           <Line key={r.id} title={nameOf(r)} about={str(r.values.title)}>
@@ -116,6 +159,7 @@ function Waiting({ team, nameOf, onOpen, onReload }: PartProps & Readonly<{ onRe
         )}
       </Lines>
       {steps.length > 0 && <Card title="Joining and leaving"><TeamSteps steps={steps} onDone={onReload} /></Card>}
+      {elsewhere}
     </Stack>
   );
 }
@@ -188,12 +232,16 @@ function Dialogs({ open, who, onClose, onDone }: Readonly<{ open: Open; who: str
     const Dialog = kind === 'review' ? ReviewDialog : GoalNoteDialog;
     return <Dialog record={record} who={who} {...rest} />;
   }
-  const leave = kind === 'leave';
+  const title = str(record.values.title);
+  const [about, send] = {
+    leave: [`${who}, ${leaveRange(record)}. HR sees your answer and has the last word.`, decideTeamLeave] as const,
+    request: [`${who}: ${title}. Whoever handles it sees your answer.`, decideRequest] as const,
+    'expense claim': [`${who}: ${str(record.values.description)}, ${formatMoney(num(record.values.amount))}. Finance sees your answer and has the last word.`, decideExpense] as const,
+  }[kind as Asked];
   return (
     <AnswerDialog
       what={kind} decision={open.decision} {...rest}
-      about={leave ? `${who}, ${leaveRange(record)}. HR sees your answer and has the last word.` : `${who}: ${str(record.values.title)}. Whoever handles it sees your answer.`}
-      send={(body) => (leave ? decideTeamLeave : decideRequest)(org.slug, record.id, body)}
+      about={about} send={(body) => send(org.slug, record.id, body)}
     />
   );
 }

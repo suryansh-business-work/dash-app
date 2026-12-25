@@ -2,7 +2,7 @@
  * The React (MUI) renderer of SDUI screens, in the website theme of @dashapp/platform-ui (light and dark). One
  * component per node type, in a registry a portal can extend; unknown types render nothing.
  */
-import { formatValue, Loading, Problem, TrendChart, tokens } from '@dashapp/platform-ui';
+import { errorMessage, formatValue, Loading, Problem, qrSvg, TrendChart, tokens, uploadTo } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -200,6 +200,49 @@ function BadgeNode({ node }: NodeProps) {
   return <ToneBadge text={str(node.text)} tone={node.tone} />;
 }
 
+/** A picture in a frame that keeps its place while it loads, and says what it would have shown when it does not come. */
+const PICTURE_URL = /^(https:\/\/|\/api\/)/;
+
+function ImageNode({ node }: NodeProps) {
+  const url = str(node.url);
+  return <Picture key={url} url={url} node={node} />;
+}
+
+function Picture({ url, node }: NodeProps & Readonly<{ url: string }>) {
+  const [failed, setFailed] = useState(!PICTURE_URL.test(url));
+  const ratio = num(node.ratio);
+  const alt = str(node.alt);
+  return (
+    <Box sx={{ width: '100%', aspectRatio: ratio > 0 ? ratio : 4 / 3, borderRadius: 2, overflow: 'hidden', bgcolor: tokens.raised, display: 'grid', placeItems: 'center' }}>
+      {failed
+        ? <Typography variant="body2" color="text.secondary" sx={{ ...WRAP, p: 2, textAlign: 'center' }}>{alt}</Typography>
+        : <Box component="img" src={url} alt={alt} loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} sx={{ width: '100%', height: '100%', minHeight: 0, objectFit: node.fit === 'contain' ? 'contain' : 'cover' }} />}
+    </Box>
+  );
+}
+
+/** The code as a picture, or null when the text is too long for one. */
+function qrPicture(text: string): string | null {
+  try {
+    return `data:image/svg+xml,${encodeURIComponent(qrSvg(text))}`;
+  } catch {
+    return null;
+  }
+}
+
+/** A QR code, black on white in every theme, with its label under it; a text that is too long for one is written out. */
+function QrNode({ node }: NodeProps) {
+  const text = str(node.text);
+  const label = str(node.label);
+  const code = useMemo(() => qrPicture(text), [text]);
+  return (
+    <Stack sx={{ gap: 1, alignItems: 'center', textAlign: 'center' }}>
+      {code ? <Box component="img" src={code} alt={label} sx={{ width: 240, maxWidth: '100%', borderRadius: 1 }} /> : <Typography variant="body2" sx={WRAP}>{text}</Typography>}
+      <Typography variant="body2" color="text.secondary" aria-hidden={!!code} sx={WRAP}>{label}</Typography>
+    </Stack>
+  );
+}
+
 function Kpi({ node }: NodeProps) {
   const { run } = useSdui();
   const click = list<Action>(node.onClick);
@@ -355,6 +398,37 @@ function SelectNode({ node }: NodeProps) {
   );
 }
 
+/** A picture for a `capture` node: a phone's browser opens the camera, a computer asks for a file. */
+function CaptureNode({ node }: NodeProps) {
+  const { store } = useSdui();
+  const bind = str(node.bind);
+  const done = isObject(useSignal(store, bind));
+  const refusal = useFieldError(node);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  const send = async (file: File) => {
+    setBusy(true);
+    setProblem('');
+    try {
+      store.set(bind, await uploadTo(str(node.url), file));
+    } catch (e) {
+      setProblem(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const error = problem || (done ? '' : refusal);
+  return (
+    <Box>
+      <Button component="label" variant="outlined" disabled={busy} startIcon={done ? <CheckCircleIcon /> : undefined}>
+        {str(node.label)}
+        <input type="file" accept="image/*" capture="environment" hidden onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void send(file); }} />
+      </Button>
+      {error && <Typography role="alert" variant="body2" color="error" sx={{ mt: 0.5 }}>{error}</Typography>}
+    </Box>
+  );
+}
+
 function ButtonNode({ node }: NodeProps) {
   const { store, run } = useSdui();
   const busy = useSignal(store, typeof node.busy === 'string' ? node.busy : undefined) === true;
@@ -477,6 +551,16 @@ function ListNode({ node }: NodeProps) {
   );
 }
 
+/** The small picture of a row; its place stays when it does not come. */
+function Thumb({ url }: Readonly<{ url: string }>) {
+  const [failed, setFailed] = useState(!PICTURE_URL.test(url));
+  return (
+    <Box component="span" sx={{ width: 48, height: 48, flexShrink: 0, borderRadius: 1, overflow: 'hidden', bgcolor: tokens.raised }}>
+      {!failed && <Box component="img" src={url} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} sx={{ display: 'block', width: '100%', height: '100%', objectFit: 'cover' }} />}
+    </Box>
+  );
+}
+
 /** One row of a list: a button when it opens something, so only text is in it. */
 function ListRow({ item }: Readonly<{ item: ListItem }>) {
   const { run } = useSdui();
@@ -487,6 +571,7 @@ function ListRow({ item }: Readonly<{ item: ListItem }>) {
       {...(opens ? { component: 'button', type: 'button', onClick: () => void run(item.onClick) } : {})}
       sx={{ all: 'unset', boxSizing: 'border-box', display: 'flex', gap: 1.5, alignItems: 'center', width: '100%', minHeight: 56, px: 2, py: 1.5, '&:focus-visible': { outline: `2px solid ${tokens.focus}`, outlineOffset: -2 }, ...(opens && { cursor: 'pointer', '&:hover': { bgcolor: tokens.hover } }) }}
     >
+      {item.image && <Thumb key={item.image} url={item.image} />}
       <Box component="span" sx={{ flexGrow: 1, minWidth: 0, ...WRAP, '& > *': { display: 'block' } }}>
         <Typography component="span" variant="body2" sx={{ fontWeight: 600 }}>{item.title}</Typography>
         {item.subtitle && <Typography component="span" variant="caption" color="text.secondary">{item.subtitle}</Typography>}
@@ -622,6 +707,8 @@ export const defaultRegistry: Registry = {
   section: Section,
   text: Text,
   badge: BadgeNode,
+  image: ImageNode,
+  qr: QrNode,
   kpi: Kpi,
   progress: ProgressNode,
   keyValue: KeyValue,
@@ -631,6 +718,7 @@ export const defaultRegistry: Registry = {
   list: ListNode,
   textField: TextFieldNode,
   select: SelectNode,
+  capture: CaptureNode,
   button: ButtonNode,
   tabs: TabsNode,
   chat: Chat,
@@ -673,6 +761,7 @@ export function SduiScreen({ screensUrl, route, signalsUrl, fetcher, navigate, b
   const loaded = useRef<string | null>(null);
   const region = useRef<HTMLDivElement>(null);
   const moved = useRef(false);
+  const quiet = useRef(false);
 
   const get = useCallback(async <T,>(url: string): Promise<T> => {
     const a = await fetcher('GET', url, undefined).catch(() => ({ ok: false, status: 0, data: null }));
@@ -696,6 +785,8 @@ export function SduiScreen({ screensUrl, route, signalsUrl, fetcher, navigate, b
 
   useEffect(() => {
     let live = true;
+    const byItself = quiet.current;
+    quiet.current = false;
     setError(null);
     get<unknown>(`${screensUrl}/${route}`)
       .then((value) => {
@@ -708,9 +799,20 @@ export function SduiScreen({ screensUrl, route, signalsUrl, fetcher, navigate, b
         moved.current = before !== null && before !== route;
         onScreen?.(s);
       })
-      .catch((e: Error) => live && setError(e));
+      // What is shown stays when only a refresh nobody asked for failed: the next one may work.
+      .catch((e: Error) => live && (!byItself || loaded.current !== route) && setError(e));
     return () => { live = false; };
   }, [get, screensUrl, route, tick, store]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!screen?.refresh) return;
+    const timer = setInterval(() => {
+      if (document.hidden) return;
+      quiet.current = true;
+      setTick((t) => t + 1);
+    }, screen.refresh * 1000);
+    return () => clearInterval(timer);
+  }, [screen]);
 
   // What was pressed to come to another screen is gone: go on at the new one, which a screen reader then names.
   useEffect(() => {

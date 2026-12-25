@@ -1,6 +1,6 @@
 import { Chip, Link, Stack, Typography } from '@mui/material';
 import { optionLabel, type ModuleField } from '../../../server/portals/types.ts';
-import { formatDate, formatDateTime } from '../../dates.tsx';
+import { formatDay, formatDateTime } from '../../dates.tsx';
 import { monoFont } from '../../theme.ts';
 import type { RecordValue } from './api.ts';
 import { formatValue } from './chartTheme.ts';
@@ -25,7 +25,7 @@ export function FieldValue({ field, value }: Readonly<{ field: ModuleField; valu
   if (typeof value === 'number') return <span style={{ fontVariantNumeric: 'tabular-nums' }}>{formatValue(value, field.type === 'currency' ? 'currency' : 'number', field.currency)}</span>;
   switch (field.type) {
     case 'select': return <Chip size="small" label={optionLabel(field, value)} />;
-    case 'date': return <span>{formatDate(new Date(`${value}T00:00:00`))}</span>;
+    case 'date': return <span>{formatDay(value)}</span>;
     case 'datetime': return <span>{formatDateTime(new Date(value))}</span>;
     case 'email': return <Link href={`mailto:${value}`} onClick={(event) => event.stopPropagation()}>{value}</Link>;
     case 'url': return <Link href={value} target="_blank" rel="noopener noreferrer" onClick={(event) => event.stopPropagation()}>{value.replace(/^https?:\/\//, '').slice(0, 40)}</Link>;

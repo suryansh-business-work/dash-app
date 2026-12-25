@@ -1,42 +1,7 @@
 /** What the pages of the Realstate portal share: where their calls go, records to choose from, and small pieces of a page. */
-import {
-  canManage, formatMoney, listQuery, moduleApi, orgApi, request, sectionPath, StatusChip,
-  useApi, useChoices, usePortal, withQuery, type FormOption, type RecordPage, type Tone,
-} from '@dashapp/platform-ui';
-import MenuItem from '@mui/material/MenuItem';
-import TextField from '@mui/material/TextField';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { formatMoney, Picker, StatusChip, useChoices, useDesk, useOptions, type Tone } from '@dashapp/platform-ui';
 
-export { act, Line, Lines, Loaded, Page, Side } from '@dashapp/platform-ui';
-
-type Query = Record<string, string>;
-
-/** The organization a page is open in: its API, whether the person runs it, and the address after the section. */
-export function useDesk(section: string) {
-  const { org, session } = usePortal();
-  const navigate = useNavigate();
-  const { pathname, search } = useLocation();
-  const home = sectionPath(org.slug, section);
-  return {
-    org: org.slug,
-    boss: canManage(session, org),
-    api: (path: string, query: Query = {}) => withQuery(`${orgApi(org.slug)}/realstate/${path}`, new URLSearchParams(Object.entries(query).filter(([, v]) => v !== '')).toString()),
-    /** `/o/acme/bookings/b1` gives `['b1']`. */
-    parts: pathname.slice(home.length).split('/').filter(Boolean),
-    query: new URLSearchParams(search),
-    go: (to: string) => void navigate(`${home}${to}`),
-    open: (other: string, to = '') => void navigate(`${sectionPath(org.slug, other)}${to}`),
-  };
-}
-
-export const send = <T,>(method: 'POST' | 'PUT', path: string, body: unknown = {}): Promise<T> => request<T>(path, { method, body });
-
-/** Records of a module as choices, named by `label`. */
-export function useOptions(module: string, label = 'name', filters: Query = {}): FormOption[] {
-  const { org } = usePortal();
-  const { data } = useApi<RecordPage>(withQuery(moduleApi(org.slug, module), listQuery({ filters, pageSize: 100 })));
-  return (data?.items ?? []).map((r) => ({ value: r.id, label: String(r.values[label]) }));
-}
+export { act, Line, Lines, Loaded, Page, Picker, send, Side, useDesk, useOptions } from '@dashapp/platform-ui';
 
 const TONES: Readonly<Record<string, Tone>> = {
   available: 'good', held: 'warn', reserved: 'info', booked: 'info', sold: 'neutral', 'handed-over': 'good', blocked: 'bad',
@@ -52,16 +17,6 @@ export function Choice({ module, field = 'status', value }: Readonly<{ module: s
 }
 
 export const money = (amount: number): string => formatMoney(amount);
-
-/** A list to choose one record from, outside a form (which project a page shows). */
-export function Picker({ label, value, options, onChange, none }: Readonly<{ label: string; value: string; options: FormOption[]; onChange: (v: string) => void; none?: string }>) {
-  return (
-    <TextField select size="small" label={label} value={value} onChange={(e) => onChange(e.target.value)} sx={{ minWidth: 220 }}>
-      {none !== undefined && <MenuItem value="">{none}</MenuItem>}
-      {options.map((o) => <MenuItem key={o.value} value={o.value}>{o.label}</MenuItem>)}
-    </TextField>
-  );
-}
 
 /** The project a page shows: from the address (`?project=`), else the first one. */
 export function useProject(section: string, all = false) {

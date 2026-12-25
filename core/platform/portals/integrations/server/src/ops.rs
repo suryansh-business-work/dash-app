@@ -11,7 +11,7 @@
 
 use crate::oauth::value_str;
 use crate::store::{self, Conn};
-use crate::{Integrations, calls, data, dispatch, dns, vobiz};
+use crate::{Integrations, calendar, calls, data, dispatch, dns, live_calls, pages, vobiz};
 use mongodb::bson::Document;
 use portal_engine::records::{Actor, Records};
 use serde_json::{Map, Value, json};
@@ -25,7 +25,7 @@ pub fn slot_for(kind: &str) -> Option<&'static str> {
         "analytics" => "analytics",
         "mcp" => "mcp-server",
         "data" => "database",
-        "vobiz" => "voice",
+        "vobiz" | "call" => "voice",
         "gmail" => "email",
         "slack" => "chat",
         "github" => "code",
@@ -34,6 +34,8 @@ pub fn slot_for(kind: &str) -> Option<&'static str> {
         "playstats" => "play-store",
         "voice-agent" => "voice-agent",
         "drive" => "drive",
+        "calendar" => "calendar",
+        "maps" => "maps",
         "appstore" => "app-store",
         "googleplay" => "play-store",
         _ => return None,
@@ -49,10 +51,12 @@ pub fn changes(kind: &str) -> bool {
             | "vobiz.app-save"
             | "vobiz.attach"
             | "vobiz.detach"
+            | "vobiz.browser-setup"
             | "mcp.call"
             | "github.workflow-dispatch"
             | "drive.share"
             | "drive.unshare"
+            | pages::CHOOSE
             | "appstore.availability-set"
             | "appstore.listing-save"
             | "appstore.assets-sync"
@@ -102,6 +106,7 @@ async fn note(
             text(&args["record"], "name")
         ),
         "dns.delete" => format!("DNS: delete a record of {}", text(args, "domain")),
+        pages::CHOOSE => format!("Page {}", text(args, "page")),
         "mcp.call" => format!("Tool {}", text(args, "tool")),
         "github.workflow-dispatch" => format!("Workflow {}", text(args, "workflow")),
         _ if kind.starts_with("appstore.") => {
@@ -155,6 +160,26 @@ pub async fn run(
     kind: &str,
     args: &Value,
 ) -> Result<Value, String> {
+    if kind == "call.connections" {
+        return live_calls::connections(records, org, portal).await;
+    }
+    if kind == calendar::ACCOUNTS {
+        return calendar::accounts(records, org, portal).await;
+    }
+    if kind.starts_with("social.") {
+        let slot = pages::slot(records, org, id).await?;
+        let found = dispatch::pick_named(records, org, portal, by, &slot, id).await?;
+        return run_on(ext, records, &found, by, kind, args).await;
+    }
+    // A call ends where it was started, whatever the default is by now.
+    let going = match kind {
+        "call.end" => Some(live_calls::going(records, org, portal, &text(args, "record")).await?),
+        _ => None,
+    };
+    if let Some((through, call)) = going {
+        let found = connect(records, org, portal, by, &through, kind).await?;
+        return run_on(ext, records, &found, by, kind, &json!({ "call": call })).await;
+    }
     let found = connect(records, org, portal, by, id, kind).await?;
     run_on(ext, records, &found, by, kind, args).await
 }
@@ -171,6 +196,8 @@ pub async fn run_on(
     let slot = crate::routes::slot_of(found);
     let fits = if crate::media::is_media(kind) {
         crate::media::serves(found.get_str("provider").unwrap_or_default(), kind)
+    } else if kind.starts_with("social.") {
+        pages::fits(&slot)
     } else {
         slot_for(kind) == Some(slot.as_str())
     };
@@ -178,6 +205,14 @@ pub async fn run_on(
         return Err("This connection cannot do that kind of work.".into());
     }
     let mut conn = store::open(&ext.vault, found)?;
+    let mut args = args.clone();
+    if crate::media::is_media(kind) && text(&args, "model").is_empty() {
+        let (through, model) = crate::ai_defaults::media(&records.db, &conn.org, kind).await?;
+        if through == conn.id && !model.is_empty() {
+            args["model"] = json!(model);
+        }
+    }
+    let args = &args;
     let before = conn.secrets.clone();
     let seen = conn.clone();
     let said = calls::logged(
@@ -302,6 +337,7 @@ async fn work(
             }
         }
         "analytics.track" => crate::analytics::track(ctx, conn, args).await,
+        "maps.distance" => crate::maps::distance(ctx, conn, args).await,
         _ if crate::reads::is_read(kind) => crate::reads::work(ctx, conn, kind, args).await,
         _ if crate::media::is_media(kind) => crate::media::work(ctx, conn, kind, args).await,
         _ if kind.starts_with("mcp.") || kind.starts_with("data.") => {
@@ -313,6 +349,9 @@ async fn work(
         "vobiz.browser-token" | "vobiz.presence" => {
             vobiz::agent_work(ext, records, conn, by, kind, args).await
         }
+        pages::LIST | pages::CHOOSE => pages::work(ext, records, conn, kind, args).await,
+        calendar::EVENTS => calendar::work(ctx, conn, kind, args).await,
+        "call.end" => live_calls::end(ctx, conn, &text(args, "call")).await,
         _ if kind.starts_with("vobiz.") => vobiz::work(ext, records, conn, kind, args).await,
         _ if kind.starts_with("voice-agent.") => {
             crate::voice_agent::work(&ext.ctx, conn, kind, args).await

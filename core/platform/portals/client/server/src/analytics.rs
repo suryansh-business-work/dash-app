@@ -127,7 +127,7 @@ fn is_open(d: &Deal) -> bool {
 }
 
 fn ratio(a: f64, b: f64) -> Option<f64> {
-    (b > 0.0).then(|| a / b)
+    (b > 0.0).then_some(a / b)
 }
 
 fn mean(values: &[f64]) -> Option<f64> {

@@ -14,6 +14,7 @@ mod catalogue;
 mod compose;
 #[cfg(test)]
 mod compose_tests;
+mod connected;
 mod design;
 #[cfg(test)]
 mod design_tests;
@@ -30,6 +31,7 @@ mod mailboxes;
 #[cfg(test)]
 mod mailboxes_tests;
 mod mcp;
+mod mjml;
 mod notices;
 #[cfg(test)]
 mod notices_tests;
@@ -86,7 +88,9 @@ pub struct Communications;
 
 impl Extension for Communications {
     fn routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
-        routes::router().merge(warmup::routes::router())
+        routes::router()
+            .merge(connected::router())
+            .merge(warmup::routes::router())
     }
 
     fn public_routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
@@ -164,6 +168,7 @@ impl Extension for Communications {
                 }
                 ("templates", WriteKind::Create | WriteKind::Update) => {
                     let was = draft.current.as_ref().map(|c| &c.values);
+                    mjml::prepare(was, &mut draft.values)?;
                     design::prepare(was, &mut draft.values)
                 }
                 ("fragments", WriteKind::Delete) => {
@@ -203,6 +208,7 @@ impl Extension for Communications {
             } else if ev.kind == workflow::EVENT {
                 workflow::heard(records, ev).await
             } else if OWN_MESSAGES.contains(&ev.kind.as_str()) && ev.source == "communications" {
+                otp::own_code(records, ev).await.map_err(|e| e.message)?;
                 secrets::heard(records, ev).await
             } else if whatsapp::EVENTS.contains(&ev.kind.as_str()) {
                 whatsapp::heard(records, ev).await.map_err(|e| e.message)?;
@@ -313,25 +319,32 @@ async fn call_event(records: &Records, ev: &Envelope) -> ApiResult<()> {
     else {
         return Ok(());
     };
-    // One line per status, however often the event is delivered.
-    let status = rules::text(values, "status");
-    let source = format!("{delivery}:{status}");
-    if records
-        .find_by_source(&ev.org_id, "call-events", &source)
-        .await?
-        .is_some()
-    {
-        return Ok(());
+    let call = traffic::follow(records, &ev.org_id, call, values).await?;
+    let mut lines = vec![(traffic::step(values), message, kind, level)];
+    if !rules::text(values, "recordingUrl").is_empty() {
+        let ready = "The recording is ready".to_owned();
+        lines.push(("recorded".into(), ready, "recording", "info"));
     }
-    let line = json!({
-        "message": message, "call": call.id, "kind": kind, "level": level, "provider": rules::text(values, "provider"),
-        "data": Value::Object(values.clone()).to_string().chars().take(routes::BODY_MAX).collect::<String>(),
-    });
-    let line = line.as_object().cloned().unwrap_or_default();
-    let actor = Actor::person("integrations@communications");
-    records
-        .create(&ev.org_id, "call-events", &line, Some(source), &actor)
-        .await?;
+    for (step, message, kind, level) in lines {
+        // One line per step, however often the event is delivered.
+        let source = format!("{delivery}:{step}");
+        if records
+            .find_by_source(&ev.org_id, "call-events", &source)
+            .await?
+            .is_some()
+        {
+            continue;
+        }
+        let line = json!({
+            "message": message, "call": call.id, "kind": kind, "level": level, "provider": rules::text(values, "provider"),
+            "data": Value::Object(values.clone()).to_string().chars().take(routes::BODY_MAX).collect::<String>(),
+        });
+        let line = line.as_object().cloned().unwrap_or_default();
+        let actor = Actor::person("integrations@communications");
+        records
+            .create(&ev.org_id, "call-events", &line, Some(source), &actor)
+            .await?;
+    }
     Ok(())
 }
 

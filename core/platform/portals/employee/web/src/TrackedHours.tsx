@@ -1,5 +1,5 @@
 /** Tracked hours: what the Time Tracker counted for me, a month at a time, next to what was expected. */
-import { Card, DataTable, dates, formatDate, SectionHeader, Stat, useApi, useParam, usePortal, type DataColumn } from '@dashapp/platform-ui';
+import { Card, DataTable, dates, formatDate, formatMoney, SectionHeader, Stat, useApi, useParam, usePortal, type DataColumn } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -24,12 +24,13 @@ const COLUMNS: DataColumn<Day>[] = [
   minutes('offComputerMinutes', 'Away from the computer'), minutes('idleMinutes', 'Idle'),
 ];
 
-function Totals({ total: t }: Readonly<{ total: Minutes }>) {
+function Totals({ total: t, earned }: Readonly<{ total: Minutes; earned: TrackedMonth['earned'] }>) {
   const left = t.targetMinutes - t.workedMinutes;
   const hint = t.targetMinutes > 0 ? (left > 0 ? `${hoursText(left)} less than expected` : 'As expected or more') : undefined;
   return (
     <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))' }}>
       <Stat label="Worked" value={hoursText(t.workedMinutes)} hint={hint} />
+      {earned && <Stat label="Earned" value={formatMoney(earned.amount, earned.currency)} hint={`${formatMoney(earned.rate, earned.currency)} an hour`} />}
       <Stat label="Expected" value={hoursText(t.targetMinutes)} />
       <Stat label="Away from the computer" value={hoursText(t.offComputerMinutes)} />
       <Stat label="Idle" value={hoursText(t.idleMinutes)} />
@@ -56,7 +57,7 @@ export function TrackedHours({ title }: Readonly<{ title: string }>) {
       <Loaded state={state}>
         {(m) => (
           <Stack spacing={2}>
-            <Totals total={m.total} />
+            <Totals total={m.total} earned={m.earned} />
             {m.days.some((d) => d.day === m.today) && <Alert severity="info">Today still counts, and changes as you work.</Alert>}
             <Card title={dates.formatMonth(m.month)}>
               <DataTable tableId="tracked-hours" ariaLabel="Tracked days" columns={COLUMNS} rows={m.days} getRowId={(d) => d.day} savedViews={false} emptyText="Nothing was tracked this month." />

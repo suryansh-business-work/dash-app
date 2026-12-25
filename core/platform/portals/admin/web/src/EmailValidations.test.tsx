@@ -4,13 +4,13 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { EmailStats } from './api.ts';
 import { checksOf, EmailValidations, moved, percent } from './EmailValidations.tsx';
-import { ADMIN, member, owner } from './fixtures.ts';
+import { ADMIN, exported, filterBy, member, owner } from './fixtures.ts';
 
 const good = record(
   { email: 'asha@acme.com', verdict: 'valid', status: 'verified', validSyntax: true, acceptsMail: true, smtpConnected: true, deliverable: true, portal: 'crm', checkedBy: 'owner@acme.com' },
   { id: 'e1' },
 );
-const typo = record({ email: 'ravi@gmial.com', verdict: 'invalid', status: 'invalid', validSyntax: true, acceptsMail: false, suggestion: 'ravi@gmail.com' }, { id: 'e2' });
+const typo = record({ email: 'ravi@gmial.com', verdict: 'invalid', status: 'invalid', validSyntax: true, acceptsMail: false, checkedBy: 'owner@acme.com', suggestion: 'ravi@gmail.com' }, { id: 'e2' });
 const stats: EmailStats = {
   from: '2026-12-06', to: '2026-12-12', total: 4, unique: 3,
   verdicts: { valid: 2, risky: 1, invalid: 1 },
@@ -71,12 +71,11 @@ describe('Email validations', () => {
     page(member);
     expect(screen.queryByRole('button', { name: 'Check an email' })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Log' }));
-    expect(await screen.findByRole('button', { name: 'asha@acme.com' })).toBeInTheDocument();
-    await userEvent.click(screen.getByLabelText('Verdict'));
-    await userEvent.click(await screen.findByRole('option', { name: 'Invalid' }));
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'asha@acme.com' })).not.toBeInTheDocument());
+    expect(await screen.findByText('asha@acme.com')).toBeInTheDocument();
+    await filterBy('verdict', 'Invalid');
+    await waitFor(() => expect(screen.queryByText('asha@acme.com')).not.toBeInTheDocument());
     expect(api.to(`GET ${ADMIN}/email-validations/log`).at(-1)?.query.get('verdict')).toBe('invalid');
-    await userEvent.click(screen.getByRole('button', { name: 'ravi@gmial.com' }));
+    await userEvent.click(screen.getByText('ravi@gmial.com'));
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByText('Did you mean ravi@gmail.com?')).toBeInTheDocument();
     expect(within(dialog).getAllByText('Not run').length).toBeGreaterThan(0);
@@ -113,7 +112,7 @@ describe('Email validations', () => {
     });
     page();
     await userEvent.click(screen.getByRole('button', { name: 'Log' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'ravi@gmial.com' }));
+    await userEvent.click(await screen.findByText('ravi@gmial.com'));
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Check again' }));
     await screen.findByRole('dialog');
     expect(api.to(`POST ${ADMIN}/email-validations/e2/revalidate`)).toHaveLength(1);
@@ -140,31 +139,29 @@ describe('Email validations, more cases', () => {
     mockApi({ [`GET ${ADMIN}/email-validations/stats`]: stats, [`GET ${ADMIN}/email-validations/log`]: pageOf([odd, blank]) });
     page();
     await userEvent.click(screen.getByRole('button', { name: 'Log' }));
-    const row = (await screen.findByRole('button', { name: 'who@acme.com' })).closest('tr')!;
+    const row = (await screen.findByText('who@acme.com')).closest('tr')!;
     expect(within(row).getByText('unknown')).toBeInTheDocument();
     expect(within(row).getByText('robot@acme.com')).toBeInTheDocument();
-    const blankRow = screen.getByRole('button', { name: 'blank@acme.com' }).closest('tr')!;
+    const blankRow = screen.getByText('blank@acme.com').closest('tr')!;
     expect(within(blankRow).getAllByText('—')).toHaveLength(2);
+    expect(within(blankRow).getByText('One by one')).toBeInTheDocument();
   });
 
   it('searches the log, pages through it and shows a failed or empty one', async () => {
     const api = mockApi({
       [`GET ${ADMIN}/email-validations/stats`]: stats,
       [`GET ${ADMIN}/email-validations/log`]: (c: { query: URLSearchParams }) =>
-        c.query.get('q') === 'none' ? pageOf([]) : { items: many(25), total: 30, page: Number(c.query.get('page')), pageSize: 25 },
+        c.query.get('q') === 'none' ? pageOf([]) : { items: many(25), total: 30, page: Number(c.query.get('page')), pageSize: 25, portals: [] },
     });
     page();
     await userEvent.click(screen.getByRole('button', { name: 'Log' }));
     expect(await screen.findByText('1–25 of 30')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled();
-    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Go to next page' }));
     expect(await screen.findByText('26–30 of 30')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
-    await userEvent.click(screen.getByRole('button', { name: 'Previous' }));
-    expect(await screen.findByText('1–25 of 30')).toBeInTheDocument();
-    await userEvent.type(screen.getByLabelText('Search'), 'none');
-    expect(await screen.findByText('No checks match.')).toBeInTheDocument();
-    expect(api.to(`GET ${ADMIN}/email-validations/log`).at(-1)?.query.get('page')).toBe('1');
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search' }), 'none');
+    expect(await screen.findByText('No rows match the search and filters.')).toBeInTheDocument();
+    const searched = api.to(`GET ${ADMIN}/email-validations/log`).filter((c) => c.query.get('q') === 'none');
+    expect(searched.map((c) => c.query.get('page'))).toEqual(['1']);
   });
 
   it('filters the log by how, portal and days', async () => {
@@ -172,15 +169,22 @@ describe('Email validations, more cases', () => {
     const api = mockApi({ [`GET ${ADMIN}/email-validations/stats`]: stats, [LOG]: pageOf([good]) });
     page();
     await userEvent.click(screen.getByRole('button', { name: 'Log' }));
-    const row = (await screen.findByRole('button', { name: 'asha@acme.com' })).closest('tr')!;
+    const row = (await screen.findByText('asha@acme.com')).closest('tr')!;
     expect(within(row).getByText('CRM')).toBeInTheDocument();
-    await userEvent.click(screen.getByLabelText('How'));
-    await userEvent.click(await screen.findByRole('option', { name: 'From a list' }));
-    await userEvent.click(screen.getByLabelText('Portal'));
-    await userEvent.click(await screen.findByRole('option', { name: 'legacy' }));
-    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-12-01' } });
-    fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-12-05' } });
-    await waitFor(() => expect(Object.fromEntries(api.to(LOG).at(-1)!.query)).toEqual({ mode: 'bulk', portal: 'legacy', from: '2026-12-01', to: '2026-12-05', page: '1', pageSize: '25' }));
+    expect(await exported()).toMatch(/asha@acme\.com.*Valid.*One by one.*CRM/);
+    await filterBy('how', 'From a list');
+    await filterBy('portal', 'CRM', 'legacy');
+    const days = async (from: string, to: string) => {
+      await userEvent.click(screen.getByRole('button', { name: /^Filter by when/ }));
+      fireEvent.change(await screen.findByLabelText('From'), { target: { value: from } });
+      fireEvent.change(screen.getByLabelText('To'), { target: { value: to } });
+      await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
+      await waitFor(() => expect(Object.fromEntries(api.to(LOG).at(-1)!.query)).toEqual({ mode: 'bulk', portal: 'crm,legacy', ...(from && { from }), ...(to && { to }), page: '1', pageSize: '25' }));
+    };
+    await days('2026-12-01', '2026-12-05');
+    // An open end is the same filter with the other end taken away.
+    await days('2026-12-01', '');
+    await days('', '2026-12-05');
   });
 
   it('shows a failed log', async () => {
@@ -214,7 +218,7 @@ describe('Email validations, more cases', () => {
     mockApi({ [`GET ${ADMIN}/email-validations/stats`]: stats, [`GET ${ADMIN}/email-validations/log`]: pageOf([good]) });
     page(member);
     await userEvent.click(screen.getByRole('button', { name: 'Log' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'asha@acme.com' }));
+    await userEvent.click(await screen.findByText('asha@acme.com'));
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });

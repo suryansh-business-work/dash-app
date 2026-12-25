@@ -1,5 +1,5 @@
 /** The tabs of a meeting: its notes, the action items, the words that were said, and what happened to it. */
-import { Card, Empty, FormDialog, FormRows, FormSwitch, FormText, useApi, useDebounced, usePortal, useSchemaForm } from '@dashapp/platform-ui';
+import { Card, Empty, FormDialog, FormRows, FormSwitch, FormText, notifySuccess, useApi, useDebounced, usePortal, useSchemaForm } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -11,9 +11,9 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { Loaded, Loading, Problem, Rows, useAct, when } from './common.tsx';
-import { activityPath, NOTE_LISTS, saveNotes, transcriptPath, type ActionItem, type MeetingDetail, type Notes, type Step, type TranscriptPage } from './notetakerApi.ts';
-import { clock } from './notetakerParts.tsx';
-import { notesSchema } from './notetakerSchemas.ts';
+import { activityPath, NOTE_LISTS, renameSpeaker, saveNotes, speakersPath, transcriptPath, type ActionItem, type MeetingDetail, type Notes, type Speaker, type Speakers, type Step, type TranscriptPage } from './notetakerApi.ts';
+import { clock, lengthOf } from './notetakerParts.tsx';
+import { notesSchema, speakerSchema } from './notetakerSchemas.ts';
 
 type Tab = Readonly<{ meeting: MeetingDetail; reload: () => void }>;
 type ListKey = (typeof NOTE_LISTS)[number][0];
@@ -158,6 +158,59 @@ export function TranscriptTab({ meeting }: Tab) {
         )}
       </Stack>
     </Card>
+  );
+}
+
+/** A speaker's new name, for every line they said. */
+function RenameDialog({ meeting, speaker, onDone, onClose }: Readonly<{ meeting: MeetingDetail; speaker: Speaker; onDone: () => void; onClose: () => void }>) {
+  const { org } = usePortal();
+  const form = useSchemaForm(speakerSchema, {
+    defaultValues: { to: speaker.name },
+    onSubmit: async (values) => {
+      await renameSpeaker(org.slug, meeting.id, speaker.name, values.to);
+      notifySuccess('The speaker was renamed.');
+      onDone();
+    },
+  });
+  return (
+    <FormDialog title={`Rename ${speaker.name}`} onClose={onClose} form={form} submitLabel="Rename" description="Every line this speaker said gets the new name. A name that is already there joins the two speakers.">
+      <FormText name="to" label="New name" required />
+    </FormDialog>
+  );
+}
+
+/** Who spoke: each name on the transcript with its lines, words and time. Whoever may change the meeting can give a name another one. */
+export function SpeakersTab({ meeting }: Tab) {
+  const { org } = usePortal();
+  const [renaming, setRenaming] = useState<Speaker | null>(null);
+  const canRename = meeting.canChange && ['completed', 'failed', 'cancelled'].includes(meeting.status);
+  if (meeting.transcriptPurgedAt) return <Alert severity="info">The words were removed, so there is nobody to list. The notes are kept.</Alert>;
+  if (meeting.transcriptLines === 0) return <Empty>There are no words for this meeting yet, so nobody is listed.</Empty>;
+  return (
+    <Loaded<Speakers> path={speakersPath(org.slug, meeting.id)}>
+      {(data, again) => (
+        <Stack spacing={2}>
+          <Card title="Who spoke">
+            <Stack spacing={1.5}>
+              <Rows
+                label="Speakers" rows={data.items} id={(s) => s.name} empty="Nobody was named on the transcript."
+                cols={[
+                  { head: 'Speaker', cell: (s) => s.name },
+                  { head: 'Lines', cell: (s) => s.lines, num: true },
+                  { head: 'Words', cell: (s) => s.words, num: true },
+                  { head: 'Time spoken', cell: (s) => lengthOf(s.seconds), num: true },
+                  { head: 'Share', cell: (s) => `${s.share}%`, num: true },
+                  ...(canRename ? [{ head: '', cell: (s: Speaker) => <Button size="small" color="inherit" onClick={() => setRenaming(s)} aria-label={`Rename ${s.name}`}>Rename</Button> }] : []),
+                ]}
+              />
+              {data.unnamed.lines > 0 && <Typography variant="caption" color="text.secondary">{`${data.unnamed.lines} of ${data.lines} lines have no name, so they are not counted above.`}</Typography>}
+              {canRename && data.items.length > 0 && <Typography variant="caption" color="text.secondary">Notes written before a rename keep the old name until you write them again.</Typography>}
+            </Stack>
+          </Card>
+          {renaming && <RenameDialog meeting={meeting} speaker={renaming} onClose={() => setRenaming(null)} onDone={() => { setRenaming(null); again(); }} />}
+        </Stack>
+      )}
+    </Loaded>
   );
 }
 

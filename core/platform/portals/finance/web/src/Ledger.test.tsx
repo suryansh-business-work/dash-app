@@ -70,6 +70,15 @@ describe('Ledger', () => {
     expect(Object.fromEntries(api.to(`GET ${L}`)[0]!.query)).toEqual({ sort: 'date', dir: 'desc', page: '1', pageSize: '25' });
   });
 
+  it('says what is spent on the record an expense is linked to', async () => {
+    const linked = { ...entry, values: { ...entry.values, relatedRecord: 'customer:c1' } };
+    mockApi(routes({ [`GET ${L}`]: pageOf([linked]), [`GET ${L}/records`]: { records: [{ record: 'customer:c1', name: 'Kiln Co', detail: 'Kiln Ltd', count: 3, net: 4200 }] } }));
+    page();
+    const panel = within(await open());
+    expect(await panel.findByText('Kiln Ltd')).toBeInTheDocument();
+    expect(panel.getByText('Customer in the CRM')).toBeInTheDocument();
+  });
+
   it('narrows the list by every filter and clears them', async () => {
     const api = mockApi(routes());
     page();

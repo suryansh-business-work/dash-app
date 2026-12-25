@@ -9,7 +9,7 @@ use crate::common::{
 use crate::hooks::{self, Change};
 use crate::logs::{self, Call};
 use crate::net::Net;
-use crate::{Developers, deliveries, keys, mask, stats};
+use crate::{Developers, deliveries, keys, mask, records, stats};
 use axum::Router;
 use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
@@ -50,7 +50,7 @@ pub fn router(ext: Arc<Developers>) -> Router<AppState> {
                 query,
                 body,
             };
-            answer(&state, &ext.net, asked).await
+            answer(&state, &ext, asked).await
         }
     };
     Router::new()
@@ -77,7 +77,7 @@ pub struct Refusal {
 }
 
 impl Refusal {
-    fn new(status: StatusCode, code: &'static str, message: impl Into<String>) -> Self {
+    pub fn new(status: StatusCode, code: &'static str, message: impl Into<String>) -> Self {
         Self {
             status,
             code,
@@ -147,8 +147,11 @@ impl Caller {
         own
     }
 
+    /// Access to records is per portal: `records::run` checks it.
     fn may(&self, e: &Endpoint) -> bool {
-        self.person.is_some() || e.scope.is_none_or(|s| self.scopes().iter().any(|o| o == s))
+        self.person.is_some()
+            || matches!(e.run, Run::Records(_))
+            || e.scope.is_none_or(|s| self.scopes().iter().any(|o| o == s))
     }
 
     fn actor(&self) -> Actor {
@@ -171,7 +174,7 @@ pub struct Input {
 }
 
 impl Input {
-    fn part(&self, name: &str) -> &str {
+    pub fn part(&self, name: &str) -> &str {
         let found = self.path.iter().find(|(n, _)| n == name);
         found.map_or("", |(_, v)| v.as_str())
     }
@@ -181,11 +184,11 @@ impl Input {
     }
 }
 
-async fn answer(state: &AppState, net: &Net, asked: Asked) -> Response {
+async fn answer(state: &AppState, ext: &Developers, asked: Asked) -> Response {
     let started = Instant::now();
     let correlation = seal::token(12);
     let mut caller = Caller::default();
-    let done = handle(state, net, &asked, &correlation, &mut caller).await;
+    let done = handle(state, ext, &asked, &correlation, &mut caller).await;
     let (status, body, refusal) = match done {
         Ok((status, body)) => (status, body, None),
         Err(r) => (r.status, r.body(&correlation), Some(r)),
@@ -221,7 +224,10 @@ async fn answer(state: &AppState, net: &Net, asked: Asked) -> Response {
             error: refusal.as_ref().map_or("", |r| r.message.as_str()),
             correlation: &correlation,
             request: shown(&asked),
-            response: mask::body(&body),
+            response: match records::is_call(&asked.path) {
+                true => mask::body(&records::answered(&body)),
+                false => mask::body(&body),
+            },
         };
         logs::request(&state.records, &call).await;
     }
@@ -249,6 +255,9 @@ fn header<'a>(headers: &'a HeaderMap, name: &str) -> &'a str {
 
 /// What the log keeps of a request: its query and body, masked.
 fn shown(asked: &Asked) -> String {
+    if records::is_call(&asked.path) {
+        return mask::body(&records::asked(&asked.query, &asked.body));
+    }
     let mut v = Map::new();
     if !asked.query.is_empty() {
         v.insert("query".into(), json!(asked.query));
@@ -266,7 +275,7 @@ fn shown(asked: &Asked) -> String {
 
 async fn handle(
     state: &AppState,
-    net: &Net,
+    ext: &Developers,
     asked: &Asked,
     correlation: &str,
     caller: &mut Caller,
@@ -318,6 +327,10 @@ async fn handle(
         query: asked.query.clone(),
         body,
     };
+    if let Run::Records(act) = endpoint.run {
+        return records::run(state, &ext.inside, caller, act, &input).await;
+    }
+    let net = &ext.net;
     run(&state.records, net, caller, endpoint, &input, correlation).await
 }
 
@@ -455,6 +468,10 @@ pub async fn run(
         }
         Run::TestWebhook => ok(deliveries::test(records, net, org, id, &actor.email).await?),
         Run::Deliveries => ok(list_deliveries(records, org, input).await?),
+        // A key's call goes to `records::run`. A test has no key, so nobody allowed it any records.
+        Run::Records(_) => {
+            return Err(ApiError::bad_request("Records are only for a call with a key.").into());
+        }
         Run::RetryDelivery => ok(deliveries::retry(records, org, id).await?),
     })
 }
@@ -474,6 +491,7 @@ fn whoami(caller: &Caller) -> Value {
         let v = &k.values;
         json!({
             "id": k.id, "name": v.get("name"), "prefix": v.get("keyPrefix"), "scopes": caller.scopes(),
+            "records": records::of(v),
             "expiresOn": v.get("expiresOn"),
             "client": caller.client.as_ref().and_then(|c| c.values.get("name")),
         })

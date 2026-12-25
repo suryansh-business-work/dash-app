@@ -29,11 +29,11 @@ import type { Option } from './common.tsx';
 import { FormFiles, keysOf, type VisitorFile } from './files.tsx';
 import { LearningFeed } from './LearningFeed.tsx';
 import { Trap } from './publicKit.tsx';
-import { callbackSchema, myTicketsSchema, questionSchema, urgentSchema, visitorProblemSchema } from './schemas.ts';
+import { callbackSchema, myTicketsSchema, questionSchema, urgentSchema, visitorProblemSchema, withSum } from './schemas.ts';
 import { VisitorChat } from './VisitorChat.tsx';
 
 type Extra = 'chat' | 'tickets' | 'sos' | 'learnings';
-type Info = { org: string; extras: Extra[]; chatWelcome: string; files: { maxMb: number; screenshots: number }; problem: { categories: Option[]; question: string; hint: string; minLength: number } };
+type Info = { org: string; extras: Extra[]; chatWelcome: string; sum?: boolean; files: { maxMb: number; screenshots: number }; problem: { categories: Option[]; question: string; hint: string; minLength: number } };
 type Faqs = { items: Array<{ id: string; question: string; answer: string; topic: string | null }>; categories: Option[]; audiences: Option[] };
 type Articles = { items: Array<{ id: string; title: string; category: string | null; updatedAt: string }> };
 type Article = { title: string; body: string | null; updatedAt: string };
@@ -65,6 +65,7 @@ export function HelpPage({ org }: Readonly<{ org: string }>) {
   }
   if (!info.data) return <Loading />;
   const { problem, extras, chatWelcome, files } = info.data;
+  const sum = info.data.sum ? `${base}/sum` : undefined;
   const offered = EXTRAS.filter((e) => extras.includes(e.value));
   const place = picked ?? offered.find((e) => e.value === tab)?.value ?? 'faqs';
   return (
@@ -84,6 +85,7 @@ export function HelpPage({ org }: Readonly<{ org: string }>) {
         <SendForm
           key="question"
           path={`${base}/questions`}
+          sum={sum}
           schema={questionSchema}
           fields={[{ key: 'question', label: 'Your question', lines: 3 }, { key: 'email', label: 'Email, for the answer' }]}
           submitLabel="Send question"
@@ -93,6 +95,7 @@ export function HelpPage({ org }: Readonly<{ org: string }>) {
         <SendForm
           key="problem"
           path={`${base}/problems`}
+          sum={sum}
           intro={problem.question}
           schema={visitorProblemSchema(problem.minLength)}
           fields={[
@@ -109,6 +112,7 @@ export function HelpPage({ org }: Readonly<{ org: string }>) {
         <SendForm
           key="callback"
           path={`${base}/callbacks`}
+          sum={sum}
           schema={callbackSchema}
           fields={[
             { key: 'name', label: 'Your name' },
@@ -260,8 +264,10 @@ function ArticleView({ path, onBack }: Readonly<{ path: string; onBack: () => vo
 type Field = { key: string; label: string; lines?: number; type?: string; options?: Option[]; help?: string };
 
 /** A form anyone can send: checked here and by the server, then a thank-you with its reference. */
-function SendForm({ path, intro, schema, fields, submitLabel, more, files, children }: Readonly<{
+function SendForm({ path, sum, intro, schema, fields, submitLabel, more, files, children }: Readonly<{
   path: string;
+  /** Where a sum to answer comes from, when Settings ask one. Each is good for one try. */
+  sum?: string;
   intro?: string;
   schema: Parameters<typeof useSchemaForm>[0];
   fields: Field[];
@@ -273,10 +279,20 @@ function SendForm({ path, intro, schema, fields, submitLabel, more, files, child
   children?: ReactNode;
 }>) {
   const [done, setDone] = useState<{ message: string; reference?: string } | null>(null);
-  const form = useSchemaForm(schema, {
-    defaultValues: { ...Object.fromEntries([...fields.map((f) => f.key), 'website'].map((key) => [key, ''])), files: [] as VisitorFile[] },
+  const asked = useApi<{ id: string; question: string }>(sum ?? null);
+  const form = useSchemaForm(sum ? withSum(schema as Parameters<typeof withSum>[0]) : schema, {
+    defaultValues: { ...Object.fromEntries([...fields.map((f) => f.key), 'website', ...(sum ? ['sumAnswer'] : [])].map((key) => [key, ''])), files: [] as VisitorFile[] },
     onSubmit: async ({ preferredTime: time, files: added, ...values }) => {
-      setDone(await request(path, { method: 'POST', body: { ...values, ...(added?.length ? { files: keysOf(added) } : {}), ...more, ...(time ? { preferredTime: new Date(time).toISOString() } : {}) } }));
+      const body = { ...values, ...(sum ? { sum: asked.data?.id } : {}), ...(added?.length ? { files: keysOf(added) } : {}), ...more, ...(time ? { preferredTime: new Date(time).toISOString() } : {}) };
+      try {
+        setDone(await request(path, { method: 'POST', body }));
+      } catch (e) {
+        if (sum) {
+          form.setValue('sumAnswer' as 'files', '' as never);
+          asked.reload();
+        }
+        throw e;
+      }
     },
   });
 
@@ -289,6 +305,9 @@ function SendForm({ path, intro, schema, fields, submitLabel, more, files, child
         : <FormText key={key} name={key} label={label} size="small" type={type} slotProps={type ? { inputLabel: { shrink: true } } : undefined} multiline={Boolean(lines)} minRows={lines} hint={help} />)}
       {files}
       {children}
+      {sum && (asked.error
+        ? <Problem error={asked.error} retry={asked.reload} />
+        : <FormText name="sumAnswer" label={asked.data?.question ?? 'One moment…'} size="small" autoComplete="off" slotProps={{ htmlInput: { inputMode: 'numeric' } }} />)}
       <Trap />
       <Box><FormSubmit busyLabel="Sending…">{submitLabel}</FormSubmit></Box>
     </Form>

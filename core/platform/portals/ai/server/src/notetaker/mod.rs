@@ -9,15 +9,23 @@
 
 mod access;
 mod actions;
+mod calendar;
 mod callback;
 mod engine;
 mod export;
+mod library;
 mod mcp;
 mod notes;
+pub mod platform;
+mod requests;
 mod retention;
 mod routes;
+mod screens;
 pub mod settings;
+mod sharing;
+mod speakers;
 mod store;
+mod tell;
 pub mod transcript;
 mod view;
 pub mod worker;
@@ -28,13 +36,23 @@ use portal_engine::mcp::McpTool;
 use portal_engine::schedule::Schedule;
 use std::time::Duration;
 
-pub use store::ensure_indexes;
+pub use calendar::LINE as CALENDARS;
+pub use library::{push as push_prompt, sync as sync_prompts};
+pub use requests::{BINDING as REQUEST_BINDING, is_request, on_event as on_request};
+
+pub async fn ensure_indexes(
+    records: &portal_engine::records::Records,
+) -> Result<(), mongodb::error::Error> {
+    store::ensure_indexes(records).await?;
+    requests::ensure_indexes(records).await?;
+    calendar::ensure_indexes(records).await
+}
 
 #[cfg(test)]
-pub use {engine::tick, retention::sweep};
+pub use {calendar::sweep as read_calendars, engine::tick, retention::sweep};
 
 pub fn router() -> axum::Router<AppState> {
-    routes::router()
+    routes::router().merge(screens::router())
 }
 
 /// Routes the capture worker calls: no session, signed instead.
@@ -55,10 +73,21 @@ pub fn schedules() -> Vec<Schedule> {
         Schedule::every("ai.notetaker", Duration::from_secs(20), engine::tick)
             .lease(Duration::from_secs(600)),
         Schedule::every(
+            "ai.notetaker-health",
+            Duration::from_secs(15),
+            platform::tell,
+        ),
+        Schedule::every(
             "ai.notetaker-retention",
             Duration::from_secs(3600),
             retention::sweep,
         ),
+        Schedule::every(
+            "ai.notetaker-calendar",
+            Duration::from_secs(300),
+            calendar::sweep,
+        )
+        .lease(Duration::from_secs(600)),
     ]
 }
 

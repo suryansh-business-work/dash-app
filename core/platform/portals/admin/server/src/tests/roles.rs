@@ -215,3 +215,51 @@ async fn the_role_tools_follow_the_role_of_their_caller() {
     assert_eq!(log["holders"][0]["email"], "admin@acme.com");
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn whoever_a_role_lets_only_look_is_told_to_every_portal() {
+    const TOLD: &str = "admin.role-readers.snapshot";
+    let w = world_with(true).await;
+    let role = w
+        .role("Looks", "looks", json!({ "crm": "view", "hr": "edit" }))
+        .await;
+    w.holds("member@acme.com", &["looks"]).await;
+    let changed = |kind: &str, fields: Value| {
+        Envelope::new(
+            kind,
+            "admin",
+            ORG,
+            "owner@acme.com",
+            0,
+            json!({ "changed": fields }),
+        )
+    };
+    w.h.send(changed("admin.member-profiles.updated", json!(["roles"])))
+        .await;
+    let told = w.h.told(TOLD).await;
+    assert_eq!(
+        told.last().unwrap()["readers"],
+        json!({ "crm": ["member@acme.com"] })
+    );
+
+    w.h.send(changed("admin.member-profiles.updated", json!(["bio"])))
+        .await;
+    assert_eq!(w.h.told(TOLD).await.len(), told.len());
+
+    let path = format!("/roles/{}/permissions", role["id"].as_str().unwrap());
+    let body =
+        json!({ "permissions": { "crm": "edit", "hr": "manage" }, "version": role["version"] });
+    let (s, v) = w.call(&w.owner, Method::PUT, &path, Some(body)).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    w.h.send(changed("admin.roles.updated", json!(["permissions"])))
+        .await;
+    let told = w.h.told(TOLD).await;
+    let last = told.last().unwrap();
+    assert_eq!(last["readers"], json!({}));
+    assert_eq!(last["managers"], json!({ "hr": ["member@acme.com"] }));
+
+    let before = w.h.told(TOLD).await.len();
+    crate::role_readers::tell_all(&w.h.records).await.unwrap();
+    assert_eq!(w.h.told(TOLD).await.len(), before + 1);
+    w.h.drop().await;
+}

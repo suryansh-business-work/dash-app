@@ -2,6 +2,7 @@
 
 use crate::settings;
 use crate::store::text;
+use crate::tickets;
 use futures::TryStreamExt;
 use mongodb::bson::{Bson, Document, doc};
 use portal_engine::error::{ApiError, ApiResult};
@@ -22,11 +23,11 @@ pub fn people(field: &str) -> Vec<String> {
         .collect()
 }
 
-fn values(d: &Document) -> Document {
+pub fn values(d: &Document) -> Document {
     d.get_document("values").cloned().unwrap_or_default()
 }
 
-async fn open(records: &Records, org: &str, module: &str) -> ApiResult<Vec<Document>> {
+pub async fn open(records: &Records, org: &str, module: &str) -> ApiResult<Vec<Document>> {
     let filter = doc! { "orgId": org, "deletedAt": Bson::Null, "values.status": "open" };
     let rows = records
         .coll(module)
@@ -169,23 +170,32 @@ pub async fn chosen(
 }
 
 /// Lists everybody reads and only owners and admins change.
-const SHARED: [&str; 3] = ["projects", "tasks", "days-off"];
+const SHARED: [&str; 4] = ["projects", "sprints", "milestones", "days-off"];
+
+async fn is_member(records: &Records, org: &str, email: &str) -> ApiResult<bool> {
+    let who = doc! { "org": org, "email": email.to_lowercase(), "role": "member" };
+    let members = records.db.collection::<Document>(MEMBERS);
+    Ok(members.find_one(who).await?.is_some())
+}
+
+/// Plain members work on the tasks of the projects they may choose; owners and admins on all of them.
+pub async fn may_work(records: &Records, org: &str, project: &str, email: &str) -> ApiResult<bool> {
+    let found = doc! { "_id": project, "orgId": org };
+    let p = records.coll("projects").find_one(found).await?;
+    Ok(p.is_some_and(|p| may_choose(&p, &email.to_lowercase()))
+        || !is_member(records, org, email).await?)
+}
 
 /// Keeps plain members from changing the lists of the whole organization, and checks who may choose a project.
 pub async fn before_write(records: &Records, draft: &mut Draft) -> ApiResult<()> {
-    if matches!(draft.via, Via::Api | Via::Workflow) && SHARED.contains(&draft.module.as_str()) {
-        let who = doc! { "org": &draft.org, "email": draft.actor.to_lowercase(), "role": "member" };
-        if records
-            .db
-            .collection::<Document>(MEMBERS)
-            .find_one(who)
-            .await?
-            .is_some()
-        {
-            return Err(ApiError::forbidden(
-                "Only the organization's owners and admins can change this list.",
-            ));
-        }
+    let person = matches!(draft.via, Via::Api | Via::Workflow);
+    if person
+        && SHARED.contains(&draft.module.as_str())
+        && is_member(records, &draft.org, &draft.actor).await?
+    {
+        return Err(ApiError::forbidden(
+            "Only the organization's owners and admins can change this list.",
+        ));
     }
     if draft.module == "tasks" && matches!(draft.kind, WriteKind::Create | WriteKind::Update) {
         let who = draft.text("assignee").trim().to_lowercase();
@@ -210,6 +220,9 @@ pub async fn before_write(records: &Records, draft: &mut Draft) -> ApiResult<()>
             );
             return Err(ApiError::invalid(fields));
         }
+    }
+    if matches!(draft.module.as_str(), "tasks" | "sprints" | "comments") {
+        tickets::before_write(records, draft, person).await?;
     }
     Ok(())
 }

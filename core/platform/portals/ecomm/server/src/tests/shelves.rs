@@ -1,5 +1,6 @@
 //! Filters, collections, coupons from Marketing, changing many products at once, back-in-stock requests and emails.
 
+use super::store::{checkout, key, open_shop};
 use super::*;
 use portal_engine::events::Envelope;
 
@@ -304,6 +305,66 @@ async fn paying_on_delivery_can_cost_something() {
     paid["payOnDelivery"] = json!(false);
     let (_, o) = w.call(&w.member, Method::PUT, &path, Some(paid)).await;
     assert_eq!((&o["fee"], &o["total"]), (&json!(0), &json!(100)));
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn a_product_can_refuse_the_door_and_show_a_video() {
+    let w = open_shop().await;
+    w.product("Mug", "MUG", "100", 20).await;
+    let vase = w.product("Vase", "VASE", "100", 20).await;
+    let path = format!("/products/{vase}");
+    let change = json!({ "values": { "noCod": true, "video": "https://youtu.be/dQw4w9WgXcQ" } });
+    let (s, v) = w.call(&w.member, Method::PUT, &path, Some(change)).await;
+    assert_eq!(s, OK, "{v}");
+    let cart = |sku: &str| json!({ "lines": [{ "variant": "MUG", "quantity": 1 }, { "variant": sku, "quantity": 1 }] });
+    let q = w.sent("/cart", cart("VASE")).await;
+    assert_eq!(q["cod"]["why"], "Vase cannot be paid on delivery.", "{q}");
+    let mut order = checkout(&key(1), &[("VASE", 1)]);
+    order["pay"] = json!("delivery");
+    assert_eq!(w.form("/orders", order).await.0, INVALID);
+    let place = |sku: &str| json!({ "country": "India", "postalCode": "411001", "variant": sku });
+    assert_eq!(w.sent("/delivery", place("VASE")).await["cod"], false);
+    assert_eq!(w.sent("/delivery", place("MUG")).await["cod"], true);
+    let seen = w.seen("/products/vase").await;
+    assert_eq!(seen["video"]["kind"], "frame", "{seen}");
+    assert!(w.seen("/products/mug").await["video"].is_null());
+
+    // An uploaded one is shown instead, in the parts a player asks for.
+    let film: Vec<u8> = b"\0\0\0\x18ftypisom\0\0"
+        .iter()
+        .copied()
+        .chain((0..600_000_u32).map(|n| (n % 251) as u8))
+        .collect();
+    let to = format!("/api/o/{ORG}/files?module=products&field=videoFile");
+    let (s, f) = w.h.upload(&to, "vase.mp4", &film, Some(&w.member)).await;
+    assert!(s.is_success(), "{f}");
+    let change = json!({ "values": { "videoFile": f } });
+    let (s, v) = w.call(&w.member, Method::PUT, &path, Some(change)).await;
+    assert_eq!(s, OK, "{v}");
+    let seen = w.seen("/products/vase").await;
+    let src = seen["video"]["src"].as_str().unwrap();
+    assert!(
+        seen["video"]["kind"] == "file" && src.ends_with(".mp4"),
+        "{seen}"
+    );
+    let part = src[src.find("/api/public").unwrap()..].to_owned();
+    let play = async |range: Option<&str>| {
+        let asks: Vec<_> = range.map(|r| ("range", r)).into_iter().collect();
+        let nothing = axum::body::Body::empty();
+        w.h.with_headers(Method::GET, &part, nothing, &asks).await
+    };
+    let (s, all) = play(None).await;
+    assert_eq!((s, all == film), (OK, true));
+    // Over the border of two stored pieces.
+    let (s, some) = play(Some("bytes=261000-522300")).await;
+    assert_eq!(s, StatusCode::PARTIAL_CONTENT);
+    assert!(some[..] == film[261_000..=522_300]);
+    let (s, _) = play(Some("bytes=9000000-")).await;
+    assert_eq!(s, StatusCode::RANGE_NOT_SATISFIABLE);
+    let hide = json!({ "values": { "status": "draft" } });
+    w.call(&w.member, Method::PUT, &path, Some(hide)).await;
+    assert_eq!(play(None).await.0, NOT_FOUND);
     w.h.drop().await;
 }
 

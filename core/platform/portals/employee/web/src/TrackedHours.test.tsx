@@ -1,4 +1,4 @@
-import { dates, formatDate } from '@dashapp/platform-ui';
+import { dates, formatDate, formatMoney } from '@dashapp/platform-ui';
 import { mockApi, renderPage } from '@dashapp/platform-ui/testing';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
@@ -19,11 +19,13 @@ describe('Tracked hours', () => {
   });
 
   it('shows a month against what was expected', async () => {
-    const api = mockApi({ [G]: month() });
+    const api = mockApi({ [G]: month({ earned: { rate: 300, currency: 'INR', amount: 2250 } }) });
     page();
     const table = within(await screen.findByRole('table', { name: 'Tracked days' }));
     expect(table.getByText(formatDate('2026-06-12'))).toBeInTheDocument();
     expect(table.getByText('7 h 30 min')).toBeInTheDocument();
+    expect(screen.getByText(formatMoney(2250, 'INR'))).toBeInTheDocument();
+    expect(screen.getByText(`${formatMoney(300, 'INR')} an hour`)).toBeInTheDocument();
     expect(screen.getByText('8 h 30 min less than expected')).toBeInTheDocument();
     expect(screen.getByText('Today still counts, and changes as you work.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Open the Time Tracker' })).toHaveAttribute('href', 'https://tracker.test/o/acme/my-time');
@@ -31,6 +33,7 @@ describe('Tracked hours', () => {
     api.set(G, month({ month: '2026-05', days: [], total: minutes(0, 0), details: null }));
     fireEvent.change(screen.getByLabelText('Month'), { target: { value: '2026-05' } });
     expect(await screen.findByText('Nothing was tracked this month.')).toBeInTheDocument();
+    expect(screen.queryByText('Earned')).not.toBeInTheDocument();
     expect(screen.queryByText(/expected$/)).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Open the Time Tracker' })).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Month'), { target: { value: '' } });

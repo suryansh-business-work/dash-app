@@ -34,6 +34,7 @@ const OLE: &[u8] = &[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1, 0, 0, 0, 0]
 /// A small file of each supported kind, by name (the name decides only where the bytes cannot).
 const SAMPLES: &[(&str, &[u8])] = &[
     ("dot.png", PNG),
+    ("film.mp4", b"\0\0\0\x18ftypisom\0\0\0\0isom"),
     ("doc.pdf", PDF),
     ("rows.csv", b"name,amount\nAcme,10\n"),
     ("notes.txt", b"Plain notes.\n"),
@@ -190,11 +191,15 @@ fn text_value(f: &Field, n: usize) -> String {
         format!("AB{}", char::from(b'A' + u8::try_from(n % 26).unwrap_or(0))),
         // A language code.
         ["en", "hi", "ta", "bn", "mr"][n % 5].to_owned(),
+        // The id of a phone app.
+        format!("com.example.app{n}"),
         // Digits (bank accounts, UAN), an IFSC, a PAN and a month key.
         format!("{:012}", 100_000_000_000 + n),
         format!("HDFC0{:06}", n),
         format!("ABCDE{:04}F", 1000 + n % 9000),
         format!("{}-{:02}", 2000 + n / 12, 1 + n % 12),
+        // The number of a known security hole.
+        format!("CVE-2026-{:04}", 1000 + n),
     ];
     typed
         .into_iter()
@@ -692,7 +697,14 @@ fn source_values(src: &Module, r: &Reaction, n: usize) -> Map<String, Value> {
                 FieldType::Select => json!(
                     f.options
                         .iter()
-                        .find(|o| json!(o.value) != c.value)
+                        .find(|o| {
+                            // Another condition may rule out another value of the same field.
+                            r.when.iter().all(|x| {
+                                x.op != CondOp::Ne
+                                    || x.field != c.field
+                                    || json!(o.value) != x.value
+                            })
+                        })
                         .unwrap()
                         .value
                 ),

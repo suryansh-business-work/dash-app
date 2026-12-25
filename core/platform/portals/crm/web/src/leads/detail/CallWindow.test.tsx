@@ -3,7 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CRM, definition, member, pick } from '../../fixtures.ts';
-import type { CallProvider as Provider, CallSetup, CommLog } from './api.ts';
+import type { CallConnection, CallSetup, CommLog } from './api.ts';
 import { CallProvider, useCall, type CallTarget } from './CallWindow.tsx';
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -33,12 +33,10 @@ const log = (over: Partial<CommLog> = {}): CommLog => ({
   fromNumber: null, callProvider: 'DEFAULT', costAmount: null, costCurrency: null, billedSeconds: null, hangupCause: null, muted: false, onHold: false, ended: false, live: true,
   createdBy: 'sam@acme.com', createdAt: new Date().toISOString(), updatedAt: null, ...over,
 });
-const provider = (over: Partial<Provider>): Provider => ({
-  provider: 'DEFAULT', label: 'Default call connection', configured: true, fromNumber: null, recordingEnabled: false, liveTranscription: false, supportsHold: false, realtimeAi: false, ...over,
-});
+const connection = (over: Partial<CallConnection> = {}): CallConnection => ({ id: 'c1', name: 'Main line', provider: 'Vobiz', from: '+91 80000 00000', recording: true, isDefault: true, ...over });
 const setup = (over: Partial<CallSetup> = {}): CallSetup => ({
   configured: true, provider: 'DEFAULT', fromNumber: null, agentNumber: '+91 90000 00000', recordingEnabled: false, liveTranscription: false, note: 'Your phone rings first.',
-  providers: [provider({})], ...over,
+  providers: [], ...over,
 });
 const target: CallTarget = { leadId: 'l1', leadName: 'Blue Cafe', to: '+91 98765 43210', numbers: ['+91 98765 43210', '+91 91111 11111'] };
 
@@ -53,7 +51,7 @@ function Opener() {
 }
 
 function start(routes: Record<string, unknown>) {
-  const api = mockApi({ [`GET ${CRM}/calls/active`]: { call: null }, ...routes });
+  const api = mockApi({ [`GET ${CRM}/calls/active`]: { call: null }, [`GET ${CRM}/calls/connections`]: { connections: [], reason: 'Integrations did not answer.' }, ...routes });
   renderPage(<CallProvider><Opener /></CallProvider>, { session: member, definition });
   return api;
 }
@@ -68,29 +66,38 @@ describe('useCall', () => {
 });
 
 describe('call setup', () => {
-  it('falls back to the first connection, warns when calls are off and edits the numbers', async () => {
+  it('offers the call connections, warns when calls are off and edits the numbers', async () => {
     start({
-      [`GET ${CRM}/calls/setup`]: setup({
-        configured: false, provider: 'GONE', agentNumber: null,
-        providers: [provider({ fromNumber: '+91 80000 00000', recordingEnabled: true, liveTranscription: true }), provider({ provider: 'PLIVO', label: 'Plivo' })],
-      }),
+      [`GET ${CRM}/calls/setup`]: setup({ configured: false, agentNumber: null }),
+      [`GET ${CRM}/calls/connections`]: { connections: [connection(), connection({ id: 'c2', name: 'Second', provider: 'Exotel', from: '', recording: false, isDefault: false })], reason: null },
     });
     await userEvent.click(screen.getByRole('button', { name: 'Open call' }));
     expect(await screen.findByText('Calls are not set up for this organization. Add a call connection in Integrations.')).toBeInTheDocument();
     expect(screen.getByText('Current: Blue Cafe')).toBeInTheDocument();
-    expect(screen.getByLabelText('Call from')).toHaveValue('+91 80000 00000');
+    await waitFor(() => expect(screen.getByLabelText('Call from')).toHaveValue('+91 80000 00000'));
     expect(screen.getByText('Recording on')).toBeInTheDocument();
-    expect(screen.getByText('Live transcript on')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Start Call' })).toBeDisabled();
 
-    await pick('Call through', 'Plivo');
-    expect(screen.getByLabelText('Call from')).toHaveValue('No Number Configured');
+    await pick('Call through', 'Second (Exotel)');
+    expect(screen.getByLabelText('Call from')).toHaveValue('The number of the call connection');
     expect(screen.getByText('Recording off')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Your phone'), { target: { value: '+91 92222 22222' } });
     expect(screen.getByLabelText('Your phone')).toHaveValue('+91 92222 22222');
     await userEvent.click(screen.getByLabelText('Call to'));
     await userEvent.click(await screen.findByRole('option', { name: '+91 91111 11111' }));
     expect(screen.getByLabelText('Call to')).toHaveValue('+91 91111 11111');
+  });
+
+  it('calls through the default connection when Integrations does not answer, and needs a phone to ring', async () => {
+    const api = start({ [`GET ${CRM}/calls/setup`]: setup({ agentNumber: null }), [`POST ${CRM}/calls`]: { log: log() } });
+    await userEvent.click(screen.getByRole('button', { name: 'Open call' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Start Call' }));
+    expect(await screen.findByText('Add the phone that should ring for you.')).toBeInTheDocument();
+    expect(screen.queryByText(/^Recording/)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Your phone'), { target: { value: '+91 92222 22222' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Start Call' }));
+    expect(await screen.findByText('In call')).toBeInTheDocument();
+    expect(api.to(`POST ${CRM}/calls`)[0]!.body).toMatchObject({ connection: '', agentPhone: '+91 92222 22222' });
   });
 
   it('shows a setup that could not be loaded', async () => {
@@ -122,7 +129,7 @@ describe('a live call', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Start Call' }));
     expect(await screen.findByText('DIALING')).toBeInTheDocument();
     expect(screen.getByText('+91 98765 43210')).toBeInTheDocument();
-    expect(screen.getByText('Mute and hold are not available on calls placed through Integrations.')).toBeInTheDocument();
+    expect(screen.getByText('Mute and hold are on your phone.')).toBeInTheDocument();
     expect(screen.getByText('Since the call was started')).toBeInTheDocument();
     const duration = screen.getByLabelText('Duration');
     const first = duration.textContent;
@@ -155,6 +162,21 @@ describe('a live call', () => {
     expect(await screen.findByText('Carrier rejected the call')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Call again' })).toBeInTheDocument();
     expect(screen.queryByText('Live updates are reconnecting. The call status is still being checked.')).not.toBeInTheDocument();
+  });
+
+  it('says who rings, counts the talk, and says when the line could not be hung up', async () => {
+    const at = (ms: number) => new Date(Date.now() - ms).toISOString();
+    const api = start({
+      [`GET ${CRM}/calls/active`]: { call: log({ status: 'INITIATED', phase: 'AGENT_RINGING', createdAt: at(600_000) }) },
+      [`GET ${CRM}/calls/k1`]: log({ status: 'INITIATED', phase: 'TALKING', createdAt: at(600_000), answeredAt: at(5000) }),
+      [`POST ${CRM}/calls/k1/control`]: log({ status: 'COMPLETED', live: false, updatedAt: at(0), warning: 'Exotel has no way to hang up from here.' }),
+    });
+    expect(await screen.findByText('Your phone rings…')).toBeInTheDocument();
+    expect(await screen.findByText('Talk time', {}, { timeout: 8000 })).toBeInTheDocument();
+    expect(screen.getByLabelText('Duration')).toHaveTextContent(/^0:/);
+    await userEvent.click(screen.getByRole('button', { name: 'End call' }));
+    expect(await screen.findByText(/hang up on your phone\. Exotel has no way/)).toBeInTheDocument();
+    expect(api.to(`POST ${CRM}/calls/k1/control`)).toHaveLength(1);
   });
 
   it('comes back after a reload with a damaged saved target, named after the number', async () => {

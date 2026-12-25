@@ -550,8 +550,8 @@ fn changing(ext: &Arc<Integrations>) -> Vec<McpTool> {
         .confirmed(),
         McpTool::write(
             "read_mailbox",
-            "Read the inbox of a Gmail or Microsoft 365 connection now and tell the portals of new mails. It happens \
-             every two minutes anyway while \"Read incoming email\" is on.",
+            "Read the inbox of a Gmail, Microsoft 365 or SMTP (over IMAP) connection now and tell the portals of new mails. \
+             It happens every two minutes anyway while \"Read incoming email\" is on.",
             move |call: ToolCall, a: IdArgs| {
                 let ext = e5.clone();
                 async move { mailbox::by_hand(&ext, &call.state, &call.org, &a.connection).await }

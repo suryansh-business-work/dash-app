@@ -184,15 +184,31 @@ pub async fn end(
             .map_err(|e| ApiError::internal(&e))?;
     }
     coll(db, REFRESH).delete_many(doc! { "grant": id }).await?;
+    set_ended(records, org, MODULE, id, how, &["active"]).await
+}
+
+/// Marks a record of `module` as ended while its status is one of `open`: who ended it and why. A record that has
+/// ended already is answered as it is.
+pub async fn set_ended(
+    records: &Records,
+    org: &str,
+    module: &str,
+    id: &str,
+    how: End<'_>,
+    open: &[&str],
+) -> ApiResult<Option<RecordView>> {
     for _ in 0..5 {
         let Some(r) = records
-            .get(org, MODULE, id)
+            .get(org, module, id)
             .await?
             .filter(|r| r.deleted_at.is_none())
         else {
             return Ok(None);
         };
-        if r.values.get("status") != Some(&json!("active")) {
+        if !open
+            .iter()
+            .any(|s| r.values.get("status") == Some(&json!(s)))
+        {
             return Ok(Some(r));
         }
         let mut values = r.values.clone();
@@ -200,7 +216,7 @@ pub async fn end(
         values.insert("endedBy".into(), json!(how.by));
         values.insert("endedWhy".into(), json!(how.why));
         match records
-            .update(org, MODULE, id, &values, r.version, &Actor::person(how.by))
+            .update(org, module, id, &values, r.version, &Actor::person(how.by))
             .await?
         {
             Outcome::Done(r) => return Ok(Some(r)),
@@ -320,9 +336,10 @@ pub async fn rows(state: &AppState, items: &[RecordView], me: &str) -> ApiResult
             row.insert("id".into(), json!(r.id));
             row.insert("createdAt".into(), json!(r.created_at));
             row.insert("lastUsedAt".into(), json!(used.get(r.id.as_str())));
+            let owner = r.values.get("person").or_else(|| r.values.get("sharedBy"));
             row.insert(
                 "mine".into(),
-                json!(r.values.get("person").and_then(Value::as_str) == Some(me)),
+                json!(owner.and_then(Value::as_str) == Some(me)),
             );
             Value::Object(row)
         })
@@ -337,13 +354,24 @@ async fn list(
     headers: HeaderMap,
     Query(q): Query<HashMap<String, String>>,
 ) -> ApiResult<Json<Value>> {
-    let (user, access) = state.org(&headers, &org).await?;
+    listing(&state, &org, &headers, &q, MODULE).await
+}
+
+/// The list of `module` (connections or shared connectors) as `list` answers it.
+pub async fn listing(
+    state: &AppState,
+    org: &str,
+    headers: &HeaderMap,
+    q: &HashMap<String, String>,
+    module: &str,
+) -> ApiResult<Json<Value>> {
+    let (user, access) = state.org(headers, org).await?;
     let all = !limited(&user, &access);
-    let mut query = list_query(&q)?;
+    let mut query = list_query(q)?;
     query.owner = (!all || q.contains_key("mine")).then(|| user.email.clone());
-    let (items, total) = state.records.list(&org, MODULE, &query).await?;
+    let (items, total) = state.records.list(org, module, &query).await?;
     Ok(Json(
-        json!({ "items": rows(&state, &items, &user.email).await?, "total": total, "all": all }),
+        json!({ "items": rows(state, &items, &user.email).await?, "total": total, "all": all }),
     ))
 }
 
@@ -355,11 +383,23 @@ pub async fn theirs(
     email: &str,
     all: bool,
 ) -> ApiResult<RecordView> {
+    owned(records, (MODULE, "person"), org, id, email, all).await
+}
+
+/// A record of `(module, owner field)` that `email` may end: their own, or any when `all`.
+pub async fn owned(
+    records: &Records,
+    (module, owner): (&str, &str),
+    org: &str,
+    id: &str,
+    email: &str,
+    all: bool,
+) -> ApiResult<RecordView> {
     records
-        .get(org, MODULE, id)
+        .get(org, module, id)
         .await?
         .filter(|r| r.deleted_at.is_none())
-        .filter(|r| all || r.values.get("person").and_then(Value::as_str) == Some(email))
+        .filter(|r| all || r.values.get(owner).and_then(Value::as_str) == Some(email))
         .ok_or_else(|| ApiError::not_found("No such connection."))
 }
 

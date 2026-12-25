@@ -432,6 +432,7 @@
       "defaultSort": { "field": "name", "dir": "asc" },
       "fields": [
         { "key": "name", "label": "Name", "type": "text", "required": true, "defaultValue": "default", "list": true },
+        { "key": "autoCheck", "label": "Check pictures as they are uploaded, in every portal", "type": "boolean", "defaultValue": false, "list": true },
         { "key": "chipEnabled", "label": "Show the AI Monitoring chip on upload fields", "type": "boolean", "defaultValue": true, "list": true },
         { "key": "chipLabel", "label": "Chip label", "type": "text" },
         { "key": "dialogTitle", "label": "Dialog title", "type": "text" },
@@ -452,7 +453,7 @@
       "defaultSort": { "field": "scheduledAt", "dir": "desc" },
       "fields": [
         { "key": "title", "label": "Title", "type": "text", "required": true, "list": true, "search": true },
-        { "key": "meetUrl", "label": "Meeting link", "type": "url", "private": true, "help": "A Google Meet link, like https://meet.google.com/abc-defg-hij." },
+        { "key": "meetUrl", "label": "Meeting link", "type": "url", "help": "A Google Meet link, like https://meet.google.com/abc-defg-hij. Told to the portal that asked for the meeting." },
         { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "scheduled", "list": true, "filter": true, "options": [{ "value": "scheduled", "label": "Scheduled" }, { "value": "queued", "label": "Queued" }, { "value": "joining", "label": "Joining" }, { "value": "waiting-admission", "label": "Waiting to be let in" }, { "value": "recording", "label": "Recording" }, { "value": "processing", "label": "Processing" }, { "value": "completed", "label": "Completed" }, { "value": "failed", "label": "Failed" }, { "value": "cancelled", "label": "Cancelled" }] },
         { "key": "scheduledAt", "label": "Starts", "type": "datetime", "list": true },
         { "key": "language", "label": "Language", "type": "select", "defaultValue": "mixed", "filter": true, "options": [{ "value": "auto", "label": "Detect it" }, { "value": "mixed", "label": "Mixed languages" }, { "value": "hi", "label": "Hindi" }, { "value": "en", "label": "English" }] },
@@ -505,7 +506,9 @@
         { "key": "maxQueue", "label": "Most meetings waiting", "type": "number" },
         { "key": "audioRetentionHours", "label": "Keep the audio for, in hours", "type": "number", "help": "0 deletes the audio as soon as it is transcribed." },
         { "key": "transcriptRetentionDays", "label": "Keep transcripts for, in days", "type": "number", "help": "0 keeps them until a person deletes the meeting." },
-        { "key": "viewerEmails", "label": "People who may read every meeting", "type": "longtext", "help": "Email addresses, one per line. Owners and admins always can." }
+        { "key": "viewerEmails", "label": "People who may read every meeting", "type": "longtext", "help": "Email addresses, one per line. Owners and admins always can." },
+        { "key": "allowSharing", "label": "People may share their meetings", "type": "boolean", "defaultValue": true, "help": "A person names colleagues who may read a meeting of theirs. Off: no meeting can be shared and shared ones are read by their owner only." },
+        { "key": "calendarJoin", "label": "Join the meetings of connected calendars", "type": "boolean", "defaultValue": false, "help": "Meetings with a Google Meet link in the calendars connected in Integrations. Everyone in them is told they are recorded." }
       ]
     }
   ],

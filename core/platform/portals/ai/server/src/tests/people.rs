@@ -191,7 +191,8 @@ async fn mcp_tools_follow_the_rules_of_the_person() {
             "list_ai_prompts",
             json!({ "tab": "feature" }),
             "/total",
-            json!(1),
+            // The one made here and the six of the Note Taker.
+            json!(7),
         ),
         (
             "get_ai_prompt",

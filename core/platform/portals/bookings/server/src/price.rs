@@ -1,7 +1,8 @@
 //! What a booking costs: the price of the service or event, the first price rule that fits the day and hour, the number
-//! of people and a coupon. All sums are whole hundredths.
+//! of people, a coupon and the cleaning fee. All sums are whole hundredths.
 
 use crate::cx::{Read, Rec, Values, amount, bad, now};
+use crate::lengths;
 use crate::setup::Setup;
 use crate::slots::weekday_key;
 use crate::zone::{Zone, minutes};
@@ -18,6 +19,9 @@ pub struct Quote {
     pub rule: String,
     pub discount: i64,
     pub coupon: String,
+    /// The cleaning fee, once for the booking. No coupon takes it off.
+    pub fee: i64,
+    /// Everything together, the fee too.
     pub total: i64,
     /// What has to be paid before the place is sure.
     pub now: i64,
@@ -28,7 +32,7 @@ impl Quote {
     pub fn json(&self) -> Value {
         json!({
             "each": amount(self.each), "people": self.people, "rule": self.rule, "discount": amount(self.discount),
-            "coupon": self.coupon, "total": amount(self.total), "now": amount(self.now),
+            "coupon": self.coupon, "fee": amount(self.fee), "total": amount(self.total), "now": amount(self.now),
         })
     }
 }
@@ -46,8 +50,20 @@ fn fits(rule: &Values, service: &str, day: &str, minute: i64) -> bool {
         && (hour("fromTime", 0)..hour("untilTime", 1440)).contains(&minute)
 }
 
-/// The price of one start of a service before people and coupons, and the rule behind it.
-pub fn of_start(setup: &Setup, service: &Rec, zone: &Zone, start: i64) -> (i64, String) {
+/// The price of `minutes` from one start of a service before people and coupons, and the rule behind it.
+pub fn of_start(
+    setup: &Setup,
+    service: &Rec,
+    zone: &Zone,
+    start: i64,
+    minutes: i64,
+) -> (i64, String) {
+    let (price, rule) = usual(setup, service, zone, start);
+    (lengths::price(&service.v, price, minutes), rule)
+}
+
+/// The price at a start: for the whole visit, or for one hour where visitors choose how long.
+fn usual(setup: &Setup, service: &Rec, zone: &Zone, start: i64) -> (i64, String) {
     let base = service.v.cents("price");
     let (day, minute) = (zone.day(start), zone.minute(start));
     let Some(rule) = setup
@@ -109,7 +125,8 @@ pub fn coupon(
 
 /// Puts the parts together. `of` is the service or event.
 pub fn quote(of: &Values, each: i64, rule: String, people: i64, off: Option<(i64, &str)>) -> Quote {
-    let total = sum(of, each, people) - off.map_or(0, |o| o.0);
+    let fee = of.cents("fee").max(0);
+    let total = sum(of, each, people) - off.map_or(0, |o| o.0) + fee;
     let ask = match (of.s("payment"), of.cents("deposit")) {
         ("before", 0) => total,
         ("before", part) => part.min(total),
@@ -121,12 +138,13 @@ pub fn quote(of: &Values, each: i64, rule: String, people: i64, off: Option<(i64
         rule,
         discount: off.map_or(0, |o| o.0),
         coupon: off.map_or_else(String::new, |o| o.1.to_owned()),
+        fee,
         total,
         now: ask,
     }
 }
 
-/// The price before a coupon. Events are always paid per person.
+/// The price before a coupon and the fee. Events are always paid per person.
 pub fn sum(of: &Values, each: i64, people: i64) -> i64 {
     let alone = of.get("perPerson") == Some(&Value::Bool(false));
     each * if alone { 1 } else { people }
@@ -154,6 +172,17 @@ mod tests {
             0
         ));
         assert!(fits(&rule(json!({})), "s", "2027-01-04", 0));
+    }
+
+    #[test]
+    fn the_fee_is_added_once_and_no_coupon_takes_it_off() {
+        let class = values(json!({ "perPerson": true, "payment": "before", "fee": 12.5 }));
+        let q = quote(&class, 2000, String::new(), 3, Some((6000, "ALL")));
+        assert_eq!((q.fee, q.total, q.now), (1250, 1250, 1250));
+        let part = values(json!({ "payment": "before", "deposit": 10, "fee": 5 }));
+        let q = quote(&part, 2000, String::new(), 1, None);
+        assert_eq!((q.total, q.now), (2500, 1000));
+        assert_eq!(q.json()["fee"], json!(5.0));
     }
 
     #[test]

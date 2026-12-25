@@ -34,6 +34,8 @@ const FRESH: Duration = Duration::from_secs(5);
 const STEP_LIMIT: Duration = Duration::from_secs(97);
 /// After this a step that still says "running" was cut off.
 const CUT_OFF_SECONDS: i64 = 120;
+/// The steps of a run that its event tells of.
+const TOLD_STEPS: usize = 40;
 const MAX_OUTPUT: usize = 300_000;
 const MAX_DATA: usize = 6_000_000;
 
@@ -305,6 +307,13 @@ async fn publish(records: &Records, run: &Run) -> ApiResult<()> {
     let call = call_of(run);
     if !call.is_empty() {
         values["call"] = json!(call);
+        // The call's timeline shows what was done, one line a step.
+        let mut steps = steps_of(records, run).await?;
+        steps.sort_by_key(|s| s.seq);
+        let steps = steps.iter().take(TOLD_STEPS).map(
+            |s| json!({ "key": s.key, "title": s.title, "status": s.status, "error": s.error }),
+        );
+        values["path"] = json!(steps.collect::<Vec<_>>());
     }
     let ev = Envelope::new(
         "workflows.runs.updated",

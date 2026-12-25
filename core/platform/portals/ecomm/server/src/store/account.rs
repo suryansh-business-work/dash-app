@@ -1,6 +1,7 @@
 //! The shopper's account: signing in with a code, and what belongs to whoever is signed in. The session lives in a
 //! cookie of this shop's address only, so accounts work on the hosted page and not from another website.
 
+use super::pay::WATCH;
 use super::{Answer, FORMS, READS, opened, read, robot, shopper, today};
 use crate::accounts::{self, AddressForm, Book, Profile, cookie_name, email_of};
 use crate::customers::Detail;
@@ -8,7 +9,9 @@ use crate::own::Find;
 use crate::settings::Settings;
 use crate::tx::Stored;
 use crate::util::{Values, bad_field, int, yes};
-use crate::{bags, carts, credit, giftcards, money, orders, referrals, returns, subscriptions};
+use crate::{
+    bags, carts, credit, giftcards, money, orders, passwords, referrals, returns, subscriptions,
+};
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, header};
@@ -16,20 +19,23 @@ use axum::response::{IntoResponse, Response};
 use mongodb::bson::{Bson, Document, doc};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::http::AppState;
-use portal_engine::links::token_hash;
 use portal_engine::ratelimit::Limit;
 use portal_engine::records::{RecordView, Records};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-const PAGE: i64 = 20;
+pub(super) const PAGE: i64 = 20;
 /// What the pages of a signed-in shopper read and save.
 const MINE: (&str, Limit) = ("shop.account", Limit::per_minute(60, 3000));
 
 /// The shop with accounts, and who is signed in there.
-async fn signed(st: &AppState, h: &HeaderMap, org: &str) -> ApiResult<(Settings, Stored)> {
+pub(super) async fn signed(
+    st: &AppState,
+    h: &HeaderMap,
+    org: &str,
+) -> ApiResult<(Settings, Stored)> {
     let settings = opened(st, h, org, MINE).await?;
-    let who = accounts::signed_in(&st.records, org, &settings, h).await?;
+    let who = accounts::signed_in(st, org, &settings, h).await?;
     let who = who.ok_or_else(accounts::sign_in_first)?;
     Ok((settings, who))
 }
@@ -49,6 +55,7 @@ async fn shown(records: &Records, org: &str, settings: &Settings, c: &Stored) ->
     let d: Detail = c.detail()?;
     let points = int(v, "points");
     Ok(json!({
+        "password": passwords::has(records, org, c).await?,
         "name": v["name"], "email": v["email"], "phone": v["phone"], "marketing": yes(v, "marketing"),
         "addresses": d.addresses, "creditOn": settings.credit.on, "credit": money::major(credit::of(c)?),
         "points": settings.loyalty.on.then_some(points),
@@ -104,10 +111,31 @@ pub async fn verify(
     with_cookie(&org, &key, accounts::DAYS, json!({ "account": account }))
 }
 
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+struct PasswordForm {
+    email: String,
+    password: String,
+}
+
+/// Signs in with a password instead of a code.
+pub async fn password(
+    State(st): State<AppState>,
+    Path(org): Path<String>,
+    h: HeaderMap,
+    Json(body): Json<Value>,
+) -> ApiResult<Response> {
+    let settings = offered(&st, &h, &org).await?;
+    let f: PasswordForm = read(body)?;
+    let (key, c) = accounts::with_password(&st.records, &org, &f.email, &f.password).await?;
+    let account = shown(&st.records, &org, &settings, &c).await?;
+    with_cookie(&org, &key, accounts::DAYS, json!({ "account": account }))
+}
+
 /// Who is signed in; `account` is null for a guest.
 pub async fn me(State(st): State<AppState>, Path(org): Path<String>, h: HeaderMap) -> Answer {
     let settings = opened(&st, &h, &org, READS).await?;
-    let who = accounts::signed_in(&st.records, &org, &settings, &h).await?;
+    let who = accounts::signed_in(&st, &org, &settings, &h).await?;
     let account = match who {
         Some(c) => shown(&st.records, &org, &settings, &c).await?,
         None => Value::Null,
@@ -130,7 +158,7 @@ pub async fn sign_out(
 ) -> ApiResult<Response> {
     let settings = opened(&st, &h, &org, MINE).await?;
     let f: OutForm = read(body)?;
-    let who = accounts::signed_in(&st.records, &org, &settings, &h).await?;
+    let who = accounts::signed_in(&st, &org, &settings, &h).await?;
     accounts::sign_out(&st.records, &org, &h, who.as_ref(), f.everywhere).await?;
     with_cookie(&org, "", 0, json!({ "ok": true }))
 }
@@ -204,7 +232,7 @@ pub struct PageQuery {
 }
 
 /// A page of records that belong to the shopper, newest first.
-async fn theirs(
+pub(super) async fn theirs(
     records: &Records,
     org: &str,
     module: &str,
@@ -261,12 +289,18 @@ pub async fn my_returns(
     h: HeaderMap,
 ) -> Answer {
     let (_, who) = signed(&st, &h, &org).await?;
-    let mine = doc! { "orgId": &org, "deletedAt": Bson::Null, "values.customer": who.id() };
-    let mine = st
-        .records
-        .coll(orders::MODULE)
-        .distinct("_id", mine)
-        .await?;
+    Ok(Json(returned(&st.records, &org, &who, q.page).await?))
+}
+
+/// A page of the shopper's returns, newest first.
+pub(super) async fn returned(
+    records: &Records,
+    org: &str,
+    who: &Stored,
+    page: i64,
+) -> ApiResult<Value> {
+    let mine = doc! { "orgId": org, "deletedAt": Bson::Null, "values.customer": who.id() };
+    let mine = records.coll(orders::MODULE).distinct("_id", mine).await?;
     let filter = doc! { "values.order": { "$in": mine } };
     let row = |r: &RecordView| {
         let keys = ["number", "orderNumber", "status", "items", "refundAmount"];
@@ -274,8 +308,7 @@ pub async fn my_returns(
         out["openedAt"] = json!(r.created_at);
         out
     };
-    let out = theirs(&st.records, &org, returns::MODULE, filter, q.page, row).await?;
-    Ok(Json(out))
+    theirs(records, org, returns::MODULE, filter, page, row).await
 }
 
 /// The shopper's own lines of the store credit log, without staff's names.
@@ -331,7 +364,7 @@ pub async fn redeem(
     Json(body): Json<Value>,
 ) -> Answer {
     let settings = opened(&st, &h, &org, FORMS).await?;
-    let who = accounts::signed_in(&st.records, &org, &settings, &h).await?;
+    let who = accounts::signed_in(&st, &org, &settings, &h).await?;
     let who = who.ok_or_else(accounts::sign_in_first)?;
     let f: RedeemForm = read(body)?;
     let done = giftcards::redeem(&st.records, &org, &who, &f.code, &shopper()).await?;
@@ -369,10 +402,42 @@ pub async fn buy_gift_cards(
     if !(32..=200).contains(&f.key.len()) {
         return Err(ApiError::bad_request("Reload the page and try again."));
     }
-    let key = token_hash(&f.key);
     let by = shopper();
-    let done = giftcards::buy(&st.records, &org, &settings, &f.card, &key, &by).await?;
+    let done = giftcards::buy(&st.records, &org, &settings, &f.card, &f.key, &by).await?;
     Ok(Json(done))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PayForm {
+    /// The key of the purchase.
+    key: String,
+}
+
+/// Opens the page to pay gift cards on.
+pub async fn pay_gift_cards(
+    State(st): State<AppState>,
+    Path(org): Path<String>,
+    h: HeaderMap,
+    Json(body): Json<Value>,
+) -> Answer {
+    let settings = opened(&st, &h, &org, FORMS).await?;
+    let f: PayForm = read(body)?;
+    let now = giftcards::online::state(&st.records, &org, &settings, &f.key, true).await?;
+    Ok(Json(now))
+}
+
+/// How the payment of gift cards stands.
+pub async fn gift_cards_paid(
+    State(st): State<AppState>,
+    Path(org): Path<String>,
+    h: HeaderMap,
+    Json(body): Json<Value>,
+) -> Answer {
+    let settings = opened(&st, &h, &org, WATCH).await?;
+    let f: PayForm = read(body)?;
+    let now = giftcards::online::state(&st.records, &org, &settings, &f.key, false).await?;
+    Ok(Json(now))
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -397,7 +462,7 @@ pub async fn keep_cart(
 ) -> Answer {
     let settings = opened(&st, &h, &org, MINE).await?;
     let f: KeepForm = read(body)?;
-    let who = accounts::signed_in(&st.records, &org, &settings, &h).await?;
+    let who = accounts::signed_in(&st, &org, &settings, &h).await?;
     let email = who.as_ref().map_or(f.email.as_str(), email_of);
     let lines: Vec<(String, i64)> = f
         .lines

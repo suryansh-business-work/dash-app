@@ -32,7 +32,7 @@
     {
       "id": "communications",
       "name": "Communications",
-      "summary": "Team chat, email, SMS, sign-in codes, WhatsApp, calls and push.",
+      "summary": "Team chat, email, SMS, sign-in codes, WhatsApp, calls, push and calendars.",
       "slots": [
         "chat",
         "email",
@@ -42,7 +42,8 @@
         "voice",
         "voice-agent",
         "push",
-        "web-push"
+        "web-push",
+        "calendar"
       ]
     },
     {
@@ -124,6 +125,7 @@
         "login-google",
         "login-apple",
         "login-facebook",
+        "login-truecaller",
         "kyc"
       ]
     },
@@ -319,9 +321,19 @@
       "summary": "Visitors sign in with their Facebook account."
     },
     {
+      "id": "calendar",
+      "name": "Calendar",
+      "summary": "Calendars the note taker reads to join the meetings in them."
+    },
+    {
+      "id": "login-truecaller",
+      "name": "Sign-in with Truecaller",
+      "summary": "Visitors on Android sign in with one tap in Truecaller."
+    },
+    {
       "id": "kyc",
-      "name": "Tax number checks",
-      "summary": "Checks a PAN or GSTIN and whose it is."
+      "name": "Identity checks",
+      "summary": "Checks a PAN, GSTIN or Aadhaar and whose it is."
     },
     {
       "id": "speech",
@@ -518,6 +530,61 @@
       ],
       "setup": [
         "Uploads use path-style addresses (endpoint/bucket/key), which every S3-compatible service accepts."
+      ]
+    },
+    {
+      "id": "google-calendar",
+      "name": "Google Calendar",
+      "category": "calendar",
+      "color": "#4285F4",
+      "icon": "googlecalendar",
+      "auth": "oauth",
+      "summary": "The meetings in a person's Google Calendar, read only. The note taker can join the ones with a Google Meet link.",
+      "docs": "https://developers.google.com/workspace/calendar/api/guides/overview",
+      "oauth": {
+        "authorize": "https://accounts.google.com/o/oauth2/v2/auth",
+        "token": "https://oauth2.googleapis.com/token",
+        "scopes": [
+          "openid",
+          "email",
+          "https://www.googleapis.com/auth/calendar.events.readonly"
+        ],
+        "params": {
+          "access_type": "offline",
+          "prompt": "consent",
+          "include_granted_scopes": "true"
+        },
+        "pkce": false,
+        "tokenAuth": "post",
+        "scopeSeparator": " "
+      },
+      "fields": [
+        {
+          "key": "client_id",
+          "label": "OAuth client ID",
+          "secret": false,
+          "required": true,
+          "help": "Google Cloud Console → APIs & Services → Credentials → Create OAuth client ID (Web application). Enable the Google Calendar API in the same project."
+        },
+        {
+          "key": "client_secret",
+          "label": "OAuth client secret",
+          "secret": true,
+          "required": true,
+          "help": "Shown with the client ID."
+        },
+        {
+          "key": "calendar_id",
+          "label": "Calendar ID",
+          "secret": false,
+          "required": false,
+          "help": "Leave it empty for the main calendar of the account. Google Calendar → the calendar's settings → Integrate calendar.",
+          "placeholder": "team@group.calendar.google.com"
+        }
+      ],
+      "setup": [
+        "Every person whose meetings should be joined connects their own calendar here, with their Google account.",
+        "In the AI portal, open Note Taker → Settings and switch on \"Join the meetings of connected calendars\"."
       ]
     },
     {
@@ -1104,7 +1171,7 @@
       "icon": null,
       "monogram": "SMTP",
       "auth": "key",
-      "summary": "Any mail server that accepts SMTP submission.",
+      "summary": "Any mail server that accepts SMTP submission. Its inbox can be read over IMAP.",
       "docs": "https://www.rfc-editor.org/rfc/rfc6409",
       "fields": [
         {
@@ -1168,6 +1235,36 @@
           "required": false,
           "type": "email",
           "help": "Where answers go when the message names no other address."
+        },
+        {
+          "key": "read_mail",
+          "label": "Read incoming email",
+          "secret": false,
+          "required": false,
+          "type": "select",
+          "options": [
+            "no",
+            "yes"
+          ],
+          "default": "no",
+          "help": "New mail in the inbox is told to the portals that answer it. Needs the IMAP host, and the user name and password above."
+        },
+        {
+          "key": "imap_host",
+          "label": "IMAP host",
+          "secret": false,
+          "required": false,
+          "placeholder": "imap.example.com",
+          "type": "host"
+        },
+        {
+          "key": "imap_port",
+          "label": "IMAP port",
+          "secret": false,
+          "required": false,
+          "type": "number",
+          "default": "993",
+          "help": "Always with TLS from the start."
         }
       ],
       "setup": [
@@ -2405,7 +2502,7 @@
       "color": "#4285F4",
       "icon": "googlemaps",
       "auth": "key",
-      "summary": "Maps JavaScript API in the browser and the Geocoding API on the server.",
+      "summary": "Maps JavaScript API in the browser, and address search and road distances on the server.",
       "docs": "https://developers.google.com/maps/documentation/javascript/load-maps-js-api",
       "fields": [
         {
@@ -2420,7 +2517,7 @@
           "label": "Server key (optional)",
           "secret": true,
           "required": false,
-          "help": "Restrict it to the server IP and the Geocoding API. Used by the connection test and server-side address search."
+          "help": "Restrict it to the server IP and to the Geocoding and Routes APIs. Used by the connection test, address search and road distances."
         },
         {
           "key": "map_id",
@@ -2867,7 +2964,7 @@
       "icon": null,
       "monogram": "in",
       "auth": "oauth",
-      "summary": "Share texts and pictures as a LinkedIn member.",
+      "summary": "Share texts and pictures as a LinkedIn member or a company Page.",
       "docs": "https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/posts-api",
       "oauth": {
         "authorize": "https://www.linkedin.com/oauth/v2/authorization",
@@ -2898,6 +2995,52 @@
           "help": "Auth tab."
         },
         {
+          "key": "post_as",
+          "label": "Post as",
+          "secret": false,
+          "required": false,
+          "type": "select",
+          "options": [
+            "member",
+            "page"
+          ],
+          "default": "member",
+          "help": "A member: the person who signs in. A page: a company Page that person manages. Press Authorize again after changing it."
+        },
+        {
+          "key": "page_id",
+          "label": "Page ID",
+          "secret": false,
+          "required": false,
+          "help": "Only for a Page. Leave it empty to use the first Page you can post to, or pick one later with Choose the Page."
+        },
+        {
+          "key": "manage_posts",
+          "label": "Comment, reply and delete",
+          "secret": false,
+          "required": false,
+          "type": "select",
+          "options": [
+            "no",
+            "yes"
+          ],
+          "default": "no",
+          "help": "Only for a Page. For replies to comments and deleting them. Asks for w_organization_social_feed. Press Authorize again after switching it on."
+        },
+        {
+          "key": "read_social",
+          "label": "Read figures and comments",
+          "secret": false,
+          "required": false,
+          "type": "select",
+          "options": [
+            "no",
+            "yes"
+          ],
+          "default": "no",
+          "help": "Only for a Page. Followers, posts and new comments reach Marketing every 15 minutes. Asks for r_organization_social and r_organization_social_feed. Press Authorize again after switching it on."
+        },
+        {
           "key": "linkedin_version",
           "label": "API version (YYYYMM)",
           "secret": false,
@@ -2906,7 +3049,8 @@
         }
       ],
       "setup": [
-        "Tokens last 60 days and cannot be refreshed: reconnect before they expire."
+        "Tokens last 60 days and cannot be refreshed: reconnect before they expire.",
+        "For a company Page, make an app with the product Community Management API and nothing else (LinkedIn reviews it), verify the app with the Page, and sign in as an admin of that Page."
       ]
     },
     {
@@ -4025,6 +4169,39 @@
       ]
     },
     {
+      "id": "truecaller-login",
+      "name": "Truecaller sign-in",
+      "category": "login",
+      "slot": "login-truecaller",
+      "color": "#0087FF",
+      "icon": null,
+      "monogram": "TC",
+      "auth": "key",
+      "summary": "Visitors on Android sign in with one tap and a proven phone number.",
+      "docs": "https://docs.truecaller.com/truecaller-sdk/mobile-websites/integrating-with-your-mobile-website",
+      "fields": [
+        {
+          "key": "client_id",
+          "label": "App key",
+          "secret": false,
+          "required": true,
+          "help": "developer.truecaller.com → your app for mobile websites → App key."
+        },
+        {
+          "key": "app_name",
+          "label": "App name",
+          "secret": false,
+          "required": true,
+          "help": "The name people see in Truecaller's window."
+        }
+      ],
+      "setup": [
+        "Make an app for mobile websites at developer.truecaller.com, with the address of the page that shows the button.",
+        "Press Test here: it gives the callback address. Enter it for the app at Truecaller.",
+        "It works in browsers on Android phones that have Truecaller. Everyone else signs in another way."
+      ]
+    },
+    {
       "id": "surepass",
       "name": "Surepass",
       "category": "kyc",
@@ -4032,7 +4209,7 @@
       "icon": null,
       "monogram": "SP",
       "auth": "key",
-      "summary": "Checks an Indian PAN or GSTIN.",
+      "summary": "Checks an Indian PAN, GSTIN or Aadhaar.",
       "docs": "https://surepass.io/",
       "fields": [
         {
@@ -4068,7 +4245,7 @@
       "icon": null,
       "monogram": "CF",
       "auth": "key",
-      "summary": "Checks an Indian PAN or GSTIN.",
+      "summary": "Checks an Indian PAN, GSTIN or Aadhaar.",
       "docs": "https://www.cashfree.com/docs/secure-id",
       "fields": [
         {
@@ -4101,6 +4278,50 @@
       ],
       "setup": [
         "Add the address of this server to the IP whitelist there.",
+        "Each check costs money and needs the consent of the person or business."
+      ]
+    },
+    {
+      "id": "sandbox",
+      "name": "Sandbox",
+      "category": "kyc",
+      "color": "#1F2937",
+      "icon": null,
+      "monogram": "SB",
+      "auth": "key",
+      "summary": "Checks an Indian PAN, GSTIN or Aadhaar.",
+      "docs": "https://developer.sandbox.co.in/",
+      "fields": [
+        {
+          "key": "api_key",
+          "label": "API key",
+          "secret": true,
+          "required": true,
+          "help": "sandbox.co.in → Console → API keys. Live and test keys differ."
+        },
+        {
+          "key": "api_secret",
+          "label": "API secret",
+          "secret": true,
+          "required": true,
+          "help": "Shown with the key."
+        },
+        {
+          "key": "mode",
+          "label": "Mode",
+          "secret": false,
+          "required": false,
+          "help": "Test uses the test server, with its own keys.",
+          "type": "select",
+          "options": [
+            "live",
+            "test"
+          ],
+          "default": "live"
+        }
+      ],
+      "setup": [
+        "It checks a PAN together with the name and the date of birth.",
         "Each check costs money and needs the consent of the person or business."
       ]
     },
@@ -4176,6 +4397,45 @@
       ],
       "setup": [
         "The provider fetches a recording from its address: give one it can open without signing in."
+      ]
+    },
+    {
+      "id": "sarvam",
+      "name": "Sarvam AI",
+      "category": "speech",
+      "color": "#131313",
+      "icon": "sarvam",
+      "auth": "key",
+      "summary": "Reads texts aloud in Hindi, English and nine more languages of India.",
+      "docs": "https://docs.sarvam.ai/api-reference/text-to-speech/convert",
+      "fields": [
+        {
+          "key": "api_key",
+          "label": "API key",
+          "secret": true,
+          "required": true,
+          "help": "dashboard.sarvam.ai → API Keys."
+        },
+        {
+          "key": "voice",
+          "label": "Voice",
+          "secret": false,
+          "required": false,
+          "help": "Like shubh, priya, ritu or rahul.",
+          "default": "shubh"
+        },
+        {
+          "key": "voice_model",
+          "label": "Voice model",
+          "secret": false,
+          "required": false,
+          "help": "The model that speaks. Each model has voices of its own.",
+          "default": "bulbul:v3"
+        }
+      ],
+      "setup": [
+        "The connection test reads one word aloud, which costs a little.",
+        "It writes down recordings of at most 30 seconds. For longer ones connect Deepgram, ElevenLabs or OpenAI."
       ]
     },
     {

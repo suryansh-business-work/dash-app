@@ -1,0 +1,25 @@
+{
+  "screen": [],
+  "message": [
+    "A line is not on this order.",
+    "Choose another store.",
+    "Choose what happened.",
+    "Enter an email address.",
+    "Nothing is counted yet.",
+    "Say why it was wasted.",
+    "Send the order first; a finished one takes no more goods.",
+    "Something of it came already, or it is over.",
+    "There is nothing to count.",
+    "This count is over.",
+    "This order was sent already.",
+    "Use 0 to 10000000.",
+    "Use 1 to 200 lines.",
+    "Use a day such as 2026-12-31.",
+    "Use up to 100 letters.",
+    "Use up to 2000 letters.",
+    "Use up to 500 letters.",
+    "Write how many are there.",
+    "Write how much, above zero.",
+    "Write what came."
+  ]
+}

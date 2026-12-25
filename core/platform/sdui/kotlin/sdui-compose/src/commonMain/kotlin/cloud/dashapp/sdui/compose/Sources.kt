@@ -26,6 +26,23 @@ fun interface SduiClient {
         url: String,
         body: JsonElement?,
     ): Reply
+
+    /** Sends one file as the part `file` of a form, for the `capture` component. An app without files answers "not here". */
+    suspend fun upload(
+        url: String,
+        name: String,
+        bytes: ByteArray,
+    ): Reply = Reply(NOT_HERE)
+
+    /** A photo from the phone's camera, as a JPEG; null when the person took none. */
+    suspend fun photo(): ByteArray? = null
+
+    /** The bytes of a picture for the `image` component; null when it does not come. The sign-in goes to the app's own hosts only. */
+    suspend fun picture(url: String): ByteArray? = null
+
+    private companion object {
+        const val NOT_HERE = 501
+    }
 }
 
 suspend fun SduiClient.get(url: String): Reply = request("GET", url, null)

@@ -40,6 +40,11 @@ describe('Lead surveys settings, editing', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Add section' }));
     const section = within(dialog).getByRole('group', { name: 'Question 3' });
     expect(within(section).queryByLabelText('Help text (optional)')).not.toBeInTheDocument();
+    await userEvent.click(within(section).getByRole('combobox', { name: 'Type' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Dropdown' }));
+    expect(within(section).getByLabelText(/^Options/)).toBeInTheDocument();
+    await userEvent.click(within(section).getByRole('combobox', { name: 'Type' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Section' }));
     fireEvent.change(within(section).getByLabelText('Section title'), { target: { value: 'Extra' } });
     fireEvent.change(within(within(dialog).getByRole('group', { name: 'Question 1' })).getByLabelText('Help text (optional)'), { target: { value: 'Be brief' } });
     fireEvent.change(within(dialog).getByLabelText('Description (optional)'), { target: { value: 'New words' } });

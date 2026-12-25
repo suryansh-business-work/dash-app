@@ -13,6 +13,7 @@ import { GigSettings } from './gigs/GigSettings.tsx';
 import { Images } from './images/Images.tsx';
 import { ErrorPages } from './sites/ErrorPages.tsx';
 import { Navigation } from './sites/Navigation.tsx';
+import { PartnerPages } from './sites/PartnerPages.tsx';
 import { Sites } from './sites/Sites.tsx';
 import { Captions } from './videos/Captions.tsx';
 
@@ -22,6 +23,7 @@ export const custom: CustomSections = {
   entries: Entries,
   'error-pages': ErrorPages,
   navigation: Navigation,
+  'partner-pages': PartnerPages,
   blog: Blog,
   newsroom: Newsroom,
   solutions: Solutions,

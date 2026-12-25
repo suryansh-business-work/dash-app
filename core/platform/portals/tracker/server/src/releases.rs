@@ -1,6 +1,7 @@
 //! Versions of the desktop and phone apps. The platform team keeps the record (where the files are, what is new, the oldest version
 //! that may still record); every organization's people read it on the downloads page, and the app asks it for updates.
 
+use crate::builds;
 use crate::refusal::{Answer, invalid};
 use crate::store::{RELEASES, all, bson, coll, int, json, now, text};
 use mongodb::bson::{Bson, Document, doc};
@@ -11,6 +12,7 @@ use portal_engine::seal::token;
 use portal_engine::values::FieldErrors;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::path::Path;
 
 /// The systems the app runs on: the desktop app and the phone app (Android and iOS) speak the same device API.
 pub const PLATFORMS: [&str; 5] = ["win32", "darwin", "linux", "android", "ios"];
@@ -142,19 +144,70 @@ fn view(d: Document) -> Value {
     v
 }
 
-async fn rows(records: &Records, filter: Document) -> ApiResult<Vec<Document>> {
-    let mut rows = all(&records.db, RELEASES, filter, doc! { "at": -1 }, 200).await?;
+fn has_platform(release: &Document, platform: &str) -> bool {
+    release.get_array("files").is_ok_and(|files| {
+        files
+            .iter()
+            .filter_map(Bson::as_document)
+            .any(|f| text(f, "platform") == platform)
+    })
+}
+
+/// The releases, newest first: the ones written by hand and the installers found on the server (see [`builds`]). A version
+/// written by hand, even a withdrawn one, is never replaced by a folder.
+async fn rows(
+    records: &Records,
+    origin: &str,
+    published: bool,
+    platform: Option<&str>,
+) -> ApiResult<Vec<Document>> {
+    rows_in(records, &builds::folder(), origin, published, platform).await
+}
+
+async fn rows_in(
+    records: &Records,
+    folder: &Path,
+    origin: &str,
+    published: bool,
+    platform: Option<&str>,
+) -> ApiResult<Vec<Document>> {
+    let mut rows = all(&records.db, RELEASES, doc! {}, doc! { "at": -1 }, 200).await?;
+    let written: Vec<String> = rows.iter().map(|d| text(d, "version")).collect();
+    rows.extend(
+        builds::scan(folder, origin)
+            .into_iter()
+            .filter(|b| !written.contains(&text(b, "version"))),
+    );
+    rows.retain(|d| {
+        (!published || d.get_bool("published").unwrap_or(false))
+            && platform.is_none_or(|p| has_platform(d, p))
+    });
     rows.sort_by_key(|d| std::cmp::Reverse(parts(&text(d, "version"))));
     Ok(rows)
 }
 
-pub async fn list(records: &Records, published: bool) -> ApiResult<Vec<Value>> {
-    let filter = if published {
-        doc! { "published": true }
-    } else {
-        doc! {}
-    };
-    Ok(rows(records, filter).await?.into_iter().map(view).collect())
+/// [`list`] over a folder of the test's own.
+#[cfg(test)]
+pub async fn list_in(
+    records: &Records,
+    folder: &Path,
+    origin: &str,
+    published: bool,
+    platform: Option<&str>,
+) -> ApiResult<Vec<Value>> {
+    Ok(rows_in(records, folder, origin, published, platform)
+        .await?
+        .into_iter()
+        .map(view)
+        .collect())
+}
+
+pub async fn list(records: &Records, origin: &str, published: bool) -> ApiResult<Vec<Value>> {
+    Ok(rows(records, origin, published, None)
+        .await?
+        .into_iter()
+        .map(view)
+        .collect())
 }
 
 /// Writes a release (a new one without `id`).
@@ -219,15 +272,11 @@ pub async fn delete(records: &Records, id: &str) -> ApiResult<()> {
 /// The newest published release with a file for a platform, and that file. One for the processor wins over one for all.
 async fn newest(
     records: &Records,
+    origin: &str,
     platform: &str,
     arch: &str,
 ) -> ApiResult<Option<(Document, Document)>> {
-    for r in rows(
-        records,
-        doc! { "published": true, "files.platform": platform },
-    )
-    .await?
-    {
+    for r in rows(records, origin, true, Some(platform)).await? {
         let files: Vec<Document> = r
             .get_array("files")
             .map(|a| a.iter().filter_map(Bson::as_document).cloned().collect())
@@ -248,11 +297,7 @@ async fn newest(
 
 /// The oldest version that may still record on a platform: the highest one any published release asks for.
 async fn minimum(records: &Records, platform: &str) -> ApiResult<String> {
-    let asked = rows(
-        records,
-        doc! { "published": true, "files.platform": platform },
-    )
-    .await?;
+    let asked = rows(records, "", true, Some(platform)).await?;
     let highest = asked
         .iter()
         .map(|r| text(r, "minimumVersion"))
@@ -280,7 +325,7 @@ pub async fn update(
             "Use win32, darwin, linux, android or ios.",
         ));
     }
-    let found = newest(records, platform, arch).await?;
+    let found = newest(records, origin, platform, arch).await?;
     let minimum = minimum(records, platform).await?;
     let mut out = json!({
         "available": false, "required": required(records, platform, version).await?,

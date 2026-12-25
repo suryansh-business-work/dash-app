@@ -13,6 +13,7 @@ import { NoticeWords } from './UploadNotice.tsx';
 function valuesOf(v: MonitoringView) {
   const x = v.values;
   return {
+    autoCheck: x.autoCheck === true,
     chipEnabled: x.chipEnabled !== false,
     chipLabel: str(x.chipLabel),
     dialogTitle: str(x.dialogTitle),
@@ -54,6 +55,10 @@ function NoticeForm({ view }: Readonly<{ view: MonitoringView }>) {
     <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(0, 1fr) 360px' }, gap: 2, alignItems: 'start' }}>
       <Card>
         <Form form={form} spacing={1.5}>
+          <FormSwitch
+            name="autoCheck" label="Check pictures as they are uploaded, in every portal"
+            hint="Each picture is one AI call, under the allowance of who uploaded it. A doubtful one is held back until an owner or admin decides. Pictures only their owner sees are never checked."
+          />
           <FormSwitch name="chipEnabled" label="Show the notice on upload screens" />
           <FormText name="chipLabel" label="Notice label" hint="Up to 80 characters." />
           <FormText name="dialogTitle" label="Title of the explanation" />
@@ -81,7 +86,7 @@ export function MonitoringSettings({ title }: Readonly<{ title: string }>) {
   const { data, error, reload } = useApi<MonitoringView>(admin ? monitoringPath(org.slug) : null);
   return (
     <Stack spacing={2}>
-      <SectionHeader title={title} description="The notice people see about AI checks of their uploads, and the prompt the check sends." />
+      <SectionHeader title={title} description="The notice people see about AI checks of their uploads, when pictures are checked, and the prompt the check sends." />
       {!admin ? <AdminsOnly what="monitoring settings" /> : error ? <Problem error={error} retry={reload} /> : !data ? <Loading /> : <NoticeForm view={data} />}
     </Stack>
   );

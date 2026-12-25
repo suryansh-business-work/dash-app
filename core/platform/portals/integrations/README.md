@@ -40,7 +40,10 @@ ended, never what was looked up. The kind `status` says which lookups the portal
 | `sign-in-google`, `sign-in-apple`, `sign-in-facebook` | JSON `{ code, redirectUri, verifier }` from the provider's page | `{ provider, id, email, emailVerified, name, nonce }`; compare `nonce` with yours. Tokens stay here | the same |
 | `transcript` | https address of a recording the provider can open | `{ text, language, seconds }` | Deepgram, ElevenLabs |
 | `stock-photos`, `stock-videos`, `stock-music` | words | `items: [{ title, link, url, thumb, width, height, seconds, author, authorLink, license, source }]` | Pexels, Pixabay, Unsplash (photos); Jamendo (music) |
-| `kyc-pan`, `kyc-gstin` | the number | `{ valid, name, tradeName, state, reason }` | Surepass, Cashfree Secure ID |
+| `sign-in-truecaller` | `{ requestId }`, the number the page made up (16 to 64 characters); asked every few seconds | `{ status }` (`waiting`, `started`, `rejected`), then once `{ status: "done", provider, id, phone, name, email }` | Truecaller, Android browsers only (`truecaller.rs`) |
+| `kyc-pan`, `kyc-gstin` | the number; for a PAN also JSON `{ number, name?, dateOfBirth? }` | `{ valid, name, tradeName, state, reason }`, and `nameMatches`, `birthDateMatches` for what was given | Surepass, Cashfree Secure ID, Sandbox |
+| `kyc-aadhaar-otp` | the Aadhaar number, with the person's consent | `{ reference }`; they get a code on their phone | the same |
+| `kyc-aadhaar` | `{ reference, code, name?, dateOfBirth? }` | `{ valid, name, birthDate, gender, address, reason }` and the comparisons | the same |
 
 A number that is not written like a PAN or GSTIN is refused before anybody is paid. The number is in the asking portal's own
 event, so ask only with the person's consent, and never store it there.
@@ -100,6 +103,11 @@ Comments (Facebook, Instagram, Threads) and deleting (Threads, YouTube) need mor
 the side, as the network reads them for minutes. When only the first comment fails, or X and LinkedIn leave a picture or video
 out, the delivery is `published` and `error` says so.
 
+**Which Page (`pages.rs`).** One sign-in at Facebook or LinkedIn may reach several Pages. The connection posts as the one in its
+field Page ID, else the first; **Choose the Page** in its menu (or `social.pages` and `social.choose-page` below) changes it without
+signing in again. A LinkedIn connection posts as the member who signs in, or as a company Page with **Post as** set to page: that
+needs an app of its own with the Community Management API, whose permissions replace those of a member. Not tried on a live account.
+
 ### Taking a post down
 
 `marketing.post-removals.created` with `{ "status": "queued", "post": "<id of the marketing.posts record>" }` deletes the post at
@@ -116,12 +124,13 @@ Three switches of a connection say what it tells of; each asks for its own permi
 
 | Switch | Networks | What comes |
 | --- | --- | --- |
-| Read figures and comments | Facebook, Instagram, Threads, YouTube, X | Followers, the latest 25 posts with their figures, new comments |
+| Read figures and comments | Facebook, Instagram, Threads, YouTube, X, a LinkedIn Page | Followers, the latest 25 posts with their figures, new comments |
 | Direct messages | Facebook, Instagram | Chats: what people write and what is answered, also from Meta's own inbox |
 | Mentions and tags | Facebook (with the Instagram account linked to the Page), Threads; X tells them with its replies | Posts that name or tag the account, and the top posts of a hashtag |
 
 Accounts are read every 15 minutes (X every 6 hours, as it bills each read; **Read the account now** does it at once). The first time
-the last seven days are read. LinkedIn opens neither figures nor comments of a person's profile to apps, so nothing is read there.
+the last seven days are read. LinkedIn opens neither figures nor comments of a member's profile to apps, so there only a company Page is read, and it does not say
+who wrote a comment ("A LinkedIn member").
 Facebook and Instagram also post news at once to the connection's address (**Receive comments and chats**): the signature is checked
 with the app secret, a post without a right one is refused, and an entry about an account the organization does not have is left
 alone. Reading and webhooks make the same event of the same comment or message, with an id that never changes.
@@ -254,14 +263,19 @@ with `rzp_test_` or `sk_test_` moves no real money; the test of the connection s
 
 ## Incoming email
 
-With **Read incoming email** on, the inbox of a Gmail or Microsoft 365 connection is read every two minutes (`mailbox.rs`), and
+With **Read incoming email** on, the inbox of a Gmail, Microsoft 365 or SMTP connection is read every two minutes (`mailbox.rs`), and
 each new mail is one `integrations.inbound-emails.created`. Its id stays the same however often the mail is read. Values:
 `channel` (`email`), `connection`, `mailbox`, `from`, `name`, `to`, `cc`, `replyTo`, `subject`, `text` (at most 20,000 characters; `cut` says
 whether it was longer), `messageId`, `threadId`, `inReplyTo`, `references`, `automated` (a newsletter, bounce or auto-reply: never
 answer one by itself), `attachments` (`name`, `type`, `size`; not their content) and `at`.
 
 Nothing in the mailbox is changed, and no mail is kept here. Mails that were there before, that the mailbox sent itself, and
-drafts, spam and trash are not told. SMTP connections cannot be read: IMAP would need a new library.
+drafts, spam and trash are not told. An SMTP connection is read over IMAP
+(`imap.rs`): the IMAP host with TLS from the start (port 993), and the same user name and password. The inbox is opened read only
+(`EXAMINE`, `BODY.PEEK`), the first megabyte of a mail is read, and `threadId` is the id of the mail that began the exchange. Testing
+the connection signs in there too.
+
+SMTP connections with an IMAP host are among the mailboxes Communications shows, to read and to stop; their password is changed here.
 
 Communications shows and manages the mailboxes it may use (`mailbox.accounts`, `connect`, `add`, `read`, `stop`, `disconnect`). It gets
 the address of the provider's sign-in page and never a token. The sign-in is the same as **Authorize**: a state that works once and
@@ -352,7 +366,7 @@ Other portals never see a key. They ask with a record of their own module `conne
 **Ask**: `<portal>.connection-requests.created` with `values: { status: "queued", kind, connection?, args }`. `connection` is the id of a
 connection; without it the default of the kind's slot that the portal may use (DNS: Domain control, `storage.*`: File storage,
 `analytics.*`: Analytics, `slack.*`: Team chat). The media kinds take the connection the portal keeps for them, else the default among the
-connections whose provider makes that thing (an OpenAI connection in AI, ElevenLabs or Deepgram in Speech). Speech, pictures and
+connections whose provider makes that thing (an OpenAI connection in AI, ElevenLabs, Deepgram or Sarvam in Speech). Speech, pictures and
 transcripts take longer than 35 seconds at times: the request must be fresh when it is heard, the work itself may take minutes. `args` is an object or JSON text. A request older than 35 seconds is not done.
 
 **Answer**: `integrations.connection-answers.created`, `source` is `<portal>.connection-requests:<id>`, marked secret (only the asker hears it),
@@ -370,12 +384,16 @@ values `{ kind, status: "completed" | "failed", data, error }`. Each request is 
 | `mcp.tools`, `mcp.call` | `{}`; `{ tool, arguments }` | the tools with what each may do (`read`, `write`, `destructive`); a call's text, marked `untrusted` |
 | `data.databases`, `data.collections`, `data.find` | `{}`; `{ database }`; `{ database, collection, filter, limit }` | MongoDB reads only |
 | `vobiz.apps`, `vobiz.numbers`, `vobiz.app-save`, `vobiz.attach`, `vobiz.detach` | see `vobiz.rs` | Vobiz applications and numbers; changes need `confirm: true` |
+| `vobiz.browser-setup` | `{ confirm: true }` | Makes the Vobiz application browser calls go through (`dashapp-browser`, or puts its answer address right) and names it on the connection; the button on the Calling page |
+| `call.connections`, `call.end` (`live_calls.rs`) | `{}`; `{ record }` (the asking portal's `calls` record) | `{ connections: [{ id, name, provider, from, recording, isDefault, browser, hangup, phases }] }`; `{ ended, already? }`: hangs up both lines at Twilio, Plivo or Vobiz through the connection the call went out by. Exotel cannot, and says so |
 | `vobiz.browser-token`, `vobiz.presence` (`vobiz.rs`) | `{}`; `{ platform: web \| android \| ios, registered, error? }` | `{ token, identity, expiresAt, callerId }`: a Vobiz calling token of 4 hours, outgoing calls only, through the connection's **Browser calling application**, for the member who asks (their calling setting must be on); presence saves whether their browser or phone is registered |
-| `voice-agent.call`, `voice-agent.result` (`voice_agent.rs`) | `{ to, instructions, firstMessage?, language?, reference? }`; `{ id }` | `{ id, status }`; `{ id, status (queued, ringing, in-progress, completed, no-answer, busy, failed), seconds, cost, currency, recordingUrl, transcript, error }`: an AI voice agent (Vapi) calls from the connection's phone number with the given instructions |
+| `voice-agent.call`, `voice-agent.result` (`voice_agent.rs`) | `{ to, instructions, firstMessage?, language?, reference?, steps? }`; `{ id }` | `{ id, status }`; `{ id, status (queued, ringing, in-progress, completed, no-answer, busy, failed), seconds, cost, currency, recordingUrl, transcript, error }`: an AI voice agent (Vapi) calls from the connection's phone number with the given instructions. `steps` (`{ url, tools }`) are functions it may run while it talks: Vapi posts them to that https address of the asking portal |
 | `gmail.search`, `slack.history`, `github.repos`, `github.issues`, `github.readme` | see `sources.rs` | what Intel reads |
 | `github.workflow-dispatch` | `{ owner?, repo, workflow, ref, inputs? }` (`workflow` is the file name like `e2e.yml`; inputs are text, at most 25) | `{ dispatched: true, repository, workflow, ref }`: starts the workflow with the code connection's token. GitHub does not say which run it started, so the caller puts its own id in `inputs`. Written to the Deliveries as a "Setup change" |
 | `drive.status`, `drive.files`, `drive.drives`, `drive.permissions` (`drive.rs`) | `{}`; `{ search?, kind?, folder?, drive?, pageToken? }`; `{}`; `{ file }` | the account, its space and access; a page of files (`{ files, nextPageToken, incomplete }`); the shared drives; who a file is shared with. Browsing beyond what the connection made needs its access `read` or `manage` |
 | `drive.share`, `drive.unshare` | `{ file, type: user \| group \| domain \| anyone, role: reader \| commenter \| writer, email?, domain?, notify? }`; `{ file, permission }` | `{ permission }`; `{ removed }`: needs the access `manage`; written to the Deliveries as a "Setup change" |
+| `social.pages`, `social.choose-page` (`pages.rs`) | `{}`; `{ page }`, the connection named | `{ pages: [{ id, name, chosen }] }`; `{ id, name }`: the Facebook or LinkedIn Page the connection posts as from now on; written to the Deliveries as a "Setup change" |
+| `calendar.accounts`, `calendar.events` (`calendar.rs`) | `{}`; `{ from, to }` (RFC 3339) | `{ accounts: [{ id, name, account, by, problem }] }`: the connected calendars, whose account each is and what is wrong with it; `{ events: [{ id, title, start, end, link, organizer, people }] }` of one calendar, without whole days, cancelled and declined events; each time of a repeating meeting is an event |
 | `drive.fetch`, `drive.scan` | `{ file }`; `{ folder? }` | `{ file: { id, name, mime, size, data (base64) } }` for a picture, video, recording or PDF of at most 8 MB; `{ files, totalBytes, truncated, byKind, duplicates }` over at most 5,000 files, copies told by checksum and size |
 | `appstore.readiness` (`app_stores.rs`) | `{ bundleId }` | `{ store, found, appId, name, versions, open, live, build, contact, ageRating, privacyUrl, locales, territories }`: where an app stands in App Store Connect |
 | `appstore.availability-set` | `{ bundleId, all, territories? }` (three-letter codes) | `{ changed, already }`: the countries the app is sold in, set territory by territory |
@@ -384,19 +402,28 @@ values `{ kind, status: "completed" | "failed", data, error }`. Each request is 
 | `appstore.review-submit` | `{ bundleId, version, build, contact? }` | `{ status: submitted \| waiting \| failed, steps: [{ key, status, detail }] }`: version, build (attached once Apple has processed it), contact, submission |
 | `googleplay.readiness` (`play_store.rs`) | `{ package }` | `{ store, found, package, defaultLanguage, contactEmail, contactWebsite, listings, images, tracks, live, countries, restOfWorld }` read in an edit that is then dropped |
 | `googleplay.listing-save` | `{ package, listings: [{ locale, texts: { title, shortDescription, fullDescription }, screenshots?, icon?, featureGraphic? }] }` | `{ locales }`: one edit, committed once; pictures compared by their SHA-256 |
-| `tts.speak` (`media.rs`) | `{ text (at most 4096 characters), voice?, language?, speed?, model? }` | `{ file: { name, mime, size, data (base64) }, ms, voice, model, provider }`: speech as MP3. OpenAI (`gpt-4o-mini-tts` unless the connection or `model` names another, voice `alloy` unless named) or ElevenLabs (a voice id, `eleven_multilingual_v2`) |
+| `tts.speak` (`media.rs`) | `{ text (at most 4096 characters), voice?, language?, speed?, model? }` | `{ file: { name, mime, size, data (base64) }, ms, voice, model, provider }`: speech as MP3. OpenAI (`gpt-4o-mini-tts` unless the connection or `model` names another, voice `alloy` unless named) ElevenLabs (a voice id, `eleven_multilingual_v2`) or Sarvam (at most 2500 characters in English or ten languages of India, `bulbul:v3`, voice `shubh`; no language named: Hindi for Devanagari, else English) |
 | `image.generate` (`media.rs`) | `{ prompt (at most 4000 characters), size?: 1024x1024 \| 1024x1536 \| 1536x1024 \| auto, quality?, model? }` | `{ file, width, height, model, revisedPrompt, provider }`: a picture (OpenAI `gpt-image-1` as JPEG, or a `dall-e` model, its sizes matched to the shape) |
 | `analytics.ga-report` (`reads.rs`) | `{ property, from, to, previousFrom, previousTo }` (days YYYY-MM-DD) | `{ totals, previous, days, pages, sources, countries, devices }`: a GA4 property read with the Data API, by the service account of the Google Analytics connection (Viewer of the property) |
 | `applestats.reviews`, `playstats.reviews` (`reads.rs`) | `{ appId }`; `{ package }` | `{ reviews: [{ rating, title, text, author, at, version, territory, reply }] }`: the newest 200 App Store reviews; Google Play keeps only the last week's |
 | `sonarqube.quality` (`reads.rs`) | `{ project, branch? }` | `{ gate, conditions, measures, issues, analysedAt }`: the quality gate, measures (bugs, vulnerabilities, hotspots, smells, coverage, duplication, debt, lines) and the 100 worst open issues |
-| `stt.transcribe` (`media.rs`) | `{ url (https, at most 25 MB), language?, prompt? }` | `{ text, language, seconds, segments: [{ start, end, text, speaker? }] (ms), vtt, provider, model }`: a timed transcript and its WebVTT. OpenAI `whisper-1`, Deepgram (speakers named) or ElevenLabs |
+| `stt.transcribe` (`media.rs`) | `{ url (https, at most 25 MB), language?, prompt? }` | `{ text, language, seconds, segments: [{ start, end, text, speaker? }] (ms), vtt, provider, model }`: a timed transcript and its WebVTT. OpenAI `whisper-1`, Deepgram (speakers named), ElevenLabs or, when nothing else can, Sarvam `saaras:v4` (at most 30 seconds) |
+| `maps.distance` (`maps.rs`) | `{ from: { lat, lng }, to: [{ lat, lng }] (1 to 24) }` | `{ items: [{ meters, seconds } or null where no road leads], provider }` by car without traffic, in the order asked: Google Maps (the server key, Routes API) or Mapbox (Matrix API) |
 
-**Who may ask what** (`requests_in::allowed`): Marketing asks `tts.speak` and `image.generate` (reel voiceovers and pictures) and `drive.*` (its Google Drive page); Website, Tech and Support `stt.transcribe` (captions, the transcription studio, calls); Tech asks `dns.*`, `slack.channels`, `appstore.*` and `googleplay.*` (`requests_in::STORE_WORK`); Communications `slack.channels` and `vobiz.*`; Finance, Support and Tests `slack.channels`; Tests alone `github.workflow-dispatch` (its end to end and stress runs);
+**Call recordings** (`recordings.rs`): when a calling connection has "Record calls" on, `calls.costs` also looks for the
+recording of each finished call (after 2 and 10 minutes, an hour and a day) at Twilio, Plivo, Vobiz or Exotel, and writes
+`recordingUrl` on the delivery. The link is ours (`/api/voice/recording/{delivery}/{key}`, signed for that one call): who has it
+hears the sound, fetched from the carrier with the connection's keys each time. Nothing is stored here, and a connection that is
+switched off or removed ends its links.
+
+**Who may ask what** (`requests_in::allowed`): AI asks `calendar.*` (the note taker joins the meetings of the connected calendars); Marketing asks `social.pages` and `social.choose-page`, `tts.speak` and `image.generate` (reel voiceovers and pictures) and `drive.*` (its Google Drive page); Website, Tech, Support and Admin `stt.transcribe` (captions, the transcription studio, calls, recorded team calls); Tech asks `dns.*`, `slack.channels`, `appstore.*` and `googleplay.*` (`requests_in::STORE_WORK`); Communications `slack.channels` and `vobiz.*`; the CRM `maps.distance` and its calling kinds; Finance, Support and Tests `slack.channels`; Tests and Mobile Apps `github.workflow-dispatch` (end to end and stress runs; builds and releases of apps);
 Intel `slack.channels`, `gmail.search`, `slack.history`, `github.*` and `mcp.*`; Analytics `analytics.ga-report`, `applestats.reviews`, `playstats.reviews` and `sonarqube.quality`; every portal `storage.upload` and `analytics.track`. Any other request is
 answered `failed` ("<portal> may not ask for this kind of work.") and nothing reaches the provider. The connection is looked up in the
 organization of the event only. An answer never holds a key: one that contains a secret of its connection is withheld and answered as a failure.
 
-**Calls for the CRM.** The CRM asks `vobiz.browser-token` and `vobiz.presence` (calling from the browser) and `voice-agent.call` and `voice-agent.result` (AI calls) and nothing else. The AI voice agent slot (`voice-agent`) holds Vapi: a private API key, the id of the phone number it calls from, the model and an optional voice; the connection test reads that phone number. A call costs at Vapi, and people should be told they talk with an AI.
+**A call step by step.** A call delivery stays `initiated` until it is over; `phase` says where it is: `agent-ringing`, `customer-ringing`, `talking`. Twilio posts both legs to the connection's address (the customer's names the agent's in `ParentCallSid`); Plivo and Vobiz post the agent's ring, fetch the signed answer link when the agent picks up (`/api/voice/answer`), and post what the dial came to (`?leg=customer`, `?leg=dial`, `ref` is the carrier's id of the call). Steps never go back, and `durationMs` becomes the talk with the customer. Exotel only says how a call ended. Calls from the browser ask `/api/voice/browser/{connection}/{key}` what to do: the address holds a key made for that connection, and only the identity of a member who may call gets through, with the number set for them.
+
+**Calls for the CRM.** The CRM asks `call.connections` and `call.end`, `vobiz.browser-token` and `vobiz.presence` (calling from the browser) and `voice-agent.call` and `voice-agent.result` (AI calls) and nothing else. The AI voice agent slot (`voice-agent`) holds Vapi: a private API key, the id of the phone number it calls from, the model and an optional voice; the connection test reads that phone number. A call costs at Vapi, and people should be told they talk with an AI.
 
 DNS names are the provider's: Cloudflare writes the whole name (`www.example.com`), the others relative names with `@` for the domain.
 Types are A, AAAA, CNAME, MX, TXT and NS; `ttl` 1 is automatic. A `dns.save` or `dns.delete` that is not a dry run is written to the
@@ -413,7 +440,8 @@ Slack connection with retries, and a delivery row (`channel: slack`) says what c
 
 **Status cards.** `integrations.slots.created` and `.updated` (all again on `platform.snapshot.requested`) carry one kind of connection each:
 `{ slot, name, state: working | attention | off | none, message, provider, connection, connections }`. Members can read the same with
-`GET /api/o/{org}/slots` and the MCP tool `get_connection_status`.
+`GET /api/o/{org}/slots` and the MCP tool `get_connection_status`. Communications asks for its five kinds as `connections.status` and shows them on its
+dashboard.
 
 ## Events for other portals
 
@@ -473,7 +501,7 @@ Reading connections and `attention` is open to members; everything else asks for
 | `GET /connections/{id}/slack`, `POST …/slack/join`, `PUT …/slack/channel` | Permissions and channels; `{"channel"}` to join or to use by default |
 | `GET /connections/{id}/models`, `PUT /connections/{id}/model` | The models of an AI key; `{"model"}` chooses one |
 | `GET /ai-models`, `POST /ai-models/sync` | The catalogue with the defaults and limits (members may read); read it from the providers now |
-| `PUT /ai-models/{id}/price`, `PUT /ai-model-limits`, `PUT /ai-defaults` | An own price or end date; when a model counts as dear and how early its end is told; the model per kind of question |
+| `PUT /ai-models/{id}/price`, `PUT /ai-model-limits`, `PUT /ai-defaults` | An own price or end date; when a model counts as dear and how early its end is told; the model per kind of question, and for pictures, speech and transcripts |
 | `POST /connections/{id}/rates`, `POST /shipments/{id}/{track,label,cancel,retry,return}` | What a courier asks; where a parcel is, its label, calling it back, another try or the way back after a failed delivery |
 | `POST /connections/{id}/mail` | Read the inbox now; `{told, busy, started}` |
 | `POST /connections/{id}/warmup/revoke` | Take Google's access back (Gmail, managers); `{removed, note}` |

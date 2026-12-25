@@ -11,6 +11,20 @@ export type Connection = {
 };
 export type ConnectionPage = { items: Connection[]; total: number; all: boolean };
 
+export type Share = {
+  id: string; name: string; partner: string; sharedBy: string; sharedByName?: string; portal: string; tools: string[]; access: 'read' | 'write';
+  status: 'waiting' | 'active' | 'declined' | 'expired' | 'revoked'; days: number; offerEndsAt: string | null; allowedAt?: string | null; expiresAt: string | null;
+  endedBy?: string | null; endedWhy?: string | null; createdAt: string; lastUsedAt: string | null; mine: boolean;
+};
+export type SharePage = { items: Share[]; total: number; all: boolean };
+/** What the outsider's page shows of a shared connector. */
+export type OfferedTool = { name: string; about: string; kind: 'read' | 'write' };
+export type Offer = {
+  name: string; partner: string; org: string; by: { name: string; email: string }; portal: { id: string; name: string | null; summary: string | null };
+  tools: OfferedTool[]; access: 'read' | 'write'; days: number; status: Share['status']; offerEndsAt: string | null; expiresAt: string | null;
+};
+export type Allowed = { status: 'active' | 'declined'; url?: string; expiresAt?: string };
+
 export type Schema = {
   type?: string | string[]; description?: string; enum?: unknown[]; properties?: Record<string, Schema>; required?: string[];
   items?: Schema; anyOf?: Schema[]; default?: unknown; $ref?: string; $defs?: Record<string, Schema>;
@@ -65,6 +79,10 @@ export function api(org: string, path: string, query: Record<string, string | nu
 export const endConnection = (org: string, id: string) => request<Connection>(api(org, `connections/${encodeURIComponent(id)}/revoke`), { method: 'POST' });
 export type NewToken = { name: string; portals: string[]; write: boolean; days: number };
 export const makeToken = (org: string, body: NewToken) => request<{ connection: Connection; token: string }>(api(org, 'tokens'), { method: 'POST', body });
+export type NewShare = { name: string; partner: string; portal: string; tools: string[]; days: number };
+export const makeShare = (org: string, body: NewShare) => request<{ share: Share; link: string }>(api(org, 'shares'), { method: 'POST', body });
+export const stopShare = (org: string, id: string) => request<Share>(api(org, `shares/${encodeURIComponent(id)}/revoke`), { method: 'POST' });
+export const decideShare = (body: { code: string; allow: boolean }) => request<Allowed>('/api/shared/decision', { method: 'POST', body });
 export const saveRules = (org: string, body: Omit<Rules, 'savedBy' | 'savedAt'>) => request<Rules>(api(org, 'settings'), { method: 'PUT', body });
 export const savePrices = (org: string, body: Omit<Prices, 'savedBy' | 'savedAt'>) => request<Prices>(api(org, 'prices'), { method: 'PUT', body });
 export const saveGuard = (org: string, body: { mode: Guard['mode']; version: number }) => request<Guard>(api(org, 'guard'), { method: 'PUT', body });

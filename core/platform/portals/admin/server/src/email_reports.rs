@@ -217,8 +217,8 @@ async fn stats_route(
 pub struct LogQuery {
     /// Part of the address, or of who checked it.
     pub q: String,
+    /// The verdict, single or bulk, and the portal: one of each, or more with a comma between.
     pub verdict: String,
-    /// single or bulk.
     pub mode: String,
     pub portal: String,
     /// First and last day, like 2026-12-31 (UTC, as the figures count days).
@@ -250,7 +250,7 @@ impl LogQuery {
 
     fn keeps(&self, r: &RecordView) -> bool {
         let v = &r.values;
-        let is = |wanted: &str, has: &str| wanted.is_empty() || wanted == has;
+        let is = |wanted: &str, has: &str| wanted.is_empty() || wanted.split(',').any(|w| w == has);
         let q = self.q.trim().to_lowercase();
         let found = |key: &str| str_of(v, key).to_lowercase().contains(&q);
         let mode = match str_of(v, "mode") {
@@ -365,5 +365,27 @@ mod tests {
             ..LogQuery::default()
         }));
         assert!(!bad(LogQuery::default()));
+    }
+
+    #[test]
+    fn keeps_one_or_more_of_each_choice() {
+        let row = |verdict: &str| {
+            RecordView::from_doc(
+                &mongodb::bson::doc! { "_id": "1", "values": { "email": "a@x.com", "verdict": verdict } },
+            )
+        };
+        let query = |verdict: &str| LogQuery {
+            verdict: verdict.to_owned(),
+            ..LogQuery::default()
+        };
+        for (asked, valid, risky) in [
+            ("", true, true),
+            ("valid", true, false),
+            ("valid,risky", true, true),
+            ("invalid", false, false),
+        ] {
+            assert_eq!(query(asked).keeps(&row("valid")), valid, "{asked}");
+            assert_eq!(query(asked).keeps(&row("risky")), risky, "{asked}");
+        }
     }
 }

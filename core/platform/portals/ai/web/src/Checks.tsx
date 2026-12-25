@@ -1,4 +1,7 @@
-/** Uploaded pictures the AI looked at: what it said, the picture itself, looking again, and the person's final word. */
+/**
+ * Uploaded pictures the AI looked at: what it said, the picture itself, looking again, and the person's final word. A
+ * picture of another portal stays there: this page links to it, and that portal decides who opens it.
+ */
 import {
   ChangeLogButton, type DataColumn, DataTable, DetailDrawer, errorMessage, fileUrl, FormDialog, FormFile, FormText, KeyValues, moduleColumns, notifySuccess, type PortalRecord, SectionHeader,
   staffByEmails, StatusChip, type Tone, useConfirm, useModuleRows, usePortal, useSchemaForm,
@@ -6,6 +9,7 @@ import {
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
+import Link from '@mui/material/Link';
 import Stack from '@mui/material/Stack';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { deleteRecord, lookAgain, num, saveRecord, settleCheck, str, type Refusal } from './api.ts';
@@ -26,6 +30,9 @@ function Result({ record: { values: v } }: Readonly<{ record: PortalRecord }>) {
 }
 
 const picture = (r: PortalRecord) => r.values.image as { id: string } | null | undefined;
+/** Is the picture held by another portal? */
+const elsewhere = (r: PortalRecord) => r.source?.includes('.files:') === true;
+const HELD = ['flagged', 'blocked'];
 
 function Picture({ record, size }: Readonly<{ record: PortalRecord; size: 'small' | 'large' }>) {
   const { org } = usePortal();
@@ -79,7 +86,7 @@ function Check({ record: r, who, onChanged, onClose }: Readonly<{ record: Portal
       footer={admin && (
         <>
           <Button color="inherit" onClick={() => void remove()}>Delete</Button>
-          <Button color="inherit" variant="outlined" disabled={looking || !picture(r)} onClick={() => void again()}>{looking ? 'Checking…' : v.status === 'pending' ? 'Check now' : 'Check again'}</Button>
+          <Button color="inherit" variant="outlined" disabled={looking || !(picture(r) || elsewhere(r))} onClick={() => void again()}>{looking ? 'Checking…' : v.status === 'pending' ? 'Check now' : 'Check again'}</Button>
           {v.action !== 'blocked' && <Button color="error" onClick={() => void settle(false)}>Block it</Button>}
           {v.action !== 'allowed' && <Button variant="contained" onClick={() => void settle(true)}>Let it through</Button>}
         </>
@@ -87,7 +94,9 @@ function Check({ record: r, who, onChanged, onClose }: Readonly<{ record: Portal
     >
       <Stack spacing={2}>
         {problem && <Alert severity="error">{problem}</Alert>}
+        {elsewhere(r) && HELD.includes(str(v.action)) && <Alert severity="info">Its portal holds the picture back: only owners and admins open it until you let it through.</Alert>}
         <Picture record={r} size="large" />
+        {elsewhere(r) && str(v.url) && <Link href={str(v.url)} target="_blank" rel="noopener">Open the picture in its portal</Link>}
         <KeyValues
           items={[
             ['Result', <Result key="r" record={r} />], ['What happened', ACTION[str(v.action)]], ['Where', str(v.folder)],
@@ -157,7 +166,7 @@ export function Checks({ title }: Readonly<{ title: string }>) {
   return (
     <Stack spacing={2}>
       <SectionHeader
-        title={title} description="Pictures the AI looked at after they were uploaded. It only flags; a person decides."
+        title={title} description="Pictures the AI looked at after they were uploaded. A doubtful one waits until a person decides."
         actions={admin && <Button variant="contained" onClick={() => setAdding(true)}>Check a picture</Button>}
       />
       <DataTable

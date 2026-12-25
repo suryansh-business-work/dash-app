@@ -1,0 +1,69 @@
+name: app builder
+# The image that builds the Android apps on DashApp's server (core/platform/app-builder). Every change is proved by building
+# apps with it, the same way the server does; main publishes it. The server fetches it when somebody asks for a build in Tech.
+# Secrets: DOCKERHUB_USERNAME, DOCKERHUB_TOKEN.
+on:
+  push:
+    branches: [staging, main]
+    paths:
+      - core/platform/app-builder/**
+      - core/platform/mobile/**
+      - core/platform/sdui/kotlin/**
+      - core/platform/portals/client/app/**
+      - core/platform/portals/tracker/app/**
+      - .github/workflows/app-builder.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: app-builder-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+env:
+  IMAGE: suryanshbusiness/dashapp-app-builder
+
+jobs:
+  image:
+    name: Build the image, and apps with it
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: docker build -f core/platform/app-builder/Dockerfile --build-arg "COMMIT=$GITHUB_SHA" -t "$IMAGE:latest" -t "$IMAGE:$GITHUB_SHA" core/platform
+      - name: Three apps, with the limits of the server
+        run: |
+          set -euo pipefail
+          build() { # folder, kind, id, name
+            echo "::group::$4"
+            mkdir -p "out/$3"
+            docker run --rm --memory 5120m --memory-swap 5120m --cpus 2 --pids-limit 4096 --cap-drop ALL --security-opt no-new-privileges \
+              -v "$PWD/out/$3:/out" -v app-build-cache:/cache -v app-build-keys:/keys \
+              -e "APP_DIR=$1" -e "APP_KIND=$2" -e "APP_ID=$3" -e "APP_NAME=$4" -e APP_VERSION=1.2.3 -e APP_BUILD_NUMBER=1002003 -e HEAP_MB=3072 "$IMAGE:latest"
+            echo "::endgroup::"
+          }
+          # A runner's folder belongs to its user; on the server it is root's, as the program in the image is.
+          mkdir -p out && chmod 0777 out
+          install -d -m 0777 out/cloud.dashapp.rider out/cloud.dashapp.client out/cloud.dashapp.tracker
+          build mobile rider cloud.dashapp.rider "DashApp Rider"
+          build portals/client/app "" cloud.dashapp.client "DashApp Client"
+          build portals/tracker/app "" cloud.dashapp.tracker "DashApp Time Tracker"
+      - name: They are what was asked for, signed with one key
+        run: |
+          set -euo pipefail
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          for app in out/*; do
+            "$tools/aapt2" dump badging "$app/app.apk" > badging
+            grep -q "package: name='$(basename "$app")' versionCode='1002003' versionName='1.2.3'" badging || { head -3 badging; exit 1; }
+            "$tools/apksigner" verify --print-certs "$app/app.apk" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1 >> keys
+            ls -l "$app/app.apk"
+          done
+          test "$(sort -u keys | grep -c .)" = 1
+      - uses: docker/login-action@v3
+        if: github.ref == 'refs/heads/main'
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Publish it
+        if: github.ref == 'refs/heads/main'
+        run: docker push "$IMAGE:$GITHUB_SHA" && docker push "$IMAGE:latest"

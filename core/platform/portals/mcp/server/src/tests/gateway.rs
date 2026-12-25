@@ -5,7 +5,7 @@ use super::*;
 const GUARD: &str = "/api/o/acme/mcp/guard";
 
 /// A personal token for `portals`, as its secret.
-async fn pat(w: &World, who: &str, name: &str, portals: &[&str], write: bool) -> Value {
+pub(super) async fn pat(w: &World, who: &str, name: &str, portals: &[&str], write: bool) -> Value {
     let body = json!({ "name": name, "portals": portals, "write": write, "days": 30 });
     let (s, v) = w
         .call(who, Method::POST, "/api/o/acme/mcp/tokens", Some(body))
@@ -16,7 +16,12 @@ async fn pat(w: &World, who: &str, name: &str, portals: &[&str], write: bool) ->
 }
 
 /// A tool of the MCP portal as an app with `token` calls it: its answer, or the message of its refusal.
-async fn gate(w: &World, token: &Value, name: &str, args: Value) -> Result<Value, String> {
+pub(super) async fn gate(
+    w: &World,
+    token: &Value,
+    name: &str,
+    args: Value,
+) -> Result<Value, String> {
     let mut args = args;
     args["org"] = json!("acme");
     let (s, v) = tool(&w.h, token, name, args).await;

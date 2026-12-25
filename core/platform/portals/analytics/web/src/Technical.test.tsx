@@ -3,7 +3,7 @@ import { screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { API, board, definition, show, tile, window2 } from './fixtures.ts';
 import { when } from './format.ts';
-import { AnswerTimes, BackgroundJobs, DatabaseUse, ServerKeys, ServerUse } from './Technical.tsx';
+import { AnswerTimes, BackgroundJobs, DatabaseUse, ServerKeys, ServerUse, StressTests } from './Technical.tsx';
 
 vi.mock('react-chartjs-2', () => ({ Line: () => null, Bar: () => null, Doughnut: () => null, PolarArea: () => null }));
 
@@ -27,7 +27,7 @@ describe('Technical dashboards', () => {
   });
 
   it.each([
-    ['server', ServerUse], ['database', DatabaseUse], ['answers', AnswerTimes], ['background', BackgroundJobs], ['keys', ServerKeys],
+    ['server', ServerUse], ['database', DatabaseUse], ['answers', AnswerTimes], ['background', BackgroundJobs], ['keys', ServerKeys], ['stress', StressTests],
   ] as const)('read their own area and say when nothing was measured: %s', async (area, Page) => {
     const api = mockApi({ [`GET ${API}/board/${area}`]: { window: window2, since: null, board: board([tile(`${area}-x`, 'Counted', null, null)]) } });
     show(<Page title={area} />);
@@ -37,7 +37,7 @@ describe('Technical dashboards', () => {
 
   it('are in the menu of the platform team only', () => {
     const sections = definition.sections.filter((s) => s.group === 'Platform');
-    expect(sections).toHaveLength(5);
+    expect(sections).toHaveLength(6);
     expect(sections.every((s) => s.admin)).toBe(true);
   });
 });

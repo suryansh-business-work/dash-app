@@ -12,6 +12,7 @@ mod oauth;
 mod prices;
 mod prompts;
 mod rules;
+mod sharing;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -131,11 +132,13 @@ impl Extension for Mcp {
                 "superadmin.member.removed" => {
                     let email = ev.data["email"].as_str().unwrap_or_default();
                     let org = ev.data["org"].as_str().unwrap_or_default();
-                    connections::end_all(records, org, Some(email), "No longer a member.").await
+                    connections::end_all(records, org, Some(email), "No longer a member.").await?;
+                    sharing::end_all(records, org, Some(email), "No longer a member.").await
                 }
                 "superadmin.org.deleted" => {
                     let org = ev.data["slug"].as_str().unwrap_or_default();
-                    connections::end_all(records, org, None, "The organization is gone.").await
+                    connections::end_all(records, org, None, "The organization is gone.").await?;
+                    sharing::end_all(records, org, None, "The organization is gone.").await
                 }
                 k if k == format!("{}.mcp-calls.created", ev.source) => {
                     calls::keep(records, ev).await
@@ -152,6 +155,7 @@ impl Extension for Mcp {
         axum::Router::new()
             .merge(oauth::signed_in_routes())
             .merge(connections::routes())
+            .merge(sharing::routes())
             .merge(rules::routes())
             .merge(tools::routes())
             .merge(calls::routes())
@@ -162,7 +166,7 @@ impl Extension for Mcp {
     }
 
     fn public_routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
-        oauth::app_routes(self)
+        oauth::app_routes(self.clone()).merge(sharing::public_routes(self))
     }
 
     fn root_routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
@@ -179,7 +183,10 @@ impl Extension for Mcp {
             Schedule::every(
                 "mcp.tidy",
                 Duration::from_secs(3600),
-                |records| async move { connections::tidy(&records).await },
+                |records| async move {
+                    connections::tidy(&records).await?;
+                    sharing::tidy(&records).await
+                },
             ),
             // A portal that missed an event hears it again.
             Schedule::every(

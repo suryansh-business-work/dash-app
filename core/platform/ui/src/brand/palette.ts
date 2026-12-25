@@ -32,15 +32,25 @@ export function mix(a: string, b: string, share: number): string {
   return `#${channels(a).map((c, i) => Math.round(c + (to[i]! - c) * share).toString(16).padStart(2, '0')).join('')}`;
 }
 
-const soft = (hex: string, alpha: number) => `rgb(${channels(hex).join(' ')} / ${alpha})`;
+export const soft = (hex: string, alpha: number) => `rgb(${channels(hex).join(' ')} / ${alpha})`;
 
 /** `color`, moved towards `ink` until it has the contrast `least` on every ground, also where that ground is tinted with it. */
-function moved(color: string, ink: string, grounds: readonly string[], least: number, tint = 0): string {
+export function moved(color: string, ink: string, grounds: readonly string[], least: number, tint = 0): string {
   for (let share = 0; share < 1; share += 0.04) {
     const next = mix(color, ink, share);
     if (grounds.every((ground) => contrast(next, ground) >= least && contrast(next, mix(ground, next, tint)) >= least)) return next;
   }
   return ink;
+}
+
+/** Black or white, whichever reads better on `color`. */
+export const inkOn = (color: string) => (contrast('#ffffff', color) >= contrast('#000000', color) ? '#ffffff' : '#000000');
+
+/** A button under the pointer: away from the text on it; one that is (almost) black or white already goes a little towards it. */
+export function buttonHover(button: string, onButton: string): string {
+  const away = mix(button, onButton === '#ffffff' ? '#000000' : '#ffffff', 0.14);
+  const towards = mix(button, onButton, 0.14);
+  return contrast(button, away) < 1.1 && contrast(onButton, towards) >= READABLE ? towards : away;
 }
 
 /**
@@ -67,16 +77,12 @@ export function brandPalette(brand: Brand, mode: Mode): Palette | null {
   const ours = page === base.page && card === base.card;
   // What was not chosen stays the app's, unless it has to stand on a surface of the organization.
   const read = (wish: string | undefined, otherwise: string, tinted = 0) => (!wish && ours ? otherwise : moved(wish || otherwise, ink, grounds, READABLE, tinted));
-  const inkOn = (color: string) => (contrast('#ffffff', color) >= contrast('#000000', color) ? '#ffffff' : '#000000');
 
   const accent = read(accentWish || primaryWish, base.accent, tint);
   const violet = read(own.info || primaryWish, base.violet, tint);
   const same = accent === base.accent;
   const button = moved(primaryWish || base.button, ink, [page, card], VISIBLE);
   const onButton = inkOn(button);
-  // Away from the text on it; a button that is (almost) black or white already goes a little towards it.
-  const away = mix(button, onButton === '#ffffff' ? '#000000' : '#ffffff', 0.14);
-  const towards = mix(button, onButton, 0.14);
   const border = own.border ? mix(own.border, own.border, 0) : card === base.card ? base.border : mix(card, ink, 0.14);
   const textSecondary = read(own.mutedText, base.textSecondary);
   const text = read(own.text, base.text);
@@ -86,7 +92,7 @@ export function brandPalette(brand: Brand, mode: Mode): Palette | null {
     border, borderStrong: border === base.border ? base.borderStrong : mix(border, ink, 0.16),
     accent, accentText: same ? base.accentText : accent, accentSoft: soft(accent, tint), onAccent: same ? base.onAccent : inkOn(accent),
     violet, violetSoft: soft(violet, tint),
-    button, buttonHover: contrast(button, away) < 1.1 && contrast(onButton, towards) >= READABLE ? towards : away, onButton,
+    button, buttonHover: buttonHover(button, onButton), onButton,
     error: read(own.danger, base.error, tint), success: read(own.success, base.success, tint), warning: read(own.warning, base.warning, tint),
     focus: violet === base.violet ? base.focus : violet, hover: base.hover, logoInk: text, logoMuted: textSecondary,
   };

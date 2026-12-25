@@ -8,7 +8,7 @@ use crate::rules::{
     self, AcceptanceInput, AppealInput, CleanAcceptance, ContractInput, DocumentInput,
     GrievanceInput, OfficerInput, PolicyInput, Wording, text,
 };
-use crate::{Legal, apikeys, copies, reports, settings, signing, types, work};
+use crate::{Legal, apikeys, compliance, copies, reports, settings, signing, types, work};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{delete, get, post, put};
@@ -78,6 +78,8 @@ pub fn router(_ext: Arc<Legal>) -> Router<AppState> {
         .merge(signing::router())
         .merge(copies::router())
         .merge(work::router())
+        .merge(compliance::router())
+        .merge(crate::groups::router())
 }
 
 pub const MANAGERS_ONLY: &str = "Only owners and admins of the organization can do this";
@@ -130,6 +132,7 @@ fn name_of(module: &str) -> &'static str {
         "acceptances" => "Acceptance",
         "reports" => "Report",
         "templates" => "Template",
+        "paper-groups" => "Group",
         "signature-requests" => "Signature request",
         _ => "Request",
     }
@@ -378,6 +381,7 @@ pub async fn change_document(
             .create(org, module, &version, None, &Actor::person(by))
             .await?;
         trim_versions(records, org, module, "document", id, by).await?;
+        signing::tell_readers(records, org, "documents", &saved).await?;
     }
     Ok(saved)
 }
@@ -549,7 +553,9 @@ pub async fn change_contract(
     let types = records.choices(org, "contracts", "type");
     let set = rules::check_contract(input, false, &types).map_err(ApiError::invalid)?;
     let version = input.version;
-    save(records, org, "contracts", &current, set, version, by).await
+    let saved = save(records, org, "contracts", &current, set, version, by).await?;
+    signing::tell_readers(records, org, "contracts", &saved).await?;
+    Ok(saved)
 }
 
 async fn edit_contract(
@@ -622,6 +628,32 @@ fn consent_errors(values: &Map<String, Value>) -> ApiResult<()> {
     }
 }
 
+/// What the form cannot know: a class that does not fit who can see the policy, an owner who is not one of us.
+async fn policy_errors(
+    records: &Records,
+    org: &str,
+    before: &Map<String, Value>,
+    after: &Map<String, Value>,
+) -> ApiResult<()> {
+    let mut e = rules::check_class(after);
+    let owner = text(after, "ownerEmail").unwrap_or_default();
+    let same = Some(&owner) == text(before, "ownerEmail").as_ref();
+    if !owner.is_empty() && !same && !compliance::is_member(records, org, &owner).await? {
+        e.insert("ownerEmail".into(), compliance::NOT_OURS.into());
+    }
+    if e.is_empty() {
+        Ok(())
+    } else {
+        Err(ApiError::invalid(e))
+    }
+}
+
+/// Publishing a wording approves it: who did and when.
+fn approve(values: &mut Map<String, Value>, by: &str) {
+    values.insert("approvedBy".into(), json!(by));
+    values.insert("approvedAt".into(), json!(rules::now_rfc3339()));
+}
+
 pub async fn new_policy(
     records: &Records,
     org: &str,
@@ -634,6 +666,10 @@ pub async fn new_policy(
     let slug = text(&values, "slug").unwrap_or_default();
     if slug_taken(records, org, &slug, None).await? {
         return Err(field_error("slug", SLUG_TAKEN));
+    }
+    policy_errors(records, org, &Map::new(), &values).await?;
+    if text(&values, "status").as_deref() == Some("published") {
+        approve(&mut values, by);
     }
     values.insert("editedBy".into(), json!(by));
     values.insert("versionCount".into(), json!(0));
@@ -652,14 +688,15 @@ async fn create_policy(
 }
 
 /// Saving new wording keeps the old one as a version, written by whoever wrote it; when asked, everyone who
-/// accepted the policy is told (`may_tell`: only owners and admins may ask for that).
+/// accepted the policy is told. A small correction asks nobody to accept it again. Only owners and admins may choose
+/// either (`manages`).
 pub async fn change_policy(
     records: &Records,
     org: &str,
     by: &str,
     id: &str,
     input: &PolicyInput,
-    may_tell: bool,
+    manages: bool,
 ) -> ApiResult<Value> {
     let current = find(records, org, "policies", id).await?;
     let categories = records.choices(org, "policies", "category");
@@ -667,6 +704,7 @@ pub async fn change_policy(
     let mut after = current.values.clone();
     after.extend(set.clone());
     consent_errors(&after)?;
+    policy_errors(records, org, &current.values, &after).await?;
     if let Some(slug) = text(&set, "slug")
         && slug_taken(records, org, &slug, Some(id)).await?
     {
@@ -675,8 +713,20 @@ pub async fn change_policy(
     let new_words = wording(&current.values) != wording(&after);
     let reworded = new_words || text(&current.values, "title") != text(&after, "title");
     let wants_notice = input.notify == Some(true) && new_words;
-    if wants_notice && !may_tell {
+    let published = |v: &Map<String, Value>| text(v, "status").as_deref() == Some("published");
+    let small = input.small_fix == Some(true) && new_words && published(&current.values);
+    if (wants_notice || small) && !manages {
         return Err(ApiError::forbidden(MANAGERS_ONLY));
+    }
+    if small {
+        let still = rules::after_small_fix(&current.values);
+        set.insert("stillAccepted".into(), json!(still));
+    } else if new_words {
+        set.insert("stillAccepted".into(), Value::Null);
+    }
+    // A small correction leaves the approval of the wording it corrects.
+    if published(&after) && !small && (new_words || !published(&current.values)) {
+        approve(&mut set, by);
     }
     let edits = json!(count(&current.values, "versionCount") + 1);
     if reworded {
@@ -699,7 +749,7 @@ pub async fn change_policy(
         trim_versions(records, org, module, "policy", id, by).await?;
     }
     let mut notified = 0;
-    if wants_notice && text(&policy.values, "status").as_deref() == Some("published") {
+    if wants_notice && published(&policy.values) {
         let summary = input.notify_summary.clone().unwrap_or_default();
         (policy, notified) = send_notices(records, org, &policy, &summary, by).await?;
     }
@@ -713,8 +763,8 @@ async fn edit_policy(
     Json(input): Json<PolicyInput>,
 ) -> ApiResult<Json<Value>> {
     let (user, access) = state.org(&headers, &org).await?;
-    let may_tell = !limited(&user, &access);
-    let answer = change_policy(&state.records, &org, &user.email, &id, &input, may_tell).await?;
+    let manages = !limited(&user, &access);
+    let answer = change_policy(&state.records, &org, &user.email, &id, &input, manages).await?;
     Ok(Json(answer))
 }
 
@@ -727,6 +777,7 @@ fn wording_of(r: &RecordView, current: bool) -> Wording {
         content: wording(&r.values).to_owned(),
         content_hash: text(&r.values, "contentHash").unwrap_or_default(),
         edited_by: text(&r.values, "editedBy").unwrap_or_else(|| r.created_by.clone()),
+        approved_by: text(&r.values, "approvedBy").unwrap_or_default(),
         created_at: if current {
             r.updated_at.clone()
         } else {
@@ -799,7 +850,8 @@ async fn policy_link(
     if let Some(url) = text(&policy.values, "url") {
         return Ok(Some(url));
     }
-    let open = settings::read(records, org).await?.public_pages;
+    let open = settings::read(records, org).await?.public_pages
+        && rules::audience(&policy.values) == rules::EVERYONE;
     let slug = text(&policy.values, "slug").unwrap_or_default();
     Ok(open.then(|| format!("{}/policies/{slug}", settings::public_url(org))))
 }
@@ -835,6 +887,7 @@ async fn send_notices(
                 "In force from",
                 text(&policy.values, "effectiveDate").unwrap_or_default(),
             )],
+            ..Letter::default()
         }
         .send(records, org, to, &about, email)
         .await?;
@@ -1020,7 +1073,8 @@ async fn accept(
     Ok((StatusCode::CREATED, Json(items(&saved))))
 }
 
-/// The published policies that must be accepted and are not, in their current wording, among the acceptances `mine` of
+/// The published policies that must be accepted and are not, in their current wording (or one that only small
+/// corrections replaced), among the acceptances `mine` of
 /// one person.
 pub async fn outstanding(
     records: &Records,
@@ -1038,9 +1092,10 @@ pub async fn outstanding(
         .collect();
     let mut left = having(records, org, "policies", "status", "published").await?;
     left.retain(|p| {
-        let hash = rules::content_hash(wording(&p.values));
+        let good = rules::good_hashes(&p.values);
+        let has = |hash: &String| accepted.contains(&rules::acceptance_key(&p.id, hash));
         p.values.get("requiresAcceptance").and_then(Value::as_bool) != Some(false)
-            && !accepted.contains(&rules::acceptance_key(&p.id, &hash))
+            && !good.iter().any(has)
     });
     Ok(left)
 }
@@ -1087,7 +1142,13 @@ async fn acceptance_detail(
         .cloned();
     let mut mine = having(records, &org, "acceptances", "email", &email).await?;
     mine.sort_by_key(|a| std::cmp::Reverse(text(&a.values, "acceptedAt")));
-    let left = outstanding(records, &org, &mine).await?;
+    let mut left = outstanding(records, &org, &mine).await?;
+    let works_here = records.staff().is_staff(&org, &email).await?;
+    left.retain(|p| match rules::audience(&p.values) {
+        rules::EVERYONE => true,
+        rules::STAFF => works_here,
+        _ => false,
+    });
     let mut others = having(records, &org, "acceptances", "contentHash", &hash).await?;
     others.retain(|a| {
         a.id != acceptance.id && a.values.get("policy") == acceptance.values.get("policy")
@@ -1100,6 +1161,7 @@ async fn acceptance_detail(
         "acceptance": acceptance.json(),
         "policy": policy.as_ref().map(RecordView::json),
         "acceptedVersion": accepted_version,
+        "stillCounts": policy.as_ref().is_some_and(|p| rules::good_hashes(&p.values).contains(&hash)),
         "isCurrent": accepted_version.as_ref().is_some_and(|w| w.is_current),
         "policyHistory": versions,
         "personAcceptances": mine.iter().map(RecordView::json).collect::<Vec<_>>(),

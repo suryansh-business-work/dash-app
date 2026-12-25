@@ -17,7 +17,7 @@ use crate::menus;
 use crate::online;
 use crate::orders::{self, steps};
 use crate::own::Find;
-use crate::parcels::{self, Act, back, desk, packs::At};
+use crate::parcels::{self, Act, back, desk, gift, packs::At};
 use crate::pictures;
 use crate::postcodes;
 use crate::products;
@@ -160,6 +160,10 @@ pub fn router() -> Router<AppState> {
         .route(
             "/o/{org}/shop/gift-card-orders/{id}/resend",
             post(resend_gift_order),
+        )
+        .route(
+            "/o/{org}/shop/gift-card-orders/{id}/parcel/{what}",
+            post(gift_parcel),
         )
         .route("/o/{org}/shop/referrals", get(referral_report))
         .route("/o/{org}/shop/coupons/{id}", get(coupon).put(save_coupon))
@@ -1311,6 +1315,26 @@ async fn gift_orders(
 async fn gift_order(State(st): State<AppState>, Path((org, id)): One, h: HeaderMap) -> Answer {
     let w = Staff::of(&st, &h, &org).await?;
     Ok(Json(giftcards::desk::view(&w.records, &org, &id).await?))
+}
+
+/// A step of the parcel that brings the cards on paper to somebody.
+async fn gift_parcel(
+    State(st): State<AppState>,
+    Path((org, id, what)): Path<(String, String, String)>,
+    h: HeaderMap,
+    Json(body): Json<Value>,
+) -> Answer {
+    let w = Staff::of(&st, &h, &org).await?;
+    let (records, actor) = (&w.records, &w.actor);
+    match what.as_str() {
+        "rates" => gift::rates(records, &org, &id, &read(body)?, actor).await?,
+        "book" => gift::book(records, &org, &id, &read(body)?, actor).await?,
+        "label" => gift::act(records, &org, &id, Act::Label, actor).await?,
+        "track" => gift::act(records, &org, &id, Act::Track, actor).await?,
+        "cancel" => gift::act(records, &org, &id, Act::Cancel, actor).await?,
+        _ => return Err(ApiError::not_found("There is no such step.")),
+    }
+    Ok(Json(giftcards::desk::view(records, &org, &id).await?))
 }
 
 async fn resend_gift_order(

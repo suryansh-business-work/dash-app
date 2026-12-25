@@ -39,6 +39,7 @@ export function Price({ answer, money }: Readonly<{ answer: ReturnType<typeof us
     <div role="status">
       <Typography sx={{ fontWeight: 650, fontSize: '1.125rem' }}>{q.total > 0 ? `Price: ${money(q.total)}` : 'Nothing to pay'}</Typography>
       {how && <Typography variant="body2" color="text.secondary">{how}</Typography>}
+      {q.fee > 0 && <Typography variant="body2" color="text.secondary">With the cleaning fee: {money(q.fee)}</Typography>}
       {q.now > 0 && q.now < q.total && <Typography variant="body2" color="text.secondary">{money(q.now)} of it now, the rest at the visit.</Typography>}
     </div>
   );

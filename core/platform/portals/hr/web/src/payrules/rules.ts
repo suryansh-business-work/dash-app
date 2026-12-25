@@ -17,6 +17,8 @@ export type TaxRule = { mode: string; label: string; percent: number; regime: st
 export type Mark = { mark: string; label: string; part: number };
 export type PayRules = {
   version: number; payTypes: PayType[]; marks: Mark[]; deductions: Scheme[]; tax: TaxRule; taxTables: TaxTable[]; log: Array<{ at: string; by: string; what: string }>;
+  /** The year of the figures that an organization in India can start from, while it has no rules of its own. */
+  starter: number | null;
   currency: string; taxYear: number; month: string; employmentTypes: FormOption[]; countries: FormOption[];
 };
 export type Tried = {
@@ -29,6 +31,7 @@ export type Part = 'pay-types' | 'deductions' | 'tax-tables' | 'tax' | 'marks';
 /** Saves an entry of a part; without an id it is a new one. */
 export const saveRule = (org: string, part: Part, id: string | null, version: number, value: unknown) =>
   (id ? hrPut(org, `pay-rules/${part}/${encodeURIComponent(id)}`, { version, value }) : hrPost(org, `pay-rules/${part}`, { version, value }));
+export const startRules = (org: string, version: number) => hrPost(org, 'pay-rules/starter', { version });
 export const removeRule = (org: string, part: Part, id: string) => hrDelete(org, `pay-rules/${part}/${encodeURIComponent(id)}`);
 
 export const BASIS: Record<Basis, string> = { month: 'A monthly salary', fixed: 'A fixed amount a month', day: 'A rate for each day', hour: 'A rate for each hour' };

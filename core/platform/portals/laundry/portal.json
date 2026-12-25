@@ -777,6 +777,12 @@
           "defaultValue": true
         },
         {
+          "key": "paid",
+          "label": "Paid in the app",
+          "type": "currency",
+          "currency": "INR"
+        },
+        {
           "key": "status",
           "label": "Status",
           "type": "select",

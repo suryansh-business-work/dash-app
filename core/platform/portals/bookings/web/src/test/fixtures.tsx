@@ -23,10 +23,10 @@ export const list = (...items: PortalRecord[]) => ({ items, total: items.length,
 
 export const row = (change: Partial<BookingRow> = {}): BookingRow => ({
   id: 'b1', number: 'BK-1', kind: 'service', what: 'Haircut', name: 'Ida Moe', guests: 1, startsAt: '2027-03-01T09:00:00Z', endsAt: '2027-03-01T10:00:00Z', timeZone: 'Europe/Berlin', status: 'confirmed', attended: 0,
-  payment: 'unpaid', resource: 'r1', with: 'Ben', refundDue: 0, ...change,
+  payment: 'unpaid', resource: 'r1', with: 'Ben', refundDue: 0, ticketType: '', ...change,
 });
 export const eventRow = (change: Partial<EventRow> = {}): EventRow => ({
-  id: 'e1', title: 'Yoga', startsAt: '2027-03-01T17:00:00Z', endsAt: '2027-03-01T18:00:00Z', timeZone: 'Europe/Berlin', seats: 10, booked: 3, attended: 1, waiting: 0, minGuests: 5, closesAt: '2027-03-01T15:00:00Z', missing: 2, held: 0, ...change,
+  id: 'e1', title: 'Yoga', startsAt: '2027-03-01T17:00:00Z', endsAt: '2027-03-01T18:00:00Z', timeZone: 'Europe/Berlin', seats: 10, booked: 3, attended: 1, waiting: 0, minGuests: 5, closesAt: '2027-03-01T15:00:00Z', missing: 2, held: 0, cost: 0, shortfall: 0, ...change,
 });
 export const today = (change: Partial<Today> = {}): Today => ({
   day: '2027-03-01', timeZone: 'Europe/Berlin', page: true, visits: [], events: [], pending: [], refunds: [], refundsDue: 0, atRisk: [], heldAtRisk: 0, lastWeek: 4, weekBefore: 3, load: [], ...change,
@@ -38,18 +38,18 @@ export const booking = (values: Record<string, unknown> = {}, change: Partial<Bo
     paid: 0, refunded: 0, refundDue: 0, email: 'ida@example.com', ...values,
   }),
   guests: [{ name: 'Ida Moe', code: 'AAAA2222BBBB3333', came: '' }, { name: '', code: 'CCCC2222DDDD3333', came: '' }], answers: [], policy: { name: 'Standard', lines: ['Free until 24 hours before.'] }, crew: ['Ben'], place: 'Main Street',
-  rule: '', waitPay: false, waitTeam: false, owed: 0, kept: 0, back: 0, accepted: '', log: [], payments: [], talk: [], link: '', ask: null, outcome: null, ...change,
+  rule: '', fee: 0, partner: null, waitPay: false, waitTeam: false, owed: 0, kept: 0, back: 0, accepted: '', log: [], payments: [], talk: [], link: '', ask: null, outcome: null, ...change,
 });
 
 export const plan = (change: Partial<Plan> = {}): Plan => ({
-  title: 'Yoga', category: '', description: 'Bring a mat.', image: '', start: '2027-03-01T18:00', minutes: 60, place: 'p1', leader: 'r1', room: 'r2', link: '', seats: 10, minGuests: 0, maxGuests: 4, price: 15, payment: 'at-visit',
-  closesHours: 2, policy: '', questions: '', prepare: '', public: true, ...change,
+  title: 'Yoga', category: '', description: 'Bring a mat.', image: '', start: '2027-03-01T18:00', minutes: 60, place: 'p1', leader: 'r1', room: 'r2', link: '', seats: 10, minGuests: 0, maxGuests: 4, price: 15, cost: 0, payment: 'at-visit',
+  closesHours: 2, policy: '', questions: '', prepare: '', public: true, unlisted: false, linkName: '', types: [], ...change,
 });
 export const event = (values: Record<string, unknown> = {}, change: Partial<EventPage> = {}): EventPage => ({
   record: record('e1', {
     title: 'Yoga', status: 'published', startsAt: from(48), endsAt: from(49), timeZone: 'UTC', seats: 10, booked: 2, waiting: 0, interested: 1, attended: 0, closesAt: from(46), price: 15, ...values,
   }),
-  plan: plan(), place: 'Main Street', leader: 'Ben', room: 'Studio', bookings: [], worth: 30, waitlist: [], page: 'https://bookings.example.com/p/acme/e/e1', ...change,
+  plan: plan(), place: 'Main Street', leader: 'Ben', room: 'Studio', bookings: [], worth: 30, sold: {}, waitlist: [], said: [], page: 'https://bookings.example.com/p/acme/e/e1', ...change,
 });
 export const series = (change: Partial<SeriesPage> = {}): SeriesPage => ({
   record: record('x1', { title: 'Yoga', active: true, made: 8 }), plan: plan(), rule: { every: 'week', interval: 1, weekdays: ['mon'], until: '' }, skipped: [],
@@ -59,10 +59,10 @@ export const slots = (change: Partial<Slots> = {}): Slots => ({
   from: '2027-03-01', until: '2027-03-07', timeZone: 'UTC',
   slots: [{ start: '2027-03-01T09:00:00Z', end: '2027-03-01T10:00:00Z', day: '2027-03-01', time: '09:00', left: 1, price: 40, rule: '' }, { start: '2027-03-01T10:00:00Z', end: '2027-03-01T11:00:00Z', day: '2027-03-01', time: '10:00', left: 3, price: 0, rule: '' }], ...change,
 });
-export const quote = (change: Partial<Quote> = {}): Quote => ({ each: 40, people: 1, rule: '', discount: 0, coupon: '', total: 40, now: 0, ...change });
+export const quote = (change: Partial<Quote> = {}): Quote => ({ each: 40, people: 1, rule: '', discount: 0, coupon: '', fee: 0, total: 40, now: 0, ...change });
 export const settings = (change: Partial<SettingsPage> = {}): SettingsPage => ({
-  page: true, name: '', headline: '', about: '', colour: '#1d4ed8', look: 'auto', shape: 'round', email: '', phone: '', website: '', terms: '', privacyUrl: '', timeZone: '', payNote: '', payLink: '', holdMinutes: 60, offerHours: 24,
-  reminders: [24, 5], whatsapp: false, teamEmail: '', seriesDays: 60, version: 3, usedName: 'Acme Corp', usedZone: 'Europe/Berlin', address: 'https://bookings.example.com/p/acme', canEdit: true, ...change,
+  page: true, name: '', headline: '', about: '', colour: '#1d4ed8', look: 'auto', shape: 'round', email: '', phone: '', website: '', terms: '', privacyUrl: '', timeZone: '', payNote: '', payLink: '', payOnline: true, holdMinutes: 60, offerHours: 24,
+  reminders: [24, 5], whatsapp: false, teamEmail: '', partnerApi: false, seriesDays: 60, version: 3, usedName: 'Acme Corp', usedZone: 'Europe/Berlin', address: 'https://bookings.example.com/p/acme', canEdit: true, ...change,
 });
 
 /** The records forms choose from. */
@@ -74,7 +74,7 @@ export const CHOICES = {
     return list(...all.filter((r) => !kind || r.values.kind === kind));
   },
   [`GET ${M}/events`]: list(record('e1', { title: 'Yoga' }), record('e2', { title: 'Pilates' })),
-  [`GET ${API}/services/s1/crew`]: { people: ['r1'], rooms: [], equipment: [] }, [`GET ${API}/services/s1/slots`]: slots(), [`POST ${API}/quote`]: quote(),
+  [`GET ${API}/services/s1/crew`]: { people: ['r1'], rooms: [], equipment: [] }, [`GET ${API}/services/s1/lengths`]: { lengths: [] }, [`GET ${API}/services/s1/slots`]: slots(), [`POST ${API}/quote`]: quote(),
 };
 
 let place = '';

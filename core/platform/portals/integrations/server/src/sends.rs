@@ -328,7 +328,7 @@ async fn run(ext: &Integrations, records: &Records, job: &Job) -> Result<(), Str
             .and_then(Value::as_str)
             .unwrap_or_default()
             .trim();
-        let doc = if named.is_empty() || job.module != "messages" {
+        let doc = if named.is_empty() || !["messages", "calls"].contains(&job.module.as_str()) {
             dispatch::pick(records, &job.org, &job.portal, &requester, p.slot).await?
         } else {
             dispatch::pick_named(records, &job.org, &job.portal, &requester, p.slot, named).await?
@@ -344,6 +344,10 @@ async fn run(ext: &Integrations, records: &Records, job: &Job) -> Result<(), Str
             put("provider", json!(went.conn.provider.name));
             put("connection", json!(went.conn.name));
             put("connectionId", json!(went.conn.id));
+            if p.channel == "call" {
+                let own = [went.conn.cfg("from"), went.conn.cfg("caller_id")];
+                put("fromNumber", json!(own.into_iter().find(|n| !n.is_empty())));
+            }
             if p.channel == "whatsapp" {
                 // Of a template that is not known here, the portal that asked may know the kind.
                 let told = job.values.get("category").and_then(Value::as_str);

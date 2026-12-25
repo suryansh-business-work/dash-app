@@ -648,6 +648,62 @@ async fn a_customer_has_one_history() {
     assert_eq!(none["items"], json!([]));
     assert_eq!(none["email"], "new@example.com");
     assert!(none["rating"].is_null());
+    // What they bought in the shop is there too, by email or by phone.
+    let order = |status: &str, more: Value| {
+        let mut v = json!({ "number": "1001", "status": status, "paymentStatus": "paid", "total": 499.5, "items": "2 x Tea", "email": "Asha@Example.com", "phone": "+91 98000 12345" });
+        v.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        v
+    };
+    let tell = async |kind: &str, id: &str, at: &str, values: Value| {
+        let mut ev = portal_engine::events::Envelope::new(
+            kind,
+            "ecomm",
+            ORG,
+            "x@acme.test",
+            0,
+            json!({ "id": id, "values": values }),
+        );
+        ev.occurred_at = at.into();
+        crate::orders::heard(&w.h.records, &ev).await.unwrap();
+    };
+    let (one, two) = ("2026-12-01T10:00:00.000Z", "2026-12-02T10:00:00.000Z");
+    tell(
+        "ecomm.orders.updated",
+        "o1",
+        two,
+        order("shipped", json!({})),
+    )
+    .await;
+    // An older word that comes late changes nothing; test orders and orders without an id are left out.
+    tell(
+        "ecomm.orders.created",
+        "o1",
+        one,
+        order("pending", json!({})),
+    )
+    .await;
+    tell(
+        "ecomm.orders.created",
+        "o2",
+        one,
+        order("pending", json!({ "test": true })),
+    )
+    .await;
+    tell("ecomm.orders.created", "", one, order("pending", json!({}))).await;
+    for by in ["email=asha@example.com", "phone=9800012345"] {
+        let (_, h) = w.get(&format!("/customer?{by}")).await;
+        let orders = h["orders"].as_array().unwrap();
+        assert_eq!(orders.len(), 1, "{h}");
+        assert_eq!(
+            (&orders[0]["status"], &orders[0]["total"]),
+            (&json!("shipped"), &json!(499.5))
+        );
+    }
+    tell("ecomm.orders.deleted", "o1", two, json!({})).await;
+    let (_, h) = w.get("/customer?email=asha@example.com").await;
+    assert_eq!(h["orders"], json!([]));
     for bad in ["/customer", "/customer?phone=12", "/customer?email=nope"] {
         let (s, _) = w.get(bad).await;
         assert!(s.is_client_error(), "{bad}");
@@ -655,6 +711,39 @@ async fn a_customer_has_one_history() {
     w.closed_to_others(Method::GET, "/customer?email=asha@example.com", None)
         .await;
     w.h.drop().await;
+}
+
+#[tokio::test]
+async fn the_forms_ask_a_sum_when_settings_say_so() {
+    let w = world().await;
+    w.settings(json!({ "publicHelp": true, "helpExtras": ["sum"] }))
+        .await;
+    let (_, info) = w.public(Method::GET, "", None).await;
+    assert_eq!(info["sum"], true);
+    let ask = |sum: &Value, answer: String| json!({ "question": "Do you open on Sunday?", "sum": sum["id"], "sumAnswer": answer });
+    let shown = async || {
+        let (_, sum) = w.public(Method::GET, "/sum", None).await;
+        let said = sum["question"].as_str().unwrap().to_owned();
+        let right: i64 = said
+            .split(|c: char| !c.is_ascii_digit())
+            .filter_map(|n| n.parse::<i64>().ok())
+            .sum();
+        (sum, right)
+    };
+    let send = async |path: &str, body: Value| w.public(Method::POST, path, Some(body)).await;
+    let (sum, right) = shown().await;
+    let (s, no) = send("/questions", ask(&sum, (right + 1).to_string())).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{no}");
+    assert!(no["fields"]["sumAnswer"].is_string(), "{no}");
+    // The right answer comes too late: one sum, one try.
+    let (s, _) = send("/questions", ask(&sum, right.to_string())).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    let (sum, right) = shown().await;
+    let (s, done) = send("/questions", ask(&sum, format!(" {right} "))).await;
+    assert_eq!(s, StatusCode::CREATED, "{done}");
+    let call = json!({ "name": "Asha", "phone": "+91 98765 43210" });
+    let (s, no) = send("/callbacks", call).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{no}");
 }
 
 #[tokio::test]

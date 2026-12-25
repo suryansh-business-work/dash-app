@@ -1,9 +1,13 @@
-/** The orders of one seller, as the seller sees them (only their own lines and their share of the money) and as staff see them. The seller says packed or shipped. */
-import { formatMoney, Loading, Problem, type DataColumn, useApi } from '@dashapp/platform-ui';
+/** The orders of one seller, as the seller sees them (only their own lines and their share of the money) and as staff see them. The seller says packed or shipped, and books the shop's courier when the shop lets them. */
+import { formatMoney, FormDialog, Loading, notifySuccess, Problem, type DataColumn, useApi, useSchemaForm, y } from '@dashapp/platform-ui';
 import Button from '@mui/material/Button';
 import { useRef, useState } from 'react';
-import { AddressText, AskDialog, useShop, type Ask } from '../common.tsx';
+import { NO_ADDRESS } from '../api.ts';
+import { addressSchema, AddressText, AskDialog, FormAddress, useShop, type Ask } from '../common.tsx';
+import { ParcelCard } from '../orders/ParcelCard.tsx';
+import { PARCEL_LABELS } from '../parcel.tsx';
 import { AnswerList, plain } from '../programs/Answers.tsx';
+import { AnswerButtons } from '../shipping/answers.tsx';
 import { Heading, label, send, View, when } from './parts.tsx';
 import type { SellerOrder } from './types.ts';
 
@@ -28,21 +32,51 @@ const SHIP: readonly Ask[] = [
   { key: 'note', label: 'Note', kind: 'long' },
 ];
 
+const STOP: readonly Ask[] = [{ key: 'note', label: 'Why', kind: 'long', required: true, help: 'The shop reads it.' }];
+const moveSchema = y.object({ address: addressSchema() });
+
+function MoveDialog({ order, path, onSaved, onClose }: Readonly<{ order: SellerOrder; path: string; onSaved: () => void; onClose: () => void }>) {
+  const form = useSchemaForm(moveSchema, {
+    defaultValues: { address: { ...NO_ADDRESS, ...order.delivery } },
+    onSubmit: async ({ address }) => {
+      await send(`${path}/address`, { address });
+      notifySuccess('The address was changed.');
+      onSaved();
+      onClose();
+    },
+  });
+  return <FormDialog title={`Where order ${order.number} goes`} form={form} onClose={onClose}><FormAddress name="address" group="Delivery address" /></FormDialog>;
+}
+
 /** One order; the seller can say what became of their part. */
 function OrderView({ id, base, seller, onChanged, onClose }: Readonly<{ id: string; base: string; seller: boolean; onChanged: () => void; onClose: () => void }>) {
-  const order = useApi<SellerOrder>(`${base}/${id}`);
-  const [ship, setShip] = useState(false);
+  const path = `${base}/${id}`;
+  const [doing, setDoing] = useState<'ship' | 'move' | 'stop' | null>(null);
+  const order = useApi<SellerOrder>(path);
+  const close = () => setDoing(null);
+  const saved = () => { order.reload(); onChanged(); };
   const o = order.data;
   if (order.error) return <Problem error={order.error} retry={order.reload} />;
   if (!o) return <Loading />;
-  if (ship) {
+  if (doing === 'move') return <MoveDialog order={o} path={path} onSaved={saved} onClose={close} />;
+  if (doing === 'stop') {
+    return (
+      <AskDialog title={`Cancel order ${o.number}`} asks={STOP} submitLabel="Cancel the order" danger description="This cannot be undone. The shop gives back what was paid."
+        onSubmit={async (v) => { await send(`${path}/cancel`, v); saved(); }} onClose={close} />
+    );
+  }
+  if (doing === 'ship') {
     return (
       <AskDialog title={`Order ${o.number}`} asks={SHIP} start={{ status: 'packed' }} submitLabel="Save"
-        onSubmit={async (v) => { await send(`${base}/${id}/ship`, v); order.reload(); onChanged(); }} onClose={() => setShip(false)} />
+        onSubmit={async (v) => { await send(`${path}/ship`, v); saved(); }} onClose={close} />
     );
   }
   return (
-    <View title={`Order ${o.number}`} onClose={onClose} actions={seller && o.canShip && <Button variant="contained" color="inherit" onClick={() => setShip(true)}>Packed or shipped</Button>}>
+    <View title={`Order ${o.number}`} onClose={onClose} actions={seller && <>
+      {o.can?.cancel && <Button color="error" onClick={() => setDoing('stop')}>Cancel the order</Button>}
+      {o.can?.address && <Button color="inherit" onClick={() => setDoing('move')}>Change the address</Button>}
+      {o.canShip && !o.parcels?.some((p) => p.can.track) && <Button variant="contained" color="inherit" onClick={() => setDoing('ship')}>Packed or shipped</Button>}
+    </>}>
       <Heading>Deliver to</Heading>
       <AddressText value={o.delivery} />
       <Heading>Lines</Heading>
@@ -52,6 +86,14 @@ function OrderView({ id, base, seller, onChanged, onClose }: Readonly<{ id: stri
         ? <p>{label(PARTS, o.fulfil.status)} {o.fulfil.courier} {o.fulfil.tracking} {when(o.fulfil.at)} {o.fulfil.note}</p>
         : <p>{o.canShip ? 'Not packed yet.' : 'It cannot be sent yet: the order is not paid, or it was cancelled.'}</p>}
       {o.cod && <p>The buyer pays at the door.</p>}
+      {o.parcels?.map((p) => (
+        <ParcelCard<SellerOrder> key={p.n} path={path} query={`?n=${p.n}`} parcel={p} onChange={saved}
+          words={{
+            title: `Parcel ${p.number}`, labels: PARCEL_LABELS, booking: `The shop pays the courier, who fetches the parcel at ${p.warehouse}.`,
+            callBack: `The courier does not fetch parcel ${p.number}. It can be booked again.`, none: 'A courier can be booked once the order is paid, or paid on delivery, until it is sent.',
+          }}
+          answers={<AnswerButtons<SellerOrder> id={id} path={path} n={p.n} number={p.number} onAnswered={saved} />} />
+      ))}
     </View>
   );
 }

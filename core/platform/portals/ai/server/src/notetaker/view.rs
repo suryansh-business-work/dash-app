@@ -11,7 +11,7 @@ use mongodb::bson::{Bson, Document, Regex, doc};
 use portal_engine::error::ApiResult;
 use portal_engine::records::RecordView;
 use serde_json::{Map, Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 const SIZES: [i64; 4] = [10, 25, 50, 100];
 const LINE_PAGE: i64 = 100;
@@ -57,17 +57,37 @@ impl Desk {
         })
     }
 
-    async fn visible(&self) -> ApiResult<Document> {
+    /// The meetings this person may list (narrowed to their own or the shared ones by `scope`), and the ids of those
+    /// somebody shared with them.
+    async fn visible(&self, scope: Option<&str>) -> ApiResult<(Document, HashSet<String>)> {
         let mut filter = doc! { "orgId": &self.org, "deletedAt": Bson::Null };
-        if !self.reads_all_meetings().await? {
-            filter.insert("values.owner", self.email.to_lowercase());
+        let me = self.email.to_lowercase();
+        let shared = self.shared_to_me().await?;
+        match scope {
+            Some("mine") => {
+                filter.insert("values.owner", &me);
+            }
+            Some("shared") => {
+                filter.insert("_id", doc! { "$in": shared.clone() });
+                filter.insert("values.owner", doc! { "$ne": &me });
+            }
+            _ if !self.reads_all_meetings().await? => {
+                filter.insert(
+                    "$or",
+                    vec![
+                        doc! { "values.owner": &me },
+                        doc! { "_id": { "$in": shared.clone() } },
+                    ],
+                );
+            }
+            _ => {}
         }
-        Ok(filter)
+        Ok((filter, shared.into_iter().collect()))
     }
 
     /// The meetings of one tab, 0-based pages, with what each tab holds.
     pub async fn list_meetings(&self, q: &HashMap<String, String>) -> ApiResult<Value> {
-        let base = self.visible().await?;
+        let (base, shared) = self.visible(pick(q, "scope")).await?;
         let tab = pick(q, "bucket").unwrap_or("upcoming");
         let statuses = bucket(tab).unwrap_or(&UPCOMING);
         let mut filter = base.clone();
@@ -78,12 +98,12 @@ impl Desk {
                 options: "i".into(),
             };
             filter.insert(
-                "$or",
-                vec![
-                    doc! { "values.title": like.clone() },
-                    doc! { "values.linkedLabel": like.clone() },
-                    doc! { "values.owner": like },
-                ],
+                "$and",
+                vec![doc! { "$or": [
+                    { "values.title": like.clone() },
+                    { "values.linkedLabel": like.clone() },
+                    { "values.owner": like },
+                ] }],
             );
         }
         let size = pick(q, "pageSize")
@@ -102,7 +122,10 @@ impl Desk {
             .await?;
         let mut items = Vec::new();
         while rows.advance().await? {
-            items.push(self.meeting_row(&RecordView::from_doc(&rows.deserialize_current()?)));
+            let m = RecordView::from_doc(&rows.deserialize_current()?);
+            let mut row = self.meeting_row(&m);
+            row["sharedWithMe"] = shared.contains(&m.id).into();
+            items.push(row);
         }
         let mut counts = Map::new();
         for name in ["upcoming", "live", "completed", "failed"] {
@@ -162,6 +185,9 @@ impl Desk {
             ACTIVE.contains(&text_or(v, "status").as_str()).into(),
         );
         o.insert("transcriptDays".into(), s.transcript_days.into());
+        let sharing = self.sharing_of(m, s.allow_sharing).await?;
+        o.insert("sharedWithMe".into(), sharing["sharedWithMe"].clone());
+        o.insert("sharing".into(), sharing);
         Ok(Value::Object(o))
     }
 

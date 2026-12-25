@@ -47,6 +47,7 @@ export const targetSchema = y.object({
   achievedValue: y.number().nullable().default(null).min(0, 'Enter 0 or more'),
   selfComment: rules.text(2000).required('Say what you achieved').min(3, 'Say what you achieved'),
   achievements: y.array().of(y.object({ title: rules.text(120).required('Name it'), details: rules.text(2000) })).required(),
+  goalResults: y.array().of(y.object({ goal: y.string().required(), achieved: y.number().nullable().default(null).min(0, 'Enter 0 or more') })).required(),
 });
 
 export const bankSchema = y.object({

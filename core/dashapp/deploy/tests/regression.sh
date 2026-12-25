@@ -68,6 +68,12 @@ check "workflow bundles exactly the files ci-deploy.sh installs" test -n "$ci_fi
 check "every bundled file exists" bash -c "for f in $ci_files; do [ -f \"\$f\" ] || exit 1; done"
 check "ci-deploy.sh accepts only 'deploy <40-hex sha>'" grep -q '\^\[0-9a-f\]{40}\$' ci-deploy.sh
 check "ci-deploy.sh renews certificates without taking anything else" bash -c "grep -q 'renew-certificates \] && \[ -z' ci-deploy.sh"
+# The Time Tracker's installers: the build puts them on the server, the downloads page lists them without anybody adding them.
+check "ci-deploy.sh takes installers only as plain files with the names the build gives them" bash -c "grep -q 'publish-installers' ci-deploy.sh && grep -q 'only plain files are accepted' ci-deploy.sh && grep -q 'DashApp-Time-Tracker-' ci-deploy.sh"
+check "ci-deploy.sh keeps the five newest installer versions" grep -q "head -n -5" ci-deploy.sh
+check "portal-tracker reads the installers read-only" bash -c "sed -n '/^  portal-tracker:/,/^  portal-bookings:/p' docker-compose.yml | grep -q '/srv/dashapp-builds/tracker:/builds:ro'"
+check "nginx serves the installers on the tracker host only" bash -c "sed -n '/location \/downloads\/files\//,/^  }/p' nginx/platform.conf | grep -q 'host != tracker.dashapp.cloud'"
+check "the build puts installers on the server with the restricted key" bash -c "grep -q 'publish-installers' ../../../.github/workflows/tracker-app.yml"
 check "ci-deploy.sh never installs secrets" bash -c "! sed -n 's/^FILES=(\(.*\))\$/\1/p' ci-deploy.sh | grep -Eq '\.env|keyfile'"
 check "rollback never removes the portal database" bash -c "grep -q \"grep -vx 'portal-mongo'\" ci-deploy.sh && grep -q \"up -d portal-mongo api website portal\" ci-deploy.sh"
 # 2026-12-13: deploy.sh's portal wait looped over every `portal-*` service, portal-mongo included; it publishes no port
@@ -129,6 +135,21 @@ check "deploy.sh generates the Developers webhook sealing key once" bash -c "gre
 check "deploy.sh generates the bank transit key once and shares it with the HR portal only" bash -c "grep -q \"grep -q '^BANK_TRANSIT_KEY=' platform/employee.env\" deploy.sh && grep -q 'BANK_TRANSIT_KEY=%s' deploy.sh && grep -q \"grep '^BANK_TRANSIT_KEY=' platform/employee.env >> platform/hr.env.tmp\" deploy.sh"
 check "deploy.sh generates the payout transit key once and shares it with the Integrations portal only" bash -c "grep -q \"grep -q '^PAYOUT_TRANSIT_KEY=' platform/finance.env\" deploy.sh && grep -q 'PAYOUT_TRANSIT_KEY=%s' deploy.sh && grep -q \"grep '^PAYOUT_TRANSIT_KEY=' platform/finance.env >> platform/integrations.env.tmp\" deploy.sh"
 check "deploy.sh generates the payments key once and shares it with the client portal only" bash -c "grep -q \"grep -q '^PAYMENTS_KEY=' platform/tech.env\" deploy.sh && grep -q 'PAYMENTS_KEY=%s' deploy.sh && grep -q \"grep '^PAYMENTS_KEY=' platform/tech.env >> platform/client.env.tmp\" deploy.sh"
+check "deploy.sh generates the server tools token once and shares it with Tech only" bash -c "grep -q '\[ ! -f platform/server-tools.env \]' deploy.sh && [ \"\$(grep -c \"SERVER_TOOLS_TOKEN=' platform/server-tools.env\" deploy.sh)\" = 1 ] && grep -q 'install -m 600 platform/tech.env.tmp platform/tech.env' deploy.sh"
+check "only the server tools speak to Docker, on a network with Tech alone and without a port" bash -c "
+  [ \"\$(grep -c '/var/run/docker.sock:' docker-compose.yml)\" = 1 ] &&
+  awk '/^  worker-server-tools:/,/^$/' docker-compose.yml | grep -q '/var/run/docker.sock:' &&
+  awk '/^  worker-server-tools:/,/^$/' docker-compose.yml | grep -q 'networks: \[server-tools\]' &&
+  ! awk '/^  worker-server-tools:/,/^$/' docker-compose.yml | grep -q 'ports:' &&
+  [ \"\$(grep -c 'networks: .*server-tools' docker-compose.yml)\" = 2 ]"
+check "a build of apps goes to the folder that the server tools and the downloads page read" bash -c "
+  awk '/^  worker-server-tools:/,/^$/' docker-compose.yml | grep -q '/srv/dashapp-builds:/builds$' &&
+  awk '/^  worker-server-tools:/,/^$/' docker-compose.yml | grep -q 'INSTALLERS_HOST_DIR: /srv/dashapp-builds$' &&
+  awk '/^  portal-tracker:/,/^$/' docker-compose.yml | grep -q '/srv/dashapp-builds/tracker:/builds:ro$' &&
+  grep -q 'IMAGE: suryanshbusiness/dashapp-app-builder$' ../../../.github/workflows/app-builder.yml &&
+  grep -q 'APP_BUILDER_IMAGE: suryanshbusiness/dashapp-app-builder:latest$' docker-compose.yml"
+check "the image build covers every worker" bash -c '
+  for d in ../../platform/workers/*/; do grep -A3 "variable \"WORKERS\"" ../../platform/docker-bake.hcl | grep -qF "$(basename "$d")" || exit 1; done'
 check "deploy.sh gives every portal the cache of core/infra, and none when it is not there" bash -c "grep -q '/opt/dashapp-infra/.env' deploy.sh && grep -q 'REDIS_URL=redis://:%s@redis:6379/0' deploy.sh"
 check "the super-admin sends access emails through the private Postfix relay" bash -c "grep -q 'PORTAL_SMTP_URL=smtp://postfix:587' deploy.sh && grep -q 'networks: \[portal, platform, mail\]' docker-compose.yml"
 check "the platform certificate is expanded when a portal is added" bash -c "grep -q '! platform_cert_covers \"\${hosts\[@\]}\"; then' deploy.sh && grep -q -- '--expand --cert-name platform.dashapp.cloud' deploy.sh"

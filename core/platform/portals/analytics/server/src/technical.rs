@@ -5,6 +5,8 @@
 
 use crate::business::{Board, Line, Table, Tile, Trend, top_slices};
 use crate::departments::{average, count, down, known, line, parts, table, trend, up};
+use crate::dept_quality;
+use crate::facts;
 use crate::period::{DAY_MS, PeriodQuery, Window, bucket_of_day, day_key, iso, rate, round1};
 use crate::readings::{self, Happened, Numbers, PLATFORM, Reading};
 use crate::routes::{scope, window_json};
@@ -17,7 +19,14 @@ type DbResult<T> = Result<T, mongodb::error::Error>;
 /// A dashboard, and since when what it is made of is known.
 type Known = (Board, Option<i64>);
 
-const AREAS: [&str; 5] = ["server", "database", "answers", "background", "keys"];
+const AREAS: [&str; 6] = [
+    "server",
+    "database",
+    "answers",
+    "background",
+    "keys",
+    dept_quality::STRESS,
+];
 pub const REFUSAL: &str = "Technical dashboards are for dashapp's platform team.";
 /// What the engine calls an error of a background job.
 const JOB_ERRORS: [&str; 2] = ["ScheduleError", "JobError"];
@@ -37,6 +46,10 @@ pub async fn board_of(db: &Database, org: &str, area: &str, q: &PeriodQuery) -> 
         "answers" => answers(db, &w).await?,
         "background" => background(db, &w).await?,
         "keys" => keys(db, org, &w).await?,
+        dept_quality::STRESS => (
+            dept_quality::stress(db, org, &w).await?,
+            facts::since(db, org, &[facts::STRESS_RUNS]).await?,
+        ),
         _ => return Err(ApiError::not_found("No such dashboard.")),
     };
     known(&mut board.tiles, since, &w);

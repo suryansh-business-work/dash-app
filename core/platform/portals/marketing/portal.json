@@ -607,6 +607,7 @@
     { "id": "audiences", "label": "Audiences", "kind": "custom", "module": "audiences", "group": "Audience" },
     { "id": "contacts", "label": "Contacts", "kind": "module", "module": "contacts", "group": "Audience" },
     { "id": "found", "label": "Found contacts", "kind": "custom", "group": "Audience" },
+    { "id": "winback", "label": "Win back", "kind": "custom", "group": "Audience" },
     { "id": "preferences", "label": "Mail preferences", "kind": "custom", "group": "Audience" },
     { "id": "sequences", "label": "Sequences", "kind": "custom", "module": "sequences", "group": "Outreach" },
     { "id": "enrollments", "label": "Enrollments", "kind": "custom", "module": "enrollments", "group": "Outreach" },

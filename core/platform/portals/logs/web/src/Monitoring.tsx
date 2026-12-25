@@ -159,6 +159,10 @@ function widgetsOf(m: Figures, slug: string): DashboardWidget[] {
       render: () => <SimpleTable label="Events by portal" head={['Portal', 'Events']} rows={named(m.events.bySource)} empty="No events in this period." />,
     },
     {
+      id: 'happened', title: 'What happened', w: 6, h: 4, actions: all('events', 'All events'),
+      render: () => <SimpleTable label="What happened" head={['What', 'This period', 'Before']} rows={m.happened.map((h) => [h.name, n(h.count), n(h.before)])} empty="Nothing is counted yet." />,
+    },
+    {
       id: 'alerts', title: 'Alert rules', w: 6, h: 5, actions: all('alert-rules', 'All rules'),
       render: () => (
         <SimpleTable

@@ -6,7 +6,7 @@
 use crate::data::options;
 use crate::leads::model::{self, Choices, Errors, LeadInput};
 use crate::leads::table::{self, Query, Row};
-use crate::leads::{form, places, settings};
+use crate::leads::{form, people, places, settings};
 use crate::rules::{self, text};
 use crate::stages::{self, Pipelines, Stage};
 use crate::store;
@@ -395,6 +395,8 @@ pub async fn delete(
     crate::leads::chats::forget(records, org, id).await?;
     crate::leads::surveys::forget(records, org, id).await?;
     crate::leads::audience::forget(records, org, id).await?;
+    crate::leads::meetings::forget(records, org, id).await?;
+    crate::leads::people::forget(records, org, id).await?;
     Ok(())
 }
 
@@ -550,6 +552,8 @@ pub async fn table(
             *key_count.entry(k.clone()).or_default() += 1;
         }
     }
+    let flat: Vec<(String, String)> = keys.iter().flatten().cloned().collect();
+    let known = people::Index::load(records, org, &flat).await?;
     let assignees: Vec<String> = all
         .iter()
         .filter_map(|l| text(&l.values, "assignee"))
@@ -574,6 +578,7 @@ pub async fn table(
             is_duplicate: ks
                 .iter()
                 .any(|k| key_count.get(k).copied().unwrap_or(0) > 1),
+            known_person: people::summary(&known.of(&l.id, &ks).found),
             assignee_name: text(&l.values, "assignee").and_then(|e| names.get(&e).cloned()),
             quality: quality.get(&l.id).cloned(),
             id: l.id,

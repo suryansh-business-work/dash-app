@@ -639,3 +639,177 @@ async fn an_ai_call_is_placed_followed_and_summarised() {
     assert_eq!(s, StatusCode::BAD_REQUEST);
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn the_nearest_leads_are_measured_by_road() {
+    let w = world(true).await;
+    let pin = |lat: f64, lng: f64| json!({ "mapLink": format!("https://www.google.com/maps/@{lat},{lng},17z") });
+    let id = w
+        .lead("Centre Cafe", "+91 98765 40001", pin(26.85, 80.949))
+        .await;
+    w.lead("Near Bakery", "+91 98765 40002", pin(26.86, 80.95))
+        .await;
+    w.lead("Island Gym", "+91 98765 40003", pin(26.87, 80.95))
+        .await;
+    let roads = format!("/leads/{id}/nearby/roads");
+    let ask = Some(json!({ "radiusKm": 5 }));
+    let ((s, v), asked) = serve(
+        &LINE,
+        &w.h,
+        ORG,
+        w.call(&w.member, Method::POST, &roads, ask),
+        |_| {
+            Ok(json!({ "items": [{ "meters": 1234, "seconds": 301 }, null], "provider": "Mapbox" }))
+        },
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(asked[0]["kind"], "maps.distance");
+    let near = &v["items"][0];
+    assert_eq!(
+        (
+            &near["name"],
+            near["roadKm"].as_f64(),
+            near["minutes"].as_f64()
+        ),
+        (&json!("Near Bakery"), Some(1.23), Some(6.0))
+    );
+    assert!(v["items"][1]["roadKm"].is_null());
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn an_ai_call_runs_the_steps_of_its_workflow_while_it_talks() {
+    let w = world(true).await;
+    let id = w.lead("Blue Cafe", "+91 98765 43210", json!({})).await;
+    let made = w
+        .ok(
+            &w.owner,
+            Method::POST,
+            "/call-workflows",
+            Some(json!({ "name": "Booking", "entry": "They want to book", "steps": [
+                { "id": "ask", "kind": "ask", "text": "Which day?", "next": [{ "to": "call", "when": "" }] },
+                { "id": "call", "kind": "action", "action": "schedule_callback", "next": [{ "to": "note", "when": "" }] },
+                { "id": "note", "kind": "action", "action": "add_note", "next": [{ "to": "move", "when": "" }] },
+                { "id": "move", "kind": "action", "action": "set_lead_stage", "stage": "contacted", "next": [{ "to": "odd", "when": "" }] },
+                { "id": "odd", "kind": "action", "action": "set_lead_stage", "stage": "Nowhere", "next": [] },
+            ] })),
+        )
+        .await;
+    let flow = made["id"].as_str().unwrap().to_owned();
+    let start = json!({ "lead": id, "to": "+91 98765 43210", "goal": "Book a visit" });
+    let (started, asked) = serve(
+        &LINE,
+        &w.h,
+        ORG,
+        w.call(&w.member, Method::POST, "/ai-calls", Some(start)),
+        |_| Ok(json!({ "id": "ai-1", "status": "in-progress" })),
+    )
+    .await;
+    assert_eq!(started.0, StatusCode::OK, "{}", started.1);
+    let log = started.1["id"].as_str().unwrap().to_owned();
+    let args = &asked[0]["args"];
+    assert!(
+        args["instructions"]
+            .as_str()
+            .unwrap()
+            .contains(&format!("[workflow {flow}]"))
+    );
+    assert_eq!(args["steps"]["tools"][0]["name"], "run_workflow_step");
+    let url = args["steps"]["url"].as_str().unwrap();
+    let path = &url[url.find("/api/").unwrap()..];
+    assert!(
+        !started.1.to_string().contains(path),
+        "the page never sees it"
+    );
+    let run = async |step: &str, more: Value| {
+        let mut a = json!({ "workflow": flow, "step": step });
+        a.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        let body = json!({ "message": { "type": "tool-calls", "toolCallList": [{ "id": "t1", "name": "run_workflow_step", "arguments": a }] } });
+        let headers = [("content-type", "application/json")];
+        let (s, v) =
+            w.h.with_headers(Method::POST, path, body.to_string().into(), &headers)
+                .await;
+        let v: Value = serde_json::from_slice(&v).unwrap_or_default();
+        assert_eq!(s, StatusCode::OK, "{v}");
+        assert_eq!(v["results"][0]["toolCallId"], "t1");
+        v["results"][0]["result"].as_str().unwrap().to_owned()
+    };
+    assert_eq!(run("ask", json!({ "note": "Friday" })).await, "Go on.");
+    assert!(
+        run("call", json!({ "day": "2020-01-01", "time": "10:00" }))
+            .await
+            .contains("still to come")
+    );
+    assert!(
+        run(
+            "call",
+            json!({ "day": "2099-01-02", "time": "10:00", "note": "Wants a menu" })
+        )
+        .await
+        .contains("planned for 2099-01-02 at 10:00")
+    );
+    assert!(run("note", json!({})).await.contains("Give the note"));
+    run("note", json!({ "note": "Likes <b>veg</b>" })).await;
+    let moved = run("move", json!({})).await;
+    assert!(moved.contains("was moved to"), "{moved}");
+    assert!(run("move", json!({})).await.contains("already"));
+    assert!(run("odd", json!({})).await.contains("no stage"));
+    assert!(run("gone", json!({})).await.contains("no such step"));
+
+    let lead = w.h.records.get(ORG, "leads", &id).await.unwrap().unwrap();
+    assert_eq!(lead.values["pipelineStage"], "contacted");
+    let due = w
+        .ok(
+            &w.member,
+            Method::GET,
+            &format!("/reminders?lead={id}"),
+            None,
+        )
+        .await
+        .to_string();
+    assert!(
+        due.contains("2099-01-02T04:30:00Z") && due.contains("Wants a menu"),
+        "{due}"
+    );
+    let notes = w
+        .ok(&w.member, Method::GET, &format!("/leads/{id}/notes"), None)
+        .await
+        .to_string();
+    assert!(notes.contains("Likes &lt;b&gt;veg"), "{notes}");
+    let row = w
+        .ok(&w.member, Method::GET, &format!("/comms/{log}"), None)
+        .await;
+    let steps = row["steps"].as_array().unwrap();
+    assert_eq!(steps.len(), 8, "{row}");
+    assert_eq!(
+        (
+            &steps[0]["step"],
+            &steps[0]["note"],
+            &steps[1]["ok"],
+            &steps[2]["ok"]
+        ),
+        (&json!("ask"), &json!("Friday"), &json!(false), &json!(true))
+    );
+
+    // Over: the address answers no more.
+    serve(
+        &LINE,
+        &w.h,
+        ORG,
+        w.call(
+            &w.member,
+            Method::POST,
+            &format!("/ai-calls/{log}/refresh"),
+            None,
+        ),
+        |_| Ok(json!({ "status": "completed" })),
+    )
+    .await;
+    let late = json!({ "message": { "toolCallList": [{ "id": "t2", "name": "run_workflow_step", "arguments": {} }] } });
+    let (s, _) = w.h.post(path, late).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    w.h.drop().await;
+}

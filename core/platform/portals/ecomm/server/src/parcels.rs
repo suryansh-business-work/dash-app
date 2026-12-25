@@ -4,10 +4,13 @@
 //!
 //! An order has a parcel for every warehouse its products lie in (see [`packs`]), each under an id of its own, so two
 //! clicks or two people cannot book it twice. News takes an order only forward, once all its parcels are that far:
-//! booked is packed, on its way is shipped, delivered is delivered. A return can be fetched the same way (see [`back`]).
+//! booked is packed, on its way is shipped, delivered is delivered. A return can be fetched the same way (see [`back`]),
+//! and gift cards on paper can be sent (see [`gift`]).
 
 pub mod back;
 pub mod desk;
+pub mod gift;
+pub mod line;
 pub mod packs;
 mod shape;
 
@@ -19,7 +22,9 @@ use crate::orders::{Address, Detail, Line, MISSING, MODULE, steps};
 use crate::own;
 use crate::settings::Settings;
 use crate::tx::{self, Save, Stored, Tx};
-use crate::util::{Values, conflict, millis, new_id, now_ms, s, yes};
+use crate::util::{Values, conflict, millis, new_id, now_iso, now_ms, s, yes};
+use crate::vendors::news;
+use crate::vendors::sending::{Stage, follow};
 use crate::warehouses;
 use mongodb::bson::{DateTime, Document, doc};
 use packs::{Pack, pack, packs, share};
@@ -29,8 +34,8 @@ use portal_engine::records::{Actor, Records};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use shape::{After, Dealt, Parcel, Rates, Size, Then, Waiting, chosen, rank, size_of, title};
-pub use shape::{Measure, Parcel as Kept, Tell};
+use shape::{After, Dealt, Parcel, Rates, Size, Then, Waiting, chosen, rank, size_of};
+pub use shape::{Measure, Parcel as Kept, Tell, title};
 use std::collections::HashMap;
 
 pub const COLL: &str = "_shop_parcels";
@@ -47,6 +52,8 @@ const COURIER: &str = "courier@ecomm";
 const PATIENCE: i64 = 20 * 60_000;
 /// Until the same thing can be asked again.
 const SOON: i64 = 2 * 60_000;
+/// An order that is not at its end, as far as a delivery can fail.
+const WAYS: [&str; 4] = ["pending", "paid", "packed", "shipped"];
 const NOT_YET: &str = "The courier has not answered yet. Wait a moment.";
 const NO_ANSWER: &str =
     "No answer came. Check that Integrations has a courier that works, and try again.";
@@ -625,6 +632,8 @@ async fn hear(
         if p.status != old.status {
             if p.back {
                 back::tell(tx, &p, &settings).await?;
+            } else if p.to.is_some() {
+                gift::tell(tx, &p, &old, &settings).await?;
             } else {
                 tell(tx, &p, &old, &settings).await?;
             }
@@ -699,25 +708,42 @@ fn track(tx: &Tx<'_>, values: &mut Values, p: &Parcel, old: &Parcel) {
     }
 }
 
-/// How far an order is with its parcels: as far as the one that is least far.
-fn reached(d: &Detail, p: &Parcel, others: &[Parcel]) -> &'static str {
+/// How far each parcel of an order is.
+fn stages(d: &Detail, p: &Parcel, others: &[Parcel]) -> Vec<Stage> {
     let far = |status: &str| match status {
         "booked" => 1,
         "delivered" => 3,
         other if rank(other) > 0 => 2,
         _ => 0,
     };
-    let all = packs(d);
-    let least = all.iter().map(|one| {
-        let mine = others.iter().find(|x| x.n == one.n);
-        let status = if one.n == p.n {
-            Some(&p.status)
-        } else {
-            mine.map(|x| &x.status)
-        };
-        status.map_or(0, |s| far(s))
-    });
-    ["", "packed", "shipped", "delivered"][least.min().unwrap_or(0)]
+    let of = |pack: Pack| {
+        let other = others.iter().find(|x| x.n == pack.n);
+        let kept = if pack.n == p.n { Some(p) } else { other };
+        let text = |f: fn(&Parcel) -> &String| kept.map(f).cloned().unwrap_or_default();
+        Stage {
+            far: kept.map_or(0, |x| far(&x.status)),
+            courier: text(|x| &x.courier),
+            awb: text(|x| &x.awb),
+            url: text(|x| &x.tracking_url),
+            pack,
+        }
+    };
+    packs(d).into_iter().map(of).collect()
+}
+
+/// How far an order is with its parcels: as far as the one that is least far.
+fn reached(stages: &[Stage]) -> &'static str {
+    let least = stages.iter().map(|x| x.far).min();
+    ["", "packed", "shipped", "delivered"][least.unwrap_or(0)]
+}
+
+/// Did every parcel of an order come back to the shop?
+fn all_back(d: &Detail, p: &Parcel, others: &[Parcel]) -> bool {
+    p.status == "returned"
+        && packs(d).iter().all(|one| {
+            let back = |x: &Parcel| x.n == one.n && x.status == "returned";
+            back(p) || others.iter().any(back)
+        })
 }
 
 /// Brings an order up to date with its parcel: its tracking, its status when that is a step forward, and its timeline.
@@ -733,9 +759,19 @@ async fn tell(tx: &mut Tx<'_>, p: &Parcel, old: &Parcel, settings: &Settings) ->
     }
     let mut others = Parcel::all(tx, &p.order_id).await?;
     others.retain(|x| x.id != p.id);
-    let to = reached(&d, p, &others);
+    let stages = stages(&d, p, &others);
+    let to = reached(&stages);
+    if status != "cancelled" {
+        follow(tx, o.id(), COURIER, &stages).await?;
+    }
     let owed = d.due(false) > 0 && !yes(&values, "payOnDelivery");
     let words = p.named(&p.words());
+    let missed = p.status == "failed-delivery" && WAYS.contains(&status.as_str());
+    if missed {
+        // Communications can start a WhatsApp message with this.
+        values.insert("deliveryFailedAt".into(), json!(now_iso()));
+    }
+    let back = steps::ahead(&status, "delivered") && all_back(&d, p, &others);
     let saved = if steps::ahead(&status, to) && !owed {
         steps::forward(tx, &o, values, to, &words, settings).await?
     } else {
@@ -757,9 +793,24 @@ async fn tell(tx: &mut Tx<'_>, p: &Parcel, old: &Parcel, settings: &Settings) ->
     if p.status == "out-for-delivery" && old.status != p.status && status != "delivered" {
         notices::arriving(tx, settings, &saved, d.due(false)).await?;
     }
+    if missed {
+        notices::not_delivered(tx, settings, &saved, d.due(false)).await?;
+    }
     if ["failed-delivery", "returning", "returned", "lost"].contains(&p.status.as_str()) {
         let subject = format!("Parcel of order {}: {}", p.number, title(&p.status));
-        notices::team(tx, settings, subject, vec![words], &saved).await?;
+        let lines = pack(&d, p.n).map(|one| one.lines).unwrap_or_default();
+        let text = format!("The courier says: {}.", title(&p.status));
+        news::tell(tx, settings, (&saved, &d), &lines, &subject, &text).await?;
+        let mut told = vec![words.clone()];
+        if back {
+            let closed = steps::came_back(tx, &saved, &words, settings).await?;
+            told.push("The order was closed.".into());
+            let d: Detail = closed.detail()?;
+            if d.paid > d.refunded {
+                told.push("It was paid: give the money back on the order's page.".into());
+            }
+        }
+        notices::team(tx, settings, subject, told, &saved).await?;
     }
     Ok(())
 }

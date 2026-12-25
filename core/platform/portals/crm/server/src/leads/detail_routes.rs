@@ -5,6 +5,7 @@
 use crate::leads::calls::{self, StartCall};
 use crate::leads::campaigns::{CampaignQuery, of_lead};
 use crate::leads::comms::{self, Filter};
+use crate::leads::conversations;
 use crate::leads::detail::{self, SendEmail};
 use crate::leads::notes::{self, Author, NoteInput};
 use axum::Json;
@@ -26,6 +27,7 @@ pub fn router() -> Router<AppState> {
         .route("/o/{org}/crm/leads/{id}/campaigns", get(campaigns))
         .route("/o/{org}/crm/leads/{id}/visits", get(visits))
         .route("/o/{org}/crm/leads/{id}/nearby", get(nearby))
+        .route("/o/{org}/crm/leads/{id}/nearby/roads", post(roads))
         .route("/o/{org}/crm/leads/{id}/nearby/{other}", put(shortlist))
         .route(
             "/o/{org}/crm/leads/{id}/notes",
@@ -40,6 +42,11 @@ pub fn router() -> Router<AppState> {
         .route("/o/{org}/crm/leads/{id}/email", post(send_email))
         .route("/o/{org}/crm/comms", get(list_comms))
         .route("/o/{org}/crm/comms/{log}", get(get_comm))
+        .route("/o/{org}/crm/comms/{log}/conversation", get(conversation))
+        .route(
+            "/crm-mail-files/{key}",
+            get(crate::leads::conversations::open_file),
+        )
         .route(
             "/o/{org}/crm/comms/{log}/transcript",
             post(transcript).put(save_transcript),
@@ -48,6 +55,7 @@ pub fn router() -> Router<AppState> {
         .route("/o/{org}/crm/comms/{log}/summary", post(summary))
         .route("/o/{org}/crm/calls", post(start_call))
         .route("/o/{org}/crm/calls/setup", get(call_setup))
+        .route("/o/{org}/crm/calls/connections", get(call_connections))
         .route("/o/{org}/crm/calls/active", get(active_call))
         .route("/o/{org}/crm/calls/{log}", get(call_status))
         .route("/o/{org}/crm/calls/{log}/control", post(control_call))
@@ -60,6 +68,15 @@ async fn author(state: &AppState, headers: &HeaderMap, org: &str) -> ApiResult<A
         name: user.name,
         email: user.email,
     })
+}
+
+async fn conversation(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((org, log)): Path<(String, String)>,
+) -> Res {
+    author(&state, &headers, &org).await?;
+    Ok(Json(conversations::view(&state.records, &org, &log).await?))
 }
 
 async fn view(
@@ -102,6 +119,17 @@ async fn nearby(
     Ok(Json(
         crate::leads::nearby::around(&state.records, &org, &id, &ask).await?,
     ))
+}
+
+async fn roads(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+    Json(ask): Json<crate::leads::nearby::Ask>,
+) -> Res {
+    let who = author(&state, &headers, &org).await?;
+    let found = crate::leads::nearby::roads(&state.records, &org, &id, &ask, &who.email);
+    Ok(Json(found.await?))
 }
 
 #[derive(Deserialize)]
@@ -304,6 +332,17 @@ async fn call_setup(
 ) -> Res {
     let who = author(&state, &headers, &org).await?;
     Ok(Json(calls::setup(&state.records, &org, &who.email).await?))
+}
+
+async fn call_connections(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(org): Path<String>,
+) -> Res {
+    let who = author(&state, &headers, &org).await?;
+    Ok(Json(
+        calls::connections(&state.records, &org, &who.email).await,
+    ))
 }
 
 async fn start_call(

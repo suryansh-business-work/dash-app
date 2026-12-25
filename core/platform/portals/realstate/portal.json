@@ -282,6 +282,16 @@
           "search": true
         },
         {
+          "key": "photos",
+          "label": "Photos",
+          "type": "file",
+          "multiple": true,
+          "accept": [
+            "image/*"
+          ],
+          "help": "Buyers see them in the app. The first one is the cover."
+        },
+        {
           "key": "brochure",
           "label": "Brochure and plans",
           "type": "file",

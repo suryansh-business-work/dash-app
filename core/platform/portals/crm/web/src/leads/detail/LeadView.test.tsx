@@ -9,6 +9,7 @@ import { byDay, clock, commsQuery, inRange, seedValue, textToHtml, waDigits, typ
 import { costText } from './CommsTab.tsx';
 import { firstWith, leadTabs } from './LeadView.tsx';
 import { dayLabel } from './ManualLogs.tsx';
+import { known, meeting, meetings, person } from './meetingsFixtures.ts';
 import { contactTitle, mapQuery, networkOf } from './ProfileTabs.tsx';
 
 // The call window keeps the call being set up in sessionStorage; start each test without one.
@@ -105,7 +106,7 @@ describe('lead page helpers', () => {
     expect(networkOf('Shop', 'https://blue.in')).toBeNull();
     expect(mapQuery({ name: 'Blue', area: 'Baner', city: 'Pune', mapLink: '' })).toBe('Blue, Baner, Pune');
     expect(firstWith(view().contacts, 'phone')?.name).toBe('Asha');
-    expect(leadTabs(view()).map((t) => t.value)).toEqual(['overview', 'quality', 'contacts', 'social', 'services', 'custom-fields', 'media', 'reminders', 'manual-logs', 'campaigns', 'bookings', 'nearby', 'communications', 'whatsapp', 'chats', 'survey', 'external-surveys', 'website']);
+    expect(leadTabs(view()).map((t) => t.value)).toEqual(['overview', 'quality', 'contacts', 'social', 'services', 'custom-fields', 'media', 'reminders', 'manual-logs', 'campaigns', 'bookings', 'meetings', 'nearby', 'communications', 'whatsapp', 'chats', 'survey', 'external-surveys', 'website']);
     // A business that does not use services has no empty tab for them.
     const noServices = { ...usualGroups, services: { every: false, leadTypes: [] } };
     expect(leadTabs(view({ groups: noServices }, { profile: '{}' })).map((t) => t.value)).not.toContain('services');
@@ -176,6 +177,35 @@ describe('lead page', () => {
     base({ [`GET ${CRM}/leads/l1/visits`]: { total: 1, upcoming: 0, items: [{ id: 'b1', number: 'B-1', what: 'Intro call', kind: 'service', startsAt: '2020-01-01T10:00:00Z', status: 'completed', guests: 1, result: 'approved', resultNote: '', decidedBy: '' }] } });
     open('bookings');
     expect(await screen.findByRole('heading', { name: 'Intro call' })).toBeInTheDocument();
+  });
+
+  it('shows the meetings of the note taker, and how many there are on the tab', async () => {
+    base({ [`GET ${CRM}/leads/l1/view`]: view({ counts: { contacts: 2, social: 2, services: 2, notes: 1, communications: 2, meetings: 3 } }), [`GET ${CRM}/leads/l1/meetings`]: meetings([meeting()]) });
+    open('meetings');
+    expect(await screen.findByRole('heading', { name: 'Kickoff' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Meetings/ })).toHaveTextContent('3');
+  });
+
+  it('says on the page and in the hero that the lead is already a member or customer', async () => {
+    base({ [`GET ${CRM}/leads/l1/view`]: view({ known: known([person()]) }) });
+    open();
+    expect(await screen.findByText('Already a customer')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Member or customer' })).toBeInTheDocument();
+    expect(screen.getByText('Asha Rao')).toBeInTheDocument();
+  });
+
+  it('shows the box without a chip when the lead matches nobody', async () => {
+    base({ [`GET ${CRM}/leads/l1/view`]: view({ known: known() }) });
+    open();
+    expect(await screen.findByText(/^Not a known member or customer/)).toBeInTheDocument();
+    expect(screen.queryByText(/^Already a/)).not.toBeInTheDocument();
+  });
+
+  it('reloads the lead when a person is said to be the same', async () => {
+    const api = base({ [`GET ${CRM}/leads/l1/view`]: view({ known: known([person()]) }), [`PUT ${CRM}/leads/l1/people`]: known([], [person()]) });
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Asha Rao is not the same person' }));
+    await waitFor(() => expect(api.to(`GET ${CRM}/leads/l1/view`).length).toBeGreaterThan(1));
   });
 
   it('shows the leads near this one', async () => {
@@ -336,7 +366,7 @@ describe('call window', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Call' }));
     expect(await screen.findByText('Call · Blue Cafe')).toBeInTheDocument();
     expect(await screen.findByLabelText('Your phone')).toHaveValue('+91 90000 00000');
-    expect(screen.getByLabelText('Call from')).toHaveValue('No Number Configured');
+    expect(screen.getByLabelText('Call from')).toHaveValue('The number of the call connection');
     await userEvent.click(screen.getByRole('button', { name: 'Start Call' }));
     await waitFor(() => expect(api.to(`POST ${CRM}/calls`)).toHaveLength(1));
     expect(api.to(`POST ${CRM}/calls`)[0]!.body).toMatchObject({ lead: 'l1', to: '+91 98765 43210', agentPhone: '+91 90000 00000', contactName: 'Asha' });
@@ -435,6 +465,21 @@ describe('changing the stage from the lead page', () => {
     const at = stages.findIndex((s) => s.key === from);
     return stages.map((s, i) => ({ ...s, allowed: i >= at }));
   };
+
+  it('turns the lead into a contact, a company and a deal', async () => {
+    const api = base({
+      [`GET ${CRM}/leads/l1/convert`]: { company: null, contact: 'Asha', email: '', phone: '', deal: 'Blue Cafe', value: null, found: { company: null, contact: null, deal: null }, converted: false },
+      [`POST ${CRM}/leads/l1/convert`]: { company: null, contact: { id: 'p1', name: 'Asha' }, deal: null },
+    });
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Convert' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await userEvent.click(screen.getByRole('button', { name: 'Convert' }));
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Convert this lead' })).getByRole('button', { name: 'Convert' }));
+    await waitFor(() => expect(api.to(`POST ${CRM}/leads/l1/convert`)).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Convert this lead' })).not.toBeInTheDocument());
+  });
 
   it('moves the lead forward, and shows why a move failed', async () => {
     const api = base({ [`POST ${CRM}/leads/l1/status`]: { status: 409, body: { error: 'Someone else changed this lead.' } } });

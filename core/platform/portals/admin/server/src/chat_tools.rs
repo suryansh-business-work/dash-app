@@ -98,7 +98,7 @@ pub fn tools() -> Vec<McpTool> {
         .for_members(),
         McpTool::read(
             "search_chat",
-            "Find messages by their words in the conversations you read, newest first (100 at most).",
+            "Find messages by their words in the conversations you read, newest first (100 at most). File names count too.",
             |call: ToolCall, a: SearchArgs| async move {
                 let me = me(&call).await?;
                 chat::search(&call.state.records, &call.org, &me, &Search { q: a.q, thread: a.thread, from: a.from }).await
@@ -110,7 +110,7 @@ pub fn tools() -> Vec<McpTool> {
             "Write a message in a conversation as yourself; the people of the conversation see it at once.",
             |call: ToolCall, a: SendArgs| async move {
                 let me = me(&call).await?;
-                chat::send(&call.state.records, &call.org, &me, &a.thread, &NewMessage { text: a.text, reply_to: a.reply_to }).await
+                chat::send(&call.state.records, &call.org, &me, &a.thread, &NewMessage { text: a.text, reply_to: a.reply_to, ..NewMessage::default() }).await
             },
         )
         .for_members(),

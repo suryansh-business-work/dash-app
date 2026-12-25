@@ -108,7 +108,8 @@ async fn a_paper_hr_asks_for_is_signed_here_and_hr_follows_it() {
         ]
     );
     // What was signed stays signed, and a question whose request was deleted is not asked again.
-    w.hr(ORG, "deleted", "a1", json!({})).await;
+    w.hr(ORG, "updated", "a1", json!({ "status": "withdrawn" }))
+        .await;
     let signed = w.request("asha@x.com").await;
     assert_eq!(signed.values["status"], "signed");
     w.h.records
@@ -126,6 +127,83 @@ async fn a_paper_hr_asks_for_is_signed_here_and_hr_follows_it() {
 }
 
 #[tokio::test]
+async fn a_paper_to_read_is_never_signed_and_is_taken_back() {
+    let w = world_with(true).await;
+    let id = w.contract().await;
+    let mut read = asks("contract", &id, "nisha@acme.com");
+    read["readOnly"] = json!(true);
+    w.hr(ORG, "created", "a1", read.clone()).await;
+    w.hr(ORG, "created", "a2", read).await;
+    let told = w.told(ORG).await;
+    assert_eq!(told[0][2], "to-read");
+    assert_eq!(told[1][3], "This person has it to read already");
+    let contract = async || w.all("contracts").await[0].clone();
+    assert_eq!(
+        contract().await.values["status"],
+        "draft",
+        "nothing is locked"
+    );
+
+    let mails = w.emails("nisha@acme.com", "signature").await;
+    assert_eq!(mails.len(), 1);
+    assert!(
+        mails[0].1.contains("asks you to read “Office lease”"),
+        "{}",
+        mails[0].1
+    );
+    let token = w.token("nisha@acme.com", "signature").await;
+    let at = format!("/api/t/{token}");
+    let (_, page) = w.h.get(&at).await;
+    assert_eq!(page["page"]["status"], "to-read");
+    let print = &page["page"]["paper"]["fingerprint"];
+    let (s, _) = w.answer(&token, signed_answer(print)).await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    let reader = w.request("nisha@acme.com").await;
+    assert!(reader.values["openedAt"].is_string());
+    let remind = format!("/legal/signature-requests/{}/remind", reader.id);
+    let (s, _) = w.post(&w.nisha, &remind, json!({})).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // A member reads it on the Employee portal too, each new wording again.
+    let offers = async || w.queued(r"^legal\.papers-to-sign\.").await;
+    assert_eq!(offers().await.len(), 1);
+    let edit = json!({ "title": "Office lease", "counterparty": "Landlord LLP", "type": "lease", "content": "New words" });
+    let (s, v) = w
+        .put(&w.nisha, &format!("/legal/contracts/{id}"), edit)
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let sent = offers().await;
+    assert_eq!(sent.len(), 2);
+    assert_eq!(sent[1].data["values"]["paper"]["content"], "New words");
+
+    // Stopping to sign takes nothing from a reader; HR does.
+    let (s, _) = w
+        .post(
+            &w.owner,
+            &format!("/legal/contracts/{id}/signing/stop"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(w.h.get(&at).await.0, StatusCode::OK);
+    w.hr(ORG, "updated", "a1", json!({ "status": "cancelled" }))
+        .await;
+    assert_eq!(w.h.get(&at).await.0, StatusCode::GONE);
+
+    let ask = format!("/legal/contracts/{id}/ask");
+    let who = json!({ "people": [{ "name": "Ravi", "email": "ravi@x.com" }], "readOnly": true });
+    assert_eq!(
+        w.post(&w.nisha, &ask, who.clone()).await.0,
+        StatusCode::CREATED
+    );
+    let (_, again) = w.post(&w.nisha, &ask, who.clone()).await;
+    assert_eq!((&again["asked"], &again["skipped"]), (&json!(0), &json!(1)));
+    let (s, _) = w.post(&w.owner, "/legal/policies/none/ask", who).await;
+    assert_ne!(s, StatusCode::CREATED);
+    w.h.drop().await;
+}
+
+#[tokio::test]
 async fn what_hr_takes_back_can_no_longer_be_signed() {
     let w = world_with(true).await;
     let id = w.contract().await;
@@ -138,7 +216,8 @@ async fn what_hr_takes_back_can_no_longer_be_signed() {
     w.hr(ORG, "updated", "a1", json!({ "status": "asked" }))
         .await;
     w.h.send(org_event("globex", 1, "Globex")).await;
-    w.hr("globex", "deleted", "a1", json!({})).await;
+    w.hr("globex", "updated", "a1", json!({ "status": "withdrawn" }))
+        .await;
     assert_eq!(w.request("asha@x.com").await.values["status"], "sent");
 
     let back = json!({ "status": "cancelled" });
@@ -150,9 +229,11 @@ async fn what_hr_takes_back_can_no_longer_be_signed() {
     assert_eq!(s, StatusCode::GONE);
     let status = || async { w.all("contracts").await[0].values["status"].clone() };
     assert_eq!(status().await, "sent-for-signature", "Ravi still signs");
-    w.hr(ORG, "deleted", "a2", json!({})).await;
+    w.hr(ORG, "updated", "a2", json!({ "status": "withdrawn" }))
+        .await;
     assert_eq!(status().await, "draft");
-    w.hr(ORG, "deleted", "unknown", json!({})).await;
+    w.hr(ORG, "updated", "unknown", json!({ "status": "withdrawn" }))
+        .await;
     w.h.drop().await;
 }
 

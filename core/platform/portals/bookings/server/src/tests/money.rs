@@ -388,3 +388,55 @@ async fn the_team_says_yes_first_where_it_wants_to() {
     );
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn the_cleaning_fee_is_paid_once_and_stays_as_it_was_booked() {
+    let w = World::new().await;
+    let class = w
+        .service(
+            "Workshop",
+            json!({ "seats": 10, "maxGuests": 4, "price": 20, "fee": 7.5, "payment": "before" }),
+            &[],
+        )
+        .await;
+    w.add("coupons", json!({ "code": "HALF", "discountPct": 50 }))
+        .await;
+    let start = w.at(&monday(), "10:00").await;
+    let wish = json!({ "service": class, "start": start, "guests": 3, "coupon": "HALF" });
+    let q = ok(w.visit(Method::POST, "/quote", wish.clone(), "").await);
+    assert_eq!(
+        (&q["discount"], &q["fee"], &q["total"], &q["now"]),
+        (&json!(30.0), &json!(7.5), &json!(37.5), &json!(37.5))
+    );
+    assert_eq!(w.see("").await["services"][0]["fee"], 7.5);
+    let mine = ok(w.book("a@x.test", wish).await);
+    assert_eq!(
+        (&mine["price"], &mine["fee"], &mine["owed"]),
+        (&json!(37.5), &json!(7.5), &json!(37.5))
+    );
+    let mail = w.mails("pending", "a@x.test").await.pop().unwrap();
+    assert!(mail.s("body").contains("7.50 of the price"));
+
+    // Another fee later is for later bookings.
+    w.set("services", &class, doc! { "values.fee": 99.0 }).await;
+    let id = only(&w).await;
+    let path = |step: &str| format!("bookings/bookings/{id}/{step}");
+    let paid = w
+        .post(&path("pay"), json!({ "amount": 37.5, "method": "cash" }))
+        .await;
+    let state = &paid["record"]["values"]["payment"];
+    assert_eq!((state, &paid["fee"]), (&json!("paid"), &json!(7.5)));
+    let later = w.at(&monday(), "12:00").await;
+    let moved = w.post(&path("move"), json!({ "start": later })).await;
+    assert_eq!(moved["record"]["values"]["price"], 37.5);
+    let k = mine["key"].as_str().unwrap();
+    let pdf = w.visit(Method::GET, "/my/tickets", Value::Null, k).await;
+    assert!(pdf.0.is_success());
+    let gone = w.post(&path("cancel"), json!({})).await;
+    assert_eq!(gone["record"]["values"]["refundDue"], 37.5, "the fee too");
+
+    let below = json!({ "values": { "name": "X", "duration": 60, "fee": -1 } });
+    let below = w.boss(Method::POST, "m/services", below).await;
+    assert!(field(&below, "fee").contains("from 0"));
+    w.h.drop().await;
+}

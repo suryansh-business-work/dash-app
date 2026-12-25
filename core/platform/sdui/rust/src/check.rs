@@ -13,6 +13,8 @@ pub const KNOWN_TYPES: &[&str] = &[
     "section",
     "text",
     "badge",
+    "image",
+    "qr",
     "kpi",
     "progress",
     "keyValue",
@@ -22,6 +24,7 @@ pub const KNOWN_TYPES: &[&str] = &[
     "list",
     "textField",
     "select",
+    "capture",
     "button",
     "tabs",
     "chat",
@@ -37,8 +40,11 @@ const NODE_LISTS: &[&str] = &["children", "actions"];
 /// Properties that hold actions.
 const ACTION_KEYS: &[&str] = &["onClick"];
 
+/// Bytes of the longest text of a `qr` node: more makes a code too fine for a phone's camera.
+pub const QR_MAX: usize = 300;
+
 /// Problems with the screen, empty when it is fine: unknown types, repeated ids, signals read or bound but never
-/// declared in `state`, requests outside `/api/`, and empty routes.
+/// declared in `state`, requests outside `/api/`, empty routes, and pictures and QR codes nobody could see or hear.
 pub fn check(screen: &Screen) -> Vec<String> {
     let mut c = Checker {
         declared: screen.state.keys().cloned().collect(),
@@ -46,6 +52,9 @@ pub fn check(screen: &Screen) -> Vec<String> {
         problems: Vec::new(),
     };
     c.node(&screen.root, "root");
+    if screen.refresh.is_some_and(|s| !(5..=300).contains(&s)) {
+        c.problems.push("`refresh` is 5 to 300 seconds".into());
+    }
     for (name, actions) in &screen.on {
         if name.is_empty() {
             c.problems.push("an `on` entry has no signal name".into());
@@ -106,7 +115,13 @@ impl Checker {
         if let Some(params) = n.get("source").and_then(|s| s.get("params")) {
             self.refs(params, &format!("{here}.source"));
         }
+        match kind.as_str() {
+            "image" => self.image(n, &here),
+            "qr" => self.qr(n, &here),
+            _ => {}
+        }
         for url in [
+            n.get("url").filter(|_| kind != "image"),
             n.get("source").and_then(|s| s.get("url")),
             n.get("send").and_then(|s| s.get("url")),
         ]
@@ -139,6 +154,47 @@ impl Checker {
             for (i, child) in nodes_of(n.get(key)).iter().enumerate() {
                 self.node(child, &format!("{here}.{key}[{i}]"));
             }
+        }
+    }
+
+    fn image(&mut self, n: &Node, at: &str) {
+        self.words(n, "alt", at);
+        let url = n.get("url").and_then(Value::as_str).unwrap_or("");
+        if !url.starts_with("https://") && !url.starts_with("/api/") {
+            self.problems.push(format!(
+                "{at}: `{url}` is neither https nor a path of this portal's API (/api/…)"
+            ));
+        }
+        if n.get("ratio")
+            .is_some_and(|r| r.as_f64().is_none_or(|r| r <= 0.0))
+        {
+            self.problems
+                .push(format!("{at}: `ratio` is width divided by height"));
+        }
+        if n.get("fit")
+            .is_some_and(|f| !matches!(f.as_str(), Some("cover" | "contain")))
+        {
+            self.problems
+                .push(format!("{at}: `fit` is cover or contain"));
+        }
+    }
+
+    fn qr(&mut self, n: &Node, at: &str) {
+        self.words(n, "text", at);
+        self.words(n, "label", at);
+        let size = n.get("text").and_then(Value::as_str).map_or(0, str::len);
+        if size > QR_MAX {
+            self.problems.push(format!(
+                "{at}: a QR code takes {QR_MAX} bytes of text, not {size}"
+            ));
+        }
+    }
+
+    /// A text the node cannot do without.
+    fn words(&mut self, n: &Node, key: &str, at: &str) {
+        let text = n.get(key).and_then(Value::as_str).unwrap_or("");
+        if text.trim().is_empty() {
+            self.problems.push(format!("{at}: `{key}` is missing"));
         }
     }
 

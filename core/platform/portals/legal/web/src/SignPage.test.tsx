@@ -125,6 +125,14 @@ describe('Signing from an emailed link', () => {
     expect(await screen.findByText('This can no longer be answered. Ask whoever sent it for a new link.')).toBeInTheDocument();
   });
 
+  it('shows a paper that is only to read, with nothing to answer', async () => {
+    mockApi({ [PAGE]: sign({ status: 'to-read' }) });
+    open();
+    expect(await screen.findByText(/boss@acme.com gives you this contract to read. There is nothing to sign./)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Download PDF' })).toBeInTheDocument();
+    expect(screen.queryByRole('form')).not.toBeInTheDocument();
+  });
+
   it('shows a signed copy to keep', async () => {
     mockApi({ [PAGE]: { kind: 'signed-copy', org: { name: 'Acme Corp', logo: null }, page: { paper } } });
     open();

@@ -1,6 +1,9 @@
 //! Which model answers which kind of question. A question may name its kind (`task`), or the organization says which
 //! features are of a kind ("crm.score.*"). Everything else is ordinary chat. A kind without a model of its own takes
 //! chat's, and without that the model of the default AI connection answers.
+//!
+//! Pictures, speech and transcripts (`media.rs`) have a default too, which takes no features: without one, the first
+//! connection that can does the work with its usual model.
 
 use crate::ai_catalogue::{self, one, rows};
 use crate::providers::Category;
@@ -23,7 +26,7 @@ use std::sync::Arc;
 /// One document per organization: `tasks.<task>` with a connection, a model and features.
 const COLL: &str = "_ai_defaults";
 /// The kinds of question, and what they are for.
-pub const TASKS: [(&str, &str, &str); 3] = [
+pub const TASKS: [(&str, &str, &str); 6] = [
     (
         "chat",
         "Chat and writing",
@@ -39,7 +42,31 @@ pub const TASKS: [(&str, &str, &str); 3] = [
         "Hard thinking",
         "Plans, scores and long analyses, where a good answer matters most.",
     ),
+    ("image", "Pictures", "Pictures made from a description."),
+    ("speech", "Reading aloud", "Texts read aloud."),
+    ("transcript", "Writing down", "Recordings turned into text."),
 ];
+/// What the media kinds are asked as.
+const MEDIA: [(&str, &str); 3] = [
+    ("image", "image.generate"),
+    ("speech", "tts.speak"),
+    ("transcript", "stt.transcribe"),
+];
+
+/// The work of `media.rs` that a kind stands for; none for a question answered with text.
+fn work_of(task: &str) -> Option<&'static str> {
+    MEDIA.iter().find(|(id, _)| *id == task).map(|(_, w)| *w)
+}
+
+/// The connection and model chosen for a kind of media work; both empty when none is.
+pub async fn media(db: &Database, org: &str, work: &str) -> Result<(String, String), String> {
+    let Some((task, _)) = MEDIA.iter().find(|(_, w)| *w == work) else {
+        return Ok(Default::default());
+    };
+    let d = kept(db, org).await.map_err(|e| e.to_string())?;
+    let c = read(d.as_ref(), task);
+    Ok((c.connection, c.model))
+}
 
 pub fn routes(ext: Arc<Integrations>) -> Router<AppState> {
     Router::new()
@@ -99,7 +126,8 @@ pub async fn json(records: &Records, org: &str) -> ApiResult<Value> {
         } else {
             one(records, org, &c.connection, &c.model).await?
         };
-        out.push(json!({ "task": id, "name": name, "help": help, "connection": c.connection, "model": c.model,
+        out.push(json!({ "task": id, "name": name, "help": help,
+            "kind": match id { "image" => "image", _ if work_of(id).is_some() => "audio", _ => "text" }, "connection": c.connection, "model": c.model,
             "features": c.features, "warning": known.and_then(|k| k.get("warning").cloned()).unwrap_or_else(|| json!("")) }));
     }
     Ok(json!(out))
@@ -166,6 +194,9 @@ fn features(task: &str, given: &[String]) -> ApiResult<Vec<String>> {
             "Chat answers everything else: it takes no features.",
         ));
     }
+    if work_of(task).is_some() && !out.is_empty() {
+        return Err(ApiError::bad_request("Only questions have features."));
+    }
     if out.len() > 50 {
         return Err(ApiError::bad_request("At most 50 features."));
     }
@@ -188,13 +219,24 @@ pub async fn set(state: &AppState, org: &str, s: &Set) -> ApiResult<String> {
         if d.get_str("slot") != Ok(Category::Ai.id()) {
             return Err(ApiError::bad_request("This is not an AI connection."));
         }
+        let provider = d.get_str("provider").unwrap_or_default();
+        if work_of(&s.task).is_some_and(|w| !crate::media::serves(provider, w)) {
+            return Err(ApiError::bad_request("This connection cannot do that."));
+        }
+        let wanted = match s.task.as_str() {
+            "image" => "image",
+            "speech" | "transcript" => "audio",
+            _ => "text",
+        };
         // A connection whose models were never read takes any name; else it has to be one of them.
         let known = one(records, org, connection, model).await?;
         if let Some(k) = &known {
-            if k.get("kind").is_some_and(|k| k != "text") {
-                return Err(ApiError::bad_request(
-                    "This model does not answer questions with text.",
-                ));
+            if k.get("kind").is_some_and(|k| k != wanted) {
+                return Err(ApiError::bad_request(if wanted == "text" {
+                    "This model does not answer questions with text."
+                } else {
+                    "This model is not of that kind."
+                }));
             }
             warning = crate::oauth::value_str(k.get("warning").unwrap_or(&Value::Null));
         } else if !rows(records, org, doc! { "values.connection": connection })
@@ -240,16 +282,13 @@ pub async fn pick(
     let d = kept(&records.db, org).await.map_err(|e| e.to_string())?;
     let full = format!("{portal}.{feature}");
     let of = |id: &str| read(d.as_ref(), id);
-    let kind = TASKS
-        .iter()
-        .map(|(id, _, _)| *id)
+    let questions = || {
+        let ids = TASKS.iter().map(|(id, _, _)| *id);
+        ids.filter(|id| work_of(id).is_none())
+    };
+    let kind = questions()
         .find(|id| *id == task)
-        .or_else(|| {
-            TASKS
-                .iter()
-                .map(|(id, _, _)| *id)
-                .find(|id| of(id).features.iter().any(|f| fits(f, &full)))
-        })
+        .or_else(|| questions().find(|id| of(id).features.iter().any(|f| fits(f, &full))))
         .unwrap_or("chat");
     let choice = [of(kind), of("chat")]
         .into_iter()
@@ -327,6 +366,7 @@ mod tests {
             assert!(features("quick", &list(&[bad])).is_err(), "{bad}");
         }
         assert!(features("chat", &list(&["crm.a"])).is_err());
+        assert!(features("image", &list(&["crm.a"])).is_err());
         let many: Vec<String> = (0..51).map(|n| format!("crm.f{n}")).collect();
         assert!(features("quick", &many).is_err());
     }

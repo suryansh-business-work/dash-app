@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { post, type Rec, txt } from '../api.ts';
 import { useSite } from '../common.tsx';
 
-export type LiveKind = 'posts' | 'jobs' | 'offers' | 'plans' | 'videos' | 'video' | 'form' | 'items' | 'pager' | 'categories' | 'field';
+export type LiveKind = 'posts' | 'jobs' | 'offers' | 'plans' | 'social' | 'videos' | 'video' | 'form' | 'items' | 'pager' | 'categories' | 'field';
 export type Options = Record<string, string | number | boolean>;
 
 type Choices = ReadonlyArray<readonly [string, string]>;
@@ -58,6 +58,10 @@ export const LIVE_FIELDS: Record<LiveKind, readonly OptionField[]> = {
     { key: 'benefits', label: 'Show what each plan gets', type: 'switch', normal: true },
     { key: 'table', label: 'Add a table to compare them', type: 'switch', normal: false },
     empty,
+  ],
+  social: [
+    { key: 'names', label: 'Add the name of each account', type: 'switch', normal: false },
+    { key: 'empty', label: 'Words while there are none', type: 'text', help: 'Blank shows nothing at all. The links are the profile links of Marketing’s active accounts.' },
   ],
   videos: [
     { key: 'kind', label: 'Which', type: 'choice', normal: 'video', options: [['video', 'Videos'], ['reel', 'Short upright videos']] },

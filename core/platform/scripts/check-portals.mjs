@@ -1,9 +1,13 @@
 // Checks every portal definition (portals/<id>/portal.json) against the catalog and against each other.
-// The Rust engine repeats the per-portal checks at startup; this script adds the cross-portal ones (reactions).
+// The Rust engine repeats the per-portal checks at startup; this script adds the cross-portal ones (reactions, events
+// nobody sends) and that docs/events.md and docs/icons.html are up to date.
 //   node scripts/check-portals.mjs            exit 1 on any problem
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { events } from './events.mjs';
+import { icons } from './icons.mjs';
+import { checkCapabilities } from './lib/capabilities.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const catalog = JSON.parse(readFileSync(join(root, 'catalog/apps.json'), 'utf8'));
@@ -11,11 +15,11 @@ const problems = [];
 const fail = (where, message) => problems.push(`${where}: ${message}`);
 
 export const FIELD_TYPES = ['text', 'longtext', 'email', 'phone', 'url', 'number', 'currency', 'date', 'datetime', 'select', 'multiselect', 'tags', 'boolean', 'ref', 'file'];
-// Types a file field may accept (the engine's files::KNOWN_TYPES); `image/*` style wildcards match their group.
+// Types a file field may accept (the engine's files::KNOWN_TYPES and VIDEO_TYPES); `image/*` style wildcards match their group.
 export const FILE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   'application/vnd.openxmlformats-officedocument.presentationml.presentation', 'application/msword', 'application/vnd.ms-excel',
-  'application/vnd.ms-powerpoint', 'text/csv', 'text/plain'];
+  'application/vnd.ms-powerpoint', 'text/csv', 'text/plain', 'video/mp4', 'video/webm', 'video/quicktime'];
 const MAX_SIZE_MB = 25;
 const mimeMatches = (accept, mime) => (accept.endsWith('/*') ? mime.startsWith(accept.slice(0, -1)) : accept === mime);
 const RESERVED = new Set(['id', 'orgId', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy', 'version', 'deletedAt', 'values', 'source']);
@@ -27,8 +31,8 @@ const SECTION_KINDS = ['overview', 'module', 'members', 'events', 'activity', 'l
 const NUMERIC = ['number', 'currency'];
 const CHOICE = ['select', 'multiselect'];
 // The engine's def::MAX_MODULES and def::MAX_FIELDS.
-const MAX_MODULES = 20;
-const MAX_FIELDS = 32;
+const MAX_MODULES = 32;
+const MAX_FIELDS = 40;
 
 function checkValue(where, field, value) {
   if (value === null) return;
@@ -114,7 +118,7 @@ function checkModule(portal, module) {
     if (field.private !== undefined && typeof field.private !== 'boolean') fail(fw, 'private must be true or false');
     if (field.private && (field.filter || field.key === module.titleField)) fail(fw, 'a private field cannot be a filter or the title');
     checkLinkField(portal, module, field, fw);
-    for (const k of Object.keys(field)) if (!['key', 'label', 'type', 'help', 'required', 'options', 'optionList', 'pattern', 'patternMessage', 'defaultValue', 'list', 'search', 'filter', 'currency', 'module', 'accept', 'maxSizeMb', 'maxLength', 'multiple', 'private'].includes(k)) fail(fw, `unknown property ${k}`);
+    for (const k of Object.keys(field)) if (!['key', 'label', 'type', 'help', 'required', 'options', 'optionList', 'pattern', 'patternMessage', 'defaultValue', 'list', 'search', 'filter', 'currency', 'module', 'accept', 'maxSizeMb', 'maxLength', 'multiple', 'private', 'addNew'].includes(k)) fail(fw, `unknown property ${k}`);
   }
   const title = module.fields?.find((f) => f.key === module.titleField);
   if (!title || !['text', 'email'].includes(title.type) || !title.required) fail(where, 'titleField must be a required text field');
@@ -215,7 +219,7 @@ export function checkPortal(portal, app) {
   if (sections.some((s) => s.kind === 'events') !== (portal.store === 'audit')) fail(where, 'an events section goes with store "audit"');
   if (sections.some((s) => s.kind === 'activity') !== (portal.store === 'stats')) fail(where, 'an activity section goes with store "stats"');
   if (sections.some((s) => s.kind === 'members') && portal.id !== 'admin') fail(where, 'only the admin portal has a members section');
-  for (const k of Object.keys(portal)) if (!['id', 'name', 'description', 'modules', 'optionLists', 'kpis', 'widgets', 'sections', 'subscribe', 'store', 'reactions', 'tours'].includes(k)) fail(where, `unknown property ${k}`);
+  for (const k of Object.keys(portal)) if (!['id', 'name', 'description', 'modules', 'optionLists', 'kpis', 'widgets', 'sections', 'subscribe', 'store', 'reactions', 'tours', 'roleManagers'].includes(k)) fail(where, `unknown property ${k}`);
   for (const [i, tour] of (portal.tours ?? []).entries()) {
     const tw = `${where} tour ${tour.id ?? i + 1}`;
     if (!SLUG.test(tour.id ?? '') || tour.id === 'start' || portal.tours.findIndex((o) => o.id === tour.id) !== i) fail(tw, 'needs a kebab id of its own (not "start")');
@@ -292,6 +296,8 @@ for (const app of catalog.apps) {
   checkPortal(portal, app);
 }
 checkReactions(portals);
+problems.push(...checkCapabilities(JSON.parse(readFileSync(join(root, 'catalog/capabilities.json'), 'utf8')), portals));
+if (!problems.length) problems.push(...events(true), ...icons(true));
 if (problems.length) {
   console.error(problems.map((p) => `- ${p}`).join('\n'));
   console.error(`\n${problems.length} problem${problems.length === 1 ? '' : 's'} in ${portals.size} portal definitions.`);

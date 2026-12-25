@@ -234,7 +234,7 @@ describe('Email templates', () => {
     expect(usageLine({ slug: 'x', sent: 0, skipped: 0, failed: 1, total: 1, last_sent_at: null, last_attempt_at: '2026-12-11T10:00:00Z' }))
       .toBe(`Sent 0 · Skipped 0 · Failed 1 · Never sent, last attempt ${formatDateTime('2026-12-11T10:00:00Z')}`);
     expect(usageLine({ slug: 'x', sent: 0, skipped: 2, failed: 0, total: 2, last_sent_at: null, last_attempt_at: null })).toBe('Sent 0 · Skipped 2 · Failed 0 · Never sent, last attempt —');
-    expect(draftVariables({ subject: 'Hi {{name}}', body: '{{ code }} {{name}}', design: '', footerNote: '{{footer_note}}', fragment: '', active: true, samples: { code: '1234' } })).toEqual([
+    expect(draftVariables({ subject: 'Hi {{name}}', body: '{{ code }} {{name}}', design: '', mjml: '', footerNote: '{{footer_note}}', fragment: '', active: true, samples: { code: '1234' } })).toEqual([
       { key: 'name', sample: '' },
       { key: 'code', sample: '1234' },
     ]);

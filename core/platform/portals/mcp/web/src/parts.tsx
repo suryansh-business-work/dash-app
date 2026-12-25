@@ -1,5 +1,5 @@
 /** Small pieces the MCP portal's pages share. */
-import { formatDateTime, msg, StatusChip, t, type Tone } from '@dashapp/platform-ui';
+import { Empty, formatDateTime, Loading, msg, Problem, StatusChip, t, type Tone } from '@dashapp/platform-ui';
 import ContentCopy from '@mui/icons-material/ContentCopyOutlined';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -8,10 +8,13 @@ import FormControlLabel from '@mui/material/FormControlLabel';
 import FormGroup from '@mui/material/FormGroup';
 import FormHelperText from '@mui/material/FormHelperText';
 import FormLabel from '@mui/material/FormLabel';
+import MenuItem from '@mui/material/MenuItem';
 import Stack from '@mui/material/Stack';
+import Switch from '@mui/material/Switch';
+import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
-import type { Connection, Tool } from './api.ts';
+import type { Connection, Share, Tool } from './api.ts';
 
 /** A text to copy: an address, a command or a file, with a Copy button that says whether it worked. */
 export function CopyText({ label, text }: Readonly<{ label: string; text: string }>) {
@@ -64,6 +67,14 @@ export function ConnectionStatus({ status }: Readonly<{ status: Connection['stat
   return <StatusChip label={t(label)} tone={tone} />;
 }
 
+const SHARE_STATUS: Record<Share['status'], [string, Tone]> = {
+  waiting: [msg('Waiting for an answer'), 'info'], active: [msg('Working'), 'good'], declined: [msg('Not allowed'), 'neutral'], expired: [msg('Over'), 'warn'], revoked: [msg('Stopped'), 'neutral'],
+};
+export function ShareStatus({ status }: Readonly<{ status: Share['status'] }>) {
+  const [label, tone] = SHARE_STATUS[status];
+  return <StatusChip label={t(label)} tone={tone} />;
+}
+
 export function AccessChip({ access }: Readonly<{ access: Connection['access'] }>) {
   return access === 'write' ? <StatusChip label={t('Read and change')} tone="warn" /> : <StatusChip label={t('Read only')} tone="info" />;
 }
@@ -77,3 +88,33 @@ export function KindChip({ kind }: Readonly<{ kind: string | null }>) {
 export const when = (at: string | null) => (at ? formatDateTime(at) : t('Never'));
 /** "840 ms", "2.4 s". */
 export const took = (ms: number) => (ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`);
+
+type Filters = Readonly<{
+  q: string; onQ: (next: string) => void; status: string; onStatus: (next: string) => void; statuses: ReadonlyArray<readonly [string, string]>; width: number;
+  /** Owners and admins may also look at the ones of everybody. */
+  all: boolean; mine: boolean; onMine: (next: boolean) => void;
+}>;
+
+/** The search, the status and "only mine" over a list. */
+export function ListFilters({ q, onQ, status, onStatus, statuses, width, all, mine, onMine }: Filters) {
+  return (
+    <Stack direction="row" sx={{ gap: 1.5, flexWrap: 'wrap', alignItems: 'center' }}>
+      <TextField size="small" label={t('Search')} value={q} onChange={(e) => onQ(e.target.value)} placeholder={t('Name or person')} />
+      <TextField select size="small" label={t('Status')} value={status} onChange={(e) => onStatus(e.target.value)} sx={{ minWidth: width }} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
+        {statuses.map(([value, label]) => <MenuItem key={value} value={value}>{t(label)}</MenuItem>)}
+      </TextField>
+      {all && <FormControlLabel control={<Switch checked={mine} onChange={(_, on) => onMine(on)} />} label={t('Only mine')} />}
+    </Stack>
+  );
+}
+
+/** What a list says while it loads, when it failed and when nothing is in it. */
+export function ListState({ loading, loaded, error, reload, count, empty }: Readonly<{ loading: boolean; loaded: boolean; error: Error | null; reload: () => void; count: number; empty: string }>) {
+  return (
+    <>
+      {loading && !loaded && <Loading />}
+      {error && <Problem error={error} retry={reload} />}
+      {loaded && count === 0 && <Empty>{empty}</Empty>}
+    </>
+  );
+}

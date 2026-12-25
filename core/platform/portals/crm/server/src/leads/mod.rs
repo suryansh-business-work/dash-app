@@ -8,6 +8,7 @@ pub mod ai_calls;
 pub mod audience;
 mod audience_routes;
 pub mod broadcasts;
+mod call_steps;
 pub mod call_workflows;
 pub mod calling;
 mod calling_mcp;
@@ -16,16 +17,21 @@ mod calling_routes;
 mod calling_tests;
 pub mod calls;
 pub mod campaigns;
+pub mod chat_customers;
 pub mod chats;
 pub mod choices;
 #[cfg(test)]
 mod choices_tests;
 pub mod comms;
+pub mod conversations;
 pub mod detail;
 mod detail_mcp;
 mod detail_routes;
 #[cfg(test)]
 mod detail_tests;
+pub mod due;
+#[cfg(test)]
+mod due_tests;
 pub mod form;
 pub mod import;
 pub mod inbound;
@@ -35,6 +41,10 @@ pub mod insights;
 pub mod joined;
 pub mod mcp;
 pub mod media;
+pub mod meetings;
+mod meetings_api;
+#[cfg(test)]
+mod meetings_tests;
 pub mod model;
 pub mod nearby;
 #[cfg(test)]
@@ -43,6 +53,10 @@ pub mod notes;
 pub mod open_surveys;
 #[cfg(test)]
 mod open_tests;
+pub mod people;
+#[cfg(test)]
+mod people_tests;
+mod phone;
 pub mod places;
 pub mod reminders;
 mod report_mcp;
@@ -52,9 +66,10 @@ pub mod reports;
 mod routes;
 pub mod service;
 pub mod settings;
+pub mod site_emails;
 pub mod social;
 #[cfg(test)]
-mod support;
+pub(crate) mod support;
 mod survey_mcp;
 mod survey_numbers;
 mod survey_routes;
@@ -87,6 +102,11 @@ const RESCORE_BATCH: usize = 50;
 /// The job kind of "Locate leads" (every lead placed on the map again, 1000 a step).
 pub const LOCATE_JOB: &str = "lead-locate";
 
+/// What services outside call with an address made for them.
+pub fn public_router() -> Router<AppState> {
+    call_steps::public_router()
+}
+
 pub fn router() -> Router<AppState> {
     routes::router()
         .merge(detail_routes::router())
@@ -98,6 +118,9 @@ pub fn router() -> Router<AppState> {
         .merge(audience_routes::router())
         .merge(import::router())
         .merge(calling_routes::router())
+        .merge(meetings_api::router())
+        .merge(phone::router())
+        .merge(due::router())
 }
 
 pub fn jobs() -> Vec<JobKind> {
@@ -135,10 +158,11 @@ pub fn senders() -> Vec<portal_engine::sender::SenderKind> {
     vec![broadcasts::sender_kind()]
 }
 
-/// The minute sweep of running broadcasts (done, auto-pause).
+/// The minute sweep of running broadcasts (done, auto-pause), AI calls, and the emails about what is due.
 pub fn schedules() -> Vec<portal_engine::schedule::Schedule> {
     let mut all = broadcasts::schedules();
     all.extend(ai_calls::schedules());
+    all.extend(due::schedules());
     all
 }
 

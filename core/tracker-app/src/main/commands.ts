@@ -1,5 +1,5 @@
 import { isCommand, schemas, type Answer, type Command, type Payload, type Reply } from '../shared/commands.ts';
-import { supportTarget } from '../shared/links.ts';
+import { mapOf, supportTarget } from '../shared/links.ts';
 import { ApiError, failureOf } from './api/errors.ts';
 import type { Machine } from './machine.ts';
 import { daysFile } from './daysFile.ts';
@@ -55,12 +55,27 @@ function handlers({ tracker, machine, shell, trackerUrl }: CommandDeps): Handler
       tracker.desk.forgetShot(id);
     },
     'shot.last': () => tracker.desk.lastShot,
+    'shot.picture': async ({ id, size }) => {
+      const { type, bytes } = await api.picture(id, size === 'thumb');
+      return `data:${type};base64,${bytes.toString('base64')}`;
+    },
+    'attendance.get': () => api.attendance(),
+    'attendance.mark': async ({ status, note, place }) => {
+      const fix = place ? await machine.locate() : null;
+      await api.markAttendance({ status, note, ...(fix && { place: fix }) });
+      // Now the server allows to record.
+      await heart.beat();
+      return { placed: fix !== null };
+    },
+    'places.list': async ({ day }) => (await api.keptPlaces(day)).places,
+    'place.open': ({ latitude, longitude }) => machine.openUrl(mapOf(latitude, longitude)),
     'claims.list': async () => (await api.claims()).claims,
     'claims.add': (claim) => api.addClaim(claim).then(empty),
     'claims.withdraw': ({ id }) => api.withdrawClaim(id).then(empty),
     'messages.list': () => api.messages(),
     'messages.send': ({ id, text }) => api.sendMessage(id, text).then(empty),
     'messages.read': async ({ upTo }) => heart.setUnread((await api.readMessages(upTo)).unread),
+    'notices.list': async ({ before }) => (await api.notices(before)).notices,
     'notice.seen': async ({ id }) => {
       await api.noticeSeen(id);
       heart.dropNotice(id);

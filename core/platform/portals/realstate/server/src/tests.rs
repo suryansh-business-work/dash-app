@@ -7,25 +7,25 @@ use portal_engine::testing::{Harness, member_event, org_event, sso};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
-const ORG: &str = "skyline";
+pub const ORG: &str = "skyline";
 const BOSS: &str = "owner@skyline.test";
 const HAND: &str = "sales@skyline.test";
 
-type Said = (StatusCode, Value);
+pub type Said = (StatusCode, Value);
 
-fn ok(said: Said) -> Value {
+pub fn ok(said: Said) -> Value {
     assert!(said.0.is_success(), "{} {}", said.0, said.1);
     said.1
 }
 
-struct World {
-    h: Harness,
-    boss: String,
+pub struct World {
+    pub h: Harness,
+    pub boss: String,
     hand: String,
 }
 
 impl World {
-    async fn new() -> Self {
+    pub async fn new() -> Self {
         let h = Harness::with_ext(DEFINITION, true, true, Some(Arc::new(Realstate))).await;
         h.send(org_event(ORG, 1, "Skyline Homes")).await;
         h.send(member_event(ORG, BOSS, "owner", &["realstate"], 1))
@@ -46,30 +46,30 @@ impl World {
             .await
     }
 
-    async fn boss(&self, method: Method, path: &str, body: Value) -> Said {
+    pub async fn boss(&self, method: Method, path: &str, body: Value) -> Said {
         self.call(&self.boss, method, path, body).await
     }
 
-    async fn hand(&self, method: Method, path: &str, body: Value) -> Said {
+    pub async fn hand(&self, method: Method, path: &str, body: Value) -> Said {
         self.call(&self.hand, method, path, body).await
     }
 
-    async fn post(&self, path: &str, body: Value) -> Value {
+    pub async fn post(&self, path: &str, body: Value) -> Value {
         ok(self.boss(Method::POST, path, body).await)
     }
 
-    async fn get(&self, path: &str) -> Value {
+    pub async fn get(&self, path: &str) -> Value {
         ok(self.boss(Method::GET, path, Value::Null).await)
     }
 
-    async fn add(&self, module: &str, v: Value) -> String {
+    pub async fn add(&self, module: &str, v: Value) -> String {
         let made = self
             .post(&format!("m/{module}"), json!({ "values": v }))
             .await;
         made["id"].as_str().unwrap().to_owned()
     }
 
-    async fn values(&self, module: &str, id: &str) -> Values {
+    pub async fn values(&self, module: &str, id: &str) -> Values {
         self.h
             .records
             .get(ORG, module, id)
@@ -80,7 +80,7 @@ impl World {
     }
 
     /// A launched project with tower A, its units 101–104 and 201–204, a parking charge and a 3-stage plan.
-    async fn site(&self) -> Site {
+    pub async fn site(&self) -> Site {
         let project = self
             .add(
                 "projects",
@@ -145,7 +145,7 @@ impl World {
     }
 
     /// A booking of A-201 for the buyer with a token of 5 lakh.
-    async fn book(&self, s: &Site) -> Value {
+    pub async fn book(&self, s: &Site) -> Value {
         let q = self
             .post(
                 "realstate/quotes",
@@ -161,18 +161,18 @@ impl World {
     }
 }
 
-struct Site {
-    project: String,
-    plan: String,
-    buyer: String,
-    unit: String,
+pub struct Site {
+    pub project: String,
+    pub plan: String,
+    pub buyer: String,
+    pub unit: String,
 }
 
-fn today() -> String {
+pub fn today() -> String {
     crate::kit::today()
 }
 
-fn id(v: &Value) -> String {
+pub fn id(v: &Value) -> String {
     v["record"]["id"]
         .as_str()
         .or_else(|| v["id"].as_str())

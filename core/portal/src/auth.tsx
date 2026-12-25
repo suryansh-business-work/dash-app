@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { RuleFor } from '../server/account/orgSecurity.ts';
 import { api, UNAUTHORIZED_EVENT, type DbStatus, type PublicUser } from './api.ts';
+import { setPersonFormats } from './dates.tsx';
 
 /**
  * `admin` is a platform administrator; `partner` an account that only has a partner page; everyone else is an invited
@@ -39,6 +40,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
     return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
   }, [refresh]);
+
+  // Before the pages below draw: they read the formats while they render.
+  setPersonFormats(state.status === 'signedIn' ? state.user.formats : undefined);
 
   const value = useMemo<AuthContextValue>(() => ({
     state,

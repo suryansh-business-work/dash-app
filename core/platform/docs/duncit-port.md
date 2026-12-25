@@ -33,7 +33,7 @@ Duncit routes are relative to the Duncit portal. Every row is ported (✓); each
 | Finance | `finance` | Ledger; payments log; failed payments; refunds; payouts and payment release requests; withdrawals; send money with logs; payroll (from HR); expense dashboard and settings; default deductions; round-offs; rented items; startup dashboard (burn and runway); profit calculator; alert settings | ✓ [README](../portals/finance/README.md) |
 | Legal | `legal` | Documents with versions; policies with acceptance logs; grievance tickets and grievance officer info; consents; account appeals | ✓ [README](../portals/legal/README.md) |
 | Support | `support` | Callback requests; FAQs and FAQ submissions; learnings (topics and insights from tickets); reported problems with settings; mail automation; alert settings; live chat | ✓ [README](../portals/support/README.md) |
-| Tech | `tech` | Feature flags; domains and DNS records; SSL certificates; rate-limit rules and blocked clients; account deletion requests; environments; database backups; status reports; runtime health; security (login verifications, verification requests); package updates | ✓ [README](../portals/tech/README.md) |
+| Tech | `tech` | Feature flags; domains and DNS records; SSL certificates; rate-limit rules and blocked clients; account deletion requests; environments; database backups; status reports; runtime health; security (login verifications, verification requests); package updates; server tools (backup, restore, containers, ready-made commands, data clone, app builds); note taker health and rules | ✓ [README](../portals/tech/README.md) |
 | Developers | `developers` | API keys; API request logs; API docs page; onboarding API logs | ✓ [README](../portals/developers/README.md) |
 | Logs | `logs` | Error logs (telemetry) with detail; monitoring; blocked requests; message logs by channel | ✓ [README](../portals/logs/README.md) |
 | Analytics | `analytics` | Product analytics (events, sessions, screens, funnels, retention, time spent, users); growth funnel; revenue; costs by provider; testing (unit coverage, e2e, stress); alert settings; scheduled analytics mails | ✓ [README](../portals/analytics/README.md) |
@@ -47,5 +47,4 @@ Duncit routes are relative to the Duncit portal. Every row is ported (✓); each
 
 ## Open items
 
-- Some modules still take generic writes because their screens save through the generic API: Marketing `tasks` and `posts`, Support `mailboxes`, AI `flows`, `features` and `checks`, Communications `messages`, `otp-logs` and `call-events`, Website `applications`, `submissions` and `subscribers`. Each needs an extension route before it can be marked `"writes": "extension"`.
-- If Finance releases a payroll run before HR approves it, the run is marked released but its payslips are not published.
+- Some modules still take generic writes because their screens save through the generic API: Marketing `tasks` and `posts`, Support `mailboxes`, AI `flows`, `features` and `checks`, Communications `messages` and `call-events`. Each needs an extension route before it can be marked `"writes": "extension"`.

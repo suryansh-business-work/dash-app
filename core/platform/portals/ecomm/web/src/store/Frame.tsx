@@ -1,10 +1,11 @@
 /** What stands around every page of the shop: the name, search, the ways in and the cart above; how to reach the shop below. */
-import { useApi, useDebounced } from '@dashapp/platform-ui';
+import { msg, t, useApi, useDebounced } from '@dashapp/platform-ui';
 import AccountCircleOutlined from '@mui/icons-material/AccountCircleOutlined';
 import FavoriteBorder from '@mui/icons-material/FavoriteBorder';
 import LocalShippingOutlined from '@mui/icons-material/LocalShippingOutlined';
 import Menu from '@mui/icons-material/Menu';
 import ShoppingCartOutlined from '@mui/icons-material/ShoppingCartOutlined';
+import Alert from '@mui/material/Alert';
 import Autocomplete from '@mui/material/Autocomplete';
 import Badge from '@mui/material/Badge';
 import Box from '@mui/material/Box';
@@ -17,14 +18,16 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useState, type MouseEvent, type ReactNode } from 'react';
 import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
-import { listOf, useStore, type Suggestions } from './api.ts';
+import { listOf, post, useStore, type Suggestions } from './api.ts';
+import { Filled, Trap, useForm } from './forms.tsx';
 import { InstallApp } from './InstallApp.tsx';
+import { LanguagePicker } from './Language.tsx';
 import { MegaMenu } from './MegaMenu.tsx';
 import { onColour } from './Occasion.tsx';
 import { leading, To } from './parts.tsx';
 
 type Hit = { key: string; label: string; kind: string; to: string };
-const KINDS = { category: 'Category', brand: 'Brand' } as const;
+const KINDS = { category: msg('Category'), brand: msg('Brand') } as const;
 
 /** Finds products, categories and brands while somebody types; Enter searches for the words. */
 function Search() {
@@ -34,7 +37,7 @@ function Search() {
   const q = useDebounced(typed.trim(), 250);
   const { data } = useApi<Suggestions>(q.length > 1 ? `${api}/suggest?${new URLSearchParams({ q }).toString()}` : null);
   const hits: Hit[] = q.length > 1 && data ? [
-    ...data.groups.map((g) => ({ key: `${g.kind}-${g.slug}`, label: g.name, kind: KINDS[g.kind], to: listOf(g.kind, g.slug) })),
+    ...data.groups.map((g) => ({ key: `${g.kind}-${g.slug}`, label: g.name, kind: t(KINDS[g.kind]), to: listOf(g.kind, g.slug) })),
     ...data.products.map((p) => ({ key: p.id, label: p.name, kind: money(p.price), to: `/item/${p.slug}` })),
   ] : [];
   return (
@@ -48,7 +51,7 @@ function Search() {
           <Typography variant="caption" color="text.secondary" sx={{ pl: 1 }}>{o.kind}</Typography>
         </li>
       )}
-      renderInput={(params) => <TextField {...params} label="Search the shop" size="small" />}
+      renderInput={(params) => <TextField {...params} label={t('Search the shop')} size="small" />}
     />
   );
 }
@@ -74,13 +77,13 @@ function Tree({ parent, onGo }: Readonly<{ parent: string | null; onGo: () => vo
 
 function Browse({ onClose }: Readonly<{ onClose: () => void }>) {
   const { facts } = useStore();
-  const lists = ([['Collections', 'collection', facts.collections], ['Brands', 'brand', facts.brands]] as const).filter(([, , all]) => all.length > 0);
+  const lists = ([[t('Collections'), 'collection', facts.collections], [t('Brands'), 'brand', facts.brands]] as const).filter(([, , all]) => all.length > 0);
   return (
-    <Drawer open onClose={onClose} slotProps={{ paper: { 'aria-label': 'Browse the shop', sx: { width: 300, maxWidth: '90vw', p: 2 } } }}>
-      <Stack component="nav" aria-label="Everything in the shop" spacing={1.5}>
-        <Button component={RouterLink} to="/shop" onClick={onClose} variant="outlined">All products</Button>
-        {facts.dealsOn && <Button component={RouterLink} to="/deals" onClick={onClose} sx={{ justifyContent: 'flex-start' }}>Deals</Button>}
-        {facts.giftCardsOn && <Button component={RouterLink} to="/gift-cards" onClick={onClose} sx={{ justifyContent: 'flex-start' }}>Gift cards</Button>}
+    <Drawer open onClose={onClose} slotProps={{ paper: { 'aria-label': t('Browse the shop'), sx: { width: 300, maxWidth: '90vw', p: 2 } } }}>
+      <Stack component="nav" aria-label={t('Everything in the shop')} spacing={1.5}>
+        <Button component={RouterLink} to="/shop" onClick={onClose} variant="outlined">{t('All products')}</Button>
+        {facts.dealsOn && <Button component={RouterLink} to="/deals" onClick={onClose} sx={{ justifyContent: 'flex-start' }}>{t('Deals')}</Button>}
+        {facts.giftCardsOn && <Button component={RouterLink} to="/gift-cards" onClick={onClose} sx={{ justifyContent: 'flex-start' }}>{t('Gift cards')}</Button>}
         {facts.links.header.map((l) => <Button key={`${l.label} ${l.link}`} {...leading(l.link)} onClick={onClose} sx={{ justifyContent: 'flex-start' }}>{l.label}</Button>)}
         <Tree parent={null} onGo={onClose} />
         {lists.map(([title, key, all]) => (
@@ -89,7 +92,7 @@ function Browse({ onClose }: Readonly<{ onClose: () => void }>) {
             {all.map((g) => <Button key={g.slug} component={RouterLink} to={listOf(key, g.slug)} onClick={onClose} sx={{ justifyContent: 'flex-start' }} fullWidth>{g.name}</Button>)}
           </Box>
         ))}
-        <Button onClick={onClose} color="inherit">Close</Button>
+        <Button onClick={onClose} color="inherit">{t('Close')}</Button>
       </Stack>
     </Drawer>
   );
@@ -109,23 +112,24 @@ export function Header({ toggle }: Readonly<{ toggle: ReactNode }>) {
   const announcement = occasion?.announcement || facts.announcement;
   const logo = occasion?.logo ? image(occasion.logo) : facts.logo;
   const icons = [
-    ...(facts.accountsOn ? [{ to: '/account', label: account ? `Your account: ${account.name}` : 'Sign in', icon: <AccountCircleOutlined /> }] : []),
-    { to: '/track', label: 'Track an order', icon: <LocalShippingOutlined /> },
-    { to: '/saved', label: `Saved products (${saved.length})`, icon: <Badge badgeContent={saved.length} color="primary"><FavoriteBorder /></Badge> },
-    { to: '/cart', label: `Cart (${pieces})`, onClick: peek, icon: <Badge badgeContent={pieces} color="primary"><ShoppingCartOutlined /></Badge> },
+    ...(facts.accountsOn ? [{ to: '/account', label: account ? t('Your account: {{name}}', { name: account.name }) : t('Sign in'), icon: <AccountCircleOutlined /> }] : []),
+    { to: '/track', label: t('Track an order'), icon: <LocalShippingOutlined /> },
+    { to: '/saved', label: t('Saved products ({{count}})', { count: saved.length }), icon: <Badge badgeContent={saved.length} color="primary"><FavoriteBorder /></Badge> },
+    { to: '/cart', label: t('Cart ({{pieces}})', { pieces }), onClick: peek, icon: <Badge badgeContent={pieces} color="primary"><ShoppingCartOutlined /></Badge> },
   ];
   return (
     <Box component="header" sx={{ bgcolor: 'background.paper', borderBottom: 1, borderColor: 'divider' }}>
-      <Link href="#main" sx={{ position: 'absolute', left: -9999, '&:focus': { left: 8, top: 8, zIndex: 10, p: 1, bgcolor: 'background.paper' } }}>Skip to the content</Link>
+      <Link href="#main" sx={{ position: 'absolute', left: -9999, '&:focus': { left: 8, top: 8, zIndex: 10, p: 1, bgcolor: 'background.paper' } }}>{t('Skip to the content')}</Link>
       {announcement && <Typography variant="body2" sx={{ textAlign: 'center', px: 2, py: 0.75, bgcolor: 'action.hover', ...onColour(occasion?.colour) }}>{announcement}</Typography>}
       <Stack direction="row" sx={{ maxWidth: 1240, mx: 'auto', px: 2, py: 1, gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
-        <IconButton aria-label="Browse" onClick={() => setBrowsing(true)}><Menu /></IconButton>
+        <IconButton aria-label={t('Browse')} onClick={() => setBrowsing(true)}><Menu /></IconButton>
         <Link component={RouterLink} to="/" color="inherit" underline="none" sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, mr: 'auto' }}>
           {logo && <Box component="img" src={logo} alt="" sx={{ height: 36, maxWidth: 140, objectFit: 'contain' }} />}
           <Typography component="span" variant="subtitle1" sx={{ fontWeight: 650, overflowWrap: 'anywhere' }}>{facts.name}</Typography>
         </Link>
         <Box role="search" sx={{ flex: '1 1 260px', order: { xs: 9, md: 0 }, minWidth: 0 }}><Search /></Box>
         {icons.map((i) => <IconButton key={i.to} component={RouterLink} to={i.to} onClick={'onClick' in i ? i.onClick : undefined} aria-label={i.label}>{i.icon}</IconButton>)}
+        <LanguagePicker />
         {toggle}
       </Stack>
       <MegaMenu />
@@ -135,6 +139,28 @@ export function Header({ toggle }: Readonly<{ toggle: ReactNode }>) {
 }
 
 const hostOf = (url: string) => url.replace(/^https:\/\/(www\.)?/, '').replace(/\/.*$/, '');
+
+/** Signing up for the newsletter; who signed up is asked only once. */
+function Newsletter() {
+  const { api } = useStore();
+  const [email, setEmail] = useState('');
+  const [website, setWebsite] = useState('');
+  const [done, setDone] = useState(false);
+  const form = useForm();
+  return (
+    <Stack spacing={1} component="form" noValidate aria-label={t('Newsletter')} onSubmit={(event) => void form.submit(async () => { await post(`${api}/newsletter`, { email, website }); setDone(true); })(event)}>
+      <Typography variant="h3" component="h2">{t('Newsletter')}</Typography>
+      {done ? <Alert severity="success">{t('You are signed up.')}</Alert> : (
+        <>
+          <Filled label={t('Our news by email')} fill="email" type="email" value={email} onChange={setEmail} error={form.errors.email} />
+          <Trap value={website} onChange={setWebsite} />
+          {!form.errors.email && form.problem}
+          <Box><Button type="submit" size="small" variant="outlined" color="inherit" disabled={form.busy}>{t('Sign up')}</Button></Box>
+        </>
+      )}
+    </Stack>
+  );
+}
 
 export function Footer() {
   const { facts } = useStore();
@@ -146,21 +172,22 @@ export function Footer() {
           <Typography variant="h3" component="h2">{facts.name}</Typography>
           {facts.address && <Typography variant="body2" sx={{ whiteSpace: 'pre-line' }}>{facts.address}</Typography>}
           {facts.legalName && <Typography variant="caption" color="text.secondary">{facts.legalName}</Typography>}
-          {facts.taxNumber && <Typography variant="caption" color="text.secondary">Tax number {facts.taxNumber}</Typography>}
+          {facts.taxNumber && <Typography variant="caption" color="text.secondary">{t('Tax number {{taxNumber}}', { taxNumber: facts.taxNumber })}</Typography>}
           <InstallApp />
         </Stack>
         <Stack spacing={0.5} sx={{ alignItems: 'flex-start' }}>
-          <Typography variant="h3" component="h2">Help</Typography>
-          <To to="/track">Where is my order?</To>
-          {facts.dealsOn && <To to="/deals">Deals</To>}
-          {facts.giftCardsOn && <To to="/gift-cards">Gift cards</To>}
+          <Typography variant="h3" component="h2">{t('Help')}</Typography>
+          <To to="/track">{t('Where is my order?')}</To>
+          <To to="/contact">{t('Contact us')}</To>
+          {facts.dealsOn && <To to="/deals">{t('Deals')}</To>}
+          {facts.giftCardsOn && <To to="/gift-cards">{t('Gift cards')}</To>}
           {facts.email && <Link href={`mailto:${facts.email}`}>{facts.email}</Link>}
           {facts.phone && <Link href={`tel:${facts.phone.replace(/[^\d+]/g, '')}`}>{facts.phone}</Link>}
-          {facts.whatsapp && <Link href={`https://wa.me/${facts.whatsapp.replace(/\D/g, '')}`} target="_blank" rel="noopener noreferrer">WhatsApp</Link>}
+          {facts.whatsapp && <Link href={`https://wa.me/${facts.whatsapp.replace(/\D/g, '')}`} target="_blank" rel="noopener noreferrer">{t('WhatsApp')}</Link>}
         </Stack>
         {pages.length + facts.socialLinks.length > 0 && (
           <Stack spacing={0.5} sx={{ alignItems: 'flex-start' }}>
-            <Typography variant="h3" component="h2">More</Typography>
+            <Typography variant="h3" component="h2">{t('More')}</Typography>
             {pages.map((p) => <To key={p.slug} to={`/pages/${encodeURIComponent(p.slug)}`}>{p.title}</To>)}
             {facts.socialLinks.map((url) => <Link key={url} href={url} target="_blank" rel="noopener noreferrer">{hostOf(url)}</Link>)}
           </Stack>
@@ -171,6 +198,7 @@ export function Footer() {
             {c.links.map((l) => <Link key={`${l.label} ${l.link}`} {...leading(l.link)}>{l.label}</Link>)}
           </Stack>
         ))}
+        <Newsletter />
       </Box>
     </Box>
   );

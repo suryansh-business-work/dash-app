@@ -168,3 +168,144 @@ async fn a_bought_card_waits_for_its_money() {
     );
     assert_eq!(all["items"][0]["fromEmail"], json!("asha@example.com"));
 }
+
+#[tokio::test]
+async fn cards_on_paper_go_out_with_a_courier() {
+    use super::parcels::{at_courier, prices, sending};
+    let w = sending().await;
+    w.settings(json!({ "teamEmail": "team@acme.com", "customerEmails": true }))
+        .await;
+    let emailed = w.managed("/gift-cards", give(json!({}))).await;
+    let emailed = emailed["cards"][0]["purchase"].as_str().unwrap().to_owned();
+    let printed = w
+        .managed("/gift-cards/print", json!({ "amount": 250, "quantity": 2 }))
+        .await;
+    let cards = printed["cards"].as_array().unwrap().clone();
+    let number = cards[0]["number"].as_str().unwrap().to_owned();
+    let path = |what: &str| format!("/gift-card-orders/{number}/parcel/{what}");
+    let address = json!({ "name": "Bela Rao", "phone": "+91 98765 43210", "line1": "1 Park Street", "city": "Pune", "region": "MH", "postalCode": "411045", "country": "India" });
+    let send = json!({ "address": address, "email": "Bela@Example.com" });
+
+    // Emailed cards have no parcel, and unpaid ones do not leave.
+    let v = w.get(&format!("/gift-card-orders/{emailed}")).await;
+    assert_eq!(v["parcel"], Value::Null);
+    let other = format!("/gift-card-orders/{emailed}/parcel/rates");
+    let why = w.refused(&other, send.clone(), CONFLICT, "").await;
+    assert!(why.contains("no card on paper"), "{why}");
+    let v = w.get(&format!("/gift-card-orders/{number}")).await;
+    assert_eq!(
+        (&v["parcel"]["on"], &v["parcel"]["can"]["rates"]),
+        (&json!(true), &json!(false))
+    );
+    let why = w.refused(&path("rates"), send.clone(), CONFLICT, "").await;
+    assert!(why.contains("payment"), "{why}");
+    for c in &cards {
+        let pay = format!("/gift-cards/{}/payment", c["id"].as_str().unwrap());
+        w.done(&pay, json!({ "method": "cash" })).await;
+    }
+    w.refused(
+        "/gift-card-orders/GIFT-9/parcel/rates",
+        send.clone(),
+        NOT_FOUND,
+        "",
+    )
+    .await;
+    w.refused(&path("fly"), json!({}), NOT_FOUND, "").await;
+    let why = w.refused(&path("rates"), json!({}), CONFLICT, "").await;
+    assert!(why.contains("postal code"), "{why}");
+    let mut wrong = send.clone();
+    wrong["email"] = json!("bela");
+    w.refused(&path("rates"), wrong, INVALID, "email").await;
+    w.refused(&path("track"), json!({}), CONFLICT, "").await;
+
+    // Price, book, label.
+    let v = w.done(&path("rates"), send).await;
+    assert_eq!(v["parcel"]["waiting"], "rates");
+    let (_, asked) = w.asked().await;
+    assert_eq!(
+        (
+            &asked["kind"],
+            &asked["order"],
+            &asked["toPostcode"],
+            asked["value"].as_f64()
+        ),
+        (
+            &json!("rates"),
+            &json!(number),
+            &json!("411045"),
+            Some(500.0)
+        )
+    );
+    assert_eq!(asked["weightKg"], json!(0.1));
+    w.answer(Ok(prices("INR"))).await;
+    let v = w.done(&path("book"), json!({ "courier": "9" })).await;
+    assert_eq!(v["parcel"]["status"], "asked");
+    let (_, asked) = w.asked().await;
+    assert_eq!(
+        (
+            &asked["to"]["name"],
+            &asked["items"][0]["quantity"],
+            asked["items"][0]["price"].as_f64()
+        ),
+        (&json!("Bela Rao"), &json!(2), Some(250.0))
+    );
+    w.refused(&path("book"), json!({}), CONFLICT, "").await;
+    w.answer(Ok(at_courier("booked", "G1"))).await;
+    let v = w.done(&path("label"), json!({})).await;
+    assert_eq!(v["parcel"]["labelUrl"], "https://label.example/1.pdf");
+    assert_eq!(v["parcel"]["can"]["cancel"], json!(true));
+    w.answer(Ok(at_courier("booked", "G1"))).await;
+
+    // On its way: one email, and the history of every card.
+    w.news(&number, "picked-up", "G1").await;
+    w.news(&number, "in-transit", "G1").await;
+    let mail = w.letters("gift-card", "bela@example.com").await;
+    let mail: Vec<_> = mail.iter().filter(|m| m.contains("G1")).collect();
+    assert_eq!(mail.len(), 1, "{mail:?}");
+    assert!(mail[0].contains("https://track.example/G1"), "{mail:?}");
+    w.news(&number, "failed-delivery", "G1").await;
+    let team = w.letter("team", "team@acme.com").await;
+    assert!(team.contains("gift-cards/orders"), "{team}");
+    w.news(&number, "delivered", "G1").await;
+    let v = w.get(&format!("/gift-card-orders/{number}")).await;
+    assert_eq!(v["parcel"]["status"], "delivered");
+    for c in &v["items"].as_array().unwrap().clone() {
+        let said = c["events"].to_string();
+        assert!(said.contains("Asked a courier: Own delivery"), "{said}");
+        assert!(said.contains("Delivered by the courier"), "{said}");
+    }
+    assert_eq!(w.get("/shipping").await["total"], json!(0));
+
+    // Another one is called back and can go again; the tools do the same.
+    let printed = w
+        .managed("/gift-cards/print", json!({ "amount": 100, "quantity": 1 }))
+        .await;
+    let one = printed["cards"][0]["number"].as_str().unwrap().to_owned();
+    let pay = format!(
+        "/gift-cards/{}/payment",
+        printed["cards"][0]["id"].as_str().unwrap()
+    );
+    w.done(&pay, json!({ "method": "cash" })).await;
+    let mut t = Tools(w.h.mcp().await);
+    let id = json!({ "id": one });
+    let send = json!({ "id": one, "send": { "address": address } });
+    t.write("ask_gift_parcel_prices", send).await;
+    w.answer(Ok(prices("INR"))).await;
+    t.confirmed("book_gift_parcel", id.clone()).await;
+    w.answer(Ok(at_courier("booked", "G2"))).await;
+    let v = t
+        .write("follow_gift_parcel", json!({ "id": one, "label": true }))
+        .await;
+    assert_eq!(v["parcel"]["waiting"], "label");
+    w.answer(Ok(at_courier("booked", "G2"))).await;
+    t.write("follow_gift_parcel", id.clone()).await;
+    w.answer(Ok(at_courier("booked", "G2"))).await;
+    t.confirmed("cancel_gift_parcel", id).await;
+    w.answer(Ok(at_courier("cancelled", "G2"))).await;
+    let v = w.get(&format!("/gift-card-orders/{one}")).await;
+    assert_eq!(
+        (&v["parcel"]["status"], &v["parcel"]["can"]["rates"]),
+        (&json!("cancelled"), &json!(true))
+    );
+    w.h.drop().await;
+}

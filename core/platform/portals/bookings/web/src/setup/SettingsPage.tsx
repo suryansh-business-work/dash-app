@@ -22,9 +22,9 @@ export const settingsSchema = y.object({
   look: y.string().required(), shape: y.string().required(),
   email: rules.email(), phone: rules.phone(), website: rules.url(),
   terms: rules.text(8000), privacyUrl: rules.url(), timeZone: y.string().default(''),
-  payNote: rules.text(1000), payLink: rules.url(), holdMinutes: rules.whole(5, 10_080),
+  payNote: rules.text(1000), payLink: rules.url(), payOnline: y.boolean().required(), holdMinutes: rules.whole(5, 10_080),
   offerHours: rules.whole(1, 168), reminders: y.array(y.string().required()).max(4, msg('Use at most 4 reminders.')).required(),
-  whatsapp: y.boolean().required(), teamEmail: rules.email(), seriesDays: rules.whole(7, 365),
+  whatsapp: y.boolean().required(), teamEmail: rules.email(), partnerApi: y.boolean().required(), seriesDays: rules.whole(7, 365),
 });
 
 function Address({ address, open }: Readonly<{ address: string; open: boolean }>) {
@@ -80,9 +80,10 @@ function Fields({ facts, onSaved }: Readonly<{ facts: Facts; onSaved: () => void
       </Card>
       <Card title="Payment">
         <Stack spacing={2}>
+          <FormSwitch name="payOnline" label="Pay online, through the payment gateway connected in Integrations" {...off} />
           <FormText name="payNote" label="How people pay" multiline minRows={2} hint="Such as your bank details, or that you take cards at the desk." {...off} />
           <Side>
-            <FormText name="payLink" label="Link to pay" type="url" hint="{number} and {amount} are filled in." {...off} />
+            <FormText name="payLink" label="Link to pay" type="url" hint="Used when online payment is off or does not open. {number} and {amount} are filled in." {...off} />
             <FormNumber name="holdMinutes" label="Minutes a place is kept for who still has to pay" required {...off} />
           </Side>
         </Stack>
@@ -96,6 +97,12 @@ function Fields({ facts, onSaved }: Readonly<{ facts: Facts; onSaved: () => void
             <FormSelect name="timeZone" label="Time zone" none={`As the organization: ${usedZone}`} options={zones()} {...off} />
             <FormNumber name="offerHours" label="Hours a free place is offered to who waits" required {...off} /><FormNumber name="seriesDays" label="Days ahead repeating events are added" required {...off} />
           </Side>
+        </Stack>
+      </Card>
+      <Card title="Other systems">
+        <Stack spacing={2}>
+          <FormSwitch name="partnerApi" label="Other systems may book with an API key" {...off} />
+          <Typography variant="body2" color="text.secondary">Keys are made in the Developers portal, with the scopes Read and Send events. A key sees the services on the booking page, their free times and the bookings it made itself, never those of others.</Typography>
         </Stack>
       </Card>
       {canEdit && <div><FormSubmit>Save settings</FormSubmit></div>}

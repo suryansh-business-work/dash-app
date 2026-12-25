@@ -246,6 +246,24 @@
           ]
         },
         {
+          "key": "readPortals",
+          "label": "Reads records of",
+          "type": "tags",
+          "help": "Portals whose records the key may read."
+        },
+        {
+          "key": "writePortals",
+          "label": "Reads and changes records of",
+          "type": "tags",
+          "help": "Portals whose records the key may read, make and change."
+        },
+        {
+          "key": "recordsBy",
+          "label": "Uses records as",
+          "type": "email",
+          "help": "The owner or admin who allowed it. The key never may more than this person."
+        },
+        {
           "key": "expiresOn",
           "label": "Expires",
           "type": "date",

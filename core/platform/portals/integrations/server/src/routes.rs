@@ -10,7 +10,7 @@ use crate::providers::{self, AuthKind, Category, SOURCE};
 use crate::store::{self, Conn, Status};
 use crate::{ai_catalogue, health, receipts, requests, sends, templates, transfer};
 use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post, put};
 use axum::{Extension, Json, Router};
@@ -51,7 +51,6 @@ pub fn router(ext: Arc<Integrations>) -> Router<AppState> {
         .route("/o/{org}/requests", post(requests::create))
         .route("/o/{org}/maps", get(maps))
         .route("/oauth/callback", get(callback))
-        .route("/voice/answer", get(voice_answer))
         .layer(Extension(ext))
 }
 
@@ -168,6 +167,7 @@ fn can(id: &str) -> Vec<&'static str> {
         ),
         ("mail", crate::mailbox::supported(id)),
         ("social", crate::social_read::supported(id)),
+        ("pages", crate::pages::fits(id)),
         ("hooks", crate::social_sync::posts(id)),
         (
             "rates",
@@ -659,6 +659,7 @@ pub fn test_outbound(
         | Category::Speech
         | Category::Stock
         | Category::Kyc
+        | Category::Calendar
         | Category::Payments => {
             return Err(ApiError::bad_request(
                 "This connection does not send anything: use Test.",
@@ -987,18 +988,4 @@ async fn maps(
         .and_then(|d| store::open(&ext.vault, &d).ok())
         .and_then(|c| adapters::browser_config(&c));
     Ok(Json(json!({ "map": config })))
-}
-
-async fn voice_answer(Query(q): Query<HashMap<String, String>>) -> Response {
-    let get = |k: &str| q.get(k).map_or("", String::as_str);
-    match crate::voice::answer(
-        get("from"),
-        get("to"),
-        get("exp").parse().unwrap_or(0),
-        get("rec") == "1",
-        get("sig"),
-    ) {
-        Some(xml) => ([(header::CONTENT_TYPE, "application/xml")], xml).into_response(),
-        None => (StatusCode::FORBIDDEN, "Invalid or expired call link.").into_response(),
-    }
 }

@@ -99,6 +99,15 @@ pub fn waiting(request: &RecordView) -> bool {
     matches!(get_text(request, "status").as_str(), "sent" | "opened")
 }
 
+/// Handed over only to read: there is nothing to answer, and it stays readable until it is taken back.
+pub const TO_READ: &str = "to-read";
+/// How long the link to a paper to read works.
+const READ_DAYS: i64 = 365;
+
+pub fn to_read(request: &RecordView) -> bool {
+    get_text(request, "status") == TO_READ
+}
+
 /// Not answered, and not taken back: one whose time is up can still be reminded.
 pub fn unanswered(request: &RecordView) -> bool {
     waiting(request) || get_text(request, "status") == "expired"
@@ -134,13 +143,15 @@ pub struct AskInput {
     pub message: String,
     /// Days they have; the organization's setting when left out.
     pub expires_in_days: Option<i64>,
+    /// A document or contract only: they get it to read. Nobody signs it, it is not locked, and it can be taken back.
+    pub read_only: bool,
     /// The record of another portal that asks (`<portal>.<module>:<id>`), for one person.
     #[serde(skip)]
     pub source: Option<String>,
 }
 
 /// The people asked, checked: a name and an address each, nobody twice.
-fn check_people(input: &AskInput, names_needed: bool) -> ApiResult<Vec<Person>> {
+pub fn check_people(input: &AskInput, names_needed: bool) -> ApiResult<Vec<Person>> {
     let mut out: Vec<Person> = Vec::new();
     for (i, p) in input.people.iter().enumerate() {
         let person = Person {
@@ -186,6 +197,7 @@ struct Round<'a> {
     target: &'a RecordView,
     message: &'a str,
     days: i64,
+    status: &'a str,
     source: Option<&'a String>,
 }
 
@@ -200,7 +212,7 @@ impl Round<'_> {
             ("signerEmail".to_owned(), json!(person.email)),
             ("designation".to_owned(), json!(person.designation)),
             ("message".to_owned(), json!(self.message.trim())),
-            ("status".to_owned(), json!("sent")),
+            ("status".to_owned(), json!(self.status)),
             ("sentAt".to_owned(), json!(rules::now_rfc3339())),
             ("expiresAt".to_owned(), json!(last_moment(self.days))),
             ("reminders".to_owned(), json!(0)),
@@ -248,11 +260,13 @@ async fn invite(
         )
         .await?;
     let title = get_text(request, "title");
-    let policy = module_of(request) == "policies";
-    let todo = if policy {
-        "read and accept"
+    let last = until.chars().take(10).collect();
+    let (todo, label, fact) = if to_read(request) {
+        ("read", "Read it", "The link works until")
+    } else if module_of(request) == "policies" {
+        ("read and accept", "Read and accept", "Answer by")
     } else {
-        "read and sign"
+        ("read and sign", "Read and sign", "Answer by")
     };
     Letter {
         kind: if again { "reminder" } else { "signature" },
@@ -266,15 +280,9 @@ async fn invite(
             "The link below is yours alone: do not forward it.".into(),
         ],
         quote: get_text(request, "message"),
-        button: link.url.map(|url| {
-            let label = if policy {
-                "Read and accept"
-            } else {
-                "Read and sign"
-            };
-            (label, url)
-        }),
-        facts: vec![("Answer by", until.chars().take(10).collect())],
+        button: link.url.map(|url| (label, url)),
+        facts: vec![(fact, last)],
+        ..Letter::default()
     }
     .send(records, org, &get_text(request, "signerEmail"), &[], by)
     .await
@@ -289,7 +297,7 @@ async fn requests_of(
     having(records, org, REQUESTS, field_of(module)?, id).await
 }
 
-/// Asks people to sign a document or contract, or to accept a published policy.
+/// Asks people to sign a document or contract, only to read it, or to accept a published policy.
 pub async fn ask(
     records: &Records,
     org: &str,
@@ -316,15 +324,20 @@ pub async fn ask(
     }
     let days = match input.expires_in_days {
         Some(d) => d,
+        None if input.read_only => READ_DAYS,
         None => settings::read(records, org).await?.expiry_days,
     };
+    let has = if input.read_only { to_read } else { waiting };
     let open: Vec<String> = requests_of(records, org, module, id)
         .await?
         .iter()
-        .filter(|r| waiting(r))
+        .filter(|r| has(r))
         .map(|r| get_text(r, "signerEmail"))
         .collect();
-    let (target, skipped) = if module == "policies" {
+    let (target, skipped) = if input.read_only {
+        let skipped = readers(module, &target, &mut people, &open)?;
+        (target, skipped)
+    } else if module == "policies" {
         let skipped = policy_audience(records, org, &target, &mut people, &open).await?;
         (target, skipped)
     } else {
@@ -338,12 +351,49 @@ pub async fn ask(
         target: &target,
         message: &input.message,
         days,
+        status: if input.read_only { TO_READ } else { "sent" },
         source: input.source.as_ref(),
     };
     for person in &people {
         round.ask(records, person).await?;
     }
     Ok(json!({ "asked": people.len(), "skipped": skipped, "record": target.json() }))
+}
+
+/// Leaves out everyone who has this paper to read already; how many that was.
+fn readers(
+    module: &str,
+    target: &RecordView,
+    people: &mut Vec<Person>,
+    open: &[String],
+) -> ApiResult<usize> {
+    if module == "policies" {
+        return Err(refuse("A policy is accepted, not only read"));
+    }
+    if people.len() > MAX_ASKED {
+        return Err(field_error("people", "Ask at most 500 people at a time"));
+    }
+    if wording(&target.values).trim().is_empty() && copies::attached(target).is_none() {
+        return Err(refuse("Add the wording or attach the file first"));
+    }
+    let all = people.len();
+    people.retain(|p| !open.contains(&p.email));
+    Ok(all - people.len())
+}
+
+/// The wording changed: who has it to read on the Employee portal gets the new one.
+pub async fn tell_readers(
+    records: &Records,
+    org: &str,
+    module: &str,
+    target: &RecordView,
+) -> ApiResult<()> {
+    for r in requests_of(records, org, module, &target.id).await? {
+        if to_read(&r) {
+            snapshots::offer(records, org, &r, module, target).await?;
+        }
+    }
+    Ok(())
 }
 
 /// Leaves out everyone who accepted this wording or is already being asked; how many that was.
@@ -362,10 +412,10 @@ async fn policy_audience(
     if people.len() > MAX_ASKED {
         return Err(field_error("people", "Ask at most 500 people at a time"));
     }
-    let hash = copies::fingerprint("policies", policy);
+    let good = rules::good_hashes(&policy.values);
     let mut done: Vec<String> = open.to_vec();
     for a in having(records, org, "acceptances", "policy", &policy.id).await? {
-        if get_text(&a, "contentHash") == hash {
+        if good.contains(&get_text(&a, "contentHash")) {
             done.push(get_text(&a, "email"));
         }
     }
@@ -481,6 +531,9 @@ async fn state_route(
 pub async fn remind(records: &Records, org: &str, by: &str, id: &str) -> ApiResult<RecordView> {
     let request = find(records, org, REQUESTS, id).await?;
     let expired = get_text(&request, "status") == "expired";
+    if to_read(&request) {
+        return Err(refuse("This person has it only to read"));
+    }
     if !expired && !waiting(&request) {
         return Err(refuse("This person has already answered"));
     }
@@ -541,7 +594,7 @@ pub async fn cancel(records: &Records, org: &str, by: &str, id: &str) -> ApiResu
     }
     let closed = close(records, org, by, &request, "cancelled").await?;
     let module = module_of(&request);
-    if module != "policies" {
+    if module != "policies" && !to_read(&request) {
         let email = get_text(&request, "signerEmail");
         let target_id = get_text(&request, field_of(module)?);
         let target = find(records, org, module, &target_id).await?;
@@ -575,7 +628,7 @@ async fn cancel_route(
     Ok(Json(cancel(&state.records, &org, &by, &id).await?.json()))
 }
 
-/// Closes every request still open on a record that was deleted or archived.
+/// Closes every request still open on a record that was deleted or archived, and takes it back from who reads it.
 pub async fn withdraw(
     records: &Records,
     org: &str,
@@ -586,8 +639,22 @@ pub async fn withdraw(
     if field_of(module).is_err() {
         return Ok(());
     }
+    end(records, org, by, module, id, |r| {
+        unanswered(r) || to_read(r)
+    })
+    .await
+}
+
+async fn end(
+    records: &Records,
+    org: &str,
+    by: &str,
+    module: &str,
+    id: &str,
+    which: fn(&RecordView) -> bool,
+) -> ApiResult<()> {
     for r in requests_of(records, org, module, id).await? {
-        if unanswered(&r) {
+        if which(&r) {
             close(records, org, by, &r, "cancelled").await?;
         }
     }
@@ -606,7 +673,7 @@ pub async fn stop(
     if is_signed(&target) {
         return Err(refuse("Everyone has signed: this can no longer be undone"));
     }
-    withdraw(records, org, by, module, id).await?;
+    end(records, org, by, module, id, unanswered).await?;
     let mut set = Map::from_iter([
         ("signatories".to_owned(), Value::Null),
         ("signatures".to_owned(), Value::Null),
@@ -698,7 +765,8 @@ async fn finished(
     target: &RecordView,
     by: &str,
 ) -> ApiResult<()> {
-    let requests = requests_of(records, org, module, &target.id).await?;
+    let mut requests = requests_of(records, org, module, &target.id).await?;
+    requests.retain(|r| !to_read(r));
     if requests.is_empty() {
         return Ok(());
     }
@@ -858,8 +926,12 @@ pub async fn asked(
 async fn show(ctx: PageCtx) -> ApiResult<Value> {
     let (records, org) = (&ctx.records, ctx.org.as_str());
     let (mut request, module, target) = asked(records, org, &ctx.link.subject).await?;
-    if get_text(&request, "status") == "sent" {
-        let mut set = one("status", json!("opened"));
+    let first = to_read(&request) && text(&request.values, "openedAt").is_none();
+    if first || get_text(&request, "status") == "sent" {
+        let mut set = Map::new();
+        if !first {
+            set.insert("status".into(), json!("opened"));
+        }
         set.insert("openedAt".into(), json!(rules::now_rfc3339()));
         let by = get_text(&request, "signerEmail");
         // Two tabs at once: the other one noted it.

@@ -164,7 +164,7 @@ button under them.
 They count what other portals tell about single records. Nothing is read from another portal: `_facts` keeps one row per
 record with the few fields a dashboard needs, made from the record events in the table. Fields a portal calls private are
 never kept; employees and people who accepted are kept as a hash, agents and payees as they were told. Payments, payouts,
-refunds, messages, campaigns, content, tickets, forms and orders go three years after their last change. Counting starts with the first event that arrives; `since` in the answer says when, and a
+refunds, messages, campaigns, content, tickets, forms, orders, test runs, errors, sign-in checks and deletion requests go three years after their last change. Counting starts with the first event that arrives; `since` in the answer says when, and a
 period is compared with the one before only when that was counted whole.
 
 | Dashboard | Made from | What it cannot know |
@@ -183,10 +183,15 @@ period is compared with the one before only when that was counted whole.
 | Content | Marketing: content plan and social posts | |
 | Links and coupons | Marketing: links, their clicks (`marketing.link-clicks.updated`) and coupons; shop orders; visits of your own tracking | clicks from before Analytics listened, and the visits of a link without campaign tags, which look like any other |
 | Manual tests | Tests: manual runs (`tests.manual-runs.*`) with their counts of passed, failed, blocked, skipped and left cases, per environment | cases run outside a manual run |
+| Automated tests | Tests: runs its CI reports sent (`tests.test-runs.*`): passed, failed and flaky tests, time, and the newest line, branch and function coverage of each project | coverage of a single package or file: Tests tells one figure per run, so a package needs a project of its own there |
+| Social accounts | Marketing: followers of each account, remembered once a day (`marketing.channels.*`), and likes, comments, shares and views of the posts | followers from before Analytics listened, and the reach of an account: Marketing does not tell it |
+| Errors by release | Tech: errors counted together (`tech.error-groups.*`), without their text | single log lines, and how many people an error met |
+| Trust and safety | Tech: sign-in checks and requests to delete an account, without the person, the address or the place | reports about members or content (no portal tells them), and blocked callers, which Tech shows to the platform team only |
+| Stored files | every portal: its files (`<portal>.files.*`), of each only the size and the kind | files a portal has not told about yet; one tells its older files once, on the day it first can, and they count as new that day |
 
 ## The platform itself
 
-Five dashboards under Platform are for dashapp's platform team; the server refuses everybody else (403), also for the export
+Six dashboards under Platform are for dashapp's platform team; the server refuses everybody else (403), also for the export
 and the tool. They are no dashboards of an organization: alerts, reports, mails, targets and own dashboards cannot name
 them. Nothing is read from another portal. `_readings` keeps what Tech tells (`tech.readings.snapshot`) for 400 days;
 `_tool_calls` and `_server_faults` keep, for 100 days, how long each call of a portal's tool took
@@ -200,6 +205,7 @@ the error said.
 | Answer times | How long portals take to answer and tools take to run (usual, p95), failures, errors per portal | the time of each API route: the engine does not tell it |
 | Background jobs | Failed runs per job and portal | runs that went well, and how long they took: the engine does not tell them |
 | Server keys | Missing and set keys per service, of the organization's list in Tech | |
+| Stress tests | Per scenario: runs, completed, failed requests, requests per second, the slowest p95 and p99, most users (`tests.stress-runs.*`, of the organization that is open) | the measurements during a run |
 
 ## App downloads
 
@@ -419,10 +425,15 @@ owner or admin writes what to read (`PUT outside`), and the id of a connection w
 | Page | Reads | Kind asked |
 | --- | --- | --- |
 | Google Analytics | Active and new users, sessions, page views, engagement rate and average session of a GA4 property, compared with the period before; sources, pages, countries and devices | `analytics.ga-report` (the Analytics connection, with a service account) |
-| Store ratings | Average rating, reviews, low ratings and stars per store, the newest reviews and whether they were answered. Google Play tells only the last week | `applestats.reviews`, `playstats.reviews` |
+| Store ratings | Average rating, reviews, low ratings and stars per store, the newest reviews and whether they were answered. Google Play tells only the last week; older stars are kept here | `applestats.reviews`, `playstats.reviews` |
 | Code quality | The quality gate and its conditions, bugs, vulnerabilities, security hotspots, code smells, coverage, duplication, technical debt, lines of code and the 100 worst open issues | `sonarqube.quality` |
 
 Until the property, app or project is written, the page says so (400).
+
+The job `analytics.stores` reads the ratings of both stores once a day for every organization that wrote an app. Of each review
+the stars, the time, the version and whether it was answered are kept for two years (`_store_stars`), never its text or who
+wrote it, so the figures also cover what Google Play no longer tells. A review changed at Google Play counts as a new rating. Each
+reading is written down for 90 days (`_store_pulls`, `GET outside/stores/log`) and shown under Daily readings.
 
 ## AI tools (MCP)
 
@@ -452,7 +463,7 @@ admins: `send_dashboard_mail` after a confirmation, `check_alert_now`,
 `give_data_access`, `send_saved_report` and `delete_person_data`.
 
 Use of DashApp, recordings and providers: `get_dashapp_use`, `get_dashapp_use_settings`, `list_replays`, `list_screen_recordings`,
-`get_provider_settings`, `get_google_analytics_report`, `get_app_store_reviews`, `get_code_quality`; with a reason `watch_replay` and
+`get_provider_settings`, `get_google_analytics_report`, `get_app_store_reviews`, `list_app_store_readings`, `get_code_quality`; with a reason `watch_replay` and
 `watch_screen_recording`; `update_provider_settings`; after a confirmation `update_dashapp_use_settings`, `update_recording_settings`,
 `delete_replay` and `delete_screen_recording`.
 

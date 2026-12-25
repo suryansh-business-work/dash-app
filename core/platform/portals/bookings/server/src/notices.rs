@@ -155,6 +155,7 @@ fn facts(setup: &Setup, b: &Booking) -> Vec<(&'static str, String)> {
     vec![
         ("Number", v.s("number").to_owned()),
         ("What", v.s("what").to_owned()),
+        ("Ticket", v.s("ticketType").to_owned()),
         ("When", Setup::when(&zone, v.at("startsAt"))),
         ("Where", place.unwrap_or_default()),
         ("With", with.unwrap_or_default()),
@@ -167,7 +168,16 @@ fn facts(setup: &Setup, b: &Booking) -> Vec<(&'static str, String)> {
                 String::new()
             },
         ),
+        ("Cleaning fee", fee_in_price(setup, b)),
     ]
+}
+
+/// The part of the price that is the cleaning fee; empty without one.
+pub fn fee_in_price(setup: &Setup, b: &Booking) -> String {
+    match b.detail.fee {
+        0 => String::new(),
+        fee => format!("{} of the price", setup.money(fee)),
+    }
 }
 
 /// How to pay what is still owed.
@@ -245,7 +255,12 @@ pub fn about(
         lines,
         rows: facts(setup, b),
         link: Some((
-            "See, move or cancel it",
+            if kind == "pending" && setup.settings.pay_online && b.owed() > 0 && !b.detail.wait_team
+            {
+                "Pay, see or cancel it"
+            } else {
+                "See, move or cancel it"
+            },
             page(tx.cx.org, &format!("/my#{key}")),
         )),
         booking: b.rec.id.clone(),

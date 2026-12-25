@@ -82,7 +82,7 @@ describe('Roles and permissions', () => {
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(Object.fromEntries(api.to(`DELETE ${ADMIN}/roles/r1`)[0]!.query)).toEqual({ version: '3', reason: 'Team closed' });
-    await userEvent.click(screen.getByRole('button', { name: /Owner/ }));
+    await userEvent.click(screen.getByText('Owner'));
     expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
   });
 });
@@ -95,9 +95,14 @@ describe('Roles and permissions, more cases', () => {
   it('words the counts and shows an archived role', async () => {
     mockApi({ [`GET ${M}/roles`]: listOf([archived, bare]) });
     page();
-    expect(await screen.findByText('1 portal · archived')).toBeInTheDocument();
-    expect(screen.getByText('0 portals')).toBeInTheDocument();
-    expect(screen.getByText('Archived')).toBeInTheDocument();
+    const row = async (name: string) => within((await screen.findByText(name, { selector: 'td, td *' })).closest('tr')!);
+    expect((await row('Old team')).getByText('1')).toBeInTheDocument();
+    expect((await row('Old team')).getByText('Archived')).toBeInTheDocument();
+    expect((await row('Bare')).getByText('0')).toBeInTheDocument();
+    expect((await row('Bare')).getByText('Active')).toBeInTheDocument();
+    expect(screen.getAllByText('Archived')).toHaveLength(2);
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search roles' }), 'kept for');
+    await waitFor(() => expect(screen.queryByText('Bare', { selector: 'td, td *' })).not.toBeInTheDocument());
     expect(screen.getByText('Kept for history')).toBeInTheDocument();
   });
 

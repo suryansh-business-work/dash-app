@@ -93,6 +93,7 @@ fn key(k: &RecordView) -> Value {
     let v = &k.values;
     json!({
         "id": k.id, "name": text(v, "name"), "prefix": text(v, "keyPrefix"), "scopes": words(v, "scopes"),
+        "records": crate::records::of(v), "recordsBy": v.get("recordsBy"),
         "status": v.get("status"), "client": v.get("client"), "expiresOn": v.get("expiresOn"),
         "lastUsedAt": v.get("lastUsedAt"), "createdAt": k.created_at, "createdBy": k.created_by,
     })
@@ -107,7 +108,7 @@ pub fn tools(ext: &Arc<Developers>) -> Vec<McpTool> {
     vec![
         McpTool::read(
             "list_api_keys",
-            "The API keys: name, first characters, scopes, client, expiry and last use. Never the key itself",
+            "The API keys: name, first characters, scopes, the portals whose records it may read or change, client, expiry and last use. Never the key itself",
             |c: ToolCall, _: NoArgs| async move {
                 let keys = c.state.records.all(&c.org, KEYS, &Map::new()).await?;
                 Ok(listed(keys.iter().map(key).collect()))
@@ -210,7 +211,8 @@ pub fn tools(ext: &Arc<Developers>) -> Vec<McpTool> {
             |c: ToolCall, _: NoArgs| async move {
                 Ok(json!({
                     "base": format!("{}{}", c.state.cfg.public_origin, catalogue::BASE), "header": crate::keys::HEADER,
-                    "endpoints": catalogue::reference(), "scopes": catalogue::scopes(), "errors": catalogue::errors(),
+                    "endpoints": catalogue::reference(), "scopes": catalogue::scopes(),
+                    "recordScopes": catalogue::record_scopes(), "errors": catalogue::errors(),
                 }))
             },
         ),

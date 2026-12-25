@@ -7,7 +7,7 @@
 use crate::copies;
 use crate::rules::text;
 use crate::settings;
-use crate::signing::{REQUESTS, asked, waiting};
+use crate::signing::{REQUESTS, asked, to_read, waiting};
 use mongodb::bson::{Bson, Document, doc};
 use portal_engine::error::ApiResult;
 use portal_engine::events::{Envelope, OUTBOX};
@@ -41,7 +41,13 @@ pub async fn send(records: &Records, ev: &Envelope) -> ApiResult<()> {
 /// Tells the portal that started what it keeps of Legal.
 pub async fn retell(records: &Records, ev: &Envelope) -> ApiResult<()> {
     let modules: &[&str] = match ev.source.as_str() {
-        "hr" => &["documents", "contracts", "policies", REQUESTS],
+        "hr" => &[
+            "documents",
+            "contracts",
+            "policies",
+            "paper-groups",
+            REQUESTS,
+        ],
         "employee" => &["policies", REQUESTS, "acceptances"],
         // One of them can be what people agree to before their time is recorded.
         "tracker" => &["policies"],
@@ -62,7 +68,7 @@ pub async fn retell(records: &Records, ev: &Envelope) -> ApiResult<()> {
                 continue;
             }
             retell_one(records, org, module, &r).await?;
-            if *module == REQUESTS && ev.source == "employee" && waiting(&r) {
+            if *module == REQUESTS && ev.source == "employee" && (waiting(&r) || to_read(&r)) {
                 // A request whose paper is gone has nothing to show.
                 if let Ok((r, kind, target)) = asked(records, org, &r.id).await {
                     offer(records, org, &r, kind, &target).await?;
@@ -124,7 +130,7 @@ pub async fn offer(
         || !People::default()
             .has(records, org, request, "signerEmail")
             .await?
-        || !settings::read(records, org).await?.allow_type
+        || !(to_read(request) || settings::read(records, org).await?.allow_type)
     {
         return Ok(());
     }
@@ -135,6 +141,11 @@ pub async fn offer(
             "paper": copies::paper(module, target) },
     });
     let mut ev = Envelope::new(PAPER, "legal", org, &request.created_by, 0, data);
-    ev.id = format!("paper-{}", request.id);
+    // Who only reads it gets each new wording.
+    ev.id = if to_read(request) {
+        format!("paper-{}-{}", request.id, target.version)
+    } else {
+        format!("paper-{}", request.id)
+    };
     send(records, &ev).await
 }

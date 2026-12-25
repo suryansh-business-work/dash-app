@@ -3,12 +3,14 @@
 //! paper (printed by the shop, working once sold). An order's emailed cards can be sent again at once, each with a new
 //! code.
 
-use super::{COLL, Card, TOGETHER, keep, send};
+use super::{COLL, Card, Event, TOGETHER, keep, send};
 use crate::in_tx;
 use crate::money;
-use crate::own::{Find, read};
+use crate::own::{Find, read, write};
+use crate::parcels::gift;
 use crate::settings::Settings;
-use crate::util::{conflict, iso};
+use crate::tx::Tx;
+use crate::util::{conflict, iso, now_iso};
 use mongodb::bson::doc;
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::records::{Actor, Records};
@@ -119,6 +121,64 @@ impl Order {
     }
 }
 
+/// The cards on paper of one order, as far as sending them goes.
+#[derive(Debug, Default)]
+pub struct Paper {
+    /// Those that were sold and can still be used.
+    pub count: i64,
+    /// What they are worth together, minor units.
+    pub worth: i64,
+    /// One of them was not paid yet.
+    pub unsold: bool,
+}
+
+impl Paper {
+    fn of(cards: &[Card]) -> Self {
+        let mut out = Self::default();
+        for c in cards.iter().filter(|c| delivery(c) == "print") {
+            match c.shown() {
+                "printed" => out.unsold = true,
+                "active" => {
+                    out.count += 1;
+                    out.worth += c.amount;
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+}
+
+const GONE: &str = "There is no such gift card order.";
+
+/// The cards on paper of an order, inside a transaction.
+pub async fn paper(tx: &mut Tx<'_>, purchase: &str) -> ApiResult<Paper> {
+    let all = doc! { "orgId": tx.org, "purchase": purchase };
+    let found = tx.find(COLL, all, doc! { "_id": 1 }, TOGETHER).await?;
+    if found.is_empty() {
+        return Err(ApiError::not_found(GONE));
+    }
+    let cards: Vec<Card> = found.into_iter().map(read).collect::<ApiResult<_>>()?;
+    Ok(Paper::of(&cards))
+}
+
+/// Writes into the history of every card on paper of an order that is not cancelled.
+pub async fn say(tx: &mut Tx<'_>, purchase: &str, text: &str) -> ApiResult<()> {
+    let event = Event {
+        at: now_iso(),
+        by: tx.actor.email.clone(),
+        text: text.to_owned(),
+    };
+    let event = write(&event)?;
+    let all = doc! { "orgId": tx.org, "purchase": purchase, "toEmail": "", "status": { "$ne": "cancelled" } };
+    for c in tx.find(COLL, all, doc! { "_id": 1 }, TOGETHER).await? {
+        let one = doc! { "_id": c.get_str("_id").unwrap_or_default(), "orgId": tx.org };
+        tx.update(COLL, one, doc! { "$push": { "events": event.clone() } })
+            .await?;
+    }
+    Ok(())
+}
+
 /// Every order, newest first.
 async fn orders(records: &Records, org: &str, purchase: Option<&str>) -> ApiResult<Vec<Order>> {
     let mut filter = doc! { "orgId": org };
@@ -184,15 +244,19 @@ pub async fn list(records: &Records, org: &str, q: &Find) -> ApiResult<Value> {
 /// One order with its cards.
 pub async fn view(records: &Records, org: &str, purchase: &str) -> ApiResult<Value> {
     let found = orders(records, org, Some(purchase)).await?;
-    let o = found
-        .first()
-        .ok_or_else(|| ApiError::not_found("There is no such gift card order."))?;
+    let o = found.first().ok_or_else(|| ApiError::not_found(GONE))?;
     let mut out = o.json();
     out["items"] = o.0.iter().map(card_json).collect();
     out["canResend"] = json!(
         o.0.iter()
             .any(|c| delivery(c) == "email" && c.shown() == "active")
     );
+    // Only cards on paper go with a courier.
+    out["parcel"] = if o.0.iter().any(|c| delivery(c) == "print") {
+        gift::view(records, org, purchase, &Paper::of(&o.0)).await?
+    } else {
+        Value::Null
+    };
     Ok(out)
 }
 
@@ -209,7 +273,7 @@ pub async fn resend(
         let all = doc! { "orgId": org, "purchase": purchase };
         let found = tx.find(COLL, all, doc! { "_id": 1 }, TOGETHER).await?;
         if found.is_empty() {
-            return Err(ApiError::not_found("There is no such gift card order."));
+            return Err(ApiError::not_found(GONE));
         }
         let mut sent = 0;
         for d in found {

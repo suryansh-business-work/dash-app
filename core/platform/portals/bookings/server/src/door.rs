@@ -85,7 +85,7 @@ pub async fn check_in(cx: Cx<'_>, setup: &Setup, code: &str, event: &str) -> Api
             .count()
             + 1;
         Ok(json!({
-            "booking": b.rec.id, "number": v.s("number"), "what": v.s("what"), "guest": i, "of": b.detail.guests.len(), "came": came,
+            "booking": b.rec.id, "number": v.s("number"), "what": v.s("what"), "ticketType": v.s("ticketType"), "guest": i, "of": b.detail.guests.len(), "came": came,
             "name": if guest.name.is_empty() { v.s("name") } else { &guest.name }, "startsAt": v.s("startsAt"),
             "timeZone": v.s("timeZone"), "unpaid": crate::cx::amount((v.cents("price") - b.kept()).max(0)),
         }))

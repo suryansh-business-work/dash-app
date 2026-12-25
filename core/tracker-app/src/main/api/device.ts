@@ -1,5 +1,5 @@
 import type {
-  Claim, ConsentReply, ConsentText, DayDetail, Days, DeviceFacts, Earnings, Heartbeat, HeartbeatAnswer, Interval, ItemResult, Message, Messages, NewClaim, Pairing, Place, Presence, Projects,
+  Attendance, Claim, ConsentReply, ConsentText, DayDetail, Days, DeviceFacts, Earnings, Heartbeat, HeartbeatAnswer, Interval, ItemResult, KeptPlace, Message, Messages, NewClaim, NewMark, Pairing, PastNotice, Place, Presence, Projects,
   Session, ShotAnswer, ShotFacts, SyncAnswer, TokenAnswer, UpdateAnswer,
 } from '../../shared/api.ts';
 import type { Http } from './http.ts';
@@ -16,6 +16,8 @@ export const deviceApi = (http: Http) => ({
   shot: (clientNow: number, facts: ShotFacts) => http.post<ShotAnswer>('screenshots', { clientNow, ...facts }),
   shotPart: (id: string, part: number, bytes: Uint8Array) => http.postBytes<ShotAnswer>(`screenshots/${id}/parts/${part}`, bytes),
   deleteShot: (id: string) => http.post(`screenshots/${id}/delete`),
+  /** One of the person's own pictures. */
+  picture: (id: string, small: boolean) => http.getBytes(`screenshots/${id}${small ? '?size=thumb' : ''}`),
   projects: () => http.get<Projects>('projects'),
   days: (from: string, to: string) => http.get<Days>(`days?from=${from}&to=${to}`),
   day: (day: string) => http.get<DayDetail>(`day?day=${day}`),
@@ -25,10 +27,14 @@ export const deviceApi = (http: Http) => ({
   addClaim: (claim: NewClaim) => http.post<{ claim: Claim }>('claims', claim),
   withdrawClaim: (id: string) => http.post(`claims/${id}/withdraw`),
   presence: (state: Presence['state'], note: string) => http.post<{ presence: Presence }>('presence', { state, note }),
+  attendance: () => http.get<Attendance>('attendance'),
+  markAttendance: (mark: NewMark) => http.post<Attendance>('attendance', mark),
+  keptPlaces: (day: string) => http.get<{ day: string; places: KeptPlace[] }>(`locations?day=${day}`),
   places: (clientNow: number, items: Place[]) => http.post<{ items: ItemResult[] }>('locations', { clientNow, items }),
   messages: () => http.get<Messages>('messages'),
   sendMessage: (id: string, text: string) => http.post<{ message: Message }>('messages', { id, text }),
   readMessages: (upTo: number) => http.post<{ unread: number }>('messages/read', { upTo }),
+  notices: (before: number | null) => http.get<{ notices: PastNotice[] }>(`notices${before === null ? '' : `?before=${before}`}`),
   noticeSeen: (id: string) => http.post(`notices/${encodeURIComponent(id)}/seen`),
   update: (platform: string, arch: string, version: string) => http.get<UpdateAnswer>(`update?${new URLSearchParams({ platform, arch, version }).toString()}`),
   signOut: () => http.post('sign-out'),

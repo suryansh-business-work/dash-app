@@ -4,7 +4,7 @@ import { fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
-import { Canvas, unzoom } from './Canvas.tsx';
+import { Canvas } from './Canvas.tsx';
 import { graph } from './fixtures.tsx';
 import { exitsOf, Inspector, KINDS, stepName, summaryOf, variablesOf } from './flowKinds.tsx';
 
@@ -65,14 +65,6 @@ function Page({ readOnly = false, onGraph = () => {} }: Readonly<{ readOnly?: bo
 }
 
 describe('the canvas', () => {
-  it('moves a step as far as the pointer went, whatever the zoom', () => {
-    const moved = (x: number) => ({ ...graph, nodes: graph.nodes.map((n) => (n.id === 'menu' ? { ...n, x } : n)) });
-    expect(unzoom(graph, moved(120), 0.5).nodes[1]).toMatchObject({ x: 220, y: 140 });
-    expect(unzoom(graph, moved(0), 0.5).nodes[1]!.x).toBe(0);
-    const added = { ...graph, nodes: [...graph.nodes, node('end')] };
-    expect(unzoom(graph, added, 2)).toEqual(added);
-  });
-
   it('zooms, drags by the zoom and goes full screen', async () => {
     let latest = graph;
     renderPage(<Page onGraph={(g) => { latest = g; }} />);

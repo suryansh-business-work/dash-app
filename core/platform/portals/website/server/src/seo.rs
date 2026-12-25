@@ -36,7 +36,7 @@ pub struct LeftOut {
 }
 
 /// The site's first domain, where its addresses start.
-fn origin(site: &RecordView) -> Option<String> {
+pub fn origin(site: &RecordView) -> Option<String> {
     site.values
         .get("domains")
         .and_then(Value::as_array)

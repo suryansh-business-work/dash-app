@@ -157,7 +157,7 @@ pub struct LearningRules {
     pub insights: bool,
 }
 
-pub const HELP_EXTRAS: [&str; 4] = ["chat", "tickets", "sos", "learnings"];
+pub const HELP_EXTRAS: [&str; 5] = ["chat", "tickets", "sos", "learnings", "sum"];
 const WELCOME: &str = "Hi! How can we help?";
 pub const VIDEO_FORMATS: [&str; 4] = ["mp4", "mov", "webm", "m4v"];
 pub const MAX_VIDEO_MB: i64 = 300;
@@ -175,7 +175,8 @@ pub struct Settings {
     pub callback_ai_check: bool,
     /// The help page at `/help/<org>` answers visitors who are not signed in.
     pub public_help: bool,
-    /// What the help page offers besides its FAQs and forms: `chat`, `tickets`, `sos`.
+    /// What the help page offers besides its FAQs and forms: `chat`, `tickets`, `sos`, `learnings`; `sum` makes
+    /// its forms ask a small sum, against robots (`sums.rs`).
     pub help_extras: Vec<String>,
     /// AI answers a visitor's chat until a person is needed.
     pub chat_ai: bool,
@@ -1029,6 +1030,11 @@ pub struct LearningInput {
     pub sort_order: Option<f64>,
     /// The same recording in other languages (`versions.rs`).
     pub audio_versions: Vec<crate::versions::AudioVersion>,
+    /// Who may watch it, and where it belongs (`audience.rs`); what is left out stays as it is.
+    #[serde(flatten)]
+    pub placement: crate::audience::Placement,
+    /// Jump points of the video; left out, they stay as they are.
+    pub chapters: Option<Vec<crate::audience::Chapter>>,
 }
 
 /// The file extension of a link's path, lower-cased; empty when it has none.
@@ -1429,6 +1435,17 @@ pub fn alert_message(event: &str, title: &str, detail: &str) -> (String, String)
         format!("{subject}\n\n{}", detail.trim())
     };
     (subject, body)
+}
+
+/// An alert in a rule's own words; `{{title}}` and `{{detail}}` are what the usual text says.
+pub fn own_words(words: &str, title: &str, detail: &str) -> String {
+    // In one pass, so that what a customer wrote is never read as a placeholder.
+    words
+        .trim()
+        .split("{{title}}")
+        .map(|part| part.replace("{{detail}}", detail.trim()))
+        .collect::<Vec<_>>()
+        .join(title)
 }
 
 #[cfg(test)]

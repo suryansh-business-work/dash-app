@@ -1,4 +1,4 @@
-//! Announcements, as Communications publishes them. They are kept apart from the modules, because the module API would
+//! Announcements, as Communications and HR publish them. They are kept apart from the modules, because the module API would
 //! show drafts and news for managers to everyone; here each person sees what is out and meant for them.
 
 use crate::notices::{self, Notice};
@@ -15,10 +15,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 const NEWS: &str = "_announcements";
-pub const EVENTS: [&str; 3] = [
+pub const EVENTS: [&str; 6] = [
     "communications.announcements.created",
     "communications.announcements.updated",
     "communications.announcements.deleted",
+    "hr.announcements.created",
+    "hr.announcements.updated",
+    "hr.announcements.deleted",
 ];
 /// What the page shows at most.
 const SHOWN: i64 = 200;
@@ -44,6 +47,12 @@ pub struct News {
     /// YYYY-MM-DD, the last day it shows; empty while it has no end.
     #[serde(default)]
     expires: String,
+    /// The one department it is for, when the audience is `department`.
+    #[serde(default)]
+    department: String,
+    /// Whom it is for, when the audience is `people`.
+    #[serde(default)]
+    to: Vec<String>,
 }
 
 /// What a category is called on the page.
@@ -73,6 +82,18 @@ impl News {
     fn for_staff(&self) -> bool {
         matches!(self.audience.as_str(), "everyone" | "employees")
     }
+
+    /// Is it for this person? `leads`: they have reports.
+    fn is_for(&self, email: &str, department: &str, leads: bool) -> bool {
+        match self.audience.as_str() {
+            "managers" => leads,
+            "department" => {
+                !department.is_empty() && self.department.eq_ignore_ascii_case(department)
+            }
+            "people" => self.to.iter().any(|to| to.eq_ignore_ascii_case(email)),
+            _ => self.for_staff(),
+        }
+    }
 }
 
 pub async fn ensure_indexes(records: &Records) -> Result<(), mongodb::error::Error> {
@@ -89,9 +110,13 @@ pub async fn ensure_indexes(records: &Records) -> Result<(), mongodb::error::Err
 
 pub async fn on_event(records: &Records, ev: &Envelope) -> ApiResult<()> {
     let all = records.db.collection::<News>(NEWS);
+    // Only the portal an announcement is of can say something about it.
+    if !ev.kind.starts_with(&format!("{}.", ev.source)) {
+        return Ok(());
+    }
     let id = ev.data["id"].as_str().unwrap_or_default();
     let key = format!("{}|{id}", ev.org_id);
-    if ev.kind == EVENTS[2] {
+    if ev.kind.ends_with(".deleted") {
         all.delete_one(doc! { "_id": &key }).await?;
         return Ok(());
     }
@@ -125,6 +150,14 @@ pub async fn on_event(records: &Records, ev: &Envelope) -> ApiResult<()> {
         pinned: v.get("pinned").and_then(Value::as_bool) == Some(true),
         category: text(v, "category"),
         expires: text(v, "expiresOn").unwrap_or_default(),
+        department: text(v, "department").unwrap_or_default(),
+        to: v
+            .get("to")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|e| e.as_str().map(str::to_owned))
+            .collect(),
     };
     all.replace_one(doc! { "_id": &news.key }, &news)
         .upsert(true)
@@ -150,7 +183,12 @@ async fn out_now(records: &Records, org: &str) -> ApiResult<Vec<News>> {
 pub async fn list(me: &Me<'_>) -> ApiResult<Vec<News>> {
     let leads = !team::own_reports(me).await?.is_empty();
     let mut all = out_now(me.records, me.org).await?;
-    all.retain(|n| n.for_staff() || (leads && n.audience == "managers"));
+    let department = me
+        .profile()
+        .await?
+        .and_then(|p| text(&p.values, "department"));
+    let department = department.unwrap_or_default();
+    all.retain(|n| n.is_for(me.email, &department, leads));
     Ok(all)
 }
 
@@ -165,21 +203,22 @@ pub async fn announce(records: &Records, org: &str) -> ApiResult<()> {
         return Ok(());
     }
     let profiles = store::every(records, org, "profiles").await?;
-    let here: Vec<String> = profiles
+    let here: Vec<(String, String, bool)> = profiles
         .iter()
         .filter(|p| !store::exited(p))
-        .filter_map(|p| text(&p.values, "email"))
+        .filter_map(|p| {
+            let email = text(&p.values, "email")?;
+            let leads = !store::reports_of(&profiles, &email).is_empty();
+            let department = text(&p.values, "department").unwrap_or_default();
+            Some((email, department, leads))
+        })
         .collect();
     for n in fresh {
-        let to: Vec<String> = match n.audience.as_str() {
-            "managers" => here
-                .iter()
-                .filter(|e| !store::reports_of(&profiles, e).is_empty())
-                .cloned()
-                .collect(),
-            _ if n.for_staff() => here.clone(),
-            _ => continue,
-        };
+        let theirs = here.iter().filter(|(e, d, leads)| n.is_for(e, d, *leads));
+        let to: Vec<String> = theirs.map(|(email, ..)| email.clone()).collect();
+        if to.is_empty() {
+            continue;
+        }
         let notice = Notice {
             kind: "news",
             subject: n.title.clone(),

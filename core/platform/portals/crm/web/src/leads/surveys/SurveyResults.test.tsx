@@ -37,6 +37,8 @@ const insights: SurveyNumbers = {
     { ...q, qid: 'q1', type: 'TEXT', label: 'Your name', texts: ['Asha'] },
     { ...q, qid: 'q2', type: 'MCQ', label: 'Days', multi: true, options: [{ label: 'Sat', count: 4, share: 0.8 }, { label: 'Sun', count: 1, share: 0.2 }] },
     { ...q, qid: 'q3', type: 'RATING', label: 'The room', average: 4.25 },
+    { ...q, qid: 'q5', type: 'RATING', label: 'The food', scale: 10, average: 7 },
+    { ...q, qid: 'q6', type: 'NUMBER', label: 'People', average: 12 },
     { ...q, qid: 'q4', type: 'NPS', label: 'Recommend us?', average: 8, nps: { score: 40, promoters: 3, passives: 1, detractors: 1 } },
     { ...q, qid: 'q5', type: 'TEXT', label: 'Anything else', answered: 0, skipped: 6 },
   ],
@@ -125,6 +127,8 @@ describe('the insights of a survey', () => {
     onlyHeading('After the visit');
     expect(screen.getByText('Proven addresses')).toBeInTheDocument();
     expect(screen.getByText('From 1 to 5')).toBeInTheDocument();
+    expect(screen.getByText('From 1 to 10')).toBeInTheDocument();
+    expect(screen.getByText('Of the numbers given')).toBeInTheDocument();
     expect(screen.getByText('1 undecided, 1 would not')).toBeInTheDocument();
     expect(screen.getByText(/Several answers could be picked/)).toBeInTheDocument();
     expect(screen.getByRole('list', { name: 'Newest answers to Your name' })).toHaveTextContent('Asha');

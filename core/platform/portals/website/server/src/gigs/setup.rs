@@ -4,9 +4,8 @@
 
 use super::{has_contact, partner, people, posts, refuse, words};
 use crate::rules::{Errors, slugify};
-use axum::http::StatusCode;
-use futures::TryStreamExt;
-use mongodb::bson::{Bson, Document, doc, from_document, to_document};
+use crate::setups;
+use mongodb::bson::{Bson, doc};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::mcp::schemars;
 use portal_engine::records::Records;
@@ -81,11 +80,6 @@ impl Default for Setup {
             categories: Vec::new(),
         }
     }
-}
-
-fn conflict() -> ApiError {
-    let message = "Someone else changed the settings a moment ago. Load them again.";
-    ApiError::new(StatusCode::CONFLICT, message)
 }
 
 impl Setup {
@@ -204,11 +198,7 @@ fn free_id(name: &str, taken: &HashSet<String>) -> String {
 }
 
 pub async fn load(records: &Records, org: &str) -> ApiResult<Setup> {
-    let table = records.db.collection::<Setup>(SETUP);
-    Ok(table
-        .find_one(doc! { "_id": org })
-        .await?
-        .unwrap_or_default())
+    setups::load(records, SETUP, org).await
 }
 
 /// Saves what `set` names over the setup as it is. `version` (of the last read) refuses a save over someone else's.
@@ -218,13 +208,8 @@ pub async fn save(
     set: &Map<String, Value>,
     version: Option<i64>,
 ) -> ApiResult<Setup> {
-    let before = load(records, org).await?;
-    if version.is_some_and(|v| v != before.version) {
-        return Err(conflict());
-    }
-    let mut whole = json!(before).as_object().cloned().unwrap_or_default();
-    whole.extend(set.clone());
-    let mut next: Setup = super::read(&whole)?;
+    let (before, at, mut next) =
+        setups::changed::<Setup>(records, SETUP, org, set, version).await?;
     next.settle().map_err(ApiError::invalid)?;
     for gone in before
         .categories
@@ -238,22 +223,7 @@ pub async fn save(
             )));
         }
     }
-    next.version = before.version + 1;
-    let mut row = to_document(&next).map_err(|e| ApiError::internal(&e))?;
-    let table = records.db.collection::<Document>(SETUP);
-    let kept = if before.version == 0 {
-        row.insert("_id", org);
-        match table.insert_one(row).await {
-            Err(e) if e.to_string().contains("E11000") => false,
-            done => done.map(|_| true)?,
-        }
-    } else {
-        let mine = doc! { "_id": org, "version": before.version };
-        table.replace_one(mine, row).await?.matched_count == 1
-    };
-    if !kept {
-        return Err(conflict());
-    }
+    setups::replace(records, SETUP, org, at, &next).await?;
     tell(records, org, &next).await?;
     Ok(next)
 }
@@ -274,11 +244,7 @@ async fn tell(records: &Records, org: &str, s: &Setup) -> ApiResult<()> {
 
 /// The setup of every organization again, for a Client portal that starts.
 pub async fn tell_all(records: &Records) -> ApiResult<()> {
-    let table = records.db.collection::<Document>(SETUP);
-    let all: Vec<Document> = table.find(doc! {}).await?.try_collect().await?;
-    for row in all {
-        let org = row.get_str("_id").unwrap_or_default().to_owned();
-        let s: Setup = from_document(row).map_err(|e| ApiError::internal(&e))?;
+    for (org, s) in setups::all::<Setup>(records, SETUP).await? {
         tell(records, &org, &s).await?;
     }
     Ok(())

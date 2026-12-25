@@ -1,5 +1,5 @@
 /** The checkout on one page: who, where to, how it is sent and paid. The server has the last word on every amount. */
-import { Card, Loading, Problem, request } from '@dashapp/platform-ui';
+import { Card, Loading, msg, Problem, request, t, tn } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -16,13 +16,13 @@ import { Choice, Row, Toggle } from '../common.tsx';
 import { newKey, NOBODY, payPath, PLACE_PARTS, placeOf, post, useStore, type Account, type Contact, type Place } from './api.ts';
 import { Filled, useForm, useKeepCart, useQuote } from './forms.tsx';
 import { useTitle } from './head.ts';
-import { Nothing, Sums, Title, To } from './parts.tsx';
+import { Nothing, Sums, Title, To, With } from './parts.tsx';
 import { PhoneCheck } from './PhoneCheck.tsx';
 
 /** Label, what a browser may fill in, and whether it may stay empty. */
 const PLACE: Record<(typeof PLACE_PARTS)[number], [string, string, boolean]> = {
-  line1: ['Address', 'address-line1', true], line2: ['Address, second line', 'address-line2', false], city: ['City', 'address-level2', true],
-  region: ['State or region', 'address-level1', false], postalCode: ['Postal code', 'postal-code', false], country: ['Country', 'country-name', true],
+  line1: [msg('Address'), 'address-line1', true], line2: [msg('Address, second line'), 'address-line2', false], city: [msg('City'), 'address-level2', true],
+  region: [msg('State or region'), 'address-level1', false], postalCode: [msg('Postal code'), 'postal-code', false], country: [msg('Country'), 'country-name', true],
 };
 
 function PlaceFields({ group, at, value, onChange, errors }: Readonly<{ group: string; at: 'delivery' | 'billing'; value: Place; onChange: (value: Place) => void; errors: Record<string, string> }>) {
@@ -32,7 +32,7 @@ function PlaceFields({ group, at, value, onChange, errors }: Readonly<{ group: s
         {PLACE_PARTS.map((part) => {
           const [label, fill, required] = PLACE[part];
           const kind = at === 'delivery' ? 'shipping' : 'billing';
-          return <Filled key={part} label={label} fill={`${kind} ${fill}`} required={required} value={value[part]} onChange={(v) => onChange({ ...value, [part]: v })} error={errors[`${at}.${part}`]} />;
+          return <Filled key={part} label={t(label)} fill={`${kind} ${fill}`} required={required} value={value[part]} onChange={(v) => onChange({ ...value, [part]: v })} error={errors[`${at}.${part}`]} />;
         })}
       </Row>
     </Box>
@@ -69,14 +69,14 @@ function knownAs(account: Account | null, contact: Contact | null): Contact {
 
 export function CheckoutPage() {
   const { account, asking, cart, facts } = useStore();
-  useTitle('Checkout', { hidden: true });
-  if (!cart.length) return <Nothing title="Your cart is empty" text="Put something in it first." />;
+  useTitle(t('Checkout'), { hidden: true });
+  if (!cart.length) return <Nothing title={t('Your cart is empty')} text={t('Put something in it first.')} />;
   if (asking) return <Loading />;
   if (!account && !facts.guestCheckout) {
     return (
       <Stack spacing={1.5} sx={{ alignItems: 'flex-start' }}>
-        <Title text="This shop takes orders of people who signed in. It only needs your email.">Sign in to order</Title>
-        <Button component={RouterLink} to="/account?next=/checkout" variant="contained" color="inherit">Sign in</Button>
+        <Title text={t('This shop takes orders of people who signed in. It only needs your email.')}>{t('Sign in to order')}</Title>
+        <Button component={RouterLink} to="/account?next=/checkout" variant="contained" color="inherit">{t('Sign in')}</Button>
       </Stack>
     );
   }
@@ -111,12 +111,12 @@ function Form() {
   const credit = quote.credit ?? 0;
   const covered = quote.due === 0 && !!quote.creditUsed;
   const pays: Way[] = [
-    ...(facts.testOn ? [{ value: 'test', label: 'Pay for the test', help: 'No money moves.' }] : []),
-    ...(facts.onlineOn && !facts.testOn ? [{ value: 'online', label: 'Pay online now', help: 'You go to the payment page and come back here.' }] : []),
+    ...(facts.testOn ? [{ value: 'test', label: t('Pay for the test'), help: t('No money moves.') }] : []),
+    ...(facts.onlineOn && !facts.testOn ? [{ value: 'online', label: facts.onlinePercent > 0 ? t('Pay online now ({{percent}}% off)', { percent: facts.onlinePercent }) : t('Pay online now'), help: t('You go to the payment page and come back here.') }] : []),
     ...(facts.codOn ? [{
-      value: 'delivery', label: cod?.fee ? `Pay when it arrives (${money(cod.fee)} more)` : 'Pay when it arrives', help: cod?.why, disabled: !cod?.ok,
+      value: 'delivery', label: cod?.fee ? t('Pay when it arrives ({{fee}} more)', { fee: money(cod.fee) }) : t('Pay when it arrives'), help: cod?.why, disabled: !cod?.ok,
     }] : []),
-    ...(facts.payLaterOn ? [{ value: 'later', label: 'Order now, pay by transfer or link', help: facts.payNote }] : []),
+    ...(facts.payLaterOn ? [{ value: 'later', label: t('Order now, pay by transfer or link'), help: facts.payNote }] : []),
   ];
   const place = submit(async () => {
     try {
@@ -136,66 +136,66 @@ function Form() {
   return (
     <Box component="form" noValidate onSubmit={(event) => void place(event)}>
       <Stack spacing={2}>
-        <Title>Checkout</Title>
+        <Title>{t('Checkout')}</Title>
         <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(0, 1fr) 340px' }, alignItems: 'start' }}>
           <Stack spacing={2}>
-            {facts.accountsOn && !account && <Typography>Have you been here before? <To to="/account?next=/checkout">Sign in</To> and the form fills itself in.</Typography>}
-            <Card title="You">
+            {facts.accountsOn && !account && <Typography><With text={t('Have you been here before? {{it}} and the form fills itself in.')} it={<To to="/account?next=/checkout">{t('Sign in')}</To>} /></Typography>}
+            <Card title={t('You')}>
               <Row>
-                <Filled label="Name" fill="name" required value={who.name} onChange={set('name')} error={errors.name} />
-                <Filled label="Email" fill="email" type="email" required value={who.email} onChange={set('email')} error={errors.email} disabled={!!account} />
-                <Filled label="Phone" fill="tel" type="tel" required value={who.phone} onChange={set('phone')} error={errors.phone ?? (wrongPhone.phone === who.phone ? wrongPhone.message : '')} />
+                <Filled label={t('Name')} fill="name" required value={who.name} onChange={set('name')} error={errors.name} />
+                <Filled label={t('Email')} fill="email" type="email" required value={who.email} onChange={set('email')} error={errors.email} disabled={!!account} />
+                <Filled label={t('Phone')} fill="tel" type="tel" required value={who.phone} onChange={set('phone')} error={errors.phone ?? (wrongPhone.phone === who.phone ? wrongPhone.message : '')} />
               </Row>
               <Box aria-hidden sx={{ position: 'absolute', left: -9999 }}>
                 <label>Website<input tabIndex={-1} autoComplete="off" value={website} onChange={(e) => setWebsite(e.target.value)} /></label>
               </Box>
             </Card>
-            <Card title="Where to">
+            <Card title={t('Where to')}>
               {!!account?.addresses.length && (
                 <Box sx={{ mb: 1.5 }}>
-                  <Choice label="A saved address" value={account.addresses.find((a) => same(placeOf(a.address), who.delivery))?.id ?? ''} empty="Another address"
+                  <Choice label={t('A saved address')} value={account.addresses.find((a) => same(placeOf(a.address), who.delivery))?.id ?? ''} empty={t('Another address')}
                     options={account.addresses.map((a) => ({ value: a.id, label: [a.label, a.address.line1, a.address.city].filter(Boolean).join(', ') }))}
                     onChange={(id) => setWho((now) => ({ ...now, delivery: id ? placeOf(account.addresses.find((a) => a.id === id)!.address) : NOBODY.delivery }))} />
                 </Box>
               )}
-              <PlaceFields group="Delivery address" at="delivery" value={who.delivery} onChange={(delivery) => setWho((now) => ({ ...now, delivery }))} errors={errors} />
-              {account && !account.addresses.some((a) => same(placeOf(a.address), who.delivery)) && <Toggle label="Keep this address in my account" value={saveAddress} onChange={setSaveAddress} />}
-              <Toggle label="The bill goes to another address" value={billing !== null} onChange={(on) => setBilling(on ? NOBODY.delivery : null)} />
-              {billing && <PlaceFields group="Billing address" at="billing" value={billing} onChange={setBilling} errors={errors} />}
+              <PlaceFields group={t('Delivery address')} at="delivery" value={who.delivery} onChange={(delivery) => setWho((now) => ({ ...now, delivery }))} errors={errors} />
+              {account && !account.addresses.some((a) => same(placeOf(a.address), who.delivery)) && <Toggle label={t('Keep this address in my account')} value={saveAddress} onChange={setSaveAddress} />}
+              <Toggle label={t('The bill goes to another address')} value={billing !== null} onChange={(on) => setBilling(on ? NOBODY.delivery : null)} />
+              {billing && <PlaceFields group={t('Billing address')} at="billing" value={billing} onChange={setBilling} errors={errors} />}
             </Card>
             {quote.shippingRates.length > 0 && (
-              <Ways title="How it is sent" name="shipping" value={chosen} onChange={setRate} error={errors.shippingRate}
-                ways={quote.shippingRates.map((r) => ({ value: r.id, label: `${r.name}: ${r.amount > 0 ? money(r.amount) : 'free'}`, help: r.deliveryTime }))} />
+              <Ways title={t('How it is sent')} name="shipping" value={chosen} onChange={setRate} error={errors.shippingRate}
+                ways={quote.shippingRates.map((r) => ({ value: r.id, label: `${r.name}: ${r.amount > 0 ? money(r.amount) : t('free')}`, help: r.deliveryTime }))} />
             )}
             {credit > 0 && (
-              <Card title="Store credit"><Toggle label={`Use my store credit (${money(credit)})`} value={useCredit} onChange={setUseCredit} help={covered ? 'It pays for everything.' : undefined} /></Card>
+              <Card title={t('Store credit')}><Toggle label={t('Use my store credit ({{credit}})', { credit: money(credit) })} value={useCredit} onChange={setUseCredit} help={covered ? t('It pays for everything.') : undefined} /></Card>
             )}
             {!covered && (pays.length > 0
               ? (
-                <Ways title="How you pay" name="pay" value={pay} onChange={setPay} ways={pays} error={errors.pay}>
+                <Ways title={t('How you pay')} name="pay" value={pay} onChange={setPay} ways={pays} error={errors.pay}>
                   {pay === 'delivery' && facts.codCode && !facts.testOn && <PhoneCheck key={who.phone} at={key} phone={who.phone} error={errors.phoneCode} onWrong={(message) => setWrongPhone({ phone: who.phone, message })} />}
                 </Ways>
               )
-              : <Alert severity="info">Orders cannot be paid here yet. Please contact the shop.</Alert>)}
-            <Card title="Anything the shop should know">
-              <TextField label="Note to the shop" value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={2} size="small" fullWidth />
+              : <Alert severity="info">{t('Orders cannot be paid here yet. Please contact the shop.')}</Alert>)}
+            <Card title={t('Anything the shop should know')}>
+              <TextField label={t('Note to the shop')} value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={2} size="small" fullWidth />
             </Card>
           </Stack>
-          <Card title="Your order">
+          <Card title={t('Your order')}>
             <Stack spacing={2} aria-busy={!fresh}>
-              <Box component="ul" aria-label="What you order" sx={{ listStyle: 'none', m: 0, p: 0 }}>
-                {quote.lines.map((l) => <Typography key={l.variant} component="li" variant="body2">{l.quantity} x {l.title ?? 'A product'}{l.problem && `: ${l.problem}`}</Typography>)}
+              <Box component="ul" aria-label={t('What you order')} sx={{ listStyle: 'none', m: 0, p: 0 }}>
+                {quote.lines.map((l) => <Typography key={l.variant} component="li" variant="body2">{l.quantity} x {l.title ?? t('A product')}{l.problem && `: ${l.problem}`}</Typography>)}
               </Box>
-              <To to="/cart">Change the cart</To>
+              <To to="/cart">{t('Change the cart')}</To>
               <Sums of={{ ...quote, code: quote.coupon }} />
-              {quote.delivers === undefined && <Typography variant="caption" color="text.secondary">Delivery is added once the country is filled in.</Typography>}
-              {!!quote.deliveryDays && <Typography variant="body2">It takes about {quote.deliveryDays} {quote.deliveryDays === 1 ? 'day' : 'days'} to arrive.</Typography>}
-              {facts.cartsOn && !account && <Typography variant="caption" color="text.secondary">If you do not finish, the shop may remind you of your cart by email.</Typography>}
+              {quote.delivers === undefined && <Typography variant="caption" color="text.secondary">{t('Delivery is added once the country is filled in.')}</Typography>}
+              {!!quote.deliveryDays && <Typography variant="body2">{tn(quote.deliveryDays, 'It takes about {{count}} day to arrive.', 'It takes about {{count}} days to arrive.')}</Typography>}
+              {facts.cartsOn && !account && <Typography variant="caption" color="text.secondary">{t('If you do not finish, the shop may remind you of your cart by email.')}</Typography>}
               {quote.couponProblem && <Alert severity="warning">{quote.couponProblem}</Alert>}
               {quote.problem && <Alert severity="warning">{quote.problem}</Alert>}
               {problem}
               {error && <Problem error={error} retry={reload} />}
-              <Button type="submit" variant="contained" color="inherit" disabled={busy || !fresh || !!quote.problem || (pays.length === 0 && !covered)}>{pay === 'online' && !covered ? 'Order and pay' : 'Place the order'}</Button>
+              <Button type="submit" variant="contained" color="inherit" disabled={busy || !fresh || !!quote.problem || (pays.length === 0 && !covered)}>{pay === 'online' && !covered ? t('Order and pay') : t('Place the order')}</Button>
             </Stack>
           </Card>
         </Box>

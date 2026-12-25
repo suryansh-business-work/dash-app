@@ -3,6 +3,7 @@ import {
   Card, type DataColumn, DataTable, errorMessage, fileSize, FormDialog, FormNumber, FormRows, FormSelect, FormSwitch, FormText, msg, notifyError, notifySuccess, numberText, rules, SectionHeader,
   StatusChip, t, useApi, useConfirm, useSchemaForm, y,
 } from '@dashapp/platform-ui';
+import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
@@ -28,15 +29,17 @@ const newFile = () => ({ platform: 'win32', arch: 'x64', name: '', url: '', size
 
 function ReleaseDialog({ release, onClose, onDone }: Readonly<{ release: Release | null; onClose: () => void; onDone: () => void }>) {
   const confirm = useConfirm();
+  // A release the build left on the server is not a record: saving it writes one for the same version, which then takes its place.
+  const own = release && !release.auto ? release : null;
   const { version: number, minimumVersion, notes, published, files } = release ?? { version: '', minimumVersion: '', notes: '', published: false, files: [] as ReleaseFile[] };
   const form = useSchemaForm(RELEASE, {
     defaultValues: { version: number, minimumVersion, notes, published, files },
-    onSubmit: async (values) => { await saveRelease(release?.id ?? null, values as ReleaseInput); notifySuccess(t('Saved.')); onDone(); },
+    onSubmit: async (values) => { await saveRelease(own?.id ?? null, values as ReleaseInput); notifySuccess(t('Saved.')); onDone(); },
   });
   const remove = async () => {
     if (!await confirm({ title: t('Delete version {{version}}?', { version: number }), message: t('It disappears from the downloads of every organization. Apps that have it keep working.'), confirmLabel: t('Delete'), destructive: true })) return;
     try {
-      await deleteRelease(release!.id);
+      await deleteRelease(own!.id);
       onDone();
     } catch (e) {
       notifyError(errorMessage(e));
@@ -44,6 +47,7 @@ function ReleaseDialog({ release, onClose, onDone }: Readonly<{ release: Release
   };
   return (
     <FormDialog title={release ? t('Version {{version}}', { version: number }) : t('New version')} form={form} onClose={onClose} maxWidth="md">
+      {release?.auto && <Alert severity="info">{t('The build put these files on the server, so the version is published by itself. Saving it here writes a version of your own that takes its place: add notes, ask for a minimum version, or take it back.')}</Alert>}
       <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { sm: '1fr 1fr' } }}>
         <FormText name="version" label={t('Version')} required />
         <FormText name="minimumVersion" label={t('Oldest version that may record')} hint={t('Older apps have to update first. Empty: all may.')} />
@@ -62,7 +66,7 @@ function ReleaseDialog({ release, onClose, onDone }: Readonly<{ release: Release
         )}
       </FormRows>
       <FormSwitch name="published" label={t('Published')} hint={t('Every organization sees it, and the apps offer the update.')} />
-      {release && <Box><Button color="error" onClick={() => void remove()}>{t('Delete this version')}</Button></Box>}
+      {own && <Box><Button color="error" onClick={() => void remove()}>{t('Delete this version')}</Button></Box>}
     </FormDialog>
   );
 }

@@ -1,4 +1,4 @@
-//! Calls people make to an organization's number. A calling provider (Twilio, Plivo, Exotel) posts the ringing call
+//! Calls people make to an organization's number. A calling provider (Twilio, Plivo, Vobiz, Exotel) posts the ringing call
 //! to the connection's address; it becomes one `integrations.inbound-calls.created` event in one shape, whatever the
 //! provider's own is: `from` (the caller), `to` (the number that was called), `reference` (the carrier's id of the
 //! call), `provider`, `connection` and perhaps `contact`. Communications writes the call and picks who takes it.
@@ -36,7 +36,7 @@ fn first(v: &Value, keys: &[&str]) -> String {
 pub fn read(conn: &Conn, v: &Value) -> Option<Ring> {
     let id = match conn.provider.id.as_str() {
         "twilio-voice" => "CallSid",
-        "plivo-voice" => "CallUUID",
+        "plivo-voice" | "vobiz" => "CallUUID",
         "exotel" => "CallSid",
         _ => return None,
     };

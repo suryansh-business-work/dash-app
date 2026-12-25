@@ -1,5 +1,5 @@
 /** The media library: pictures, papers and videos in folders, with a look at each and where it is used. */
-import { SectionHeader, TreeEditor, uploadFile, useApi, useConfirm, useDebounced, useParam, usePortal, type PortalRecord } from '@dashapp/platform-ui';
+import { SectionHeader, TreeEditor, useApi, useConfirm, useDebounced, useParam, usePortal, type PortalRecord } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
 import Breadcrumbs from '@mui/material/Breadcrumbs';
 import Button from '@mui/material/Button';
@@ -15,14 +15,15 @@ import Switch from '@mui/material/Switch';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useRef, useState, type ReactNode } from 'react';
-import { createRecord, str } from '../api.ts';
+import { str } from '../api.ts';
 import { Empty, Loading, plural, Problem, useModule, useRun } from '../common.tsx';
-import { join, libraryPath, moveFolder, removeFiles, removeFolder, type Folder, type Library, type MediaFile } from './api.ts';
+import { addFile, join, libraryPath, moveFolder, removeFiles, removeFolder, type Folder, type Library, type MediaFile } from './api.ts';
 import { FileDialog, FolderDialog, ImportDialog, MoveDialog } from './dialogs.tsx';
 import { Look, MediaDrawer } from './MediaDrawer.tsx';
+import { StockDialog } from './StockDialog.tsx';
 
 const TYPES = 'image/png,image/jpeg,image/webp,image/gif,application/pdf';
-type Dialog = { kind: 'folder'; folder?: Folder; inside: string } | { kind: 'import' } | { kind: 'move'; ids: string[] } | { kind: 'edit'; file: PortalRecord };
+type Dialog = { kind: 'folder'; folder?: Folder; inside: string } | { kind: 'import' } | { kind: 'stock' } | { kind: 'move'; ids: string[] } | { kind: 'edit'; file: PortalRecord };
 type Filters = { q: string; kind: string; tag: string; everywhere: boolean };
 
 export function Media({ title }: Readonly<{ title: string }>) {
@@ -61,11 +62,7 @@ export function Media({ title }: Readonly<{ title: string }>) {
   const upload = async (files: File[]) => {
     for (const file of files) {
       setUploading({ name: file.name, part: 0 });
-      await run(async () => {
-        const value = await uploadFile(org.slug, file, { module: 'media', field: 'file' }, (part) => setUploading({ name: file.name, part }));
-        const kind = value.mime === 'application/pdf' ? 'document' : 'photo';
-        await createRecord(org.slug, 'media', { name: file.name.slice(0, 80), kind, file: value as never, folder: folder || null, tags: [] });
-      }, `${file.name} is in the library.`);
+      await run(() => addFile(org.slug, file, folder, (part) => setUploading({ name: file.name, part })), `${file.name} is in the library.`);
     }
     setUploading(null);
     library.reload();
@@ -104,6 +101,7 @@ export function Media({ title }: Readonly<{ title: string }>) {
         description="Pictures, papers and videos for banners, posts and campaigns."
         actions={(
           <>
+            <Button variant="outlined" onClick={() => setDialog({ kind: 'stock' })}>Stock photos and videos</Button>
             <Button variant="outlined" onClick={() => setDialog({ kind: 'import' })}>Import from the web</Button>
             <Button variant="contained" disabled={uploading !== null} onClick={() => input.current!.click()}>Upload</Button>
             <input ref={input} type="file" accept={TYPES} multiple hidden data-testid="media-upload" onChange={(e) => { const files = [...e.target.files!]; e.target.value = ''; void upload(files); }} />
@@ -146,6 +144,7 @@ export function Media({ title }: Readonly<{ title: string }>) {
       </Box>
       {dialog?.kind === 'folder' && <FolderDialog {...dialog} folders={l.folders} onClose={close} onDone={(path) => { close(); go(path); library.reload(); }} />}
       {dialog?.kind === 'import' && <ImportDialog folders={l.folders} folder={folder} tags={l.tags} onClose={close} onDone={done} />}
+      {dialog?.kind === 'stock' && <StockDialog folder={folder} onClose={close} onAdded={library.reload} />}
       {dialog?.kind === 'move' && <MoveDialog ids={dialog.ids} folders={l.folders} onClose={close} onDone={() => { setOpened(null); done(); }} />}
       {dialog?.kind === 'edit' && <FileDialog file={dialog.file} folders={l.folders} tags={l.tags} onClose={close} onDone={() => { setOpened(null); done(); }} />}
       {opened && !dialog && (

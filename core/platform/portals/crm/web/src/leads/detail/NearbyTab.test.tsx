@@ -71,6 +71,22 @@ describe('Nearby tab', () => {
     expect(await screen.findByText('Lead not found')).toBeInTheDocument();
   });
 
+  it('measures the nearest by road when asked, and says why it cannot', async () => {
+    const path = `POST ${CRM}/leads/l1/nearby/roads`;
+    const api = show({ [GET]: answer(), [path]: { status: 400, body: { error: 'No connection for maps' } } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Measure by road' }));
+    expect(await screen.findByText('No connection for maps')).toBeInTheDocument();
+    expect(screen.queryByText('By road')).toBeNull();
+    api.set(path, { provider: 'Mapbox', items: [{ id: 'l2', name: 'Near Bakery', roadKm: 2.4, minutes: 7, approximate: false }, { id: 'l3', name: 'City Studio', roadKm: null, minutes: null, approximate: true }] });
+    fireEvent.click(await screen.findByRole('button', { name: 'Measure by road' }));
+    expect(await screen.findByText('2.4 km, 7 min')).toBeInTheDocument();
+    expect(screen.getByText('No road')).toBeInTheDocument();
+    expect(api.to(path).at(-1)!.body).toEqual({ radiusKm: 5, leadType: null, shortlisted: false });
+    api.set(path, { provider: 'Mapbox', items: [{ id: 'l3', name: 'City Studio', roadKm: 3.1, minutes: 9, approximate: true }] });
+    fireEvent.click(screen.getByRole('button', { name: 'Measure by road' }));
+    expect(await screen.findByText('≈ 3.1 km, 9 min')).toBeInTheDocument();
+  });
+
   it('shows a problem it can retry', async () => {
     show({ [GET]: { status: 500, body: { error: 'Broken' } } });
     expect(await screen.findByText('Broken')).toBeInTheDocument();

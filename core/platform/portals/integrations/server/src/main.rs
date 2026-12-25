@@ -23,6 +23,10 @@ mod asks;
 #[cfg(test)]
 mod asks_tests;
 mod attachments;
+mod calendar;
+#[cfg(test)]
+mod calendar_tests;
+mod call_costs;
 mod calls;
 mod carrier;
 #[cfg(test)]
@@ -49,9 +53,16 @@ mod health;
 #[cfg(test)]
 mod health_tests;
 mod http;
+mod imap;
+#[cfg(test)]
+mod imap_tests;
 mod inbound;
 #[cfg(test)]
 mod inbound_tests;
+mod kyc;
+mod live_calls;
+#[cfg(test)]
+mod live_calls_tests;
 mod lookups;
 #[cfg(test)]
 mod lookups_tests;
@@ -78,6 +89,9 @@ mod ops;
 #[cfg(test)]
 mod ops_tests;
 mod ops_tools;
+mod pages;
+#[cfg(test)]
+mod pages_tests;
 mod payments;
 #[cfg(test)]
 mod payments_tests;
@@ -96,6 +110,7 @@ mod receipts;
 #[cfg(test)]
 mod receipts_tests;
 mod reconcile;
+mod recordings;
 mod requests;
 mod requests_in;
 mod rings;
@@ -146,6 +161,7 @@ mod tools;
 mod transfer;
 #[cfg(test)]
 mod transfer_tests;
+mod truecaller;
 mod vault;
 mod vobiz;
 #[cfg(test)]
@@ -207,6 +223,8 @@ impl Extension for Integrations {
             push::init(db).await.map_err(|e| e.to_string())?;
             ai_limits::init(db).await.map_err(|e| e.to_string())?;
             reconcile::init(db).await.map_err(|e| e.to_string())?;
+            call_costs::init(db).await.map_err(|e| e.to_string())?;
+            truecaller::init(db).await.map_err(|e| e.to_string())?;
             shipping::init(db).await.map_err(|e| e.to_string())?;
             payments::init(db).await.map_err(|e| e.to_string())?;
             mailbox::init(db).await.map_err(|e| e.to_string())?;
@@ -354,9 +372,12 @@ impl Extension for Integrations {
             .merge(health::routes(self))
     }
 
-    /// Where providers post the messages people send and what became of ours.
+    /// Where providers post the messages people send and what became of ours, and where carriers ask about a call.
     fn public_routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
-        webhooks::public_routes(self)
+        webhooks::public_routes(self.clone())
+            .merge(recordings::routes(self.clone()))
+            .merge(truecaller::routes(self.clone()))
+            .merge(live_calls::routes(self))
     }
 
     /// Where a person types the code that was sent to them.
@@ -370,7 +391,19 @@ impl Extension for Integrations {
 
     fn schedules(self: Arc<Self>) -> Vec<Schedule> {
         let social = self.clone();
-        let (sending, reading, asking, listing, following, opening, paying, settling, testing) = (
+        let (
+            sending,
+            reading,
+            asking,
+            listing,
+            following,
+            opening,
+            paying,
+            settling,
+            pricing,
+            testing,
+        ) = (
+            self.clone(),
             self.clone(),
             self.clone(),
             self.clone(),
@@ -409,6 +442,11 @@ impl Extension for Integrations {
                     async move { reconcile::sweep(&ext, &records).await }
                 },
             ),
+            Schedule::every("calls.costs", Duration::from_secs(60), move |records| {
+                let ext = pricing.clone();
+                async move { call_costs::sweep(&ext, &records).await }
+            })
+            .lease(Duration::from_secs(900)),
             Schedule::every("models.sync", Duration::from_secs(900), move |records| {
                 let ext = listing.clone();
                 async move { ai_catalogue::sweep(&ext, &records).await }

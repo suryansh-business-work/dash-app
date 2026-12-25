@@ -20,6 +20,9 @@ Engineering issues, releases and incidents, plus the technical records an organi
 | `rate-limit-rules`, `blocked-clients` | Limits per surface, app, operation or path; callers a rule blocked. |
 | `login-verifications` | Sign-ins the organization's apps report, with shortened addresses, and the exceptions people ask for when a check fails. Written by the extension; members see their own. |
 | `deletion-requests` | Account deletions, each waiting the organization's retention days, closed once the person is gone from every place. |
+| `it-assets`, `it-licences`, `it-apps`, `it-holdings` | Devices, paid software with seats, tools outside DashApp, and who has or had which of them. |
+| `it-access`, `it-purchases`, `it-changes` | What people ask for: access, things to buy, changes to systems; moved only by their steps. |
+| `it-vulnerabilities`, `it-cloud`, `it-network` | Known weaknesses, rented servers and their cost, networks. |
 | `backups` | Database backups: when each ran, its size and where it is kept. |
 
 **The server itself is for dashapp's platform admins only.** Runtime health, package updates, environments, staging
@@ -27,6 +30,23 @@ hosts, port mapping, certificates, rate limits (with systems and blocked clients
 its database describe the one server every organization shares, so an organization's owners and admins do not see those sections and get 403 from
 their routes and records. Of the settings they see and change only their own (deletions, sign-ins, release notes and the status page). Portal health, portal modes and the errors inside
 the portals themselves are for platform admins too.
+
+## IT register
+
+`server/src/it.rs` (who has what, requests) and `it_desk.rs` (the desk, one person, emails). The ordinary forms cannot name
+the holder of a device, change the seats used or decide a request; `before_write` keeps those values, and these steps do it:
+
+- `it/give` and `it/holdings/{id}/end` hand a device (one holder), a seat (no more than bought) or access over and take it back.
+  Each time is a record in `it-holdings` and stays there.
+- A request goes `requested`, then `approved` or `rejected` (owners and admins, never their own while somebody else could decide),
+  then `done` for access, `ordered` and `received` for a purchase, `done`, `failed` or `rolled-back` for a change. A standard
+  change is approved at once. A finished access request gives, changes or ends the access. What was decided is not edited or deleted.
+- Access with a last day ends by itself after it. DashApp cannot take it away in the other application: its owner gets an email.
+- Who starts and leaves comes from HR (`hr.employees.*`, kept in `tech_it_people`): new people miss the applications marked
+  "Every new person gets it", and leavers show what they still have. People HR saved before this portal listened appear once
+  HR saves them again. Suspending the account itself is done in Admin.
+- Once a day (`tech.it`) one email per person says what ends soon (warranties, licences with their unused seats, cloud resources, domains,
+  certificates, access, weaknesses to fix): when it comes within the days of Settings, a week before and on the day.
 
 ## Status page and monitors
 
@@ -83,8 +103,14 @@ themselves, or take their request back. They name their address and type the cod
 as a hash (`tech_codes`), 15 minutes, 5 tries, 3 codes an hour for an address and 300 a day for an organization. The page
 answers the same for every address until the code is right, so it never says whether an address is known.
 
+**From the customer apps.** A customer asks in the app and proves the phone they signed in with (Customers portal,
+`leaving.rs`). Tech hears `customers.account-deletions.created` and makes the same kind of request (`server/src/leaving.rs`),
+with the phone in the place of the email; its `source` names the customer's wish, so the app learns the day from
+`tech.deletion-requests.*`. `customers.account-deletions.updated` with `kept` cancels it. Because the customer was shown a
+day until which they can change their mind, such a request cannot be completed before it, and its day can only move later.
+
 **What other portals keep.** Tech hears `*.*.created`, `updated`, `deleted` and `restored` and remembers which records
-name an address, with the address hashed (`tech_holdings`). A request shows those lists with links. It knows only what was
+name an address, or a phone in a field such as `phone` or `customerPhone`, with both hashed (`tech_holdings`). A request shows those lists with links. It knows only what was
 said since it began to listen, and it only points: no portal lets another one erase its records. The request also says
 what stays: backups, the audit history in Logs, messages that were sent, and records older than that.
 
@@ -311,6 +337,8 @@ body (10 a minute per visitor) and answers the id the report names in `screensho
 | `GET monitors`, `GET monitors/{id}`, `POST monitors/{id}/check` | State, uptime and 90 days per monitor; one with its last checks and incidents; a check now (20 a minute). |
 | `GET/POST incidents/{id}/updates`, `PUT/DELETE incidents/{id}/updates/{update}` | The updates of an incident; posting one also moves the incident. |
 | `GET errors/summary`, `GET/PUT errors/{id}`, `POST errors/{id}/issue`, `POST errors/{id}/bug` | Errors per day and what is new; one error with its days; assigning, resolving, ignoring; an issue or a bug from it. |
+| `GET/POST meetings` | The team's meetings a note taker joined (`?about=incidents:{id}` for those about one record) with the note takers asked for and their answers; asking for one (`title`, `meetUrl`, `consent`, optional `scheduledAt`, `language`, `use`, `about: {module, id}` for an incident, release or issue). Any member; 409 for the same meeting and time twice. |
+| `GET meetings/{id}`, `POST meetings/{id}/actions/{index}`, `POST meetings/{id}/actions/{index}/issue` | One meeting with its notes; ticking an action item (`done`; 409 when the notes changed); making an issue of one (once). |
 | `GET releases/compare` | Errors three days before and after each release, and which errors began with it. |
 | `GET releases/{id}/notes`, `POST releases/{id}/notes/draft`, `POST releases/{id}/notes/send` | The notes of a release and who got them; a draft from commits (10 a minute); sending them (owners and admins). |
 | `GET/POST apps`, `GET/PUT/DELETE apps/{id}`, `POST apps/{id}/builds` | Apps in stores with their installs; one with its builds, releases and history; adding a build (any member). |
@@ -323,6 +351,10 @@ body (10 a minute per visitor) and answers the id the report names in `screensho
 | `GET reports/summary`, `GET/PUT reports/{id}`, `POST reports/{id}/incident`, `POST reports/{id}/issue` | Figures of the problem reports; one with its history and like reports; moving it along; an incident or an issue from it. |
 | `GET/POST keys`, `DELETE keys/{id}` | API keys (owners and admins make and revoke them). |
 | `GET portals` | Platform admins: every portal's `/health` with its database, events and cache. |
+| `GET it/desk`, `GET it/person?email=`, `GET it/people` | The IT desk; everything of one person; the people to choose from. |
+| `POST it/give`, `POST it/holdings/{id}/end`, `GET it/items/{module}/{id}` | Hands something over, takes it back, and one item with everybody who had it. |
+| `POST it/requests/{module}/{id}` | `{to, note, version}`: the next step of a request. |
+| `POST it/joiners`, `POST it/leavers` | Owners and admins: `{email}`: approved requests for all a new person misses; ends all seats and access of a leaver. |
 | `GET expiry` | What the last look-up found, and days left and level for domains (30/90 days) and certificates (14/30 days); warns when auto-renew is off. |
 | `GET dns/staging?domain=`, `POST dns/staging/sync`, `POST dns/staging/sync-all` | Production/staging host pairs; makes one host's, or every host's, staging records equal production's. |
 | `POST certificates/check` | Opens the listed hosts now; with `find`, also the hosts of DNS records nobody listed. |
@@ -330,7 +362,7 @@ body (10 a minute per visitor) and answers the id the report names in `screensho
 | `POST rate-limits/rules`, `PUT/DELETE rate-limits/rules/{id}`, `POST rate-limits/rules/{id}/switch` | The rule editor's checks; deleting a rule; on or off. |
 | `GET rate-limits/stats` | The last 24 hours: requests and refusals per hour, per rule, and the busiest callers. |
 | `POST rate-limits/test`, `POST rate-limits/simulate`, `GET rate-limits/systems`, `POST blocked/{id}/lift`, `POST blocked/lift-all` | Which rules count a request; a rule played against request times (fixed window, sliding window, token bucket, cool-off); systems with their requests; lifting a block, or all. |
-| `GET settings`, `PUT settings/{rate-limits,authentication,deletions,sign-ins,backups,status-page,releases}` | Organization settings (owners and admins change them). |
+| `GET settings`, `PUT settings/{rate-limits,authentication,deletions,sign-ins,backups,installers,note-taker,status-page,releases,it}` | Organization settings (owners and admins change them). `backups`, `installers` and `note-taker` are one for the whole server, for platform admins, with a history of what changed. |
 | `GET/POST deletions`, `GET deletions/{id}`, `POST deletions/{id}/{complete,reject,cancel}`, `PUT deletions/{id}/schedule`, `POST deletions/{id}/places` | Requests scheduled by the retention days, with days remaining; one with its places, traces and history; closing, moving and ticking (owners and admins; anyone records and cancels). |
 | `GET/POST/DELETE deletions/page` | The address of the page where customers ask themselves; owners and admins put it online and take it offline. |
 | `GET sign-ins`, `GET sign-ins/{id}`, `GET sign-ins/seen` | Owners and admins: the sign-in log with search and figures, one sign-in with its whole address, and who looked. |
@@ -340,6 +372,8 @@ body (10 a minute per visitor) and answers the id the report names in `screensho
 | `GET verifications`, `POST verifications/{id}/decide` | Exception requests (members: their own); decided once, never by the person who asked. |
 | `GET environments`, `POST environments/names`, `POST environments/server` | Keys by service and environment: set, missing or not used; adding names; comparing with this server's keys file. |
 | `GET server?days=`, `GET database?name=` | The machine now and over 1, 7 or 30 days, with advice; health, sizes and collections of the database. |
+| `GET server-tools`, `GET/POST server-tools/{path}`, `GET server-tools-file/{id}`, `POST server-tools-piece/{id}?at=` | Platform admins: the [server tools](#server-tools). |
+| `GET note-taker` | Platform admins: the [note taker](#note-taker) of every organization. |
 | `GET/POST/DELETE table-token`, `GET /api/tech/table/{org}/{module}?token=` | A personal token (stored hashed, shown once) that reads a module's records as its owner. |
 | `GET secrets`, `POST secrets/{id}/reveal` | The server's keys (Server keys page): name, service, file, fingerprint; the value only on reveal. Platform admins only. |
 | `GET/POST secrets/unlock`, `POST secrets/unlock/code` | Whether a key needs a code first, and until when it is open for you; a code by email; opening, or switching the lock. |
@@ -359,7 +393,47 @@ Besides the engine's record tools: `tech_scheduled_jobs` (platform admins), `sta
 `write_down_dns_records`, `status_subscribers`, `remove_status_subscriber`, `deletion_page`,
 `publish_deletion_page`, `apps_in_stores`, `app_in_stores`, `add_app_build`, `check_app_release`,
 `record_app_release`, `move_app_release`, `draft_release_notes`, `email_release_notes` (those that change something are confirmed), `api_keys`, `create_api_key` and `revoke_api_key` (both
-confirmed). Each asks for the same rights as its page.
+confirmed). `list_tech_meetings`, `get_tech_meeting`, `send_tech_note_taker` (confirmed), `tick_tech_meeting_action` and `make_issue_from_meeting_action` are for every member. Each asks for the same rights as its page.
+
+## Meetings (`meetings.rs`, `meetings_api.rs`, `web/src/Meetings.tsx`)
+
+The Note Taker is the AI portal's. This portal asks it to join a Google Meet (`tech.meeting-requests.created`: `title`, `meetUrl`, `scheduledAt`, `language`, `use`, `consent`, `requestedBy`, `link` `{portal, module, id, label}`) and keeps its own copy of what the AI portal says back (`tech_meetings`, `tech_meeting_requests`) from `ai.meetings.created|updated|deleted`, `ai.meeting-notes.created` and `ai.meeting-requests.answered`; it never reads the AI portal's data. Only meetings linked to this portal are kept (an incident, a release, an issue, or itself: module `meetings`). A link opens the whole meeting at `{ai url}/o/{org}/notetaker?meeting={id}`.
+
+Every member of the portal reads every one of them. The Incidents page has a "Post-mortem notes" card, a release has "Meeting notes" in its drawer, and the Meetings page lists all. Any member ticks an action item (a tick stays through a new version of the notes) or makes an issue (a to-do task reported by that member) of one, once.
+
+## Server tools
+
+Backups, Containers, Commands, Data clone, App downloads and Server activity (group Server, platform admins). Tech does none of it itself: the
+worker [`server-tools`](../../workers/server-tools/README.md) does, the only program of the platform that may speak to Docker.
+`servertools.rs` passes a request on to `SERVER_TOOLS_URL` with `SERVER_TOOLS_TOKEN` and the admin's address, and only from a
+list of its own paths. Changing something, and downloading a backup, needs the same email code as Server keys when that lock is on; every change
+needs a reason. The worker writes each action into a file before and after it; Tech also says `tech.server-actions.created`, which Logs keeps.
+
+- **Backups**: made by the schedule in Settings (off at first), by hand, or sent as a file from another server; downloaded, deleted,
+  and put back database by database after typing what is replaced. A restore first makes a backup of how things are and closes the
+  portals of those databases while it works. Backups are kept on the same server, so download one now and then.
+- **Containers**: state, use, log (secrets are hidden), start, stop, restart. The databases, RabbitMQ, the website server, Tech and the tools themselves can be restarted, not stopped.
+- **Commands**: ready-made ones only. Free typing was left out on purpose: whoever can type in a terminal here owns the server.
+- **Data clone**: copies production to staging with personal details made unreadable. It works only when the server says which database is staging.
+- **App downloads**: the files of every app to download (all phone apps, the Client app, the Time Tracker), a build of one Android app
+  or all of them on this server, their older versions, and how many versions keep their files. A download asks for no code and is written down.
+  iPhone files need a Mac: the Mobile Apps portal has them made.
+
+The schedule `tech.server-tools` (every 5 minutes) makes the backup that is due, removes old scheduled ones and old installers; a failed
+backup is tried again after an hour and shows as a failed job. A server without the worker shows the old hand-written list of backups. MCP: `server_backups`.
+
+## Note taker
+
+The Note Taker is the AI portal's; `notetaker.rs` is how dashapp runs it for every organization (page Note taker, platform admins).
+
+- **Rules** (`tech.notetaker.snapshot`): the switch for everybody, a switch and a name per portal that asks for it, the most any
+  organization gets (minutes, waiting meetings, how long recordings and words are kept), how many meetings at once in all, and what counts where an
+  organization chose nothing (language, words in the chat, length of a part, when to leave). 0 or empty sets nothing. It is told on every
+  change and when a portal starts and asks.
+- **Pause**: `tech.note-taker` looks at the machine every minute. When memory or disk pass their limit, or the processor does twice in a row,
+  no new meeting is joined and the reason goes along; running ones go on. It ends 5 points under the limit.
+- **Health** (`ai.notetaker-health.snapshot`): the recording service, meetings by state, the last 24 hours with failures by reason and
+  what the notes cost. Numbers only. Older than three minutes, the page says so.
 
 ## Server keys
 

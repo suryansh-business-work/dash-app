@@ -24,6 +24,8 @@ export type Startup = {
   settings: { cashInBank: number; fixedExpensesMonthly: number; adSpend: number };
   /** The figures the organization enters itself, for this period. */
   own: OwnInPeriod[];
+  /** Counted from what other portals tell, since the day counting began. */
+  told: Array<{ key: string; label: string; metric: Metric; since: string }>;
 };
 export const startupPath = (org: string, from: string, to: string) => `${financeApi(org)}/startup?from=${from}&to=${to}`;
 
@@ -59,6 +61,9 @@ export type LedgerPage = { items: PortalRecord[]; total: number; page: number; p
 export type LedgerNames = { related: Array<{ type: string; name: string; count: number; net: number }>; vendors: string[]; people: string[] };
 export const ledgerPath = (org: string, words: Record<string, string>) => withWords(`${financeApi(org)}/ledger`, words);
 export const ledgerNamesPath = (org: string) => `${financeApi(org)}/ledger/names`;
+/** A record of another portal an expense can be linked to, with what was spent on it so far. */
+export type LedgerRecord = { record: string; name: string; detail: string; count: number; net: number };
+export const ledgerRecordsPath = (org: string, words: { relatedType?: string; q?: string; record?: string }) => withWords(`${financeApi(org)}/ledger/records`, words);
 export const ledgerDashboardPath = (org: string, filter: LedgerFilter) => withWords(`${financeApi(org)}/ledger/dashboard`, { ...filter, today: dates.todayKey() });
 export const deleteLedger = (org: string, r: PortalRecord) => request<unknown>(`${financeApi(org)}/ledger/${encodeURIComponent(r.id)}?version=${r.version}`, { method: 'DELETE' });
 

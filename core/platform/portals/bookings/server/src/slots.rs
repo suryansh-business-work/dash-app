@@ -6,6 +6,7 @@
 
 use crate::cx::{Cx, DAY, MINUTE, Read, Rec, Tx, bad, bson_of, now, read};
 use crate::hours;
+use crate::lengths;
 use crate::setup::Setup;
 use crate::zone::Zone;
 use futures::TryStreamExt;
@@ -173,6 +174,8 @@ pub struct Plan<'a> {
     crew: Crew,
     /// The service itself, when it needs nobody and nothing: it still has its own hours and places.
     own: Vec<String>,
+    /// How long a booking takes, in minutes.
+    minutes: i64,
 }
 
 impl<'a> Plan<'a> {
@@ -187,7 +190,20 @@ impl<'a> Plan<'a> {
             setup,
             service,
             crew,
+            minutes: service.v.n("duration").max(5),
         }
+    }
+
+    /// The same service for a visit of so many minutes, when visitors choose how long. 0 is its shortest length.
+    pub fn lasting(mut self, minutes: i64) -> Self {
+        if lengths::chosen(&self.service.v) && (1..=lengths::LONGEST).contains(&minutes) {
+            self.minutes = minutes;
+        }
+        self
+    }
+
+    pub fn minutes(&self) -> i64 {
+        self.minutes
     }
 
     fn groups(&self) -> Vec<&Vec<String>> {
@@ -215,7 +231,7 @@ impl<'a> Plan<'a> {
     }
 
     pub fn length(&self) -> i64 {
-        self.service.v.n("duration").max(5) * MINUTE
+        self.minutes * MINUTE
     }
 
     /// The same start of this service on everything it takes.
@@ -268,6 +284,8 @@ impl<'a> Plan<'a> {
         let end = start + self.length();
         let (from, until) = self.around(start);
         let key = self.key(start);
+        // Who books a hall for three hours has it alone, however many people fit in.
+        let alone = lengths::chosen(&self.service.v);
         let mut offer = Offer {
             start,
             end,
@@ -291,7 +309,7 @@ impl<'a> Plan<'a> {
                     .collect();
                 let left = self.seats(thing) - meets.iter().map(|b| b.seats).sum::<i64>();
                 if opens.is_some_and(|o| !open(o))
-                    || meets.iter().any(|b| b.key != key)
+                    || meets.iter().any(|b| alone || b.key != key)
                     || left < guests
                 {
                     continue;
@@ -313,6 +331,9 @@ impl<'a> Plan<'a> {
     fn starts(&self, opens: &HashMap<String, Vec<(i64, i64)>>, day: &str) -> BTreeSet<i64> {
         let (from, until) = (self.zone.at(day, 0), self.zone.at(&add_days(day, 1), 0));
         let step = match self.service.v.n("step") {
+            0 if lengths::chosen(&self.service.v) => {
+                self.service.v.n("stepMinutes").max(15) * MINUTE
+            }
             0 => self.length(),
             n => n.max(5) * MINUTE,
         };

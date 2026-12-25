@@ -1,7 +1,7 @@
 //! Messages to customers, riders and the team. The portal never sends anything itself: it writes a queued message
 //! and Communications sends it through the organization's WhatsApp, SMS or email provider (`laundry.notices.*`).
 
-use crate::kit::{Get, Values, vals};
+use crate::kit::{Get, vals};
 use crate::settings::Settings;
 use portal_engine::error::ApiResult;
 use portal_engine::records::{Actor, RecordView, Records};
@@ -9,19 +9,7 @@ use serde_json::json;
 
 pub const SYSTEM: &str = "system@laundry";
 
-/// Where a customer hears about an order: WhatsApp when they have a phone and want it, else email.
-pub fn channel(customer: &Values) -> Option<(&'static str, String)> {
-    let phone = customer.s("phone");
-    let wants = !matches!(
-        customer.get("whatsapp"),
-        Some(serde_json::Value::Bool(false))
-    );
-    if !phone.is_empty() && wants {
-        return Some(("whatsapp", phone.to_owned()));
-    }
-    let email = customer.s("email");
-    (!email.is_empty()).then(|| ("email", email.to_owned()))
-}
+pub use crate::kit::reach as channel;
 
 /// The words a customer gets when their order moves to `kind`.
 pub fn wording(

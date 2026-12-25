@@ -68,7 +68,12 @@ async fn times(
     days: i64,
     count: usize,
 ) -> ApiResult<Value> {
-    let free = public::free(cx, setup, &service.id, "", days.clamp(1, DAYS), 1, "").await?;
+    let asked = public::Days {
+        service: service.id.clone(),
+        days: days.clamp(1, DAYS),
+        ..public::Days::default()
+    };
+    let free = public::free(cx, setup, &asked).await?;
     let slots: Vec<Value> = free["slots"]
         .as_array()
         .into_iter()

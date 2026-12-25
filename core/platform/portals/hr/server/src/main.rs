@@ -3,6 +3,7 @@
 //! decisions, bank-detail changes and monthly payroll runs.
 
 mod access;
+mod announcements;
 mod attendance;
 mod bank;
 #[cfg(test)]
@@ -99,6 +100,7 @@ impl Extension for Hr {
                 mails::ensure_indexes(records).await,
                 verify::ensure_indexes(records).await,
                 access::ensure_indexes(records).await,
+                announcements::ensure_indexes(records).await,
                 legal_asks::ensure_indexes(records).await,
                 staff_requests::ensure_indexes(records).await,
             ] {

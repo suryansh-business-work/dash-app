@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from '@testing-library/react';
+import { createEvent, fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -7,6 +7,7 @@ import {
   addFlowNode, configureFlowNode, connectFlow, FlowEditor, moveFlowNode, removeFlowNode,
   type FlowExit, type FlowGraph, type FlowKind, type FlowNode,
 } from './FlowEditor.tsx';
+import { fitZoom } from './FlowView.tsx';
 
 const kinds: FlowKind[] = [
   { kind: 'start', label: 'Start', single: true },
@@ -144,6 +145,69 @@ describe('FlowEditor details', () => {
     fireEvent.pointerLeave(canvas);
     fireEvent.pointerMove(canvas, { clientX: 200, clientY: 300 });
     expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('picks the zoom that shows the whole flow, never above full size', () => {
+    const box = { clientWidth: 600, clientHeight: 400 };
+    expect(fitZoom(box, 1000, 400)).toBe(0.6);
+    expect(fitZoom(box, 100, 100)).toBe(1);
+    expect(fitZoom(box, 6000, 400)).toBe(0.4);
+  });
+
+  it('zooms, drags by the zoom, fits the flow and goes full screen', async () => {
+    const onChange = vi.fn();
+    renderPage(<Harness onChange={onChange} />);
+    const view = within(screen.getByRole('group', { name: 'View' }));
+    const canvas = screen.getByRole('application');
+    for (let i = 0; i < 6; i += 1) await userEvent.click(view.getByRole('button', { name: 'Zoom out' }));
+    expect(view.getByRole('button', { name: 'Zoom out' })).toBeDisabled();
+    await userEvent.click(view.getByRole('button', { name: 'Zoom in' }));
+    expect(view.getByRole('button', { name: 'Back to 100%' })).toHaveTextContent('50%');
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Send Hello' }), { clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(canvas, { clientX: 150, clientY: 100 });
+    fireEvent.pointerUp(canvas);
+    expect(onChange.mock.lastCall?.[0].nodes[2]).toMatchObject({ x: 120, y: 260 });
+    await userEvent.click(view.getByRole('button', { name: 'Back to 100%' }));
+    expect(view.getByRole('button', { name: 'Back to 100%' })).toHaveTextContent('100%');
+    vi.spyOn(canvas.parentElement!, 'clientWidth', 'get').mockReturnValue(480);
+    vi.spyOn(canvas.parentElement!, 'clientHeight', 'get').mockReturnValue(600);
+    await userEvent.click(view.getByRole('button', { name: 'Show the whole flow' }));
+    expect(view.getByRole('button', { name: 'Back to 100%' })).toHaveTextContent('70%');
+    await userEvent.click(view.getByRole('button', { name: 'Full screen' }));
+    fireEvent.keyDown(window, { key: 'a' });
+    expect(view.getByRole('button', { name: 'Leave full screen' })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(view.getByRole('button', { name: 'Full screen' })).toBeInTheDocument();
+  });
+
+  it('takes a step dragged from the palette where it is dropped', () => {
+    const onChange = vi.fn();
+    renderPage(<Harness onChange={onChange} />);
+    const canvas = screen.getByRole('application');
+    const kept: Record<string, string> = {};
+    const dataTransfer = { setData: (k: string, v: string) => { kept[k] = v; }, getData: (k: string) => kept[k] ?? '' };
+    expect(fireEvent.dragOver(canvas, { dataTransfer })).toBe(false);
+    // Something else dropped on the canvas, such as a file, adds nothing.
+    fireEvent.drop(canvas, { dataTransfer });
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.dragStart(within(screen.getByRole('toolbar', { name: 'Add a step' })).getByRole('button', { name: 'Send' }), { dataTransfer });
+    const event = createEvent.drop(canvas, { dataTransfer });
+    Object.defineProperties(event, { clientX: { value: 400 }, clientY: { value: 232 } });
+    fireEvent(canvas, event);
+    expect(onChange.mock.lastCall?.[0].nodes.at(-1)).toMatchObject({ kind: 'send', x: 310, y: 200 });
+  });
+
+  it('gives a larger flow a map that goes where it is pressed', async () => {
+    const nodes = Array.from({ length: 6 }, (_, i) => ({ id: `n${i}`, kind: 'send', x: 1000, y: i * 200 }));
+    renderPage(<FlowEditor graph={{ nodes, edges: [] }} kinds={kinds} exitsOf={exitsOf} selected="n1" />);
+    const box = screen.getByRole('application').parentElement!;
+    fireEvent.pointerDown(screen.getByTestId('flow-map'), { clientX: 75, clientY: 30 });
+    expect(box.scrollLeft).toBeCloseTo(615);
+    expect(box.scrollTop).toBeCloseTo(246);
+    fireEvent.scroll(box);
+    expect(Number(screen.getByTestId('flow-map').lastElementChild!.getAttribute('x'))).toBeCloseTo(615);
+    // Read only: nothing can be dropped.
+    expect(fireEvent.dragOver(screen.getByRole('application'))).toBe(true);
   });
 
   it('deletes with the Delete key, ignores other keys, and clears the selection on a canvas click', () => {

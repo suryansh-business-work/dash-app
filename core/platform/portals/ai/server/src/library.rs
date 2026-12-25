@@ -84,25 +84,32 @@ fn check(was: Option<&Map<String, Value>>, values: &mut Map<String, Value>) -> A
 }
 
 /// The rules for writes that do not come through this file: the record form, MCP, workflows.
+/// Is this person a member of the organization who neither owns nor administers it?
+pub async fn is_plain_member(records: &Records, org: &str, email: &str) -> ApiResult<bool> {
+    let members = tenancy::members(&records.db, org).await?;
+    Ok(members
+        .iter()
+        .any(|m| m.email.eq_ignore_ascii_case(email) && m.role == "member"))
+}
+
 pub async fn before_write(records: &Records, draft: &mut Draft) -> ApiResult<()> {
     if draft.module != "prompts" {
         return Ok(());
     }
     let was = draft.current.as_ref().map(|c| c.values.clone());
     let feature = is_feature(&draft.values) || was.as_ref().is_some_and(is_feature);
-    if feature && matches!(draft.via, Via::Api | Via::Workflow) {
-        let members = tenancy::members(&records.db, &draft.org).await?;
-        let plain = members
-            .iter()
-            .any(|m| m.email.eq_ignore_ascii_case(&draft.actor) && m.role == "member");
-        if plain {
-            return Err(ApiError::forbidden(FEATURE_ADMINS));
-        }
+    if feature
+        && matches!(draft.via, Via::Api | Via::Workflow)
+        && is_plain_member(records, &draft.org, &draft.actor).await?
+    {
+        return Err(ApiError::forbidden(FEATURE_ADMINS));
     }
     match (draft.kind, &draft.current) {
         (WriteKind::Create, _) => check(None, &mut draft.values),
         (WriteKind::Update, Some(current)) => {
             check(was.as_ref(), &mut draft.values)?;
+            // A Note Taker prompt is the engine's prompt too: what a person writes here is what the next meeting sends.
+            crate::notetaker::push_prompt(records, &draft.org, &draft.values, &draft.actor).await?;
             keep_version(records, &draft.org, current, &draft.values).await
         }
         (WriteKind::Delete, _) if feature => Err(refuse(
@@ -131,6 +138,7 @@ impl Desk {
         let mut values = current.values.clone();
         values.extend(changes);
         check(Some(&current.values), &mut values)?;
+        crate::notetaker::push_prompt(&self.records, &self.org, &values, &self.email).await?;
         keep_version(&self.records, &self.org, current, &values).await?;
         self.patch("prompts", current, values).await
     }
@@ -208,6 +216,7 @@ fn library_filter(org: &str, q: &HashMap<String, String>) -> Document {
 impl Desk {
     /// One page of the library, with how often each prompt was used and its score.
     pub async fn prompt_list(&self, q: &HashMap<String, String>) -> ApiResult<Value> {
+        crate::notetaker::sync_prompts(&self.records, &self.org).await?;
         let coll = self.records.coll("prompts");
         let mut counts = Map::new();
         for name in ["feature", "library", "archived"] {

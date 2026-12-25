@@ -17,7 +17,7 @@ describe('parcels that need somebody', () => {
     id, order: id, n: 1, number: `ORD-${id}`, customerName: 'Asha Rao', phone: '98765', city: 'Pune', total: 190, payOnDelivery: true, orderStatus: 'shipped', case: 'delivery', status: 'failed-delivery', text: 'Nobody home', error: '',
     courier: 'Steady', awb: 'AWB1', trackingUrl: 'https://track.example/1', since: Date.parse(AT), waiting: null, ...change,
   });
-  const needs = (...items: Need[]): Needs => ({ ...page(items), counts: { booking: 1, pickup: 0, delivery: 7, back: 0 } });
+  const needs = (...items: Need[]): Needs => ({ ...page(items), counts: { booking: 1, pickup: 0, delivery: 7, back: 0 }, courier: null });
   const all = needs(
     need('1'), need('2', { case: 'booking', status: 'failed', text: '', error: 'The wallet is empty.', courier: '', awb: '', trackingUrl: '', phone: null, city: null }),
     need('3', { waiting: 'retry', text: '', case: 'back' }),
@@ -28,6 +28,17 @@ describe('parcels that need somebody', () => {
     await screen.findByText('ORD-1');
     return api;
   };
+
+  test('stand under how the courier connection does', async () => {
+    const low = { text: 'Main has 12.00 INR left.', at: Date.parse(AT) };
+    await show({ [GET]: { ...all, courier: { state: 'attention', message: 'Main is low on credit.', provider: 'Shiprocket', low } } });
+    expect(screen.getByText(/Courier connection \(Shiprocket\): Main is low on credit. Main has 12.00 INR left. That was on/)).toBeInTheDocument();
+  });
+
+  test('come without a warning while the courier connection works', async () => {
+    await show({ [GET]: { ...all, courier: { state: 'working', message: 'Sends through Main.', provider: '', low: null } } });
+    expect(screen.getByText('Courier connection: Sends through Main.')).toBeInTheDocument();
+  });
 
   test('are tried again, brought back or seen to', async () => {
     const api = await show({ [step('1', 'retry')]: order(), [step('1', 'return')]: order(), [step('1', 'done')]: { status: 409, body: { error: 'It was delivered.' } } });

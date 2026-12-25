@@ -5,9 +5,10 @@ use crate::mock_tests::{Seen, conn, mock};
 use serde_json::{Value, json};
 
 #[test]
-fn only_tests_may_start_a_workflow() {
+fn only_tests_and_mobile_apps_may_start_a_workflow() {
     use crate::requests_in::allowed;
     assert!(allowed("tests", "github.workflow-dispatch"));
+    assert!(allowed("mobile", "github.workflow-dispatch") && !allowed("mobile", "slack.channels"));
     assert!(allowed("tests", "slack.channels"));
     assert!(!allowed("tests", "slack.history") && !allowed("tests", "github.repos"));
     for portal in [

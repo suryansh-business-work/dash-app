@@ -15,7 +15,7 @@ fn house(name: &str, code: &str) -> Value {
 
 impl World {
     /// A warehouse an owner adds: its id.
-    async fn warehouse(&self, name: &str, code: &str) -> String {
+    pub(super) async fn warehouse(&self, name: &str, code: &str) -> String {
         let v = self.managed("/warehouses", house(name, code)).await;
         let all = v["items"].as_array().unwrap();
         let one = all.iter().find(|w| w["name"] == json!(name)).unwrap();

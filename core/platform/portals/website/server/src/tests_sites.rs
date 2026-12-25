@@ -640,36 +640,38 @@ async fn a_picture_is_public_while_its_record_is_there() {
 async fn submissions_go_to_colleagues_and_subscribers_keep_one_form() {
     let w = world().await;
     let ana = json!({ "name": "Ana", "email": "ana@x.com", "formType": "contact" });
-    let (st, made) = w.make("submissions", ana).await;
-    assert_eq!(st, CREATED, "{made}");
-    let id = made["id"].as_str().unwrap();
-    let (st, b) = w
-        .change("submissions", id, json!({ "assignee": "stranger@x.com" }))
-        .await;
+    let path = format!("/submissions/{}", w.seed("submissions", ana).await);
+    let answer = |values: Value| {
+        w.call(
+            &w.member,
+            Method::PUT,
+            &path,
+            Some(json!({ "values": values })),
+        )
+    };
+    let (st, b) = answer(json!({ "assignee": "stranger@x.com" })).await;
     assert_eq!(st, REFUSED);
     assert!(b["fields"]["assignee"].is_string());
-    let theirs = json!({ "assignee": MEMBER, "note": "Called back" });
-    let (st, b) = w.change("submissions", id, theirs).await;
+    let (st, b) = answer(json!({ "assignee": MEMBER.to_uppercase(), "note": "Called back" })).await;
     assert_eq!((st, b["values"]["assignee"].as_str()), (OK, Some(MEMBER)));
-    let (st, _) = w
-        .change("submissions", id, json!({ "status": "resolved" }))
-        .await;
+    let (st, _) = answer(json!({ "status": "resolved", "assignee": MEMBER })).await;
     assert_eq!(st, OK);
 
-    let by_hand = |email: &str| json!({ "email": email, "signupSource": "admin" });
-    let (st, b) = w.make("subscribers", by_hand("Ana@X.com")).await;
+    let (st, b) = w
+        .post("/subscribers", json!({ "email": " Ana@X.com" }))
+        .await;
     assert_eq!(st, CREATED, "{b}");
     assert_eq!(b["values"]["email"], "ana@x.com");
-    let id = b["id"].as_str().unwrap();
-    let (_, b) = w
-        .change("subscribers", id, json!({ "status": "unsubscribed" }))
-        .await;
-    assert!(b["values"]["unsubscribedAt"].is_string());
-    let (_, b) = w
-        .change("subscribers", id, json!({ "status": "subscribed" }))
-        .await;
+    let path = format!("/subscribers/{}/status", b["id"].as_str().unwrap());
+    let (_, off) = w.post(&path, json!({ "subscribed": false })).await;
+    assert!(off["values"]["unsubscribedAt"].is_string());
+    let (_, again) = w.post(&path, json!({ "subscribed": false })).await;
+    assert_eq!(again["version"], off["version"], "already off");
+    let (_, b) = w.post(&path, json!({ "subscribed": true })).await;
     assert!(b["values"]["unsubscribedAt"].is_null());
-    let (st, _) = w.make("subscribers", by_hand("ANA@x.com")).await;
+    let (st, _) = w
+        .post("/subscribers", json!({ "email": "ANA@x.com" }))
+        .await;
     assert_ne!(st, CREATED, "one address signs up once");
     w.h.drop().await;
 }

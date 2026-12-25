@@ -223,6 +223,8 @@ describe('Safety, more', () => {
     renderPage(<SafetyPanel />, { session: owner, definition });
     expect(await screen.findByText(/^Next message at /)).toBeInTheDocument();
     expect(screen.queryByText(/Quiet hours now/)).not.toBeInTheDocument();
+    // The loaded policy reaches the fields a moment after the page shows it, and would undo what is typed before.
+    await waitFor(() => expect(screen.getByLabelText('Quiet from')).toHaveValue(safety.policy.quietStart));
     fireEvent.change(screen.getByLabelText('Quiet from'), { target: { value: '9pm' } });
     fireEvent.change(screen.getByLabelText('Quiet until'), { target: { value: 'nine' } });
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));

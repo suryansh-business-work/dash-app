@@ -7,6 +7,8 @@ import { placeInCorner, type Bitmap } from './overlay.ts';
 const MAX_BYTES = 10_000_000;
 /** One pixel of a blurred picture stands for this many: no text can be read, the layout can be guessed. */
 const BLUR = 24;
+/** The longer side of the small picture. */
+const THUMB = 320;
 /** The photo's share of the picture's width. */
 const PHOTO = 0.18;
 
@@ -42,7 +44,9 @@ function finish(image: NativeImage, { maxWidth, blur, quality }: Shots, corner: 
   const webcam = Boolean(corner && face);
   if (corner && face) picture = withPhoto(picture, nativeImage.createFromDataURL(face), corner);
   const jpeg = picture.toJPEG(quality);
-  return { ...picture.getSize(), webcam, bytes: jpeg.length > MAX_BYTES ? picture.toJPEG(50) : jpeg };
+  const { width, height } = picture.getSize();
+  const thumb = picture.resize(width >= height ? { width: THUMB } : { height: THUMB }).toJPEG(60);
+  return { width, height, webcam, thumb, bytes: jpeg.length > MAX_BYTES ? picture.toJPEG(50) : jpeg };
 }
 
 /** Made small first and written out, so that nothing of the sharp picture is left to be won back. */

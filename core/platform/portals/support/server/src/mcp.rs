@@ -361,6 +361,7 @@ pub fn tools() -> Vec<McpTool> {
     all.extend(other_tools());
     all.extend(urgent_tools());
     all.extend(upkeep_tools());
+    all.extend(crate::learn_mcp::tools());
     all
 }
 
@@ -875,6 +876,16 @@ fn other_tools() -> Vec<McpTool> {
                     routes::escalate(&call.state.records, &call.org, &a.chat, &call.actor.email)
                         .await?;
                 Ok(record(&ticket))
+            },
+        ),
+        McpTool::write(
+            "support_chat_to_customer",
+            "Add the visitor of a chat to CRM as a customer. The chat needs their email or phone.",
+            |call: ToolCall, a: ChatArgs| async move {
+                let by = &call.actor.email;
+                let chat = visitor_chat::keep_customer(&call.state.records, &call.org, &a.chat, by)
+                    .await?;
+                Ok(record(&chat))
             },
         ),
         McpTool::write(

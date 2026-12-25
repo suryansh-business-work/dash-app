@@ -2,15 +2,10 @@
  * Membership: the plans members can join (price, billing, a badge, a colour) and the benefits table that compares
  * them, one row per benefit and one column per plan. A plan's key names its column, so it cannot change later.
  */
-import { Card, formatMoney, FormDialog, FormSelect, FormSwitch, FormText, moneyLabel, ScrollBox, SectionHeader, StatusChip, useApi, usePortal, useSchemaForm, type PortalRecord } from '@dashapp/platform-ui';
+import { Card, DataTable, formatMoney, FormDialog, FormSelect, FormSwitch, FormText, moneyLabel, SectionHeader, StatusChip, t, useApi, usePortal, useSchemaForm, type DataColumn, type PortalRecord } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
-import Table from '@mui/material/Table';
-import TableBody from '@mui/material/TableBody';
-import TableCell from '@mui/material/TableCell';
-import TableHead from '@mui/material/TableHead';
-import TableRow from '@mui/material/TableRow';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { allPath, bool, createRecord, deleteRecord, jsonObject, num, str, updateRecord, type Page } from './api.ts';
@@ -161,11 +156,13 @@ export const cellsOf = (b: PortalRecord): Record<string, string> => {
   return Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, v === true ? '✓' : typeof v === 'string' ? v : '']));
 };
 
+const groupOf = (b: PortalRecord) => str(b.values.group) || 'Other';
+
 /** Benefits by group, in order: the group order is that of each group's first benefit. */
 export function grouped(benefits: PortalRecord[]): Array<[string, PortalRecord[]]> {
   const out = new Map<string, PortalRecord[]>();
   for (const b of [...benefits].sort(byOrder)) {
-    const g = str(b.values.group) || 'Other';
+    const g = groupOf(b);
     out.set(g, [...(out.get(g) ?? []), b]);
   }
   return [...out.entries()];
@@ -182,59 +179,52 @@ export function Benefits({ title }: Readonly<{ title: string }>) {
   if ((plans.loading && !plans.data) || (benefits.loading && !benefits.data)) return <Loading />;
   if (plans.error && !plans.data) return <Problem error={plans.error} retry={plans.reload} />;
   if (benefits.error && !benefits.data) return <Problem error={benefits.error} retry={benefits.reload} />;
-  const columns = [...(plans.data?.items ?? [])].sort(byOrder);
-  const rows = grouped(benefits.data?.items ?? []);
+  const plansShown = [...(plans.data?.items ?? [])].sort(byOrder);
+  const groups = grouped(benefits.data?.items ?? []);
+  // One group after the other, until somebody sorts the table.
+  const rows = groups.flatMap(([, items]) => items);
+  const columns: DataColumn<PortalRecord>[] = [
+    { field: 'label', header: t('Benefit'), value: (b) => b.values.label, hideable: false },
+    { field: 'group', header: t('Group'), type: 'enum', options: groups.map(([g]) => ({ value: g, label: g })), value: groupOf },
+    ...plansShown.map((p): DataColumn<PortalRecord> => {
+      const cell = (b: PortalRecord) => cellsOf(b)[str(p.values.key)];
+      return { field: `plan:${str(p.values.key)}`, header: str(p.values.name), align: 'center', value: cell, render: (b) => cell(b) || '—' };
+    }),
+    { field: 'active', header: t('Shown'), type: 'boolean', value: (b) => bool(b.values.active) },
+    ...(manager ? [{
+      field: 'do', header: t('Do'), type: 'actions' as const, hideable: false, render: (b: PortalRecord) => (
+        <Stack direction="row" sx={{ whiteSpace: 'nowrap' }}>
+          <Button size="small" color="inherit" onClick={() => setEditing(b)} aria-label={`Edit ${str(b.values.label)}`}>Edit</Button>
+          <Button size="small" color="error" onClick={() => setDeleting(b)} aria-label={`Delete ${str(b.values.label)}`}>Delete</Button>
+        </Stack>
+      ),
+    }] : []),
+  ];
 
   return (
     <Stack spacing={2}>
       <SectionHeader
         title={title}
         description="What each plan includes. Leave a cell empty when the plan does not include the benefit; write ✓ or a short note when it does."
-        actions={manager && <Button variant="contained" color="inherit" disabled={columns.length === 0} onClick={() => setEditing('new')}>New benefit</Button>}
+        actions={manager && <Button variant="contained" color="inherit" disabled={plansShown.length === 0} onClick={() => setEditing('new')}>New benefit</Button>}
       />
       {!manager && <ReadOnly />}
-      <Card>
-        {columns.length === 0 ? <Empty>Add a plan first: each plan is a column here.</Empty> : rows.length === 0 ? <Empty>No benefits yet.</Empty> : (
-          <ScrollBox label="Benefits">
-            <Table size="small" aria-label="Benefits">
-              <TableHead>
-                <TableRow>
-                  <TableCell>Benefit</TableCell>
-                  {columns.map((p) => <TableCell key={p.id} align="center">{str(p.values.name)}</TableCell>)}
-                  {manager && <TableCell />}
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {rows.map(([group, items]) => [
-                  <TableRow key={`g-${group}`}>
-                    <TableCell colSpan={columns.length + (manager ? 2 : 1)} sx={{ fontWeight: 600, bgcolor: 'action.hover' }}>{group}</TableCell>
-                  </TableRow>,
-                  ...items.map((b) => {
-                    const cells = cellsOf(b);
-                    return (
-                      <TableRow key={b.id}>
-                        <TableCell>{str(b.values.label)}{!bool(b.values.active) && <Box component="span" sx={{ ml: 1 }}><StatusChip label="Off" /></Box>}</TableCell>
-                        {columns.map((p) => <TableCell key={p.id} align="center">{cells[str(p.values.key)] || '—'}</TableCell>)}
-                        {manager && (
-                          <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                            <Button size="small" color="inherit" onClick={() => setEditing(b)} aria-label={`Edit ${str(b.values.label)}`}>Edit</Button>
-                            <Button size="small" color="error" onClick={() => setDeleting(b)} aria-label={`Delete ${str(b.values.label)}`}>Delete</Button>
-                          </TableCell>
-                        )}
-                      </TableRow>
-                    );
-                  }),
-                ])}
-              </TableBody>
-            </Table>
-          </ScrollBox>
-        )}
-      </Card>
+      {plansShown.length === 0 ? <Card><Empty>Add a plan first: each plan is a column here.</Empty></Card> : (
+        <DataTable<PortalRecord>
+          tableId="admin-benefits"
+          ariaLabel={t('Benefits')}
+          columns={columns}
+          rows={rows}
+          getRowId={(b) => b.id}
+          searchPlaceholder={t('Search benefits')}
+          emptyText={t('No benefits yet.')}
+        />
+      )}
       {editing && (
         <BenefitDialog
           benefit={editing === 'new' ? null : editing}
-          plans={columns}
-          groups={rows.map(([g]) => g)}
+          plans={plansShown}
+          groups={groups.map(([g]) => g)}
           onClose={() => setEditing(null)}
           onDone={() => {
             setEditing(null);

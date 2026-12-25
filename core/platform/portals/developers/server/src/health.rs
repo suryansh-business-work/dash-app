@@ -7,6 +7,7 @@ use crate::clients::old_scopes;
 use crate::common::{CLIENTS, KEYS, LOGS, REQUESTS, active_org, line, text, today, whole, words};
 use crate::logs::{self, Line};
 use crate::net::Net;
+use crate::records::{self, BY, WRITES};
 use crate::{deliveries, hooks, keys, mask};
 use futures::StreamExt;
 use mongodb::bson::{Bson, DateTime, Document, doc};
@@ -155,7 +156,8 @@ fn check(group: &str, name: &str, result: &str, detail: impl Into<String>, secti
     json!({ "group": group, "name": name, "result": result, "detail": detail.into(), "section": section })
 }
 
-fn key_checks(keys: &[RecordView], today: &str, out: &mut Vec<Value>) {
+/// `lapsed`: the keys whose access to records ended with the person who gave it.
+fn key_checks(keys: &[RecordView], lapsed: &HashSet<String>, today: &str, out: &mut Vec<Value>) {
     let (g, s) = ("API keys", "api-keys");
     if keys.is_empty() {
         out.push(check(
@@ -195,13 +197,18 @@ fn key_checks(keys: &[RecordView], today: &str, out: &mut Vec<Value>) {
                 format!("It expires on {ends}. Rotate it before that day."),
                 s,
             ));
+        } else if lapsed.contains(&k.id) {
+            let detail = "Its access to records stopped: the person who gave it is no longer an owner or admin. Give it again, or take it away.";
+            out.push(check(g, name, "fail", detail, s));
         } else if !old.is_empty() {
             let detail = format!(
                 "The scopes {} open nothing any more. Make a new key.",
                 old.join(", ")
             );
             out.push(check(g, name, "warn", detail, s));
-        } else if ends.is_empty() && words(v, "scopes").iter().any(|s| s != "read") {
+        } else if ends.is_empty()
+            && (words(v, "scopes").iter().any(|s| s != "read") || !words(v, WRITES).is_empty())
+        {
             out.push(check(
                 g,
                 name,
@@ -287,7 +294,13 @@ pub async fn checks(records: &Records, net: &Net, org: &str, origin: &str) -> Ap
     };
     out.push(check("API", "Event list", result, detail, "api-docs"));
     let keys = by_status(records, org, KEYS, "revoked").await?;
-    key_checks(&keys, &today(), &mut out);
+    let mut lapsed = HashSet::new();
+    for k in keys.iter().filter(|k| !records::of(&k.values).is_empty()) {
+        if !records::may_give(records, org, text(&k.values, BY)).await? {
+            lapsed.insert(k.id.clone());
+        }
+    }
+    key_checks(&keys, &lapsed, &today(), &mut out);
     let clients = by_status(records, org, CLIENTS, "revoked").await?;
     client_checks(&clients, &keys, &mut out);
     for hook in hooks::all(records, org).await? {

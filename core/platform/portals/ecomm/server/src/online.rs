@@ -28,6 +28,7 @@ use portal_engine::events::Envelope;
 use portal_engine::records::{Actor, Records};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::time::Duration;
 
 pub const COLL: &str = "_shop_tries";
 /// What is asked of Integrations.
@@ -536,6 +537,19 @@ fn listed(tx: &Tx<'_>, method: &str) -> String {
     } else {
         "online-payment".into()
     }
+}
+
+/// [`state`], after the page of the gateway was made or a few seconds passed.
+pub async fn ready(records: &Records, org: &str, o: &Stored) -> ApiResult<Value> {
+    let mut now = state(records, org, o).await?;
+    for _ in 0..10 {
+        if now["status"] != "waiting" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        now = state(records, org, o).await?;
+    }
+    Ok(now)
 }
 
 /// What a shopper sees of the payment of an order.

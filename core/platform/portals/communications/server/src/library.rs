@@ -339,13 +339,14 @@ const EMAIL: &str = "<!--email-->";
 const NOTE: &str = "<p style=\"font-size:12px;color:#4b5563;margin:24px 0 0\">{{footer_note}}</p>";
 
 /// The texts a reset puts back.
-const TEMPLATE_KEYS: [&str; 6] = [
+const TEMPLATE_KEYS: [&str; 7] = [
     "category",
     "description",
     "subject",
     "body",
     "variables",
     "design",
+    "mjml",
 ];
 const FRAGMENT_KEYS: [&str; 2] = ["header", "footer"];
 

@@ -1,11 +1,13 @@
 //! Team calls: audio or video between the people of a chat thread, browser to browser (WebRTC). The server only rings,
 //! keeps who joined, and passes the offers, answers and network candidates of one browser to another through the live
 //! stream (`admin.call`); the sound and picture never pass through it. A call nobody answers in a minute is missed.
+//! Recording one, when everyone agrees, is in `call_records.rs`.
 
+use crate::call_records;
 use crate::chat::{self, Gather, Me, coll};
 use crate::routes::one;
 use axum::extract::{Path, State};
-use axum::http::HeaderMap;
+use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use mongodb::bson::{Bson, DateTime, Document, doc};
@@ -87,11 +89,12 @@ pub fn call_json(c: &Document, now: i64) -> Value {
         "by": c.get_str("by").unwrap_or_default(), "video": c.get_bool("video").unwrap_or(false),
         "people": list_of(c, "people"), "joined": list_of(c, "joined"), "declined": list_of(c, "declined"),
         "status": status_of(c, now), "startedAt": iso(at("startedAt")), "answeredAt": iso(at("answeredAt")),
-        "endedAt": iso(at("endedAt")), "durationMs": length,
+        "endedAt": iso(at("endedAt")), "durationMs": length, "sharing": c.get_str("sharing").ok(),
+        "recording": call_records::live_json(c),
     })
 }
 
-async fn tell(records: &Records, org: &str, c: &Document, what: &str, extra: Value) {
+pub async fn tell(records: &Records, org: &str, c: &Document, what: &str, extra: Value) {
     let mut body =
         json!({ "type": what, "call": call_json(c, DateTime::now().timestamp_millis()) });
     if let (Value::Object(b), Value::Object(e)) = (&mut body, extra) {
@@ -103,14 +106,14 @@ async fn tell(records: &Records, org: &str, c: &Document, what: &str, extra: Val
         .await;
 }
 
-async fn one_call(db: &Database, org: &str, id: &str, me: &Me) -> ApiResult<Document> {
+pub async fn one_call(db: &Database, org: &str, id: &str, me: &Me) -> ApiResult<Document> {
     coll(db, CALLS)
         .find_one(doc! { "_id": id, "orgId": org, "people": &me.email })
         .await?
         .ok_or_else(|| ApiError::not_found("This call is gone, or it is not yours."))
 }
 
-async fn reload(db: &Database, id: &str) -> ApiResult<Document> {
+pub async fn reload(db: &Database, id: &str) -> ApiResult<Document> {
     coll(db, CALLS)
         .find_one(doc! { "_id": id })
         .await?
@@ -218,6 +221,11 @@ pub async fn leave(records: &Records, org: &str, me: &Me, id: &str) -> ApiResult
             doc! { "$pull": { "joined": &me.email } },
         )
         .await?;
+    let mine = doc! { "_id": id, "sharing": &me.email };
+    coll(db, CALLS)
+        .update_one(mine, doc! { "$unset": { "sharing": "" } })
+        .await?;
+    call_records::left(records, me, id).await?;
     let c = reload(db, id).await?;
     let alone = (list_of(&c, "joined").len() < 2 && c.get_str("status") == Ok("live"))
         || list_of(&c, "joined").is_empty();
@@ -237,6 +245,43 @@ pub async fn leave(records: &Records, org: &str, me: &Me, id: &str) -> ApiResult
     let c = reload(db, id).await?;
     tell(records, org, &c, "left", json!({ "email": me.email })).await;
     Ok(call_json(&c, DateTime::now().timestamp_millis()))
+}
+
+/// `me` starts or stops showing their screen. One person at a time does; the picture itself goes from browser to browser.
+pub async fn screen(records: &Records, org: &str, me: &Me, id: &str, on: bool) -> ApiResult<Value> {
+    let db = &records.db;
+    let c = one_call(db, org, id, me).await?;
+    let mut free = doc! { "_id": id, "joined": &me.email };
+    if on {
+        free.insert("sharing", doc! { "$in": [Bson::Null, me.email.as_str()] });
+    } else {
+        free.insert("sharing", &me.email);
+    }
+    let change = if on {
+        doc! { "$set": { "sharing": &me.email } }
+    } else {
+        doc! { "$unset": { "sharing": "" } }
+    };
+    let done = coll(db, CALLS).update_one(free, change).await?;
+    if on && done.matched_count == 0 {
+        return Err(if list_of(&c, "joined").contains(&me.email) {
+            ApiError::new(
+                StatusCode::CONFLICT,
+                "Someone else shows their screen. Ask them to stop first.",
+            )
+        } else {
+            ApiError::bad_request("Join the call first.")
+        });
+    }
+    let c = reload(db, id).await?;
+    tell(records, org, &c, "screen", json!({ "email": me.email })).await;
+    Ok(call_json(&c, DateTime::now().timestamp_millis()))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Shows {
+    on: bool,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -288,9 +333,18 @@ pub async fn history(records: &Records, org: &str, me: &Me) -> ApiResult<Value> 
         .await?
         .gather()
         .await?;
-    Ok(
-        json!({ "items": rows.iter().map(|c| call_json(c, now)).collect::<Vec<_>>(), "ice": ice_servers() }),
-    )
+    let ids: Vec<&str> = rows.iter().filter_map(|c| c.get_str("_id").ok()).collect();
+    let mut recorded = call_records::of_calls(records, org, me, &ids).await?;
+    let items: Vec<Value> = rows
+        .iter()
+        .map(|c| {
+            let mut v = call_json(c, now);
+            let own = recorded.remove(c.get_str("_id").unwrap_or_default());
+            v["recordings"] = json!(own.unwrap_or_default());
+            v
+        })
+        .collect();
+    Ok(json!({ "items": items, "ice": ice_servers() }))
 }
 
 /// Where browsers find their way to each other: `CHAT_ICE_SERVERS` (a JSON list of RTCIceServer, e.g. with a TURN
@@ -351,6 +405,16 @@ async fn left(
     Ok(Json(leave(&s.records, &org, &me, &id).await?))
 }
 
+async fn screened(
+    State(s): State<AppState>,
+    h: HeaderMap,
+    Path((org, id)): OrgId,
+    Json(b): Json<Shows>,
+) -> ApiResult<Json<Value>> {
+    let me = chat::me(&s, &h, &org).await?;
+    Ok(Json(screen(&s.records, &org, &me, &id, b.on).await?))
+}
+
 async fn signalled(
     State(s): State<AppState>,
     h: HeaderMap,
@@ -367,6 +431,7 @@ pub fn router() -> Router<AppState> {
         .route("/o/{org}/admin/chat/calls/{id}/join", post(joined))
         .route("/o/{org}/admin/chat/calls/{id}/decline", post(declined))
         .route("/o/{org}/admin/chat/calls/{id}/leave", post(left))
+        .route("/o/{org}/admin/chat/calls/{id}/screen", post(screened))
         .route("/o/{org}/admin/chat/calls/{id}/signal", post(signalled))
 }
 

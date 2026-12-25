@@ -17,6 +17,7 @@ import { deleteLedger, jsonList, ledgerNamesPath, ledgerPath, num, optionsPath, 
 import { Empty, Status, useManager, WriteButton } from './common.tsx';
 import { billOf, LedgerDialog, RefundsDialog } from './LedgerDialogs.tsx';
 import { labelOf, LedgerFilters, NO_FILTER } from './LedgerFilters.tsx';
+import { LinkedRecord } from './Related.tsx';
 
 /** A page of the ledger as the server takes it. */
 export const pageWords = (q: TableQuery) => ({ q: q.search, sort: q.sort?.field ?? '', dir: q.sort?.dir ?? '', page: String(q.page), pageSize: String(q.pageSize) });
@@ -124,6 +125,7 @@ function LedgerDrawer({ entry, options, onClose, onEdit, onRefunds, onDeleted }:
         ['Vendor', str(v.vendor)], ['Bill or reference', str(v.reference)], ['Spent on a', name('related-type', 'relatedType')], ['Which one', str(v.relatedTo)],
         ['Added by', entry.createdBy],
       ]} />
+      {str(v.relatedRecord) && <LinkedRecord type={str(v.relatedType)} record={str(v.relatedRecord)} />}
       <PanelSection title="Bill">
         {billOf(entry).length === 0 ? <Empty>No bill attached. Edit the expense to add it.</Empty> : billOf(entry).map((f) => <Link key={f.id} href={fileUrl(org.slug, f.id)} target="_blank" rel="noreferrer">{f.name}</Link>)}
       </PanelSection>

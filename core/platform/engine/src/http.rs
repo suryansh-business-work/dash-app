@@ -59,17 +59,18 @@ impl AppState {
     /// The signed-in person and the organization, if they may open this portal there.
     pub async fn org(&self, headers: &HeaderMap, slug: &str) -> ApiResult<(User, OrgAccess)> {
         let user = self.user(headers)?;
-        let access = tenancy::access(
-            &self.records.db,
-            &user,
-            &self.records.def.id,
-            slug,
-            &self.portals(),
-        )
-        .await?
-        .ok_or_else(|| {
-            ApiError::forbidden("You do not have access to this organization in this portal.")
-        })?;
+        let (db, portal) = (&self.records.db, &self.records.def.id);
+        let access = match tenancy::access(db, &user, portal, slug, &self.portals()).await? {
+            Some(access) => access,
+            None => {
+                let stopped = tenancy::stopped_by_plan(db, &user, portal, &self.portals()).await?;
+                let plan = stopped.iter().find(|o| o.slug == slug);
+                return Err(ApiError::forbidden(plan.map_or_else(
+                    || "You do not have access to this organization in this portal.".into(),
+                    tenancy::Stopped::message,
+                )));
+            }
+        };
         self.records.presence.here(slug, &user.email);
         Ok((user, access))
     }
@@ -97,7 +98,7 @@ impl AppState {
     }
 }
 
-/// A plain organization member (not an owner, admin or platform admin): limited to their own records of owned modules.
+/// A plain organization member (not an owner, admin, platform admin or manager of this portal by a role): limited to their own records of owned modules.
 pub fn limited(user: &User, access: &OrgAccess) -> bool {
     !user.admin && access.role == "member"
 }
@@ -179,6 +180,8 @@ pub fn router(state: AppState) -> Router {
         // Shared building blocks (README "Shared building blocks").
         .route("/o/{org}/live", get(crate::live::stream))
         .route("/o/{org}/staff", get(crate::staff::list))
+        .merge(crate::internal::routes())
+        .merge(crate::file_checks::routes())
         .merge(crate::jobs::routes())
         .merge(crate::ai::routes())
         .merge(crate::views::routes())
@@ -208,23 +211,37 @@ pub fn router(state: AppState) -> Router {
         &state.cfg,
     );
     let csp = HeaderValue::from_str(&csp).unwrap_or(HeaderValue::from_static(CSP));
-    let (api, public, at_root) = match state.records.ext.clone() {
+    let (api, public, files_in, own_uploads, at_root) = match state.records.ext.clone() {
         Some(ext) => (
             api.merge(ext.clone().routes()),
             ext.clone().public_routes(),
+            ext.clone().public_uploads(),
+            ext.clone().uploads(),
             ext.root_routes(),
         ),
-        None => (api, Router::new(), Router::new()),
+        None => (
+            api,
+            Router::new(),
+            Router::new(),
+            Router::new(),
+            Router::new(),
+        ),
     };
     // Public write routes: no write guard (they never use the session), CORS for every origin.
     let public = public
         .layer(RequestBodyLimitLayer::new(BODY_LIMIT))
+        .merge(
+            files_in
+                .layer(DefaultBodyLimit::max(UPLOAD_LIMIT))
+                .layer(RequestBodyLimitLayer::new(UPLOAD_LIMIT)),
+        )
         .layer(middleware::from_fn(public_cors));
     // JSON bodies stay small; only uploads may be large.
     let uploads = Router::new()
         .route("/o/{org}/files", post(files::upload))
         .merge(crate::sheets::upload_routes())
         .merge(crate::media::upload_routes())
+        .merge(own_uploads)
         .layer(DefaultBodyLimit::max(UPLOAD_LIMIT))
         .layer(RequestBodyLimitLayer::new(UPLOAD_LIMIT));
     let api = api
@@ -236,6 +253,10 @@ pub fn router(state: AppState) -> Router {
             crate::access::guard,
         ))
         .layer(middleware::from_fn_with_state(state.clone(), write_guard))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            crate::sisters::open,
+        ))
         .merge(public);
     let dir = state.cfg.static_dir.clone();
     let web = ServeDir::new(&dir).fallback(ServeFile::new(dir.join("index.html")));
@@ -269,7 +290,7 @@ pub fn router(state: AppState) -> Router {
 }
 
 /// Writes need `x-portal-request: 1` (a header other sites cannot send without CORS) and, when the browser sends an
-/// `Origin`, this portal's own origin.
+/// `Origin`, this portal's own origin (or a portal's, on a route opened to them: [`crate::sisters`]).
 async fn write_guard(State(state): State<AppState>, req: Request, next: Next) -> Response {
     if !matches!(*req.method(), Method::GET | Method::HEAD) {
         let h = req.headers();
@@ -278,6 +299,7 @@ async fn write_guard(State(state): State<AppState>, req: Request, next: Next) ->
         }
         if let Some(origin) = h.get(header::ORIGIN).and_then(|v| v.to_str().ok())
             && origin != state.cfg.public_origin
+            && req.extensions().get::<crate::sisters::Sister>().is_none()
         {
             return ApiError::forbidden("Requests from other sites are not allowed.")
                 .into_response();
@@ -344,7 +366,8 @@ async fn session(State(s): State<AppState>, headers: HeaderMap) -> ApiResult<Jso
     crate::staff::remember(&s.records, &user).await;
     let orgs = tenancy::orgs_for(&s.records.db, &user, &s.records.def.id, &s.portals()).await?;
     let slugs: Vec<String> = orgs.iter().map(|o| o.slug.clone()).collect();
-    let languages = crate::i18n::for_session(&s.records, &user, &slugs).await?;
+    let own = s.auth.formats(&headers);
+    let languages = crate::i18n::for_session(&s.records, &user, &own, &slugs).await?;
     let brands = crate::brand::all(&s.records.db, &slugs).await?;
     let mut limits = HashMap::new();
     for slug in &slugs {
@@ -372,6 +395,7 @@ async fn session(State(s): State<AppState>, headers: HeaderMap) -> ApiResult<Jso
         "user": { "email": user.email, "name": user.name, "admin": user.admin },
         "portal": { "id": s.records.def.id, "name": s.records.def.name, "closed": s.records.mode.closed().map(|c| c.json()) },
         "orgs": orgs,
+        "stopped": tenancy::stopped_by_plan(&s.records.db, &user, &s.records.def.id, &s.portals()).await?,
         "apps": apps,
         "superadmin": { "name": catalog().superadmin.name, "url": s.cfg.superadmin_url },
         "website": s.cfg.website_url,

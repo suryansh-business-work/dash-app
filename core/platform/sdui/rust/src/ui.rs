@@ -42,6 +42,18 @@ pub fn badge(text: impl Into<String>, tone: &str) -> Node {
         .set("tone", tone)
 }
 
+/// A picture: `url` is https, or a path of the portal's API (`/api/…`), which is fetched with the sign-in. `alt` says what
+/// it shows. It is 4:3 and fills its frame; `.set("ratio", 1.0)` (width divided by height) and `.set("fit", "contain")`
+/// change that.
+pub fn image(url: impl Into<String>, alt: &str) -> Node {
+    Node::new("image").set("url", url.into()).set("alt", alt)
+}
+
+/// A QR code of `text` (at most [`crate::QR_MAX`] bytes) with `label` under it, which a screen reader says.
+pub fn qr(text: impl Into<String>, label: &str) -> Node {
+    Node::new("qr").set("text", text.into()).set("label", label)
+}
+
 /// A key figure; `value` is already formatted.
 pub fn kpi(label: &str, value: impl Into<String>, hint: Option<String>) -> Node {
     Node::new("kpi")
@@ -146,6 +158,18 @@ pub fn select(
         .set("bind", bind)
         .set("label", label)
         .set("options", options_json(options))
+        .set("errors", errors)
+        .set("field", field)
+}
+
+/// A picture taken here: `mode` is photo or signature. It is sent to `url` as the form part `file`, and the answer
+/// (`{ id, name, mime, size }`) goes to `bind`.
+pub fn capture(mode: &str, bind: &str, label: &str, url: &str, errors: &str, field: &str) -> Node {
+    Node::new("capture")
+        .set("mode", mode)
+        .set("bind", bind)
+        .set("label", label)
+        .set("url", url)
         .set("errors", errors)
         .set("field", field)
 }

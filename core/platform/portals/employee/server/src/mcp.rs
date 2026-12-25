@@ -3,7 +3,7 @@
 //! a bank account, a phone or an address: those stay on the portal's pages.
 
 use crate::routes::person;
-use crate::rules::{Achievement, LeaveInput, TargetInput, TeamDecision};
+use crate::rules::{Achievement, GoalResult, LeaveInput, TargetInput, TeamDecision};
 use crate::store::{self, Me};
 use crate::{bank, expenses, home, leave, notices, targets};
 use portal_engine::error::{ApiError, ApiResult};
@@ -23,6 +23,8 @@ macro_rules! args {
 
 #[path = "mcp_desk.rs"]
 mod desk;
+#[path = "mcp_meetings.rs"]
+mod meet;
 #[path = "mcp_people.rs"]
 mod people;
 
@@ -73,6 +75,11 @@ args!(AchievementArgs {
     #[serde(default)]
     details: String,
 });
+args!(GoalArgs {
+    /// The goal's name, as it stands in the target's `goals` before the colon.
+    goal: String,
+    achieved: f64,
+});
 args!(ReportArgs {
     /// The target's id, from list_my_targets.
     id: String,
@@ -85,6 +92,9 @@ args!(ReportArgs {
     comment: String,
     #[serde(default)]
     achievements: Vec<AchievementArgs>,
+    /// The number reached for each of the target's goals, when it has them.
+    #[serde(default)]
+    goals: Vec<GoalArgs>,
 });
 args!(ClaimArgs {
     /// What the money was spent on.
@@ -152,6 +162,7 @@ pub fn tools() -> Vec<McpTool> {
     tools.extend(work_tools());
     tools.extend(people::tools());
     tools.extend(desk::tools());
+    tools.extend(meet::tools());
     tools.into_iter().map(McpTool::for_members).collect()
 }
 
@@ -263,7 +274,12 @@ fn work_tools() -> Vec<McpTool> {
                     title: r.title,
                     details: r.details,
                 });
+                let goals = a.goals.into_iter().map(|g| GoalResult {
+                    goal: g.goal,
+                    achieved: Some(g.achieved),
+                });
                 let input = TargetInput {
+                    goal_results: goals.collect(),
                     achieved_value: a.achieved_value,
                     self_percent: Some(a.percent),
                     self_comment: Some(a.comment),

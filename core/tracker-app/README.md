@@ -18,8 +18,9 @@ database. It keeps only what waits to be sent (a queue of small files), the sign
 - Pauses by itself when nobody is there, the screen is locked, the computer sleeps, the person is at lunch, or the server was not reached
   for 24 hours.
 - Works offline: what could not be sent stays in the queue and is sent later, also after a crash or a restart.
-- Shows today, own days with a calendar, chart and file export, earnings, off-computer time, messages, notices
-  and settings.
+- Asks for the attendance of the day before recording, where the organization wants it, with a note and, if the person ticks it, the place.
+- Shows today, own days with a calendar, chart and file export, own screenshots with how active the time around them was, own places,
+  earnings, off-computer time, messages, all announcements and settings.
 
 ## What it never does
 
@@ -27,7 +28,9 @@ database. It keeps only what waits to be sent (a queue of small files), the sign
 - Use the clipboard or the microphone.
 - Record before consent, while paused, on a locked screen, or when the server says no.
 - Take a screenshot in secret: each one comes with a notification, and the tray icon always shows the state.
-- Keep a picture after it was sent. The last one can be looked at from memory until the session ends.
+- Keep a picture after it was sent. The last one can be looked at from memory until the session ends; older ones come from the
+  server when the person looks at them, and are not kept.
+- Load a map. A press on a place opens one in the browser.
 - Load anything from the network into a window. Pages come from the app itself, under a strict content security policy.
 
 `src/main/privacy.test.ts` holds these promises as tests.
@@ -97,15 +100,22 @@ To sign on GitHub, add them as secrets to the `npm run package` step of `.github
 
 ## From a build to the download page
 
-1. Run the workflow with the new version and download its files.
-2. Install each one and try it. Sign-in, a short recording and a screenshot are enough.
-3. Put the files where everybody can fetch them over https.
-4. Add the release in the tracker portal for each system and processor: version, notes, address, size, and the sha256 from the workflow. The
-   portal's download page and the update check of installed apps both read that record.
-5. Set the minimum version only when older apps must stop recording. They still send what is waiting.
+Nobody copies files or adds a record. A push to `main` that changes this folder (or **Run workflow** on the workflow `tracker app`) builds the
+installers and puts them on the server:
 
-An installed app asks for updates at its start and every 6 hours. It downloads a file only when the record has a sha256, and opens it only when
-the sum fits; without one it sends the person to the download page.
+1. The workflow gives the build a version: the first two numbers of `package.json` and the number of the run (`1.0.57`), or the version typed
+   when it is run by hand. To move on to `1.1`, change `package.json`.
+2. Windows, macOS and Linux are built, each file with its sha256.
+3. The `publish` job sends them over the deploy key, which may only run `publish-installers <version>` (`core/dashapp/deploy/ci-deploy.sh`): plain
+   files with the names the build gives them, nothing else. They land in `/srv/dashapp-builds/tracker/<version>/`; the five newest versions stay.
+4. nginx serves the files (`tracker.dashapp.cloud/downloads/files/<version>/<name>`), and the portal finds them by itself: the public download page
+   and the update check of installed apps show the newest version with a file for each system and processor, with its size and sha256.
+5. The platform team can still write a version by hand under *App releases*: it takes the place of the folder with the same number. That is how
+   a minimum version is set (older apps must stop recording; they still send what is waiting), how notes are written, and how a version is taken back.
+
+Try the installers before you tell people: install one, sign in, record a little and take a screenshot. An installed app asks for updates at its
+start and every 6 hours. It downloads a file only when the release has a sha256 (the builds always have), and opens it only when the sum fits;
+without one it sends the person to the download page.
 
 ## Limits that are known
 

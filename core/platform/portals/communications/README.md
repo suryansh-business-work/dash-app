@@ -68,6 +68,8 @@ sending rules like any other, and nobody gets one twice. A code cannot be sent a
 
 A template made of blocks keeps them in `design`; `design.rs` checks them and writes `body` from them on every save (tables and
 inline styles, text escaped, links only to https, mailto, tel or a variable). HTML changed by hand empties `design`.
+One written in [MJML](https://mjml.io) keeps its source in `mjml` the same way (`mjml.rs`, with the `mrml` crate): the body is the whole
+document made from it, at most 10,000 characters, the fragment goes inside its `<body>`, and a source that cannot be read is refused with the reason.
 
 The general fragment, as long as it has its ready-made text, gives way to the organization's brand (Admin, Branding): the email
 and its footer sentence go into the same frame as the emails Integrations dresses, in previews too (`library::as_sent`). A
@@ -223,6 +225,10 @@ makes the code, sends it, shows the page where it is typed and checks it. The co
 | Refused | A number or address that is not one, a channel that is stopped, or too many codes to one person in an hour. The asking portal gets a row with status `failed` and the reason; a person sees it under the field. |
 | Hear | `communications.otp-logs.created` and `.updated` with `source` `<portal>.otp-requests:<id>`: status `queued`, `sent` (then `page` is the address to open for the person), `verified`, `failed` or `expired`. |
 
+A portal that makes and checks its codes itself (the shop, bookings, laundry, customers, Tech, surveys) has them carried as a message of
+the category `authentication`. Once such a message went out or failed it is in the log too, with `ownCode`: to whom, by what and for which
+portal, never the subject. Whether it was typed only that portal knows, so these do not count in the verify rate.
+
 The row is settled by `integrations.otp-results.created`, taken from Integrations only. A report that comes twice, late or in
 the wrong order changes nothing that is over. The log is `"writes": "extension"`: nobody can write "verified" by hand.
 
@@ -254,7 +260,7 @@ Every route needs a member of the organization in this portal.
 | --- | --- |
 | `GET email/dashboard?days=` | The dashboard over 1 to 90 days (default 7) from the `messages` log. |
 | `GET email/usage` | Sent, skipped and failed per template, with the last send and attempt. |
-| `POST email/render` | `{ body, subject, fragment, footerNote, vars }`: the HTML through the fragment, with errors and warnings. With `design` (blocks) instead of `body` it also answers the `body` they make; 422 says which block is wrong. |
+| `POST email/render` | `{ body, subject, fragment, footerNote, vars }`: the HTML through the fragment, with errors and warnings. With `design` (blocks) or `mjml` instead of `body` it also answers the `body` they make; 422 says which block, or what in the MJML, is wrong. |
 | `POST email/templates/{id}/test` | `{ to, vars }`: one address only (422 otherwise); queues `[Test] subject` with origin `test`. |
 | `POST email/send` | `{ template, to, vars, language }`: queues the email, or logs it skipped (template off, opted out) or failed (no template, no address, render error, over 10,000 characters). |
 | `POST preferences` | Records a change; a WhatsApp one needs the `phone` it is about, required categories cannot be switched off, a mangled ref is dropped. |
@@ -301,6 +307,7 @@ The logs, dashboards, rules and ready-made templates (`desk.rs`):
 | `GET whatsapp/catalogue?status=&q=` | The provider's templates and how many there are of each approval. |
 | `GET notices`, `PUT notices/{kind}`, `GET notices/{kind}/preview` | The notices sent by email; admins switch one on or off with the version they read; what it looks like. |
 | `GET messages/{id}/delivery` | Its steps, how long it took to go out, what a failure means, and whether it can be queued again. |
+| `GET channel-connections` | How the email, WhatsApp, SMS, calling and chat connections stand now, asked of Integrations (`connections.status`), and where they are set up; on the dashboard (`connected.rs`). |
 | `GET traffic?channel=&from=&to=` | The dashboard's numbers, the period before, and warnings. |
 | `GET sending-rules`, `PUT sending-rules/{channel}` | The rules; admins save them with the version they read. |
 | `GET library`, `POST library` | The ready-made templates and which are here; adds the missing ones. |
@@ -351,4 +358,4 @@ server uses), `api.ts` and `deskApi.ts` the calls, `LogTable.tsx` the table ever
 
 No telephony runs in this portal. Integrations reports a ringing call as `integrations.inbound-calls.created` (`from`, `to`, `reference`, `provider`, optional `contact`); the portal writes the call once for each reference (direction inbound, status ringing), picks the agent from the routing rules (`inbound.rs`) and leaves a line in the call's timeline. The carrier hook that raises that event is Integrations' part.
 
-When a Workflows run ends (`workflows.runs.updated`) and names its call in `call` (the call's id, Integrations' id or the carrier reference), its outcome is added to that call's timeline as a `workflow` line (`workflow.rs`), once for each run and outcome. A workflow can also write a `call-events` line itself with a record action.
+When a Workflows run ends (`workflows.runs.updated`) and names its call in `call` (the call's id, Integrations' id or the carrier reference), each of its steps (`path`, at most 40) and its outcome are added to that call's timeline as `workflow` lines (`workflow.rs`), once each. A workflow can also write a `call-events` line itself with a record action.

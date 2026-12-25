@@ -4,6 +4,7 @@ import { useForm } from 'react-hook-form';
 import { useSearchParams } from 'react-router-dom';
 import type { SignUpStep } from '../../server/account/signUp.ts';
 import type { SignUpInput } from '../../server/authSchemas.ts';
+import type { Ways } from '../../server/account/google.ts';
 import { api, ApiError, useApi, type PublicUser } from '../api.ts';
 import { safeNext, useAuth } from '../auth.tsx';
 import { AuthShell } from '../components/AuthShell.tsx';
@@ -22,6 +23,7 @@ export function SignUpPage({ base, page, notice }: AuthPageProps) {
   const keepNext = next ? `?next=${encodeURIComponent(next)}` : '';
   const [formError, setFormError] = useState<string | null>(null);
   const { data: rules } = useApi<{ minAge: number; termsUrl: string; privacyUrl: string }>('/auth/signup-rules');
+  const { data: ways } = useApi<Ways>('/auth/ways');
   // An organization can ask for an age of its own; the server says so once it knows the email.
   const [asksAge, setAsksAge] = useState(false);
   const [step, setStep] = useState<SignUpStep['verify'] | null>(null);
@@ -81,6 +83,7 @@ export function SignUpPage({ base, page, notice }: AuthPageProps) {
           {showAge && <AuthField label="Date of birth" type="date" autoComplete="bday" {...register('dob')} error={errors.dob?.message} hint={rules?.minAge ? `You must be at least ${rules.minAge}.` : 'This organization has a minimum age.'} />}
           {(rules?.termsUrl || rules?.privacyUrl) && <FormNote>By creating an account you agree to the <Terms termsUrl={rules.termsUrl} privacyUrl={rules.privacyUrl} />.</FormNote>}
           <SubmitButton busy={isSubmitting} busyLabel="Creating account…" color={page?.brandColor}>Create account</SubmitButton>
+          {!base && ways?.company && <FormNote>Is your company new here? <AuthLink to="/signup/company">Set it up</AuthLink></FormNote>}
           <FormNote>Already have an account? <AuthLink to={`${base ?? '/signin'}${keepNext}`}>Sign in</AuthLink></FormNote>
         </Stack>
       </form>

@@ -104,7 +104,9 @@ pub async fn needs(records: &Records, org: &str, q: &Find) -> ApiResult<Value> {
         .into_iter()
         .map(row)
         .collect::<ApiResult<Vec<_>>>()?;
-    Ok(json!({ "items": items, "total": total, "counts": counts }))
+    Ok(
+        json!({ "items": items, "total": total, "counts": counts, "courier": super::line::view(records, org).await? }),
+    )
 }
 
 fn row(mut found: Document) -> ApiResult<Value> {

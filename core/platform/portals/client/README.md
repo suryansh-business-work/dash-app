@@ -14,6 +14,10 @@ DashApp sees:
 6. **Sales & marketing**: the organization's own CRM deals and leads and Marketing campaigns, measured against common
    B2B benchmarks over the last 90 days: win rate, sales cycle, velocity, pipeline coverage, lead conversion, budget
    used, cost per lead, CAC, ROAS, email open rate, click-through and unsubscribe rate, each rated good, fair or low.
+7. **AI connection** (web only: it has addresses to copy): the MCP address of every portal the person may connect to an AI
+   app, short steps, and for each closed portal the reason: AI apps are off, off in that portal, for owners and admins
+   only, or no access. The rules come from the MCP portal, and each portal's own `/mcp` checks them again
+   (`server/src/ai.rs`). No portal knows an organization's plan, so a plan is never named as a reason.
 
 The DashApp team (platform admins) uses the same screens with more on them: create projects and invoices, add
 milestones and updates, confirm payments, plus the raw records under "Team records".
@@ -63,6 +67,32 @@ its request: only that partner opens it here, and owners and admins of the organ
 only for whoever holds the key of that address: nothing is kept before the code was typed. Sending the application or
 "Delete it" removes it. Files wait a day, as before.
 
+**Agreements.** A published Legal policy with the type "Partner agreement" is part of the application form. The person reads
+each to its end and types their full name once. The application keeps the exact text, the version, the SHA-256 of the text,
+the name and the time, and the review in Admin shows a "Signed" line. When the wording changed in the meantime, the form
+shows the new one and asks again. A policy that was published before this portal kept agreements has to be saved once in
+Legal, since Legal sends no snapshot to this portal (`server/src/partners/agreements.rs`).
+
+**Phone.** "Confirm by SMS", on the form and on the partner's home, asks Communications for a code
+(`client.otp-requests.created`). The code is typed on the page of the organization's SMS provider in Integrations and never
+passes through here. It needs the organization's SMS connection, and nobody has to do it. 5 codes an hour for a person and
+for a number, one a minute. A confirmed number goes with the application and with later requests
+(`server/src/partners/phones.rs`).
+
+**Bookings.** When a person of the partner takes bookings (matched by the address of the resource or the event in Bookings),
+home shows what is coming, done, called off and missed, the last 12 months and the next ones. Copies hold no name and no
+contact of a visitor and end 400 days after the booking. Bookings sends no snapshot, so the numbers start with what
+changed after this portal began to listen (`server/src/partners/bookings.rs`).
+
+**Banners.** The partner keeps a logo, a photo, a line and a colour, and downloads banners in four sizes. The browser draws
+them (`web/src/partners/banner.ts`); the words are black or white, whichever has more contrast on the colour.
+
+**Switch.** Somebody with more than one place (partners, or organizations they are a member of) gets "Switch" on every page of
+a partner; the tab stays the same. In the portal's header a member who works for a partner too gets the way there.
+
+**AI apps.** Partners have no AI connection page: MCP answers members only. An organization can give an outsider a shared
+connector in the MCP portal.
+
 **Accounts.** A person whose partner was approved signs in with the address of the application. The letter and the page
 say that "Create an account" on the sign-in page makes one, with a code to that address.
 
@@ -100,8 +130,11 @@ trusts as well (`server/src/tests/partners_gigs.rs`).
 | `POST …/files` | A piece of a file |
 | `PUT/DELETE …/mine/draft` | Keeps or deletes the unfinished form; `GET …/mine` gives it back |
 | `GET/POST …/mine`, `POST …/mine/reply`, `POST …/mine/withdraw` | The applications of that address |
-| `GET /api/partner` | The partners this person belongs to, over all organizations |
-| `GET /api/partner/{org}/{partner}` | Home: what waits, documents, newest requests, money in short |
+| `GET/POST …/mine/phone` | How the code for the phone number stands; sends one |
+| `GET /api/partner` | The partners this person belongs to, over all organizations, and the organizations they are a member of |
+| `GET /api/partner/{org}/{partner}` | Home: what waits, documents, newest requests, money and bookings in short |
+| `GET/POST …/phone` | The person's own number, as above |
+| `GET/PUT …/banner`, `GET …/banner/{logo\|photo}` | What the banners are made of |
 | `GET/POST …/cases`, `GET/POST …/cases/{id}`, `POST …/cases/{id}/withdraw`, `GET …/cases/{id}/files/{file}`, `POST …/files` | Requests |
 | `GET …/reading` | Published policies, and the answers for everyone by topic |
 | `GET …/money`, `GET …/statement?from=&to=` | Payments Finance told of, the wallet and the requests of this person; the statement as a PDF |
@@ -123,7 +156,11 @@ trusts as well (`server/src/tests/partners_gigs.rs`).
 | `website.gig-setup.snapshot` (read) | Whether partners may post gigs, the kinds of work and the currency; one per organization |
 | `website.gig-posts.snapshot` (read) | The answer to a gig request, and how a post stands; an older one never replaces a newer one |
 | `client.gig-requests.created` (sent) | `{ request, post, action, email, name, phone, gig, interest, reason }`; `email` is always the address of the session |
-| `legal.policies.*`, `support.faqs.*` (read) | Published policies; active answers for everyone |
+| `legal.policies.*`, `support.faqs.*` (read) | Published policies and agreements; active answers for everyone |
+| `bookings.bookings.*`, `bookings.resources.*`, `bookings.events.*` (read) | The numbers of a partner's bookings |
+| `client.otp-requests.created` (sent) | `{ identifier, channel, purpose, userIp }`: a code by SMS, please |
+| `communications.otp-logs.*` (read) | How that code stands, and the page to type it on |
+| `support.settings.*` (read) | Whether the help page shows learning videos: a button on the partner's page then opens them |
 | `client.partner-cases.*` (sent) | A request came in or got new lines; Admin reads it |
 | `client.mails.created` (sent, secret) | A letter (code, received, question, decision) for Communications to send |
 
@@ -138,6 +175,7 @@ address Finance does not know as a payee. Home draws what came in over the last 
 | `GET screens/{route}` | dashboard, projects, project/new, project/{id}, payments, invoice/new, invoice/{id}, payment/{id}, support, ticket/new, ticket/new/{project}, ticket/{id}, insights |
 | `GET lists/{name}` | projects, invoices, payments, tickets, updates, campaigns (`page`, `pageSize` ≤ 25, `q`, `status`, `project`, `invoice`) |
 | `GET signals?after=&wait=` | The long poll |
+| `GET ai` | The AI connection page: each portal with its address, or why it is closed |
 | `GET insights` | The figures as JSON |
 | `POST tickets`, `GET/POST tickets/{id}/messages`, `POST tickets/{id}/status` | Support |
 | `POST projects`, `POST projects/{id}`, `POST projects/{id}/milestones`, `POST projects/{id}/updates`, `POST milestones/{id}/status` | Projects |

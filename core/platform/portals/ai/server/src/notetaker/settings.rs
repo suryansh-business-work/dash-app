@@ -2,6 +2,7 @@
 //! how long recordings and transcripts are kept and who may read every meeting. One record of `notetaker-settings`;
 //! without one the defaults below apply.
 
+use super::platform::Rules;
 use crate::desk::{Desk, checked};
 use crate::util::{flag, num, text, text_or};
 use portal_engine::error::ApiResult;
@@ -9,8 +10,8 @@ use portal_engine::records::{RecordView, Records};
 use serde_json::{Map, Value, json};
 
 pub const MODULE: &str = "notetaker-settings";
-const BOT: &str = "Note Taker";
-const LANGUAGES: [&str; 4] = ["auto", "mixed", "hi", "en"];
+pub const BOT: &str = "Note Taker";
+pub const LANGUAGES: [&str; 4] = ["auto", "mixed", "hi", "en"];
 pub const MAX_VIEWERS: usize = 50;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -27,6 +28,10 @@ pub struct Settings {
     pub audio_hours: i64,
     pub transcript_days: i64,
     pub viewers: Vec<String>,
+    /// A person may let other members read a meeting of theirs.
+    pub allow_sharing: bool,
+    /// The meetings of the connected calendars are joined on their own (`calendar.rs`).
+    pub calendar_join: bool,
 }
 
 /// A whole number of a value, inside the range, else the default.
@@ -65,7 +70,7 @@ pub fn emails(value: Option<&Value>) -> Vec<String> {
     seen
 }
 
-fn is_email(email: &str) -> bool {
+pub fn is_email(email: &str) -> bool {
     email.split_once('@').is_some_and(|(a, b)| {
         !a.is_empty()
             && b.contains('.')
@@ -96,6 +101,8 @@ impl Settings {
             audio_hours: whole(v, "audioRetentionHours", 0, (0, 720)),
             transcript_days: whole(v, "transcriptRetentionDays", 180, (0, 3650)),
             viewers: emails(v.get("viewerEmails")),
+            allow_sharing: flag(v, "allowSharing", true),
+            calendar_join: flag(v, "calendarJoin", false),
         }
     }
 
@@ -117,7 +124,7 @@ impl Settings {
             "consentMessage": self.consent_message, "consentWords": self.consent_words(),
             "maxMinutes": self.max_minutes, "segmentSeconds": self.segment_seconds, "aloneMinutes": self.alone_minutes,
             "maxQueue": self.max_queue, "audioRetentionHours": self.audio_hours, "transcriptRetentionDays": self.transcript_days,
-            "viewerEmails": self.viewers, "workerConfigured": super::worker::configured(),
+            "viewerEmails": self.viewers, "allowSharing": self.allow_sharing, "calendarJoin": self.calendar_join, "workerConfigured": super::worker::configured(),
         })
     }
 }
@@ -132,9 +139,13 @@ pub async fn record(records: &Records, org: &str) -> ApiResult<Option<RecordView
     Ok(all.into_iter().nth(at))
 }
 
+/// The settings that count: what the organization chose, held to what dashapp allows everyone.
 pub async fn load(records: &Records, org: &str) -> ApiResult<Settings> {
     let found = record(records, org).await?;
-    Ok(Settings::from_values(found.as_ref().map(|r| &r.values)))
+    let own = found.as_ref().map(|r| &r.values);
+    let mut s = Settings::from_values(own);
+    Rules::load(records).await?.hold(&mut s, own);
+    Ok(s)
 }
 
 /// The field errors of what a person wants to save.
@@ -198,7 +209,7 @@ pub fn check(input: &Map<String, Value>) -> Map<String, Value> {
     errors
 }
 
-const SAVED: [&str; 11] = [
+const SAVED: [&str; 13] = [
     "enabled",
     "botName",
     "defaultLanguage",
@@ -210,6 +221,8 @@ const SAVED: [&str; 11] = [
     "audioRetentionHours",
     "transcriptRetentionDays",
     "viewerEmails",
+    "allowSharing",
+    "calendarJoin",
 ];
 
 impl Desk {
@@ -237,12 +250,13 @@ impl Desk {
                 { "value": "hi", "label": "Hindi" }, { "value": "en", "label": "English" },
             ],
             "defaultLanguage": s.default_language, "enabled": s.enabled, "botName": s.bot_name,
-            "workerConfigured": super::worker::configured(),
+            "allowSharing": s.allow_sharing, "workerConfigured": super::worker::configured(),
         }))
     }
 
     pub async fn notetaker_settings(&self) -> ApiResult<Value> {
-        Ok(load(&self.records, &self.org).await?.json())
+        let own = record(&self.records, &self.org).await?;
+        Ok(Settings::from_values(own.as_ref().map(|r| &r.values)).json())
     }
 
     /// Saves what is given; what is left out stays as it was.

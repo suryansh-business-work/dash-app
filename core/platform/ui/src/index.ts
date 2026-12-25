@@ -1,6 +1,6 @@
 export { PortalApp, type CustomSections } from './PortalApp.tsx';
-export { ApiError, errorMessage, fileUrl, listQuery, moduleApi, orgApi, recordApi, request, requestFile, uploadFile, useApi, withQuery } from './api.ts';
-export { canManage, sectionPath, usePortal } from './context.ts';
+export { ApiError, errorMessage, fileUrl, listQuery, moduleApi, orgApi, recordApi, request, requestFile, uploadFile, uploadTo, useApi, withQuery } from './api.ts';
+export { canManage, isAdmin, sectionPath, usePortal } from './context.ts';
 export * as dates from './dates.ts';
 export { currencySymbol, displayValue, formatDate, formatDateTime, formatValue, moneyLabel, orgCurrency } from './format.ts';
 // Language (README, "Languages"): `t()` for the texts of a page, and dates and numbers as the organization writes them.
@@ -8,8 +8,11 @@ export { msg, t, tn, uiLanguage, uiLocale, type Translated, type UiLanguage, typ
 export { countryName, dateText, dateTimeText, formatPattern, numberText, relativeText } from './i18n/formats.ts';
 export { offered, useChoices, withSetup, type Choices } from './setup.ts';
 export { useDebounced, useParam } from './hooks.ts';
+export { MEETING_KINDS, MEETING_LANGUAGES, MEETING_STATUSES, meetingKindLabel } from './meetingKinds.ts';
 export { Card, Empty, formatMoney, KeyValues, Loading, Problem, Stat, StatusChip, type Tone } from './kit/display.tsx';
 export { act, Line, Lines, Loaded, Page, Side } from './kit/pieces.tsx';
+export { clock, dayAfter, dayOf, moment, Picker, RecordChoice, refTitle, Rows, send, useDesk, useOptions, useRecords, type Column } from './kit/desk.tsx';
+export { RulesPage, type RulesFormProps, type TypedRules } from './kit/RulesPage.tsx';
 export { ChartGrid, SpecChart } from './charts/SpecChart.tsx';
 export { FormDialog, type SubmitResult } from './kit/FormDialog.tsx';
 export { RevealNumber } from './kit/RevealNumber.tsx';
@@ -25,6 +28,9 @@ export { ScrollBox } from './kit/ScrollBox.tsx';
 export { PickedFiles, type PickedFile } from './kit/PickedFiles.tsx';
 export { Wizard, type WizardStep } from './kit/Wizard.tsx';
 export { FieldInput } from './records/FieldInput.tsx';
+export { FileChips } from './records/FileChips.tsx';
+export { fileList, initialFormValues } from './fields.ts';
+export { RecordDialog } from './records/RecordDialog.tsx';
 export { ModuleSection } from './sections/ModuleSection.tsx';
 export { SectionHeader } from './sections/SectionHeader.tsx';
 export { hiddenText, makeTheme, palettes, paletteOf, theme, themes, tokens, type Density, type Mode, type Palette } from './theme.ts';
@@ -35,6 +41,7 @@ export { BoardPage } from './boards/BoardPage.tsx';
 // An organization's brand (README, "An organization's brand").
 export { brandName, useBrand } from './brand/brand.ts';
 export { brandPalette, contrast } from './brand/palette.ts';
+export { COLOR_THEMES, themePalette, type ColorTheme } from './brand/colorThemes.ts';
 export { ThemeToggle } from './shell/ThemeToggle.tsx';
 export { NoticeBell, noticesChanged, useNoticesChanged, type Notice, type NoticeFeed } from './shell/NoticeBell.tsx';
 export type * from './types.ts';
@@ -110,7 +117,7 @@ export { PartsChart, partsSummary, type ChartPart, type PartsChartProps } from '
 export { ScoreQuickView, ScoreRing, scoreBand, type ScoreBand, type ScoreFactor, type ScoreQuickViewProps } from './charts/ScoreRing.tsx';
 // Calendar, surveys, media, email status, jobs.
 export { dueUrgency, EventCalendar, EventDrawer, type CalEvent, type CalendarView, type EventCalendarProps, type Urgency } from './calendar/EventCalendar.tsx';
-export { missingAnswers, SurveyStepper, type SurveyAnswers, type SurveyQuestion, type SurveySection, type SurveyStepperProps } from './survey/SurveyStepper.tsx';
+export { missingAnswers, SurveyStepper, wrongAnswers, type SurveyAnswers, type SurveyQuestion, type SurveySection, type SurveyStepperProps } from './survey/SurveyStepper.tsx';
 export { fileSize, ImageLibrary, uploadProblem, type ImageLibraryProps, type LibraryImage } from './media/ImageLibrary.tsx';
 export {
   createEmailStatusStore, EMAIL_STATUS_LABEL, EmailStatusBadge, EmailStatusProvider, useEmailStatus, type EmailState, type EmailStatus, type EmailStatusStore,

@@ -91,26 +91,34 @@ function LimitsDialog({ org, item, onClose, onSaved }: DialogProps<AiCatalogue['
   );
 }
 
+/** What happens without a model of its own: for pictures and speech, for chat, and for the other questions. */
+function without(t: AiTask, media: string, chat: string, other: string): string {
+  if (t.kind !== 'text') return media;
+  return t.task === 'chat' ? chat : other;
+}
+
 /** The model of one kind of question, and the features that are of it. */
 function TaskDialog({ org, item, models, onClose, onSaved }: DialogProps<AiTask> & Readonly<{ models: CatalogueModel[] }>) {
-  const usable = models.filter((m) => m.kind === 'text');
-  const chat = item.task === 'chat';
+  const usable = models.filter((m) => m.kind === item.kind);
+  const media = item.kind !== 'text';
+  // Chat answers everything else, and only questions have features.
+  const plain = media || item.task === 'chat';
   const form = useSchemaForm(taskSchema, {
     defaultValues: { model: usable.find((m) => m.connection === item.connection && m.model === item.model)?.id ?? '', features: item.features.join('\n') },
     onSubmit: async ({ features }) => {
       const choice = model ? { connection: model.connection, model: model.model } : { connection: '', model: '' };
-      await setAiDefault(org, { task: item.task, ...choice, ...(chat ? {} : { features: features.split(/[\n,]/) }) });
-      if (model) onSaved(`${model.name} answers now.`, model.warning);
+      await setAiDefault(org, { task: item.task, ...choice, ...(plain ? {} : { features: features.split(/[\n,]/) }) });
+      if (model) onSaved(media ? `${item.name}: ${model.name} does it now.` : `${model.name} answers now.`, model.warning);
       else onSaved(`${item.name} has no model of its own now.`);
     },
   });
   const chosen = form.watch('model');
   const model = usable.find((m) => m.id === chosen);
-  const blank = chat ? 'Blank: the model of the default AI connection answers.' : 'Blank: the model for chat and writing answers.';
+  const blank = without(item, 'Blank: the first connection that can does it.', 'Blank: the model of the default AI connection answers.', 'Blank: the model for chat and writing answers.');
   return (
     <FormDialog form={form} title={item.name} description={item.help} onClose={onClose}>
       <FormAutocomplete name="model" label="Model" options={usable.map((m) => ({ value: m.id, label: `${m.name} · ${m.connectionName}` }))} hint={model?.warning || blank} />
-      {!chat && <FormText name="features" label="AI features of this kind" multiline minRows={2} placeholder="crm.score.*" hint="One per line, with the portal in front, as the AI portal names them. A * at the end means all that start so." />}
+      {!plain && <FormText name="features" label="AI features of this kind" multiline minRows={2} placeholder="crm.score.*" hint="One per line, with the portal in front, as the AI portal names them. A * at the end means all that start so." />}
     </FormDialog>
   );
 }
@@ -150,7 +158,7 @@ export function ModelsPage({ title }: Readonly<{ title: string }>) {
   };
   const answers = (t: AiTask) => {
     if (t.model) return models.find((m) => m.connection === t.connection && m.model === t.model)?.name ?? t.model;
-    return t.task === 'chat' ? 'The model of the default AI connection' : 'The same as chat and writing';
+    return without(t, 'The first connection that can', 'The model of the default AI connection', 'The same as chat and writing');
   };
 
   async function sync() {

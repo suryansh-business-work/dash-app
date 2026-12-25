@@ -2,6 +2,7 @@
   "id": "hr",
   "name": "HR",
   "description": "People records from hire to exit, org chart, leave, payroll and bank-detail changes.",
+  "roleManagers": true,
   "optionLists": [
     {
       "id": "legal-policy-categories", "name": "Policy categories",
@@ -318,6 +319,12 @@
         { "key": "recruiter", "label": "Recruiter", "type": "text", "list": true, "search": true },
         { "key": "resumeUrl", "label": "Résumé link", "type": "url" },
         { "key": "resume", "label": "Résumé", "type": "file", "accept": ["application/pdf", "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"], "maxSizeMb": 10 },
+        { "key": "resumeFileUrl", "label": "Résumé sent on the website", "type": "url", "help": "Opens for people who may use the Website portal." },
+        { "key": "portfolioUrl", "label": "Portfolio", "type": "url" },
+        { "key": "coverNote", "label": "Cover letter", "type": "longtext", "search": true },
+        { "key": "experience", "label": "Experience", "type": "text" },
+        { "key": "noticePeriod", "label": "Notice period", "type": "text" },
+        { "key": "expectedPay", "label": "Expected pay, in their words", "type": "text", "private": true },
         { "key": "rating", "label": "Rating (0 to 5)", "type": "number", "list": true },
         { "key": "notes", "label": "Notes", "type": "longtext", "search": true },
         { "key": "stageNote", "label": "Note on this stage", "type": "longtext", "help": "Kept in the history when the stage changes." },
@@ -367,8 +374,10 @@
         { "key": "dueDate", "label": "Due", "type": "date", "list": true },
         { "key": "goal", "label": "What good looks like", "type": "longtext" },
         { "key": "targetValue", "label": "Target value", "type": "number" },
+        { "key": "goals", "label": "Goals", "type": "longtext", "maxLength": 4000, "help": "One goal a line, at most 20, as a name, a colon, a number and its unit: New customers: 10 or Calls: 200 calls." },
         { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "assigned", "list": true, "filter": true, "options": [{ "value": "assigned", "label": "Assigned" }, { "value": "submitted", "label": "Submitted" }, { "value": "reviewed", "label": "Reviewed" }, { "value": "missed", "label": "Missed" }] },
         { "key": "achievedValue", "label": "Achieved", "type": "number" },
+        { "key": "goalResults", "label": "Goals reached", "type": "longtext", "help": "The employee's report on each goal." },
         { "key": "selfPercent", "label": "Self assessment (%)", "type": "number" },
         { "key": "selfComment", "label": "Employee's comment", "type": "longtext" },
         { "key": "completionPercent", "label": "Completion (%)", "type": "number", "help": "Set by HR; target-linked pay is paid at this share (0 to 100)." },
@@ -682,6 +691,8 @@
         { "key": "hoursPerDay", "label": "Hours a day", "type": "number", "help": "What the time tracker expects of people without hours of their own." },
         { "key": "runFromDay", "label": "Payroll opens on day", "type": "number", "help": "The day of the month from which its payroll can be prepared. Empty: at any time." },
         { "key": "emailPayslips", "label": "Email payslips when a run is released", "type": "boolean", "defaultValue": false, "help": "Everyone gets theirs as a PDF. Off: HR sends them from the run." },
+        { "key": "payslipAddress", "label": "Address on payslips", "type": "longtext", "help": "Printed under the organization's name." },
+        { "key": "payslipContact", "label": "HR contact on payslips", "type": "text", "help": "Who to ask about a payslip: an email, a phone number or both." },
         { "key": "staffPolicies", "label": "Policies everyone accepts", "type": "multiselect", "optionList": "legal-policy-categories", "help": "Legal's policies of these categories wait for everyone on the Employee portal when they must be accepted. Others wait only for the people who were asked." }
       ]
     }
@@ -722,6 +733,7 @@
     { "id": "candidates", "label": "Candidates", "kind": "module", "module": "candidates", "group": "People" },
     { "id": "checklists", "label": "Checklists", "kind": "custom", "module": "employees", "group": "People" },
     { "id": "exits", "label": "Exits", "kind": "custom", "module": "employees", "group": "People" },
+    { "id": "announcements", "label": "Announcements", "kind": "custom", "module": "employees", "group": "People" },
     { "id": "notify", "label": "Send a notice", "kind": "custom", "module": "employees", "group": "People" },
     { "id": "documents", "label": "Documents and benefits", "kind": "module", "module": "documents", "group": "People" },
     { "id": "letters", "label": "Letters", "kind": "custom", "module": "documents", "group": "People" },
@@ -745,7 +757,7 @@
     { "id": "lists", "label": "Lists", "kind": "lists", "group": "Settings" }
   ],
   "reactions": [
-    {"on":"website.applications.created","action":"create","module":"candidates","set":{"name":"$title","email":"$values.email","phone":"$values.phone","role":"$values.role","stage":"applied","sourcedFrom":"careers-page","resumeUrl":"$values.resumeUrl"}},
+    {"on":"website.applications.created","action":"create","module":"candidates","set":{"name":"$title","email":"$values.email","phone":"$values.phone","role":"$values.role","stage":"applied","sourcedFrom":"careers-page","resumeUrl":"$values.resumeUrl","resumeFileUrl":"$values.resumeFileUrl","portfolioUrl":"$values.portfolioUrl","coverNote":"$values.coverNote","experience":"$values.experience","noticePeriod":"$values.noticePeriod","expectedPay":"$values.expectedPay"}},
     {"on":"finance.payroll.updated","when":[{"field":"status","op":"changed"},{"field":"status","op":"eq","value":"released"}],"action":"update","module":"payroll-runs","set":{"status":"released","releasedAt":"$values.releasedAt"}},
     {"on":"finance.payroll.updated","when":[{"field":"status","op":"changed"},{"field":"status","op":"eq","value":"returned"}],"action":"update","module":"payroll-runs","set":{"status":"draft","returnNote":"$values.returnNote","approvedBy":null,"approvedAt":null}},
     {
@@ -826,6 +838,7 @@
       "module": "targets",
       "set": {
         "achievedValue": "$values.achievedValue",
+        "goalResults": "$values.goalResults",
         "selfPercent": "$values.selfPercent",
         "selfComment": "$values.selfComment",
         "status": "submitted"

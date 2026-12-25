@@ -14,7 +14,7 @@ use futures::TryStreamExt;
 use mongodb::bson::{Document, doc};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::events::Envelope;
-use portal_engine::http::AppState;
+use portal_engine::http::{AppState, limited};
 use portal_engine::records::{Actor, Records};
 use portal_engine::seal::{Sealer, bank_transit_place, is_plain_number as is_plain};
 use portal_engine::vault;
@@ -220,12 +220,12 @@ pub async fn migrate(records: &Records, sealer: &Sealer) -> ApiResult<usize> {
     Ok(moved)
 }
 
-/// The signed-in owner or admin of the organization (or a platform admin); everyone else gets 403.
+/// The signed-in HR person (as `desk_user`); everyone else gets 403.
 async fn revealer(st: &AppState, headers: &HeaderMap, org: &str) -> ApiResult<Actor> {
     let (user, access) = st.org(headers, org).await?;
-    if !(user.admin || matches!(access.role.as_str(), "owner" | "admin")) {
+    if limited(&user, &access) {
         return Err(ApiError::forbidden(
-            "Only the organization's owners and admins can see full bank account numbers.",
+            "Only HR (the organization's owners, admins and HR managers) can see full bank account numbers.",
         ));
     }
     Ok(Actor::person(&user.email))

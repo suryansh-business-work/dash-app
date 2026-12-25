@@ -23,3 +23,4 @@ tokio = { version = "1.54.2", features = ["net", "time"] }
 [dev-dependencies]
 portal-engine = { path = "../../../engine", features = ["testing"] }
 tokio = { version = "1.54.2", features = ["macros", "net", "rt-multi-thread"] }
+tower = { version = "0.5", features = ["util"] }

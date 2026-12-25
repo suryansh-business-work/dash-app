@@ -5,12 +5,14 @@
  * The cookie is read first.
  *
  * The density (Comfortable, the default, or Compact for people who want dense tables) is kept the same way, under
- * `dashapp_density`.
+ * `dashapp_density`, and so is the colour theme, under `dashapp_colors`: one of `COLOR_THEMES`, or `brand` for the
+ * organization's own colours (the default where it has any, else DashApp).
  */
 import CssBaseline from '@mui/material/CssBaseline';
 import { ThemeProvider } from '@mui/material/styles';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { WearBrand } from './brand/brand.ts';
+import { parseColorTheme, themePalette, type ColorTheme } from './brand/colorThemes.ts';
 import { brandPalette } from './brand/palette.ts';
 import { allThemes, makeTheme, palettes, type Density, type Mode } from './theme.ts';
 import type { Brand } from './types.ts';
@@ -20,6 +22,7 @@ export type ColorChoice = 'system' | Mode;
 export const STORAGE_KEY = 'theme';
 export const COOKIE = 'dashapp_theme';
 export const DENSITY_KEY = 'dashapp_density';
+export const COLORS_KEY = 'dashapp_colors';
 const YEAR = 60 * 60 * 24 * 365;
 const DARK_QUERY = '(prefers-color-scheme: dark)';
 
@@ -50,7 +53,7 @@ export function resolveMode(choice: ColorChoice, prefersDark: boolean): Mode {
 }
 
 /** The cookie that shares `choice`: on `.dashapp.cloud` for its hosts, else this host only. */
-export function choiceCookie(choice: ColorChoice | Density, hostname: string, secure: boolean, name = COOKIE): string {
+export function choiceCookie(choice: ColorChoice | Density | ColorTheme | 'brand', hostname: string, secure: boolean, name = COOKIE): string {
   const shared = hostname === 'dashapp.cloud' || hostname.endsWith('.dashapp.cloud');
   return [`${name}=${choice}`, 'Path=/', `Max-Age=${YEAR}`, 'SameSite=Lax', shared ? 'Domain=.dashapp.cloud' : '', secure ? 'Secure' : '']
     .filter(Boolean)
@@ -95,18 +98,34 @@ export function saveChoice(choice: ColorChoice): void {
   document.cookie = choiceCookie(choice, window.location.hostname, window.location.protocol === 'https:');
 }
 
-/** The density saved in this browser. */
-export function storedDensity(): Density {
-  return (cookieValue(document.cookie, DENSITY_KEY) ?? stored(DENSITY_KEY)) === 'compact' ? 'compact' : 'comfortable';
-}
-
-export function saveDensity(density: Density): void {
+/** Saves a choice that only the portals read, under one name in this host's storage and the shared cookie. */
+function savePersonal(key: string, value: Density | ColorTheme | 'brand'): void {
   try {
-    storage()?.setItem(DENSITY_KEY, density);
+    storage()?.setItem(key, value);
   } catch {
     // storage full or blocked: the cookie still carries the choice
   }
-  document.cookie = choiceCookie(density, window.location.hostname, window.location.protocol === 'https:', DENSITY_KEY);
+  document.cookie = choiceCookie(value, window.location.hostname, window.location.protocol === 'https:', key);
+}
+
+const storedPersonal = (key: string) => cookieValue(document.cookie, key) ?? stored(key);
+
+/** The density saved in this browser. */
+export function storedDensity(): Density {
+  return storedPersonal(DENSITY_KEY) === 'compact' ? 'compact' : 'comfortable';
+}
+
+export function saveDensity(density: Density): void {
+  savePersonal(DENSITY_KEY, density);
+}
+
+/** The colour theme saved in this browser, or null when the person leaves it to the organization. */
+export function storedColorTheme(): ColorTheme | null {
+  return parseColorTheme(storedPersonal(COLORS_KEY));
+}
+
+export function saveColorTheme(theme: ColorTheme | null): void {
+  savePersonal(COLORS_KEY, theme ?? 'brand');
 }
 
 /** Marks the page with the mode (data-theme, color-scheme, the browser's theme colour), as the website does. */
@@ -122,9 +141,16 @@ export function applyMode(mode: Mode, page = palettes[mode].page): void {
 type ColorModeValue = {
   choice: ColorChoice; mode: Mode; setChoice: (choice: ColorChoice) => void;
   density: Density; setDensity: (density: Density) => void;
+  /** The person's own colour theme; null leaves it to the organization, else DashApp. */
+  colorTheme: ColorTheme | null; setColorTheme: (theme: ColorTheme | null) => void;
+  /** The accent of the open organization's own colours, or null when it has none. */
+  brandAccent: string | null;
 };
 
-const ColorModeContext = createContext<ColorModeValue>({ choice: 'light', mode: 'light', setChoice: () => {}, density: 'comfortable', setDensity: () => {} });
+const ColorModeContext = createContext<ColorModeValue>({
+  choice: 'light', mode: 'light', setChoice: () => {}, density: 'comfortable', setDensity: () => {},
+  colorTheme: null, setColorTheme: () => {}, brandAccent: null,
+});
 
 export function useColorMode(): ColorModeValue {
   return useContext(ColorModeContext);
@@ -132,13 +158,14 @@ export function useColorMode(): ColorModeValue {
 
 /**
  * The MUI theme of the saved choice (following the device while it is System) and density, with CssBaseline. The open
- * organization's brand (`useBrand`) puts its colours in, and its mode for people who chose none.
+ * organization's brand (`useBrand`) puts its colours in, and its mode, for people who chose none.
  */
 export function ColorModeProvider({ children, initial }: Readonly<{ children: ReactNode; initial?: ColorChoice }>) {
   const [saved, setState] = useState<ColorChoice | null>(() => initial ?? savedChoice(document.cookie, stored(STORAGE_KEY)));
   const [brand, wear] = useState<Brand | null>(null);
   const choice = saved ?? brand?.colorMode ?? 'system';
   const [density, setDensityState] = useState<Density>(storedDensity);
+  const [colorTheme, setColorThemeState] = useState<ColorTheme | null>(storedColorTheme);
   const [dark, setDark] = useState(prefersDark);
   const mode = resolveMode(choice, dark);
 
@@ -150,7 +177,10 @@ export function ColorModeProvider({ children, initial }: Readonly<{ children: Re
     return () => query.removeEventListener?.('change', onChange);
   }, []);
 
-  const own = useMemo(() => brand && brandPalette(brand, mode), [brand, mode]);
+  const branded = useMemo(() => brand && brandPalette(brand, mode), [brand, mode]);
+  const own = useMemo(() => (colorTheme ? themePalette(colorTheme, mode) : branded), [colorTheme, mode, branded]);
+  // A brand with colours for the other mode only has none here, but choosing it still means something.
+  const brandAccent = useMemo(() => branded?.accent ?? (brand && brandPalette(brand, mode === 'dark' ? 'light' : 'dark')?.accent) ?? null, [branded, brand, mode]);
   const theme = useMemo(() => (own ? makeTheme(mode, density, own) : allThemes[density][mode]), [own, mode, density]);
 
   useEffect(() => applyMode(mode, own?.page), [mode, own]);
@@ -165,7 +195,15 @@ export function ColorModeProvider({ children, initial }: Readonly<{ children: Re
     setDensityState(next);
   }, []);
 
-  const value = useMemo(() => ({ choice, mode, setChoice, density, setDensity }), [choice, mode, setChoice, density, setDensity]);
+  const setColorTheme = useCallback((next: ColorTheme | null) => {
+    saveColorTheme(next);
+    setColorThemeState(next);
+  }, []);
+
+  const value = useMemo(
+    () => ({ choice, mode, setChoice, density, setDensity, colorTheme, setColorTheme, brandAccent }),
+    [choice, mode, setChoice, density, setDensity, colorTheme, setColorTheme, brandAccent],
+  );
   return (
     <ColorModeContext.Provider value={value}>
       <WearBrand.Provider value={wear}>

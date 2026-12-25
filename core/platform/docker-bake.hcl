@@ -7,11 +7,11 @@ variable "TAG" { default = "latest" }
 variable "REPO" { default = "suryanshbusiness/dashapp-portal" }
 variable "DOCKERFILE" { default = "Dockerfile" }
 variable "PORTALS" {
-  default = "[\"admin\", \"analytics\", \"logs\", \"ai\", \"crm\", \"marketing\", \"website\", \"communications\", \"finance\", \"legal\", \"support\", \"tech\", \"developers\", \"employee\", \"hr\", \"integrations\", \"client\", \"ecomm\", \"uploads\", \"workflows\", \"agents\", \"intel\", \"localization\", \"mcp\", \"tests\", \"tracker\", \"bookings\", \"realstate\", \"laundry\", \"pos\"]"
+  default = "[\"admin\", \"analytics\", \"logs\", \"ai\", \"crm\", \"marketing\", \"website\", \"communications\", \"finance\", \"legal\", \"support\", \"tech\", \"developers\", \"employee\", \"hr\", \"integrations\", \"client\", \"ecomm\", \"uploads\", \"workflows\", \"agents\", \"intel\", \"localization\", \"mcp\", \"tests\", \"tracker\", \"bookings\", \"realstate\", \"laundry\", \"pos\", \"salon\", \"customers\", \"dine\", \"fleet\", \"inventory\", \"mobile\"]"
 }
 
 variable "WORKER_REPO" { default = "suryanshbusiness/dashapp-worker" }
-variable "WORKERS" { default = "[\"reel-render\"]" }
+variable "WORKERS" { default = "[\"reel-render\", \"server-tools\"]" }
 
 group "default" { targets = ["portal"] }
 group "workers" { targets = ["worker"] }

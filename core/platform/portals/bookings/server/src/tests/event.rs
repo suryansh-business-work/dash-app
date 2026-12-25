@@ -431,6 +431,19 @@ async fn tickets_are_checked_at_the_door() {
 }
 
 #[tokio::test]
+async fn a_tick_while_booking_brings_news_of_new_events() {
+    let w = World::new().await;
+    let e = w.open_event(json!({ "seats": 5 })).await;
+    ok(w.book("a@x.test", json!({ "event": e, "news": true }))
+        .await);
+    ok(w.book("b@x.test", json!({ "event": e })).await);
+    w.open_event(json!({ "title": "Another" })).await;
+    assert_eq!(w.mails("interest", "a@x.test").await.len(), 1);
+    assert_eq!(w.mails("interest", "b@x.test").await.len(), 0);
+    w.h.drop().await;
+}
+
+#[tokio::test]
 async fn people_who_follow_hear_of_new_events_until_they_stop() {
     let w = World::new().await;
     let later = w.event(json!({ "category": "workshop" })).await;
@@ -668,7 +681,7 @@ async fn repeating_events_are_added_ahead() {
 async fn a_small_event_shows_the_money_that_would_go_back() {
     let w = World::new().await;
     let e = w
-        .open_event(json!({ "payment": "before", "price": 30, "minGuests": 3 }))
+        .open_event(json!({ "payment": "before", "price": 30, "minGuests": 3, "cost": 100.5 }))
         .await;
     let mine = ok(w.book("a@x.test", json!({ "event": e })).await);
     let id = booking_id(&w, &mine["number"]).await;
@@ -681,6 +694,25 @@ async fn a_small_event_shows_the_money_that_would_go_back() {
     let day = w.get("bookings/today").await;
     let one = &day["atRisk"][0];
     assert_eq!((&one["missing"], &one["held"]), (&json!(1), &json!(30.0)));
+    assert_eq!(
+        (&one["cost"], &one["shortfall"]),
+        (&json!(100.5), &json!(40.5)),
+        "both bookings count, paid or not"
+    );
+    // What it costs is the team's to know: no page, no other portal and no screen says it.
+    assert_eq!(w.values("events", &e).await.cents("cost"), 10_050);
+    let page = w.see(&format!("/events/{e}")).await;
+    assert!(!page.to_string().contains("100.5"), "{page}");
+    let told = w.h.told("bookings.events.created").await;
+    assert!(!json!(told).to_string().contains("100.5"));
+    let below = w
+        .boss(
+            Method::POST,
+            "bookings/events",
+            json!({ "title": "X", "start": format!("{}T10:00", monday()), "minutes": 60, "seats": 5, "cost": -1 }),
+        )
+        .await;
+    assert!(field(&below, "cost").contains("from 0"));
     assert_eq!(day["heldAtRisk"], json!(30.0));
     w.h.drop().await;
 }
@@ -726,5 +758,61 @@ async fn an_event_that_opens_again_tells_whom_its_call_off_cancelled() {
     w.post(&format!("bookings/events/{e}/publish"), json!({}))
         .await;
     assert_eq!(w.mails("interest", "a@x.test").await.len(), 1);
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn one_message_goes_to_everybody_who_booked() {
+    let w = World::new().await;
+    let id = w.open_event(json!({})).await;
+    let path = format!("bookings/events/{id}/say");
+    let say = |text: &str| json!({ "text": text });
+    let none = w.hand(Method::POST, &path, say("Hello")).await;
+    assert_eq!(none.0, 409, "{}", none.1);
+    assert_eq!(
+        field(&w.hand(Method::POST, &path, say("  ")).await, "text"),
+        "Write a message."
+    );
+    let mut keys = Vec::new();
+    for who in ["a@x.test", "b@x.test", "gone@x.test"] {
+        let made = ok(w.book(who, json!({ "event": id })).await);
+        keys.push(made["key"].as_str().unwrap().to_owned());
+    }
+    ok(w.visit(Method::POST, "/my/cancel", json!({}), &keys[2])
+        .await);
+    let words = "The door is at the back.\nBring an apron.";
+    let after = ok(w.hand(Method::POST, &path, say(words)).await);
+    assert_eq!(
+        (
+            &after["said"][0]["to"],
+            &after["said"][0]["by"],
+            &after["said"][0]["text"]
+        ),
+        (&json!(2), &json!(HAND), &json!(words))
+    );
+    for who in ["a@x.test", "b@x.test"] {
+        let mail = w.mails("message", who).await;
+        assert_eq!(mail.len(), 1, "{who}");
+        assert!(mail[0].s("body").contains("The door is at the back."));
+        assert!(mail[0].on("secret"), "it has a private link");
+    }
+    assert!(w.mails("message", "gone@x.test").await.is_empty());
+    // It is in the conversation of the booking, where they can answer.
+    let mine = ok(w.visit(Method::GET, "/my", Value::Null, &keys[0]).await);
+    assert_eq!(mine["talk"][0]["text"], words);
+    // A second click sends nothing.
+    assert_eq!(w.hand(Method::POST, &path, say(words)).await.0, 409);
+    assert_eq!(w.mails("message", "a@x.test").await.len(), 1);
+
+    // Somebody whose conversation is full is told to the team; the others get theirs.
+    let full = w.get(&format!("bookings/events/{id}")).await["bookings"][0]["id"].clone();
+    let talk = w.h.records.db.collection::<Document>(crate::door::TALK);
+    let rows = (0..500)
+        .map(|n| doc! { "_id": format!("t{n}"), "orgId": ORG, "booking": full.as_str().unwrap() });
+    talk.insert_many(rows).await.unwrap();
+    let part = w.hand(Method::POST, &path, say("We start late.")).await;
+    assert_eq!(part.0, 409);
+    assert!(part.1.to_string().contains("Not everybody"), "{}", part.1);
+    assert_eq!(w.mails("message", "b@x.test").await.len(), 2);
     w.h.drop().await;
 }

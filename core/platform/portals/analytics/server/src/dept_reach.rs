@@ -31,7 +31,7 @@ fn share(list: &[&Fact], is: impl Fn(&Fact) -> bool, of: impl Fn(&Fact) -> bool)
 }
 
 /// A channel as people write it.
-fn channel(key: &str) -> String {
+pub fn channel(key: &str) -> String {
     match key {
         "sms" => "SMS".into(),
         "whatsapp" => "WhatsApp".into(),

@@ -279,6 +279,7 @@ services:
     # The server's keys for platform admins (Tech → Server keys); written by deploy.sh, readable only by this container.
     environment:
       TECH_SECRETS_FILE: /run/dashapp/secrets.list
+    networks: [platform, server-tools]
     volumes:
       - ./sso/public.pem:/run/sso/public.pem:ro
       - ./platform/tech-secrets.list:/run/dashapp/secrets.list:ro
@@ -380,6 +381,10 @@ services:
     <<: *portal
     image: suryanshbusiness/dashapp-portal-tracker:${IMAGE_TAG:-latest}
     env_file: platform/tracker.env
+    # The installers of the build, read for the downloads page and the update check; nginx serves the files themselves.
+    volumes:
+      - ./sso/public.pem:/run/sso/public.pem:ro
+      - /srv/dashapp-builds/tracker:/builds:ro
     ports:
       - "127.0.0.1:9126:8080"
 
@@ -411,6 +416,48 @@ services:
     ports:
       - "127.0.0.1:9130:8080"
 
+  portal-salon:
+    <<: *portal
+    image: suryanshbusiness/dashapp-portal-salon:${IMAGE_TAG:-latest}
+    env_file: platform/salon.env
+    ports:
+      - "127.0.0.1:9131:8080"
+
+  portal-customers:
+    <<: *portal
+    image: suryanshbusiness/dashapp-portal-customers:${IMAGE_TAG:-latest}
+    env_file: platform/customers.env
+    ports:
+      - "127.0.0.1:9132:8080"
+
+  portal-dine:
+    <<: *portal
+    image: suryanshbusiness/dashapp-portal-dine:${IMAGE_TAG:-latest}
+    env_file: platform/dine.env
+    ports:
+      - "127.0.0.1:9133:8080"
+
+  portal-fleet:
+    <<: *portal
+    image: suryanshbusiness/dashapp-portal-fleet:${IMAGE_TAG:-latest}
+    env_file: platform/fleet.env
+    ports:
+      - "127.0.0.1:9134:8080"
+
+  portal-inventory:
+    <<: *portal
+    image: suryanshbusiness/dashapp-portal-inventory:${IMAGE_TAG:-latest}
+    env_file: platform/inventory.env
+    ports:
+      - "127.0.0.1:9135:8080"
+
+  portal-mobile:
+    <<: *portal
+    image: suryanshbusiness/dashapp-portal-mobile:${IMAGE_TAG:-latest}
+    env_file: platform/mobile.env
+    ports:
+      - "127.0.0.1:9136:8080"
+
   # Workers of the platform (core/platform/workers): no web page, no port, no host. The reel renderer hears Marketing's
   # export jobs on RabbitMQ, reads them through Marketing's internal route, makes the videos with FFmpeg and keeps them
   # in Uploads.
@@ -432,12 +479,40 @@ services:
       - reel-render-work:/work
     security_opt: ["no-new-privileges:true"]
 
+  # The server tools behind Tech's Backups, Docker, Commands, Data clone and App downloads pages. It is the only container
+  # that may speak to Docker, so it has no port, no host and a network with Tech alone; every request needs the token both hold.
+  # The backups and its audit log are in a folder of the server, outside every database.
+  worker-server-tools:
+    restart: unless-stopped
+    logging: *logging
+    image: suryanshbusiness/dashapp-worker-server-tools:${IMAGE_TAG:-latest}
+    env_file: platform/server-tools.env
+    environment:
+      # Builds of the phone apps (core/platform/app-builder): fetched when somebody asks for a build, never by a deploy.
+      APP_BUILDER_IMAGE: suryanshbusiness/dashapp-app-builder:latest
+      INSTALLERS_HOST_DIR: /srv/dashapp-builds
+    networks: [server-tools]
+    mem_limit: 512m
+    cpus: 2
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /srv/dashapp-backups:/backups
+      - /srv/dashapp-builds:/builds
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
 networks:
   backend:
   frontend:
   mail:
   portal:
   platform:
+  # Tech and the server tools, nobody else, and no way out to the internet.
+  server-tools:
+    internal: true
 
 volumes:
   mongo-data:

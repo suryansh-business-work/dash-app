@@ -50,7 +50,7 @@ describe('the scan station', () => {
     const { api } = open(ScanStation, 'scan', { [`GET ${API}/tag/AND1024-01`]: tagPage(), [`POST ${API}/scan`]: { item: item('i1', { stage: 'drying' }), from: 'washing', to: 'drying', order: null } });
     scan('Tag', ' and1024-01 ');
     expect(await screen.findByRole('heading', { name: 'AND1024-01' })).toBeInTheDocument();
-    expect(screen.getByText('Shirt')).toBeInTheDocument();
+    expect(await screen.findByText('Shirt')).toBeInTheDocument();
     expect(within(screen.getByRole('table', { name: 'History' })).getByText('Received')).toBeInTheDocument();
     expect(within(screen.getByRole('table', { name: 'Problems' })).getByText('Collar')).toBeInTheDocument();
     type('Note', 'Cotton 40');

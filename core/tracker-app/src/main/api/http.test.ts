@@ -45,6 +45,14 @@ describe('Http', () => {
     for (let n = 0; n < 3; n += 1) await expect(http.get('x')).rejects.toMatchObject({ status: 0, code: 'offline', passing: true });
   });
 
+  it('takes only pictures for pictures', async () => {
+    const image = (type?: string) => new Response(new Uint8Array([1, 2]), { headers: type ? { 'content-type': type } : {} });
+    const answers = [image('image/jpeg'), image('image/svg+xml'), image(), json({ error: 'Switched off.', code: 'off' }, 403)];
+    const { http } = setup(() => answers.shift()!);
+    expect(await http.getBytes('x')).toEqual({ type: 'image/jpeg', bytes: Buffer.from([1, 2]) });
+    for (const code of ['offline', 'offline', 'off']) await expect(http.getBytes('x')).rejects.toMatchObject({ code });
+  });
+
   it('is quiet after a 429, for twice as long each time and at most 15 minutes', async () => {
     let busy = true;
     const { http, clock, fetch } = setup(() => (busy ? new Response('slow down', { status: 429 }) : json({})));
@@ -80,6 +88,13 @@ describe('the calls of the device API', () => {
     await api.shot(1, { id: 's', session: 'a', takenAt: 1, screen: 1, width: 1, height: 1, size: 1, sha256: 'x', blurred: false, webcam: false });
     await api.shotPart('s', 2, new Uint8Array([1, 2]));
     await api.deleteShot('s');
+    await api.picture('s', true).catch(() => {});
+    await api.picture('s', false).catch(() => {});
+    await api.attendance();
+    await api.markAttendance({ status: 'remote', note: '' });
+    await api.keptPlaces('2026-09-21');
+    await api.notices(null);
+    await api.notices(5);
     await api.projects();
     await api.days('2026-09-01', '2026-09-30');
     await api.day('2026-09-21');
@@ -98,6 +113,7 @@ describe('the calls of the device API', () => {
     await api.signOut();
     expect(fetch.mock.calls.map(([url, { method }]) => `${method} ${url.replace('https://tracker.test/api/device/', '')}`)).toEqual([
       'POST pair', 'POST pair', 'POST token', 'POST heartbeat', 'GET consent', 'POST consent', 'POST sync', 'POST screenshots', 'POST screenshots/s/parts/2', 'POST screenshots/s/delete',
+      'GET screenshots/s?size=thumb', 'GET screenshots/s', 'GET attendance', 'POST attendance', 'GET locations?day=2026-09-21', 'GET notices', 'GET notices?before=5',
       'GET projects', 'GET days?from=2026-09-01&to=2026-09-30', 'GET day?day=2026-09-21', 'GET earnings', 'POST time-zone', 'GET claims', 'POST claims', 'POST claims/c/withdraw', 'POST presence', 'POST locations',
       'GET messages', 'POST messages', 'POST messages/read', 'POST notices/a%2Fb/seen', 'GET update?platform=win32&arch=x64&version=1.0.0', 'POST sign-out',
     ]);

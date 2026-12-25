@@ -5,12 +5,17 @@
     "No such checklist.",
     "No such module.",
     "No such record.",
+    "No such screen.",
     "No such step.",
     "Only Finance decides an expense claim, on the Finance portal.",
+    "Only the person this was given to, or who sent the note taker, can tick it.",
     "That record no longer exists.",
+    "The notes changed a moment ago. Reload them and try again.",
     "There is no photo.",
+    "This claim has no receipt.",
     "This record has no file.",
     "This record was changed a moment ago. Reload it and try again.",
+    "You sent a note taker to this meeting already.",
     "Your last request is still being saved. Try again in a moment."
   ]
 }

@@ -74,5 +74,8 @@ export function Choice({ module = 'bookings', field = 'status', value }: Readonl
 }
 
 export const money = (amount: number): string => formatMoney(amount);
+/** `1 h 30 min` */
+export const length = (minutes: number): string => [minutes >= 60 && `${Math.floor(minutes / 60)} h`, minutes % 60 > 0 && `${minutes % 60} min`].filter(Boolean).join(' ');
+export const lengthOptions = (all: readonly number[]): FormOption[] => all.map((n) => ({ value: String(n), label: length(n) }));
 export const people = (n: number): string => (n === 1 ? '1 person' : `${n} people`);
 export const free = (price: number, tell: (n: number) => string = money): string => (price > 0 ? tell(price) : 'Free');

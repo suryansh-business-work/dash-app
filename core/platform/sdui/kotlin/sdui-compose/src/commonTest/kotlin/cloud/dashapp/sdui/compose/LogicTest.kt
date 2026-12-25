@@ -8,8 +8,15 @@ import cloud.dashapp.sdui.SignalBus
 import cloud.dashapp.sdui.SignalEvent
 import cloud.dashapp.sdui.SignalStore
 import cloud.dashapp.sdui.Tone
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ImageBitmapConfig
+import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonElement
@@ -19,6 +26,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -28,6 +36,7 @@ class FakeServer(
 ) : SduiClient {
     val calls = mutableListOf<String>()
     val bodies = mutableListOf<JsonElement?>()
+    val pictures = mutableMapOf<String, () -> ByteArray?>()
 
     fun json(
         key: String,
@@ -47,6 +56,33 @@ class FakeServer(
         val handler = routes["$method $url"] ?: routes[url].takeIf { method == "GET" } ?: error("no route $method $url")
         return handler(body)
     }
+
+    override suspend fun picture(url: String): ByteArray? {
+        calls += "PICTURE $url"
+        return pictures[url]?.invoke()
+    }
+}
+
+/** A picture of a size, without pixels. */
+class FakePicture(
+    override val width: Int,
+    override val height: Int,
+) : ImageBitmap {
+    override val colorSpace = ColorSpaces.Srgb
+    override val hasAlpha = false
+    override val config = ImageBitmapConfig.Argb8888
+
+    override fun readPixels(
+        buffer: IntArray,
+        startX: Int,
+        startY: Int,
+        width: Int,
+        height: Int,
+        bufferOffset: Int,
+        stride: Int,
+    ) = Unit
+
+    override fun prepareToDraw() = Unit
 }
 
 class FakeEnv : ScreenEnvironment {
@@ -125,6 +161,54 @@ class LogicTest {
         assertEquals(p.accentText, p.tone(Tone.ACCENT))
         assertEquals(p.textSecondary, p.tone(null))
         assertEquals(5, p.series.size)
+    }
+
+    @Test
+    fun aSignatureIsAPicture() {
+        val png = Ink.png(listOf(listOf(Offset(10f, 10f), Offset(90f, 40f)), listOf(Offset(50f, 25f))), 100, 50)
+        assertEquals(listOf(0x89, 0x50, 0x4E, 0x47), png.take(4).map { it.toInt() and 0xFF })
+        // 480 wide, so 240 high: 61 bytes a line, and the frame around them.
+        assertEquals(480, png[18].toInt() and 0xFF shl 8 or (png[19].toInt() and 0xFF))
+        assertEquals(240, png[23].toInt() and 0xFF)
+        assertEquals(240 * 61 + 68, png.size)
+        assertTrue(png.drop(48).count { it.toInt() != 0 && it.toInt() != -1 } > 100, "there is ink")
+    }
+
+    @Test
+    fun aBrandColourStaysReadable() {
+        assertNull(colorOf("blue"))
+        assertNull(colorOf("#12345"))
+        listOf("#1450C8", "#FFEE00", "#000000", "#FFFFFF").forEach { hex ->
+            listOf(DashPalette.Light, DashPalette.Dark).forEach { plain ->
+                val p = plain.branded(assertNotNull(colorOf(hex)))
+                assertTrue(contrastOf(p.accent, p.page) >= 4.5f, "$hex on the page")
+                assertTrue(contrastOf(p.accentText, p.page) >= 6f, "$hex as text")
+                assertTrue(contrastOf(p.onButton, p.button) >= 4.5f, "text on a button of $hex")
+                assertEquals(plain.text, p.text)
+            }
+        }
+        assertEquals(colorOf("#1450C8"), DashPalette.Light.branded(assertNotNull(colorOf("#1450C8"))).accent)
+    }
+
+    @Test
+    fun everyLookReadsWellInLightAndDark() {
+        assertEquals(Look.entries.size, Look.entries.map { it.id }.toSet().size)
+        val brand = assertNotNull(colorOf("#FFEE00"))
+        listOf(DashPalette.Light, DashPalette.Dark).forEach { plain ->
+            assertEquals(plain, plain.inLook(Look.Dash, brand))
+            assertEquals(plain.branded(brand), plain.inLook(Look.Brand, brand))
+            assertEquals(plain, plain.inLook(Look.Brand))
+            Look.entries.forEach { look ->
+                val p = plain.inLook(look, brand)
+                val name = "${look.id}, dark ${p.dark}"
+                assertTrue(contrastOf(p.accent, p.page) >= 4.5f, "$name on the page")
+                assertTrue(contrastOf(p.accent, p.card) >= 4.5f, "$name on a card")
+                assertTrue(contrastOf(p.accentText, p.card) >= 6f, "$name as text")
+                assertTrue(contrastOf(p.onAccent, p.accent) >= 4.5f, "the tick on $name")
+                assertTrue(contrastOf(p.onButton, p.button) >= 4.5f, "text on a button of $name")
+                assertEquals(plain.text, p.text)
+            }
+        }
     }
 
     @Test
@@ -218,6 +302,58 @@ class LogicTest {
             c.load()
             assertEquals(1, c.thread.value?.messages?.size)
             assertNull(ChatLoader(node("""{"type":"chat"}"""), server).sendUrl)
+        }
+
+    @Test
+    fun picturesStayInMemoryUpToTheirLimit() =
+        runTest {
+            val server = FakeServer()
+            // One byte is one pixel here, which takes four: two pictures of 10 fit.
+            val pictures = Pictures(server, limit = 80) { FakePicture(it.size, 1) }
+            listOf("/api/a", "/api/b", "https://cdn.example/c").forEach { server.pictures[it] = { ByteArray(10) } }
+            server.pictures["/api/big"] = { ByteArray(21) }
+            val a = pictures.load("/api/a")
+            pictures.load("/api/b")
+            assertEquals(a, pictures.kept("/api/a"), "used again, so b is the oldest")
+            pictures.load("https://cdn.example/c")
+            assertNull(pictures.kept("/api/b"))
+            assertNotNull(pictures.kept("/api/a"))
+            assertNotNull(pictures.load("/api/big"), "shown, though too big to stay")
+            assertNull(pictures.kept("/api/big"))
+        }
+
+    @Test
+    fun aPictureThatDoesNotComeIsNone() =
+        runTest {
+            val server = FakeServer()
+            val pictures = Pictures(server) { error("not a picture") }
+            listOf("", "http://a.example/a.jpg", "tel:1", "/files/a", "data:image/png;base64,AA").forEach { assertNull(pictures.load(it), it) }
+            assertEquals(emptyList(), server.calls, "never asked for")
+            server.pictures["/api/text"] = { ByteArray(1) }
+            server.pictures["/api/offline"] = { error("offline") }
+            listOf("/api/text", "/api/offline", "/api/gone").forEach { assertNull(pictures.load(it), it) }
+            assertNull(SduiClient { _, _, _ -> Reply(200) }.picture("/api/a"), "an app without pictures")
+        }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun aPictureIsNoLongerFetchedOnceItLeavesTheScreen() =
+        runTest {
+            var stopped = false
+            val slow =
+                object : SduiClient by FakeServer() {
+                    override suspend fun picture(url: String): ByteArray? =
+                        try {
+                            awaitCancellation()
+                        } finally {
+                            stopped = true
+                        }
+                }
+            val fetching = launch { Pictures(slow).load("/api/a") }
+            runCurrent()
+            fetching.cancel()
+            runCurrent()
+            assertTrue(stopped && fetching.isCancelled)
         }
 
     private val screenJson =

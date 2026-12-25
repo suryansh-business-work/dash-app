@@ -1,7 +1,6 @@
 //! The conversation of a ticket or a chat as a file (plain text or Word) and as an email to someone. Internal notes
 //! never leave the team.
 
-use crate::docx::{self, Para};
 use crate::routes::{
     chat_lines, field_error, label_of, live, messages_of, number_of, person, queue, replies_of,
 };
@@ -11,8 +10,10 @@ use axum::http::{HeaderMap, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use portal_engine::docx;
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::http::AppState;
+use portal_engine::pdf::{Block, Kind, Run};
 use portal_engine::records::Records;
 use portal_engine::values::is_email;
 use serde::Deserialize;
@@ -50,20 +51,29 @@ pub struct Transcript {
     lines: Vec<TranscriptLine>,
 }
 
+/// A paragraph with a bold start.
+fn led(start: String, text: String) -> Block {
+    let run = |text, bold| Run { text, bold };
+    Block {
+        kind: Kind::Text,
+        runs: vec![run(start, true), run(text, false)],
+    }
+}
+
 impl Transcript {
     pub fn text(&self) -> String {
         rules::transcript_text(self.title, &self.header, &self.lines)
     }
 
     fn word(&self) -> Vec<u8> {
-        let head = self.header.iter().map(|(l, v)| Para {
-            bold: format!("{l}: "),
-            text: v.clone(),
-        });
-        let lines = self.lines.iter().map(|l| Para {
-            bold: format!("{} ({})", l.who, l.when),
-            text: format!("\n{}", l.body),
-        });
+        let head = self
+            .header
+            .iter()
+            .map(|(l, v)| led(format!("{l}: "), v.clone()));
+        let lines = self
+            .lines
+            .iter()
+            .map(|l| led(format!("{} ({})", l.who, l.when), format!("\n{}", l.body)));
         docx::word_file(self.title, &head.chain(lines).collect::<Vec<_>>())
     }
 }

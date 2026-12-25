@@ -51,6 +51,21 @@ describe('Import page', () => {
     expect(within(screen.getByRole('table', { name: 'Row errors' })).getByText('Phone: Enter a valid phone number.')).toBeInTheDocument();
   });
 
+  it('takes in companies, contacts and deals the same way', async () => {
+    const api = mockApi({
+      ...base, [`GET ${CRM}/import/deals`]: { fields: fields.slice(0, 2), maxRows: 2000 }, 'POST /api/o/acme/sheets/inspect': sheet,
+      [`POST ${CRM}/import/deals`]: { inserted: 2, failed: 0, errors: [], ids: ['d1', 'd2'] },
+    });
+    renderPage(<ImportPage title="Import" />, { session: member, definition });
+    await userEvent.click(await screen.findByRole('tab', { name: 'Deals' }));
+    expect(await screen.findByRole('link', { name: 'Download template' })).toHaveAttribute('href', `${CRM}/import/deals/template`);
+    expect(screen.queryByRole('link', { name: 'Export as CSV' })).not.toBeInTheDocument();
+    await userEvent.upload(screen.getByLabelText('File'), new File(['x'], 'deals.csv'));
+    await userEvent.click(await screen.findByRole('button', { name: 'Import 2 rows' }));
+    expect(await screen.findByText('Imported 2 deals. 0 rows failed.')).toBeInTheDocument();
+    expect(api.to(`POST ${CRM}/import/deals`)).toHaveLength(1);
+  });
+
   it('refuses a file that is not a spreadsheet and shows a read error', async () => {
     mockApi({ ...base, 'POST /api/o/acme/sheets/inspect': { status: 400, body: { error: 'Bad file', fields: { file: 'The file is not a spreadsheet.' } } } });
     renderPage(<ImportPage title="Import" />, { session: member, definition });

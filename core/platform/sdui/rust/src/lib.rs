@@ -6,9 +6,14 @@
 //! `core/platform/sdui/README.md`; every renderer reads the same JSON.
 
 mod check;
+pub mod form;
+mod forms;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 pub mod ui;
 
-pub use check::{KNOWN_TYPES, check};
+pub use check::{KNOWN_TYPES, QR_MAX, check};
+pub use forms::{entry, pairs};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -37,6 +42,9 @@ pub struct Screen {
     pub root: Node,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub on: BTreeMap<String, Vec<Action>>,
+    /// Seconds after which the client loads the screen again by itself, for one whose news comes from elsewhere.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refresh: Option<u32>,
 }
 
 impl Screen {
@@ -48,7 +56,15 @@ impl Screen {
             state: Map::new(),
             root,
             on: BTreeMap::new(),
+            refresh: None,
         }
+    }
+
+    /// Loads itself again every `seconds` (5 to 300), keeping what was typed.
+    #[must_use]
+    pub fn every(mut self, seconds: u32) -> Self {
+        self.refresh = Some(seconds);
+        self
     }
 
     /// Declares a state signal and its first value.
@@ -395,6 +411,9 @@ impl Condition {
 pub struct ListItem {
     pub id: String,
     pub title: String,
+    /// A small picture before the title, with an address like that of [`ui::image`]. It only decorates.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subtitle: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

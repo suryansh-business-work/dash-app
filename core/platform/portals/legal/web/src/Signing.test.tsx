@@ -49,8 +49,31 @@ describe('The signing of a record', () => {
     expect(await screen.findByText('Asked 2 people. 1 person had accepted or been asked already.')).toBeInTheDocument();
     expect(onChanged).toHaveBeenCalledWith(nda);
     expect(api.to(`POST ${LEGAL}/documents/d1/ask`)[0]?.body).toEqual({
-      people: [{ name: 'Asha Rao', email: 'asha@x.com', designation: 'Director' }, { name: 'Ravi', email: 'ravi@x.com', designation: '' }], everyone: false, message: 'Please sign',
+      people: [{ name: 'Asha Rao', email: 'asha@x.com', designation: 'Director' }, { name: 'Ravi', email: 'ravi@x.com', designation: '' }], everyone: false, message: 'Please sign', readOnly: false,
     });
+  });
+
+  it('gives a document only to read, and takes it back', async () => {
+    const reader = asked({ status: 'to-read' });
+    const api = mockApi({ [STANDING]: { ...unasked, requests: [reader] }, [`POST ${LEGAL}/documents/d1/ask`]: { asked: 1, skipped: 0, record: nda }, [`POST ${LEGAL}/signature-requests/r1/cancel`]: asked({ status: 'cancelled' }) });
+    card();
+    expect(await screen.findByText('To read')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Remind asha@x.com' })).not.toBeInTheDocument();
+    for (const [answer, said] of [[{ asked: 1, skipped: 0 }, 'Sent to 1 person.'], [{ asked: 0, skipped: 1 }, 'Sent to 0 people. 1 person had it already.']] as const) {
+      api.set(`POST ${LEGAL}/documents/d1/ask`, { ...answer, record: nda });
+      await userEvent.click(screen.getByRole('button', { name: 'Ask to sign' }));
+      fireEvent.change(within(last()).getByLabelText('Name'), { target: { value: 'Asha' } });
+      fireEvent.change(within(last()).getByLabelText('Email'), { target: { value: 'asha@x.com' } });
+      await userEvent.click(within(last()).getByLabelText('Only to read: nobody signs, and you can take it back'));
+      await userEvent.click(within(last()).getByRole('button', { name: 'Send' }));
+      expect(await screen.findByText(said)).toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    }
+    expect(api.to(`POST ${LEGAL}/documents/d1/ask`)[0]?.body).toMatchObject({ readOnly: true, expiresInDays: null });
+    await userEvent.click(screen.getByRole('button', { name: 'Take back from asha@x.com' }));
+    expect(within(last()).getByText('asha@x.com can no longer read it.')).toBeInTheDocument();
+    await userEvent.click(within(last()).getByRole('button', { name: 'Take back' }));
+    await waitFor(() => expect(api.to(`POST ${LEGAL}/signature-requests/r1/cancel`)).toHaveLength(1));
   });
 
   it('shows what the server refuses beside each signer', async () => {
@@ -86,7 +109,7 @@ describe('The signing of a record', () => {
     await userEvent.click(within(last()).getByLabelText('Everyone in Acme Corp'));
     await userEvent.click(within(last()).getByRole('button', { name: 'Send' }));
     expect(await screen.findByText('Asked 1 person.')).toBeInTheDocument();
-    expect(api.to(`POST ${at}/ask`)[0]?.body).toEqual({ people: [{ email: 'a@x.com' }, { email: 'b@x.com' }], everyone: true, message: '', expiresInDays: 30 });
+    expect(api.to(`POST ${at}/ask`)[0]?.body).toEqual({ people: [{ email: 'a@x.com' }, { email: 'b@x.com' }], everyone: true, message: '', expiresInDays: 30, readOnly: false });
   });
 
   it('opens the form with 30 days when the standing did not load', async () => {

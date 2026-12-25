@@ -151,7 +151,7 @@ pub async fn overview(records: &Records, days: i64) -> ApiResult<Value> {
             .unwrap_or_default();
         let known = heard.remove(&(OWN.to_owned(), name.clone()));
         let (started, finished) = (whole(&row, "lastStartedAt"), whole(&row, "lastFinishedAt"));
-        let seconds = (finished >= started && started > 0).then(|| (finished - started) / 1000);
+        let seconds = (finished >= started && started > 0).then_some((finished - started) / 1000);
         let ended_badly = matches!(row.get("lastError"), Some(Bson::String(_)));
         let status = standing(&row, now);
         let said = match row.get("lastError") {

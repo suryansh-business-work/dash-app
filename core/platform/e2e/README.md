@@ -14,6 +14,7 @@ in that exists for tests: people sign in with the same `dashapp_sso` cookie, sig
 | `tests/access.spec.ts` | A member without the portal, an owner of another organization and a person without a session get nothing, in the page and from the API |
 | `tests/keyboard.spec.ts` | Skip link, visible focus, menus by arrow keys, dialogs that keep and give back the focus, Escape |
 | `tests/flows.spec.ts` | Longer work in Ecomm (an order takes stock), Support (a ticket's life) and CRM (a lead through the pipeline) |
+| `tests/together.spec.ts` | Customers, Dine, Salon, Developers and Fleet at once, joined by RabbitMQ: one sign-in for every app; a food order through the kitchen, the rider and the door code into the customer's history; a table's QR; a salon booking to its commission; deliveries with two drops from an app outside and an AI app; the same flows through the MCP tools (`src/together/mcp.ts`); and the owner of another organization, who tries every route and tool with these ids and gets nothing (`src/together/isolation.ts`; a new route or tool goes in `calls.ts`) |
 
 **The accessibility check** (`src/audit.ts`) runs at 375, 768 and 1440 px, in light and dark (what opens inside a portal's own page: phone light and dark, desktop dark): axe with every WCAG 2.0,
 2.1 and 2.2 A and AA rule (colour contrast and target size included), and three checks of our own. Nothing may be wider
@@ -50,6 +51,7 @@ Without `E2E_CHANNEL` Playwright uses its own Chromium (`npx playwright install 
 | `PORTAL_BIN`, `PORTAL_WEB` | Where the built server and web app are, from `core/platform`; `{id}` is the portal | `target/release/portal-{id}`, `portals/{id}/web/dist` |
 | `TEST_MONGODB_URI` | The MongoDB server. Each portal gets a database `e2e_<portal>_…`, dropped at the end | `mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true` |
 | `TEST_AMQP_URL` | With it organizations and people arrive as events from the super-admin, as in production. Without it events are off and the same documents are written by `src/seed.ts` | none |
+| `E2E_TOGETHER` | Runs `tests/together.spec.ts`, by itself: `E2E_TOGETHER=1 TEST_AMQP_URL=… npx playwright test tests/together.spec.ts`. `ci.sh` does it when all its portals are under test | none |
 | `PORTAL_IMAGES` | For `ci.sh`: take the portals out of these images, `{id}` is the portal | none |
 | `REPORT_DIR` | Writes `a11y-<shard>.json`: `{"kind":"a11y","passed":true,"pages":N,"violations":0,"failures":0}`. `pages` counts page states (a page, its dialog, its record), `failures` failed tests | none |
 

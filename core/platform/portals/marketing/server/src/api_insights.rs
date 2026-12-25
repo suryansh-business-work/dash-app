@@ -147,7 +147,7 @@ async fn analytics_route(
         let f = num(&a.values, "followers").unwrap_or(0.0);
         account_rows.push(json!({
             "id": a.id, "name": text(&a.values, "name"), "network": text(&a.values, "network"), "handle": text(&a.values, "handle"),
-            "followers": f, "growth": g, "posts": mine.len(), "engagement": e,
+            "followers": f, "growth": g, "history": analytics::followers_daily(&s, &range), "posts": mine.len(), "engagement": e,
             "engagementRate": analytics::engagement_rate(e, i64::try_from(mine.len()).unwrap_or(0), f), "status": text(&a.values, "status"),
         }));
     }

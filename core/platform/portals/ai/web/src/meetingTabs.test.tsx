@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { FAILED, show } from './fixtures.ts';
 import { NotetakerDetail } from './NotetakerDetail.tsx';
 import type { MeetingDetail } from './notetakerApi.ts';
-import { detail, line, notes, NT, steps, words } from './notetakerFixtures.ts';
+import { detail, line, notes, NT, speaker, speakers, steps, words } from './notetakerFixtures.ts';
+import { lengthOf } from './notetakerParts.tsx';
 
 const ONE = `${NT}/meetings/m1`;
 const GET = `GET ${ONE}`;
@@ -239,5 +240,105 @@ describe('what happened to a meeting', () => {
   it('says when nothing has happened', async () => {
     open(detail(), 'activity', { [`GET ${ONE}/activity`]: { items: [] } });
     expect(await screen.findByText('Nothing has happened to this meeting yet.')).toBeInTheDocument();
+  });
+});
+
+describe('who spoke in a meeting', () => {
+  const SPEAKERS = `GET ${ONE}/speakers`;
+  const RENAME = `PUT ${ONE}/speakers`;
+
+  it('lists each name with its lines, words, time and share, and says what has no name', async () => {
+    open(detail(), 'speakers', { [SPEAKERS]: speakers() });
+    const table = await screen.findByRole('table', { name: 'Speakers' });
+    const asha = within(table).getByText('Asha').closest('tr')!;
+    expect([...asha.querySelectorAll('td')].map((c) => c.textContent).slice(0, 5)).toEqual(['Asha', '14', '220', lengthOf(330), '65%']);
+    expect(within(table).getByText('Ravi').closest('tr')).toHaveTextContent('35%');
+    expect(screen.getByText('2 of 24 lines have no name, so they are not counted above.')).toBeInTheDocument();
+    expect(screen.getByText(/Notes written before a rename keep the old name/)).toBeInTheDocument();
+  });
+
+  it('gives a speaker another name for the whole meeting', async () => {
+    const api = open(detail(), 'speakers', { [SPEAKERS]: speakers(), [RENAME]: speakers({ renamed: 8 }) });
+    await userEvent.click(await screen.findByRole('button', { name: 'Rename Ravi' }));
+    const dialog = screen.getByRole('dialog', { name: 'Rename Ravi' });
+    expect(within(dialog).getByLabelText(/^New name/)).toHaveValue('Ravi');
+    type(dialog, /^New name/, ' Ravi Kumar ');
+    const before = api.to(SPEAKERS).length;
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Rename' }));
+    await waitFor(() => expect(api.to(RENAME)).toHaveLength(1));
+    expect(api.to(RENAME)[0]?.body).toEqual({ from: 'Ravi', to: 'Ravi Kumar' });
+    expect(await screen.findByText('The speaker was renamed.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(api.to(SPEAKERS).length).toBeGreaterThan(before));
+  });
+
+  it('asks for a name of a sensible length, and can be closed without saving', async () => {
+    const api = open(detail(), 'speakers', { [SPEAKERS]: speakers(), [RENAME]: speakers() });
+    await userEvent.click(await screen.findByRole('button', { name: 'Rename Asha' }));
+    const dialog = screen.getByRole('dialog', { name: 'Rename Asha' });
+    type(dialog, /^New name/, '  ');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Rename' }));
+    expect(await within(dialog).findByText('Give the speaker a name.')).toBeInTheDocument();
+    type(dialog, /^New name/, 'x'.repeat(61));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Rename' }));
+    expect(await within(dialog).findByText(/60/)).toBeInTheDocument();
+    expect(api.to(RENAME)).toHaveLength(0);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('keeps the dialog open with the reason when the server refuses', async () => {
+    open(detail(), 'speakers', { [SPEAKERS]: speakers(), [RENAME]: { status: 422, body: { error: 'Nobody in this meeting has that name.' } } });
+    await userEvent.click(await screen.findByRole('button', { name: 'Rename Ravi' }));
+    const dialog = screen.getByRole('dialog', { name: 'Rename Ravi' });
+    type(dialog, /^New name/, 'Ravi K');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Rename' }));
+    expect(await within(dialog).findByText('Nobody in this meeting has that name.')).toBeInTheDocument();
+  });
+
+  it('offers no renaming to somebody who may not change the meeting, or while it is not over', async () => {
+    open(detail({ canChange: false }), 'speakers', { [SPEAKERS]: speakers() });
+    expect(await screen.findByText('Ravi')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Rename/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Notes written before a rename/)).not.toBeInTheDocument();
+  });
+
+  it('does not offer it while the meeting is still going either', async () => {
+    open(detail({ status: 'recording', actions: ['stop'] }), 'speakers', { [SPEAKERS]: speakers() });
+    expect(await screen.findByText('Ravi')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Rename/ })).not.toBeInTheDocument();
+  });
+
+  it('says so when nobody was named, and has no note about lines it did not count', async () => {
+    open(detail(), 'speakers', { [SPEAKERS]: speakers({ items: [], unnamed: speaker({ name: '', lines: 24, words: 300, seconds: 0, share: 0 }), lines: 24 }) });
+    expect(await screen.findByText('Nobody was named on the transcript.')).toBeInTheDocument();
+    expect(screen.getByText('24 of 24 lines have no name, so they are not counted above.')).toBeInTheDocument();
+    expect(screen.queryByText(/Notes written before a rename/)).not.toBeInTheDocument();
+  });
+
+  it('has nothing to say about lines when every one has a name', async () => {
+    open(detail(), 'speakers', { [SPEAKERS]: speakers({ unnamed: speaker({ name: '', lines: 0, words: 0, seconds: 0, share: 0 }) }) });
+    expect(await screen.findByText('Ravi')).toBeInTheDocument();
+    expect(screen.queryByText(/have no name/)).not.toBeInTheDocument();
+  });
+
+  it('says when the words were removed or are not there yet, and asks nothing', async () => {
+    const api = open(detail({ transcriptLines: 0, transcriptPurgedAt: '2026-12-01T00:00:00.000Z' }), 'speakers');
+    expect(await screen.findByText(/The words were removed, so there is nobody to list\./)).toBeInTheDocument();
+    expect(api.to(SPEAKERS)).toHaveLength(0);
+  });
+
+  it('says when there are no words yet', async () => {
+    const api = open(detail({ transcriptLines: 0, status: 'recording', actions: ['stop'] }), 'speakers');
+    expect(await screen.findByText('There are no words for this meeting yet, so nobody is listed.')).toBeInTheDocument();
+    expect(api.to(SPEAKERS)).toHaveLength(0);
+  });
+
+  it('says when the speakers could not be loaded and tries again', async () => {
+    const api = open(detail(), 'speakers', { [SPEAKERS]: FAILED });
+    expect(await screen.findByText(/Something went wrong on our side/)).toBeInTheDocument();
+    api.set(SPEAKERS, speakers());
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Ravi')).toBeInTheDocument();
   });
 });

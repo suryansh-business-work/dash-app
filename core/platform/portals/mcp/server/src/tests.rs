@@ -21,6 +21,7 @@ use tower::ServiceExt;
 
 mod gateway;
 mod prompts;
+mod sharing;
 
 const DEFINITION: &str = include_str!("../../portal.json");
 const CRM: &str = r#"{

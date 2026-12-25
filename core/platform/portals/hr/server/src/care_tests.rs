@@ -107,6 +107,25 @@ async fn goals_add_up_to_a_hundred_and_only_hr_writes_them() {
 }
 
 #[tokio::test]
+async fn a_target_holds_several_goals_and_takes_the_report_on_each() {
+    let w = world().await;
+    let target = |goals: &str| json!({ "title": "December", "employee": "asha@acme.com", "month": "2026-12", "status": "assigned", "goals": goals });
+    let many = "x: 1\n".repeat(2);
+    let long: String = (0..21).map(|n| format!("g{n}: 1\n")).collect();
+    let cases = ["Calls", "Calls: many", ": 5", "Calls: 0", &many, &long];
+    let cases = cases.iter().map(|g| ("goals", target(g))).collect();
+    w.refused("targets", cases).await;
+    let id = w
+        .made("targets", target("New customers: 10\n\nCalls: 200.5 calls"))
+        .await;
+    let (s, v) = w
+        .change("targets", &id, json!({ "month": "2026-11" }))
+        .await;
+    assert_eq!(s, OK, "{v}");
+    w.h.drop().await;
+}
+
+#[tokio::test]
 async fn trainings_keep_their_days_and_documents_their_order() {
     let w = world().await;
     w.hire("Asha Rao", "asha@acme.com", false).await;
@@ -377,5 +396,42 @@ async fn the_desk_shows_days_to_celebrate_and_open_people_work() {
         "dates of birth stay on the page"
     );
     assert_eq!(o["work"]["trainingsLate"], 1);
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn what_an_applicant_wrote_on_the_website_is_on_the_candidate() {
+    let w = world().await;
+    let values = json!({ "name": "Asha", "email": "asha@x.co", "role": "Tester", "resumeUrl": "", "coverNote": "I like tests",
+        "resumeFileUrl": "https://website.test/api/o/acme/files/f1", "portfolioUrl": "https://asha.test",
+        "experience": "4 years", "noticePeriod": "One month", "expectedPay": "12 lakh a year" });
+    let data =
+        json!({ "id": "a1", "title": "Asha", "source": null, "changed": [], "values": values });
+    w.h.send(Envelope::new(
+        "website.applications.created",
+        "website",
+        ORG,
+        "asha@x.co",
+        0,
+        data,
+    ))
+    .await;
+    let all =
+        w.h.records
+            .all(ORG, "candidates", &Map::new())
+            .await
+            .unwrap();
+    let got = &all[0].values;
+    for key in [
+        "coverNote",
+        "resumeFileUrl",
+        "portfolioUrl",
+        "experience",
+        "noticePeriod",
+        "expectedPay",
+    ] {
+        assert_eq!(got[key], values[key], "{key}");
+    }
+    assert_eq!(got["stage"], "applied");
     w.h.drop().await;
 }

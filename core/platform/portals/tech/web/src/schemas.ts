@@ -139,6 +139,7 @@ export const deletionSettingsSchema = y.object({
   pageIntro: text(400),
 });
 
+export const itSettingsSchema = y.object({ warnDays: days(1, 180), tell: people() });
 export const releaseSettingsSchema = y.object({
   /** Typed one to a line. */
   recipients: people().test('someone', 'Choose who gets the notes first.', (typed, { parent }) => typed.trim() !== '' || !parent.auto),
@@ -161,6 +162,39 @@ export const backupSettingsSchema = y.object({
   weekday: y.number().required(),
   keepLast: rules.whole(1, 90, 'Keep from 1 to 90 scheduled backups.'),
   utcOffset: text().matches(/^([+-](0\d|1[0-4]):[0-5]\d|Z)$/i, 'Use an offset such as +05:30 or -04:00.'),
+});
+
+export const installerSettingsSchema = y.object({ auto: flag, keep: rules.whole(1, 20, 'Keep the installers of 1 to 20 versions.') });
+
+/** A build of the phone apps. No version means the one after the newest. */
+export const appBuildSchema = y.object({
+  version: text().trim().matches(/^(\d{1,3}\.\d{1,3}\.\d{1,3})?$/, 'Use a version such as 1.2.0.'),
+});
+
+/** 0 leaves it to each organization. */
+const orNothing = (low: number, high: number, unit: string) => {
+  const said = `Use 0 to leave it to each organization, or a whole number from ${low} to ${high} ${unit}.`;
+  return y.number().typeError(said).required(said).integer(said).test('range', said, (n) => n === 0 || (n >= low && n <= high));
+};
+const fullness = () => rules.whole(50, 100, 'Use a whole number from 50 to 100 percent.');
+const botName = () => text(60);
+export const noteTakerSchema = y.object({
+  on: flag,
+  /** The portals whose meetings it joins. */
+  joins: list,
+  names: y.object({ ai: botName(), crm: botName(), employee: botName(), tech: botName() }),
+  maxActive: orNothing(1, 50, 'meetings'),
+  maxMinutes: orNothing(5, 240, 'minutes'),
+  maxQueue: orNothing(1, 200, 'meetings'),
+  audioRetentionHours: orNothing(1, 720, 'hours'),
+  transcriptRetentionDays: orNothing(1, 3650, 'days'),
+  segmentSeconds: orNothing(60, 900, 'seconds'),
+  aloneMinutes: orNothing(1, 60, 'minutes'),
+  cpuLimit: fullness(),
+  memoryLimit: fullness(),
+  diskLimit: fullness(),
+  defaultLanguage: text(),
+  consentMessage: text(500),
 });
 
 export const statusPageSettingsSchema = y.object({ title: said(80, 'Use from 1 to 80 characters.'), intro: text(400), acceptReports: flag, acceptSubscribers: flag });

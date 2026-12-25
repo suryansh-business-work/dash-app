@@ -1,0 +1,314 @@
+{
+  "id": "mobile",
+  "name": "Mobile Apps",
+  "description": "The phone apps of your business under your own name and icon: branding, Android and iPhone builds, releases to the stores and the versions people have.",
+  "modules": [
+    {
+      "id": "apps",
+      "name": "Apps",
+      "singular": "App",
+      "description": "The phone apps of your business: what each is, how it looks, and which versions still work.",
+      "titleField": "name",
+      "defaultSort": {"field": "name", "dir": "asc"},
+      "unique": [["name"], ["androidId"], ["iosId"]],
+      "fields": [
+        {"key": "name", "label": "Name under the icon", "type": "text", "required": true, "list": true, "search": true},
+        {
+          "key": "kind",
+          "label": "What it is",
+          "type": "select",
+          "options": [
+            {"value": "salon", "label": "Salon: book and see visits"},
+            {"value": "salon-team", "label": "Salon team: the day's appointments"},
+            {"value": "food", "label": "Food: order and follow it"},
+            {"value": "food-team", "label": "Restaurant team: orders and kitchen"},
+            {"value": "laundry", "label": "Laundry: pickups and plans"},
+            {"value": "laundry-team", "label": "Laundry team: scan, trips and earnings"},
+            {"value": "rider", "label": "Riders: deliveries"},
+            {"value": "realestate", "label": "Real estate: units and dues"},
+            {"value": "shop", "label": "Shop: browse and buy"},
+            {"value": "bookings", "label": "Bookings: classes and events"},
+            {"value": "employee", "label": "Employees: leave, payslips, requests"},
+            {"value": "crm", "label": "Sales team: leads, calls and meetings"}
+          ],
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "food"
+        },
+        {
+          "key": "icon",
+          "label": "Icon",
+          "type": "file",
+          "accept": ["image/png"],
+          "maxSizeMb": 2,
+          "help": "A square PNG picture of 1024 by 1024 pixels, without see-through parts."
+        },
+        {
+          "key": "color",
+          "label": "Main colour",
+          "type": "text",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "patternMessage": "Use a colour such as #6750a4.",
+          "defaultValue": "#6750a4"
+        },
+        {
+          "key": "androidId",
+          "label": "Android application ID",
+          "type": "text",
+          "list": true,
+          "help": "Such as in.acme.food. It can never change once the app is in Google Play.",
+          "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$",
+          "patternMessage": "Use an id such as in.acme.food: small letters, with a dot between the parts."
+        },
+        {
+          "key": "iosId",
+          "label": "iPhone bundle ID",
+          "type": "text",
+          "help": "Such as in.acme.food. It must exist in the Apple developer account.",
+          "pattern": "^[A-Za-z][A-Za-z0-9-]*(\\.[A-Za-z][A-Za-z0-9-]*)+$",
+          "patternMessage": "Use an id such as in.acme.food."
+        },
+        {
+          "key": "account",
+          "label": "Store account",
+          "type": "select",
+          "options": [{"value": "dashapp", "label": "DashApp's"}, {"value": "own", "label": "Your own"}],
+          "required": true,
+          "defaultValue": "dashapp",
+          "help": "Your own account needs its keys set up with DashApp support first."
+        },
+        {
+          "key": "latest",
+          "label": "Newest version",
+          "type": "text",
+          "list": true,
+          "help": "Phones with an older one are asked to update.",
+          "pattern": "^[0-9]{1,4}(\\.[0-9]{1,4}){1,2}$",
+          "patternMessage": "Use a version such as 1.2.0."
+        },
+        {
+          "key": "minVersion",
+          "label": "Oldest version that works",
+          "type": "text",
+          "list": true,
+          "help": "Phones with an older one must update before they go on.",
+          "pattern": "^[0-9]{1,4}(\\.[0-9]{1,4}){1,2}$",
+          "patternMessage": "Use a version such as 1.2.0."
+        },
+        {"key": "updateNote", "label": "What to say about the update", "type": "longtext", "maxLength": 500},
+        {"key": "playUrl", "label": "Link in Google Play", "type": "url"},
+        {"key": "appStoreUrl", "label": "Link in the App Store", "type": "url"},
+        {"key": "privacyUrl", "label": "Privacy policy", "type": "url"},
+        {"key": "supportEmail", "label": "Email for help", "type": "email"},
+        {"key": "devices", "label": "Phones in the last 30 days", "type": "number", "list": true, "help": "Kept by itself."},
+        {"key": "code", "label": "Code of the app", "type": "text", "help": "Kept by itself: a build knows its app by it."},
+        {"key": "active", "label": "In use", "type": "boolean", "defaultValue": true, "list": true, "filter": true}
+      ]
+    },
+    {
+      "id": "builds",
+      "name": "Builds",
+      "singular": "Build",
+      "description": "Every time an app was made: its files, and what the machine said.",
+      "titleField": "label",
+      "defaultSort": {"field": "createdAt", "dir": "desc"},
+      "writes": "extension",
+      "fields": [
+        {"key": "label", "label": "Build", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "app", "label": "App", "type": "ref", "module": "apps", "required": true, "list": true, "filter": true},
+        {
+          "key": "platform",
+          "label": "Phone",
+          "type": "select",
+          "options": [{"value": "android", "label": "Android"}, {"value": "ios", "label": "iPhone"}],
+          "required": true,
+          "list": true,
+          "filter": true
+        },
+        {"key": "versionName", "label": "Version", "type": "text", "required": true, "list": true},
+        {"key": "number", "label": "Build number", "type": "number", "required": true, "list": true},
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [
+            {"value": "queued", "label": "Waiting"},
+            {"value": "running", "label": "Being made"},
+            {"value": "built", "label": "Ready"},
+            {"value": "failed", "label": "Failed"},
+            {"value": "cancelled", "label": "Cancelled"}
+          ],
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "queued"
+        },
+        {"key": "signed", "label": "Signed for the store", "type": "boolean", "list": true},
+        {"key": "apk", "label": "APK (to try on a phone)", "type": "text", "help": "Kept by itself."},
+        {"key": "aab", "label": "AAB (for Google Play)", "type": "text", "help": "Kept by itself."},
+        {"key": "ipa", "label": "IPA (for the App Store)", "type": "text", "help": "Kept by itself."},
+        {"key": "log", "label": "What the machine said", "type": "longtext", "maxLength": 20000},
+        {"key": "error", "label": "What went wrong", "type": "text"},
+        {"key": "runUrl", "label": "Run", "type": "url"},
+        {"key": "startedBy", "label": "Started by", "type": "text", "list": true},
+        {"key": "finishedAt", "label": "Finished at", "type": "datetime", "list": true}
+      ]
+    },
+    {
+      "id": "releases",
+      "name": "Releases",
+      "singular": "Release",
+      "description": "What went to the stores, who agreed to it, and how many people get it.",
+      "titleField": "label",
+      "defaultSort": {"field": "createdAt", "dir": "desc"},
+      "writes": "extension",
+      "fields": [
+        {"key": "label", "label": "Release", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "app", "label": "App", "type": "ref", "module": "apps", "required": true, "list": true, "filter": true},
+        {"key": "build", "label": "Build", "type": "ref", "module": "builds", "required": true, "filter": true},
+        {
+          "key": "platform",
+          "label": "Phone",
+          "type": "select",
+          "options": [{"value": "android", "label": "Android"}, {"value": "ios", "label": "iPhone"}],
+          "required": true,
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "track",
+          "label": "Goes to",
+          "type": "select",
+          "options": [{"value": "internal", "label": "Testers"}, {"value": "production", "label": "Everyone"}],
+          "required": true,
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [
+            {"value": "asked", "label": "Waits for a yes"},
+            {"value": "sending", "label": "On its way"},
+            {"value": "live", "label": "In the store"},
+            {"value": "halted", "label": "Halted"},
+            {"value": "declined", "label": "Declined"},
+            {"value": "failed", "label": "Failed"}
+          ],
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "asked"
+        },
+        {"key": "percent", "label": "Percent of people", "type": "number", "list": true},
+        {"key": "note", "label": "What is new", "type": "longtext", "maxLength": 500},
+        {"key": "askedBy", "label": "Asked by", "type": "text", "list": true},
+        {"key": "decidedBy", "label": "Decided by", "type": "text", "list": true},
+        {"key": "decidedAt", "label": "Decided at", "type": "datetime"},
+        {"key": "why", "label": "Reason", "type": "text"},
+        {"key": "error", "label": "What went wrong", "type": "text"}
+      ]
+    },
+    {
+      "id": "devices",
+      "name": "Phones",
+      "singular": "Phone",
+      "description": "Which version each phone has. No name, number or place is kept.",
+      "titleField": "device",
+      "defaultSort": {"field": "seenAt", "dir": "asc"},
+      "writes": "extension",
+      "fields": [
+        {"key": "device", "label": "Phone", "type": "text", "required": true},
+        {"key": "app", "label": "App", "type": "ref", "module": "apps", "required": true, "list": true, "filter": true},
+        {
+          "key": "platform",
+          "label": "Phone",
+          "type": "select",
+          "options": [{"value": "android", "label": "Android"}, {"value": "ios", "label": "iPhone"}],
+          "required": true,
+          "list": true,
+          "filter": true
+        },
+        {"key": "versionName", "label": "Version", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "language", "label": "Language", "type": "text", "list": true},
+        {"key": "seenAt", "label": "Last seen", "type": "datetime", "list": true}
+      ]
+    }
+  ],
+  "kpis": [
+    {
+      "id": "apps",
+      "label": "Apps",
+      "module": "apps",
+      "kind": "count",
+      "where": [{"field": "active", "op": "ne", "value": false}],
+      "format": "number",
+      "hint": "In use",
+      "featured": true
+    },
+    {
+      "id": "phones",
+      "label": "Phones",
+      "module": "apps",
+      "kind": "sum",
+      "field": "devices",
+      "where": [],
+      "format": "number",
+      "hint": "Opened in the last 30 days",
+      "featured": true
+    },
+    {
+      "id": "waiting",
+      "label": "Wait for a yes",
+      "module": "releases",
+      "kind": "count",
+      "where": [{"field": "status", "op": "eq", "value": "asked"}],
+      "format": "number",
+      "hint": "An owner or admin decides",
+      "featured": true
+    },
+    {
+      "id": "failed",
+      "label": "Builds that failed",
+      "module": "builds",
+      "kind": "ratio",
+      "where": [{"field": "status", "op": "eq", "value": "failed"}],
+      "of": [],
+      "format": "percent",
+      "hint": "Of all builds",
+      "featured": true
+    }
+  ],
+  "widgets": [
+    {
+      "id": "per-app",
+      "title": "Phones by app",
+      "module": "devices",
+      "kind": "group",
+      "field": "app",
+      "chart": "bar",
+      "description": "Opened at least once.",
+      "featured": true
+    },
+    {
+      "id": "platforms",
+      "title": "Android and iPhone",
+      "module": "devices",
+      "kind": "group",
+      "field": "platform",
+      "chart": "doughnut",
+      "description": "Phones by kind.",
+      "featured": true
+    }
+  ],
+  "sections": [
+    {"id": "overview", "label": "Overview", "kind": "overview"},
+    {"id": "studio", "label": "Build and release", "kind": "custom", "group": "Apps", "module": "builds", "paths": ["mobile"]},
+    {"id": "apps", "label": "Apps", "kind": "module", "group": "Apps", "module": "apps"},
+    {"id": "devices", "label": "Phones", "kind": "module", "group": "Apps", "module": "devices"},
+    {"id": "builds", "label": "Builds", "kind": "module", "group": "Records", "module": "builds"},
+    {"id": "releases", "label": "Releases", "kind": "module", "group": "Records", "module": "releases"}
+  ]
+}

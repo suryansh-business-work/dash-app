@@ -1,6 +1,8 @@
 //! The shop page: everything people do there without signing in.
 
 use super::*;
+use futures::TryStreamExt;
+use portal_engine::events::Envelope;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 const KEY: &str = "0123456789abcdef0123456789abcdef";
@@ -830,6 +832,75 @@ async fn what_is_back_is_told_once() {
 }
 
 #[tokio::test]
+async fn a_question_is_kept_with_its_order() {
+    let w = open_shop().await;
+    w.product("Mug", "MUG", "100", 5).await;
+    let placed = w.sent("/orders", checkout(KEY, &[("MUG", 1)])).await;
+    let number = placed["number"].as_str().unwrap();
+    let orders = w.list("orders").await;
+    let mine = orders[0]["email"].as_str().unwrap();
+    let ask = |email: &str, more: Value| {
+        let mut body =
+            json!({ "name": "Asha", "email": email, "topic": "order", "message": "Where is it?" });
+        for (k, v) in more.as_object().unwrap() {
+            body[k] = v.clone();
+        }
+        body
+    };
+    for (field, wrong) in [
+        ("name", " "),
+        ("email", "asha"),
+        ("topic", "none"),
+        ("message", ""),
+    ] {
+        let (s, b) = w
+            .form("/questions", ask(mine, json!({ field: wrong })))
+            .await;
+        assert_eq!(s, INVALID, "{field}");
+        assert!(b["fields"][field].is_string(), "{b}");
+    }
+    let of = json!({ "orderNumber": number.to_lowercase(), "phone": "+91 98765 43210" });
+    w.sent("/questions", ask(&mine.to_uppercase(), of)).await;
+    w.sent(
+        "/questions",
+        ask("b@example.com", json!({ "orderNumber": number })),
+    )
+    .await;
+    w.sent(
+        "/questions",
+        ask("b@example.com", json!({ "topic": "other" })),
+    )
+    .await;
+    w.sent("/questions", ask(mine, json!({ "website": "x" })))
+        .await;
+    let queue = w.h.records.db.collection::<Document>("_outbox");
+    let told: Vec<Document> = queue
+        .find(doc! { "routingKey": "ecomm.questions.created" })
+        .await
+        .unwrap()
+        .try_collect()
+        .await
+        .unwrap();
+    let values = |d: &Document| -> Value {
+        let body: Value = serde_json::from_str(d.get_str("body").unwrap()).unwrap();
+        body["data"]["values"].clone()
+    };
+    let mut kept: Vec<Value> = told.iter().map(values).collect();
+    kept.sort_by_key(|q| q["subject"].as_str().unwrap().len());
+    let subjects: Vec<&str> = kept
+        .iter()
+        .map(|q| q["subject"].as_str().unwrap())
+        .collect();
+    let about = format!("Where is my order: order {number}");
+    let doubt = format!("{about} (not with this email)");
+    assert_eq!(subjects, ["Something else", &about, &doubt]);
+    assert!(kept[1]["order"].is_string() && kept[2]["order"].is_null());
+    let shop = w.visit("").await.1;
+    assert_eq!(shop["topics"][0]["value"], "order");
+    w.h.drop().await;
+}
+
+#[tokio::test]
 async fn unpaid_orders_do_not_hold_goods_for_ever() {
     let w = open_shop().await;
     w.settings(json!({ "payLaterOn": true, "payNote": "Account 12", "holdDays": 2 }))
@@ -881,5 +952,72 @@ async fn forms_are_limited() {
         last = w.h.call_with(Method::POST, &path, body, None, &me).await.0;
     }
     assert_eq!(last, StatusCode::TOO_MANY_REQUESTS);
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn a_newsletter_sign_up_is_passed_on() {
+    let w = open_shop().await;
+    let (s, b) = w.form("/newsletter", json!({ "email": "asha" })).await;
+    assert_eq!(s, INVALID);
+    assert!(b["fields"]["email"].is_string(), "{b}");
+    w.sent("/newsletter", json!({ "email": " Asha@Example.com " }))
+        .await;
+    w.sent(
+        "/newsletter",
+        json!({ "email": "r@example.com", "website": "x" }),
+    )
+    .await;
+    let queue = w.h.records.db.collection::<Document>("_outbox");
+    let told: Vec<Document> = queue
+        .find(doc! { "routingKey": "ecomm.newsletter-signups.created" })
+        .await
+        .unwrap()
+        .try_collect()
+        .await
+        .unwrap();
+    assert_eq!(told.len(), 1, "a robot is not passed on");
+    assert!(
+        told[0]
+            .get_str("body")
+            .unwrap()
+            .contains("\"asha@example.com\"")
+    );
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn the_page_can_be_read_in_the_languages_of_the_organization() {
+    let w = open_shop().await;
+    let tell = async |kind: &str, data: Value| {
+        let kind = format!("localization.{kind}.snapshot");
+        let ev = Envelope::new(&kind, "localization", ORG, "", 0, data);
+        w.h.send(ev).await;
+    };
+    let (_, facts) = w.visit("").await;
+    assert_eq!(
+        (&facts["languages"], &facts["language"]),
+        (&json!([]), &json!("en"))
+    );
+    assert_eq!(w.visit("/texts/hi").await.0, StatusCode::NOT_FOUND);
+
+    let all = json!([
+        { "code": "en", "name": "English", "nativeName": "English" }, { "code": "hi", "name": "Hindi", "nativeName": "हिन्दी" },
+    ]);
+    tell(
+        "languages",
+        json!({ "version": 1, "default": "hi", "languages": all }),
+    )
+    .await;
+    let bundle = json!({ "version": 1, "locale": "hi", "texts": { "Add to cart": "कार्ट में डालें" }, "places": { "orders.status": { "New": "नया" } } });
+    tell("texts-ecomm", bundle).await;
+    let (_, facts) = w.visit("").await;
+    assert_eq!(facts["language"], "hi");
+    assert_eq!(facts["languages"][1]["nativeName"], "हिन्दी");
+    let (status, texts) = w.visit("/texts/hi").await;
+    assert_eq!(status, OK);
+    assert_eq!(texts, json!({ "texts": { "Add to cart": "कार्ट में डालें" } }));
+    assert_eq!(w.visit("/texts/en").await.1, json!({ "texts": {} }));
+    assert_eq!(w.visit("/texts/fr").await.0, StatusCode::NOT_FOUND);
     w.h.drop().await;
 }

@@ -362,7 +362,8 @@
         { "key": "title", "label": "Title", "type": "text", "required": true, "list": true, "search": true },
         { "key": "kind", "label": "Kind", "type": "select", "required": true, "defaultValue": "video", "list": true, "filter": true, "options": [{ "value": "video", "label": "Video" }, { "value": "reel", "label": "Short upright video" }] },
         { "key": "topic", "label": "Topic", "type": "select", "list": true, "filter": true, "optionList": "video-topics" },
-        { "key": "url", "label": "Video link", "type": "url", "required": true, "help": "A YouTube or Vimeo address, or an https link to an MP4 or WebM file." },
+        { "key": "file", "label": "Video file", "type": "file", "accept": ["video/mp4", "video/webm", "video/quicktime"], "maxSizeMb": 25, "help": "An MP4 plays everywhere. Upload one, or give a link below." },
+        { "key": "url", "label": "Video link", "type": "url", "help": "A YouTube or Vimeo address, or an https link to an MP4 or WebM file. With a file above, this becomes its address." },
         { "key": "posterUrl", "label": "Picture before it plays", "type": "url" },
         { "key": "summary", "label": "Summary", "type": "longtext", "search": true },
         { "key": "site", "label": "Site", "type": "ref", "module": "sites", "filter": true, "help": "Blank shows it on every site." },
@@ -431,7 +432,7 @@
       "name": "Job applications",
       "singular": "Application",
       "description": "People who applied through the careers pages. Each new one also reaches HR's candidates.",
-      "titleField": "name",
+      "titleField": "name", "writes": "extension",
       "boardField": "status",
       "defaultSort": { "field": "createdAt", "dir": "desc" },
       "fields": [
@@ -444,6 +445,10 @@
         { "key": "resume", "label": "Resume file", "type": "file", "accept": ["application/pdf", "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"], "maxSizeMb": 10 },
         { "key": "portfolioUrl", "label": "Portfolio", "type": "url" },
         { "key": "coverNote", "label": "Cover note", "type": "longtext", "search": true },
+        { "key": "experience", "label": "Experience", "type": "text" },
+        { "key": "noticePeriod", "label": "Notice period", "type": "text" },
+        { "key": "expectedPay", "label": "Expected pay", "type": "text", "private": true },
+        { "key": "resumeFileUrl", "label": "Uploaded resume link", "type": "url", "help": "Where the uploaded file opens, for HR's candidate." },
         { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "new", "list": true, "filter": true, "options": [{ "value": "new", "label": "New" }, { "value": "shortlisted", "label": "Shortlisted" }, { "value": "rejected", "label": "Rejected" }, { "value": "hired", "label": "Hired" }] }
       ]
     },
@@ -526,7 +531,7 @@
         { "key": "subject", "label": "Subject", "type": "text", "required": true, "list": true, "search": true },
         { "key": "email", "label": "Sent to", "type": "email", "required": true, "list": true, "search": true },
         { "key": "name", "label": "Name", "type": "text", "search": true },
-        { "key": "kind", "label": "Why", "type": "select", "required": true, "list": true, "filter": true, "options": [{ "value": "applicant", "label": "Application received" }, { "value": "application-status", "label": "Application news" }, { "value": "hr-alert", "label": "Tell HR" }, { "value": "gig-alert", "label": "Gig news" }, { "value": "auto-reply", "label": "Answer to a visitor" }, { "value": "form-alert", "label": "New message" }, { "value": "welcome", "label": "Newsletter welcome" }] },
+        { "key": "kind", "label": "Why", "type": "select", "required": true, "list": true, "filter": true, "options": [{ "value": "applicant", "label": "Application received" }, { "value": "application-status", "label": "Application news" }, { "value": "hr-alert", "label": "Tell HR" }, { "value": "gig-alert", "label": "Gig news" }, { "value": "partner-page", "label": "Partner page" }, { "value": "auto-reply", "label": "Automatic reply" }, { "value": "visitor-answer", "label": "Answer to a visitor" }, { "value": "form-alert", "label": "New message" }, { "value": "welcome", "label": "Newsletter welcome" }] },
         { "key": "category", "label": "Type of email", "type": "select", "required": true, "defaultValue": "transactional", "options": [{ "value": "transactional", "label": "Transactional" }, { "value": "marketing", "label": "Marketing" }, { "value": "internal", "label": "Internal" }] },
         { "key": "message", "label": "Text", "type": "longtext", "maxLength": 100000, "private": true, "help": "Cleared once the email is sent: it can hold a personal link." },
         { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "queued", "list": true, "filter": true, "options": [{ "value": "queued", "label": "On its way" }, { "value": "sent", "label": "Sent" }, { "value": "failed", "label": "Not sent" }] },
@@ -539,7 +544,7 @@
       "name": "Contact submissions",
       "singular": "Submission",
       "description": "Messages people send through the website forms.",
-      "titleField": "name",
+      "titleField": "name", "writes": "extension",
       "boardField": "status",
       "defaultSort": { "field": "createdAt", "dir": "desc" },
       "fields": [
@@ -554,7 +559,12 @@
         { "key": "pageUrl", "label": "Sent from", "type": "url" },
         { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "new", "list": true, "filter": true, "options": [{ "value": "new", "label": "New" }, { "value": "in-progress", "label": "In progress" }, { "value": "resolved", "label": "Resolved" }, { "value": "archived", "label": "Archived" }, { "value": "spam", "label": "Spam" }] },
         { "key": "assignee", "label": "Assigned to", "type": "email", "list": true, "search": true, "help": "The colleague who answers it." },
-        { "key": "note", "label": "Internal note", "type": "longtext", "help": "Only your team sees this." }
+        { "key": "note", "label": "Internal note", "type": "longtext", "help": "Only your team sees this." },
+        { "key": "answer", "label": "Answer", "type": "longtext", "help": "What the visitor was told by email." },
+        { "key": "answerDate", "label": "Date given", "type": "date", "list": true },
+        { "key": "answerTime", "label": "Time given", "type": "text" },
+        { "key": "answeredAt", "label": "Answered", "type": "datetime" },
+        { "key": "answeredBy", "label": "Answered by", "type": "email" }
       ]
     },
     {
@@ -581,14 +591,14 @@
       "name": "Newsletter subscribers",
       "singular": "Subscriber",
       "description": "People who signed up for the newsletter, and where they signed up.",
-      "titleField": "email",
+      "titleField": "email", "writes": "extension",
       "boardField": "status",
       "unique": [["email"]],
       "defaultSort": { "field": "createdAt", "dir": "desc" },
       "fields": [
         { "key": "email", "label": "Email", "type": "email", "required": true, "list": true, "search": true },
         { "key": "name", "label": "Name", "type": "text", "list": true, "search": true },
-        { "key": "signupSource", "label": "Source", "type": "select", "required": true, "defaultValue": "website-footer", "list": true, "filter": true, "options": [{ "value": "website-footer", "label": "Website footer" }, { "value": "website-page", "label": "Website page" }, { "value": "mobile-web", "label": "Mobile web" }, { "value": "admin", "label": "Added by staff" }, { "value": "other", "label": "Other" }] },
+        { "key": "signupSource", "label": "Source", "type": "select", "required": true, "defaultValue": "website-footer", "list": true, "filter": true, "options": [{ "value": "website-footer", "label": "Website footer" }, { "value": "website-page", "label": "Website page" }, { "value": "mobile-web", "label": "Mobile web" }, { "value": "shop", "label": "Shop" }, { "value": "admin", "label": "Added by staff" }, { "value": "other", "label": "Other" }] },
         { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "subscribed", "list": true, "filter": true, "options": [{ "value": "subscribed", "label": "Subscribed" }, { "value": "unsubscribed", "label": "Unsubscribed" }] },
         { "key": "unsubscribedAt", "label": "Unsubscribed at", "type": "datetime" }
       ]
@@ -627,6 +637,7 @@
     { "id": "entries", "label": "Collection entries", "kind": "custom", "module": "entries", "group": "Sites", "paths": [] },
     { "id": "error-pages", "label": "Error pages", "kind": "custom", "module": "pages", "group": "Sites", "paths": ["documents","previews","pages","live-blocks"] },
     { "id": "navigation", "label": "Navigation", "kind": "custom", "module": "nav-items", "group": "Sites", "paths": ["navigation"] },
+    { "id": "partner-pages", "label": "Partner pages", "kind": "custom", "module": "pages", "group": "Sites", "paths": ["partner-pages", "partner-page-setup", "documents"] },
     { "id": "blog", "label": "Blog", "kind": "custom", "module": "posts", "group": "Content", "paths": [] },
     { "id": "newsroom", "label": "Newsroom", "kind": "custom", "module": "press-releases", "group": "Content", "paths": [] },
     { "id": "solutions", "label": "Solutions", "kind": "custom", "module": "solutions", "group": "Content", "paths": [] },
@@ -643,7 +654,7 @@
     { "id": "freelancers", "label": "Freelancers", "kind": "custom", "module": "gigs", "group": "Gigs", "paths": ["freelancers","gig-contacts"] },
     { "id": "gig-settings", "label": "Gig settings", "kind": "custom", "module": "gigs", "group": "Gigs", "paths": ["gig-setup"] },
     { "id": "submissions", "label": "Contact submissions", "kind": "custom", "module": "submissions", "group": "Audience", "paths": ["submissions"] },
-    { "id": "newsletter", "label": "Newsletter", "kind": "custom", "module": "subscribers", "group": "Audience", "paths": [] },
+    { "id": "newsletter", "label": "Newsletter", "kind": "custom", "module": "subscribers", "group": "Audience", "paths": ["subscribers"] },
     { "id": "form-settings", "label": "Form settings", "kind": "custom", "module": "form-settings", "group": "Audience", "paths": ["forms/settings"] },
     { "id": "emails", "label": "Emails sent", "kind": "module", "module": "notices", "group": "Audience" },
     { "id": "lists", "label": "Lists", "kind": "lists", "group": "Settings" }

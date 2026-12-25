@@ -7,6 +7,9 @@
 // Amounts in tests are written as rupees_paise, e.g. 3_600_00.
 #![cfg_attr(test, allow(clippy::inconsistent_digit_grouping))]
 
+mod app_partner;
+mod app_snags;
+mod app_units;
 mod clock;
 mod guard;
 mod inventory;
@@ -14,15 +17,21 @@ mod kit;
 mod leads;
 mod ledger;
 mod matching;
+mod me;
 mod plans;
 mod pricing;
 mod quotes;
 mod routes;
 mod sales;
+mod screens;
 mod settings;
 mod stock;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_app;
+#[cfg(test)]
+mod tests_me;
 mod tools;
 
 use mongodb::IndexModel;
@@ -44,7 +53,7 @@ pub const NOTICES: &str = "notices";
 pub struct Realstate;
 
 async fn indexes(records: &Records) -> Result<(), mongodb::error::Error> {
-    let keys: [(&str, Document); 9] = [
+    let keys: [(&str, Document); 12] = [
         (
             "units",
             doc! { "orgId": 1, "values.project": 1, "values.status": 1 },
@@ -59,6 +68,9 @@ async fn indexes(records: &Records) -> Result<(), mongodb::error::Error> {
         ),
         ("receipts", doc! { "orgId": 1, "values.booking": 1 }),
         ("bookings", doc! { "orgId": 1, "values.unit": 1 }),
+        ("bookings", doc! { "orgId": 1, "values.partner": 1 }),
+        ("buyers", doc! { "orgId": 1, "values.partner": 1 }),
+        ("snags", doc! { "orgId": 1, "values.unit": 1 }),
         ("purchases", doc! { "orgId": 1, "values.project": 1 }),
     ];
     for (coll, k) in keys {
@@ -94,6 +106,15 @@ impl Extension for Realstate {
 
     fn public_routes(self: Arc<Self>) -> axum::Router<AppState> {
         leads::router()
+            .merge(me::router())
+            .merge(app_units::router())
+            .merge(app_snags::router())
+            .merge(app_partner::router())
+            .merge(screens::router())
+    }
+
+    fn customers(&self) -> bool {
+        true
     }
 
     fn mcp_tools(self: Arc<Self>) -> Vec<McpTool> {

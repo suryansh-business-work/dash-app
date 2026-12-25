@@ -14,7 +14,7 @@ use crate::providers;
 use crate::push;
 use crate::store::{self, Status};
 use crate::template_shape::given;
-use crate::{sends, services, services_tools};
+use crate::{sends, services, services_tools, truecaller};
 use mongodb::bson::{Document, doc};
 use portal_engine::catalog::catalog;
 use portal_engine::events::{Envelope, OUTBOX};
@@ -24,17 +24,20 @@ use serde_json::{Map, Value, json};
 
 pub const MODULE: &str = "deliveries";
 
-/// (portal, module) whose records request a send.
-pub const REQUESTS: [(&str, &str); 8] = [
+/// (portal, module) whose records request a send; the portal may still change or delete them.
+pub const REQUESTS: [(&str, &str); 7] = [
     ("communications", "messages"),
     ("workflows", "messages"),
     ("agents", "messages"),
     ("communications", "slack-messages"),
-    ("tech", "slack-messages"),
     ("communications", "otp-logs"),
     ("crm", "calls"),
     ("marketing", "posts"),
 ];
+
+/// Tech's requests: asked once and never changed.
+const TECH: (&str, &str) = ("tech", "slack-messages");
+const TECH_ASKS: &str = "tech.slack-messages.created";
 
 /// Every portal's questions to a model (`portal_engine::ai`).
 pub const AI_REQUESTS: &str = "*.ai-requests.created";
@@ -55,6 +58,7 @@ pub fn bindings() -> Vec<String> {
         .iter()
         .flat_map(|(p, m)| ["created", "updated", "deleted"].map(|a| format!("{p}.{m}.{a}")))
         .chain([
+            TECH_ASKS.to_owned(),
             AI_REQUESTS.to_owned(),
             LOOKUPS.to_owned(),
             crate::shipping::REQUESTS.to_owned(),
@@ -178,6 +182,20 @@ fn handles(v: Option<&Value>) -> Vec<String> {
         .collect()
 }
 
+/// Message ids as an email header takes them: only `<id@host>` parts, the newest ones when there are many.
+fn message_ids(values: &Map<String, Value>, key: &str, most: usize) -> String {
+    let raw = s(values, key);
+    let good = |id: &&str| {
+        id.len() <= 300
+            && id.starts_with('<')
+            && id.ends_with('>')
+            && id.contains('@')
+            && id.chars().all(|c| c.is_ascii_graphic())
+    };
+    let ids: Vec<&str> = raw.split_whitespace().filter(good).collect();
+    ids[ids.len().saturating_sub(most)..].join(" ")
+}
+
 fn email_options(values: &Map<String, Value>) -> Result<Options, String> {
     let unsubscribe = s(values, "unsubscribeUrl");
     if !unsubscribe.is_empty()
@@ -193,6 +211,8 @@ fn email_options(values: &Map<String, Value>) -> Result<Options, String> {
         cc: addresses(values, "cc", "CC")?,
         bcc: addresses(values, "bcc", "BCC")?,
         reply_to: reply_to.pop().unwrap_or_default(),
+        in_reply_to: message_ids(values, "inReplyTo", 1),
+        references: message_ids(values, "references", 20),
         links: links(values.get("attachments")),
         unsubscribe,
         ..Options::default()
@@ -523,7 +543,7 @@ pub async fn handle(ext: &Integrations, records: &Records, ev: &Envelope) -> Res
         return Ok(());
     };
     let push = (portal, module, action) == ("marketing", push::MODULE, "created");
-    if !push && !REQUESTS.contains(&(portal, module)) {
+    if !push && !REQUESTS.contains(&(portal, module)) && (portal, module) != TECH {
         return Ok(());
     }
     let source = source_ref(ev).ok_or("the event has no record id")?;
@@ -848,7 +868,18 @@ pub async fn look_up(ext: &Integrations, records: &Records, ev: &Envelope) -> Re
         let doc = pick(records, org, &ev.source, &requester, slot).await?;
         let conn = store::open(&ext.vault, &doc)?;
         via = (conn.provider.name.clone(), conn.name.clone());
+        if kind == truecaller::KIND {
+            let (db, query) = (&records.db, s(&values, "query"));
+            return truecaller::answer(&ext.ctx, &ext.vault, db, &conn, &query).await;
+        }
         let limit = values.get("limit").and_then(Value::as_u64).unwrap_or(10);
+        if kind == portal_engine::lookups::PLACES
+            && let Some(near) = values.get("near").filter(|n| n.is_object())
+        {
+            let query = s(&values, "query");
+            let limit = usize::try_from(limit).unwrap_or(10);
+            return lookups::around(&ext.ctx, &conn, &query, limit, near).await;
+        }
         lookups::run(
             &ext.ctx,
             &conn,
@@ -887,7 +918,14 @@ pub async fn look_up(ext: &Integrations, records: &Records, ev: &Envelope) -> Re
             json!({ "channel": "lookup", "status": "failed", "error": why, "http": f.http })
         }
     };
+    // A page asks every few seconds while somebody looks at their phone: only how it ended is worth a line.
+    let waits = kind == truecaller::KIND
+        && back["data"]["status"].is_string()
+        && back["data"]["status"] != "done";
     reply(records, ev, LOOKUP_ANSWER, &source, name, back).await?;
+    if waits {
+        return Ok(());
+    }
     let actor = Actor {
         email: "integrations@events".into(),
         hops: ev.hops + 1,
@@ -996,6 +1034,7 @@ mod tests {
             "messages",
             &v(json!({ "channel": "email", "recipient": "a@example.com", "subject": "Hi", "body": "Text",
                 "cc": "Asha <b@example.com>; c@example.com, B@example.com", "bcc": ["d@example.com"],
+                "inReplyTo": "<m2@x.example>", "references": "<m1@x.example>\r\nBcc: x <m2@x.example>",
                 "replyTo": "help@example.com", "unsubscribeUrl": "https://example.com/u/1",
                 "attachments": "[{\"url\":\"https://x.example/api/a\"},\"https://x.example/api/b\"]" })),
         )
@@ -1006,6 +1045,8 @@ mod tests {
         assert_eq!(options.cc, ["b@example.com", "c@example.com"]);
         assert_eq!(options.bcc, ["d@example.com"]);
         assert_eq!(options.reply_to, "help@example.com");
+        assert_eq!(options.in_reply_to, "<m2@x.example>");
+        assert_eq!(options.references, "<m1@x.example> <m2@x.example>");
         assert_eq!(options.unsubscribe, "https://example.com/u/1");
         assert_eq!(
             options.links,
@@ -1052,6 +1093,6 @@ mod tests {
         assert_eq!((otp.channel, otp.slot), ("otp", "otp"));
         assert_eq!(otp.recipient, "+91 98765 43210");
         assert!(plan("communications", "otp-logs", &v(json!({}))).is_err());
-        assert_eq!(bindings().len(), 33);
+        assert_eq!(bindings().len(), 31);
     }
 }

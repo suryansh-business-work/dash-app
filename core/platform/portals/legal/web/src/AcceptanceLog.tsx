@@ -116,7 +116,9 @@ export function AcceptanceDetailDialog({ acceptance, onClose }: Readonly<{ accep
             d.acceptedVersion
               ? d.isCurrent
                 ? <Alert severity="success">Accepted the current wording (version {d.acceptedVersion.versionNo}).</Alert>
-                : <Alert severity="warning">Accepted version {d.acceptedVersion.versionNo}; the policy has changed since.</Alert>
+                : d.stillCounts
+                  ? <Alert severity="success">Accepted version {d.acceptedVersion.versionNo}. It still counts: only small corrections followed.</Alert>
+                  : <Alert severity="warning">Accepted version {d.acceptedVersion.versionNo}; the policy has changed since.</Alert>
               : <Alert severity="warning">The wording that was accepted is no longer kept.</Alert>
           )}
           {d?.acceptedVersion && (

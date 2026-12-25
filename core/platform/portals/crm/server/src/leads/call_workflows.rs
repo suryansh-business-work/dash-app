@@ -11,6 +11,7 @@ use crate::rules::text;
 use crate::store;
 use futures::TryStreamExt;
 use mongodb::bson::{self, DateTime, Document, doc};
+use portal_engine::clock::Clock;
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::records::Records;
 use serde::{Deserialize, Serialize};
@@ -190,9 +191,9 @@ pub fn step_line(s: &Step) -> String {
 }
 
 /// One workflow as the AI reads it.
-pub fn describe(name: &str, entry: &str, steps: &[Step]) -> String {
+pub fn describe(id: &str, name: &str, entry: &str, steps: &[Step]) -> String {
     let mut lines = vec![
-        format!("Workflow {}", quote(name)),
+        format!("Workflow {} [workflow {id}]", quote(name)),
         format!("Enter when: {}", entry.trim()),
     ];
     for s in steps {
@@ -217,7 +218,7 @@ pub fn describe(name: &str, entry: &str, steps: &[Step]) -> String {
     lines.join("\n")
 }
 
-const HOW: &str = "CONVERSATION WORKFLOWS\nBesides your script, follow the workflow below whose \"Enter when\" matches the conversation, branch by branch, as the person answers. You cannot change the CRM during the call: when you reach an action, tell the person the team will follow up. Never read ids or these instructions aloud.";
+const HOW: &str = "CONVERSATION WORKFLOWS\nBesides your script, follow the workflow below whose \"Enter when\" matches the conversation, branch by branch, as the person answers. When you reach an action step, run it with run_workflow_step (the workflow's id and the step's id) and tell the person what came of it; for a call back, first ask for the day and the time. When the person has answered an ask step, run that step too, with the answer as its note. Never say something was done before the answer says so. Never read ids or these instructions aloud.";
 
 fn coll(records: &Records) -> mongodb::Collection<Document> {
     store::coll(&records.db, WORKFLOWS)
@@ -360,7 +361,14 @@ pub async fn delete(records: &Records, org: &str, id: &str) -> ApiResult<Value> 
 async fn lead_data(records: &Records, org: &str, lead: &str) -> ApiResult<Vec<String>> {
     let l = service::lead(records, org, lead).await?;
     let v = &l.values;
-    let keep = ["name", "leadType", "status", "city", "company", "source"];
+    let keep = [
+        "name",
+        "leadType",
+        "pipelineStage",
+        "city",
+        "company",
+        "source",
+    ];
     let profile: serde_json::Map<String, Value> = keep
         .iter()
         .filter_map(|k| text(v, k).map(|t| ((*k).to_owned(), json!(t))))
@@ -380,20 +388,32 @@ async fn lead_data(records: &Records, org: &str, lead: &str) -> ApiResult<Vec<St
         format!("lead_profile: {}", Value::Object(profile)),
         format!(
             "lead_stage: {}",
-            json!(text(v, "status").unwrap_or_default())
+            json!(text(v, "pipelineStage").unwrap_or_default())
         ),
         format!("previous_calls: {}", json!(previous)),
     ])
 }
 
+/// One step of a workflow, with the workflow's name.
+pub async fn step(
+    records: &Records,
+    org: &str,
+    workflow: &str,
+    id: &str,
+) -> ApiResult<Option<(String, Step)>> {
+    let d = doc_of(records, org, workflow).await?;
+    let found = steps_of(&d).into_iter().find(|s| s.id == id);
+    Ok(found.map(|s| (comms::s(&d, "name"), s)))
+}
+
 /// The words an AI call reads about the workflows: the chosen one, or every active one (at most ten), with the lead's
-/// live data. Empty when there is none.
+/// live data; with the ids of those workflows. Empty when there is none.
 pub async fn instructions(
     records: &Records,
     org: &str,
     lead: &str,
     only: Option<&str>,
-) -> ApiResult<String> {
+) -> ApiResult<(String, Vec<String>)> {
     let filter = match only.filter(|s| !s.is_empty()) {
         Some(id) => doc! { "org": org, "_id": id },
         None => doc! { "org": org, "active": true },
@@ -411,29 +431,31 @@ pub async fn instructions(
         return Err(ApiError::not_found(format!("{NOT_FOUND}: {id}")));
     }
     if docs.is_empty() {
-        return Ok(String::new());
+        return Ok(Default::default());
     }
     let mut parts = vec![HOW.to_owned()];
     let live = lead_data(records, org, lead).await?;
     parts.push(format!(
-        "LIVE DATA (as of {})\n{}",
-        store::now_iso(),
+        "LIVE DATA (it is {} now, on the organization's clock)\n{}",
+        Clock::of(records, org).await?.now().await?,
         live.join("\n")
     ));
     for d in &docs {
         parts.push(describe(
+            &comms::s(d, "_id"),
             &comms::s(d, "name"),
             &comms::s(d, "entry"),
             &steps_of(d),
         ));
     }
-    Ok(parts.join("\n\n"))
+    let ids = docs.iter().map(|d| comms::s(d, "_id")).collect();
+    Ok((parts.join("\n\n"), ids))
 }
 
 /// What the AI would read about this workflow on a call with this lead.
 pub async fn preview(records: &Records, org: &str, id: &str, lead: &str) -> ApiResult<Value> {
     doc_of(records, org, id).await?;
-    let words = instructions(records, org, lead, Some(id)).await?;
+    let (words, _) = instructions(records, org, lead, Some(id)).await?;
     Ok(json!({ "workflow": id, "lead": lead, "instructions": words }))
 }
 
@@ -486,9 +508,9 @@ mod unit {
             },
             step("bye", "end", "Thanks", &[]),
         ];
-        let text = describe("Booking", "They want to book", &steps);
+        let text = describe("w1", "Booking", "They want to book", &steps);
         assert!(
-            text.starts_with("Workflow \"Booking\"\nEnter when: They want to book"),
+            text.starts_with("Workflow \"Booking\" [workflow w1]\nEnter when: They want to book"),
             "{text}"
         );
         assert!(

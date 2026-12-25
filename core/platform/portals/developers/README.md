@@ -21,6 +21,8 @@ A key is refused when it is unknown, revoked or expired (401), when its client i
 | `events` | The event feed. |
 | `webhooks` | Listing, making, changing, testing and deleting webhooks, and their deliveries. |
 
+Records of the other portals are not a scope: they are chosen portal by portal ("Records of other portals" below).
+
 Older scopes (`delete`, `files`, `admin`) stay on their records but open nothing; the setup checks point at them.
 
 ## The key API (`/api/v1`, with `x-api-key` or `Authorization: Bearer`)
@@ -31,6 +33,8 @@ Older scopes (`delete`, `files`, `admin`) stay on their records but open nothing
 | --- | --- |
 | `GET /` (the index, no key needed), `GET /whoami` | none |
 | `GET /portals`, `GET /portals/{portal}/modules`, `GET /event-types` | `read` |
+| `GET /records/{portal}/{module}`, `GET /records/{portal}/{module}/{id}` | read for that portal |
+| `POST /records/{portal}/{module}` (kept once per reference), `POST /records/{portal}/{module}/{id}` | read and change for that portal |
 | `GET /events` (what changed, oldest first, 7 days, go on with `after`) | `events` |
 | `POST /incoming-events` (kept once per client, type and reference) | `write` |
 | `GET, POST /webhooks`, `POST, DELETE /webhooks/{id}`, `POST /webhooks/{id}/test` | `webhooks` |
@@ -40,7 +44,33 @@ Every answer carries `x-correlation-id`, the same id as in the request log. Ever
 
 The modules, fields and events come from what the portals say they are made of (`<portal>.definition.snapshot`). Private fields and modules for admins only are left out, and never leave in an event.
 
-Reading and writing the records of other portals with a key is not possible yet: that needs a way through the engine, because a portal never reads another portal's database.
+## Records of other portals
+
+An app can list, read, make and change records of another portal with a key. It cannot delete.
+
+- **Nothing is open by default.** An owner or admin chooses "Read" or "Read and change" per portal, when the key is made or later with "Records" on the API keys page. Keys that were there before have no access until somebody gives it. A client does not give or narrow it; suspending the client stops it like every call.
+- **The key works as the person who allowed it** (`recordsBy`). Each call checks that this person is still an owner or admin here, and the other portal checks the person again. When they leave or lose the role, records are closed for the key and the setup checks say so; another owner or admin opens it again by saving "Records" or rotating the key.
+- **The organization is always the key's own.** Nothing in the address, the query or the body changes it.
+
+| To | Send |
+| --- | --- |
+| List | `GET /records/crm/deals?q=office&page=1&pageSize=25&sort=updatedAt&dir=desc&f.stage=won` (`f.` works for fields that can be filtered) |
+| Read | `GET /records/crm/deals/{id}` |
+| Make | `POST /records/crm/deals` with `{ "values": { … }, "reference": "order-1042" }`. The same reference of one client (or of one key without a client) answers the record that is there, with `"repeated": true`. Wait for an answer before you send it again: two at the same moment can still make two. |
+| Change | `POST /records/crm/deals/{id}` with `{ "values": { … }, "version": 3 }`: only the fields that change, and the version you read. 409 when somebody changed it since. |
+
+How it works: `server/src/records.rs` calls the other portal's own service on the private network
+(`/api/internal/o/{org}/m/{module}`, `portal_engine::internal`) as that person. That portal applies its own rules: required
+fields and formats, its extension's checks, unique values, read-only members, its events, and its change log, where the write
+stands under the person's name. Closed for every key, whatever it was allowed: `private` fields (never shown, never taken),
+and modules for the platform team. Modules only the portal's own actions change (`"writes": "extension"`) can only be read.
+
+The request log keeps which records and fields a call was about, but no values and no search words: whoever opens this portal
+may not be allowed to open the other one.
+
+It needs `RECORDS_KEY` (at least 24 characters) here, and nowhere else. Every other portal holds `RECORDS_TOKEN`, made from that key
+and the portal's id (`records_token` in the engine; `deploy.sh` does it), so the token of one portal opens no other. The
+services are found at `http://portal-{id}:8080`; `PRIVATE_URL_PATTERN` changes that. Without the key the answer is 503.
 
 ## Webhooks
 
@@ -64,6 +94,7 @@ Reading health, docs and figures is for everyone who may open the portal; everyt
 
 | Route | What it does |
 | --- | --- |
+| `PUT keys/:id/records` `{ records: { crm: "read", hr: "write" }, version }` | Choose anew which records a key may use. |
 | `POST keys`, `POST keys/:id/rotate`, `POST keys/:id/revoke` | Make a key (answers the raw key once), replace it, stop it. |
 | `POST clients`, `PUT clients/:id`, `POST clients/:id/status` | Make a client with its first key, change it, suspend, activate or revoke it. |
 | `POST webhooks`, `PUT, DELETE webhooks/:id` | Make a webhook (answers the secret once), change, pause or delete it. |
@@ -89,4 +120,5 @@ API clients, API keys, API requests, webhooks, webhook deliveries, incoming even
 ## Tests
 
 - Rust (`server/src/*tests.rs`, with MongoDB): keys (shown once, hash only, rotate, revoke, expiry), clients and their limit, scopes, the index and one form of errors, the feed, incoming events, masking, endpoint tests; webhooks with a small server of their own that receives the deliveries (signature, retries, giving up, pause, test, secret), the integration log, health, setup checks and every MCP tool; members, other organizations and bad input at each route.
+- Records (`records_tests.rs`): this portal with a CRM of its own behind it. What a key may do, making, repeating and changing records, a key of one organization at the records of another, a person who left, and a portal that does not answer. The engine's own tests of these routes are in `engine/src/internal.rs`.
 - Web (`web/src/*.test.tsx`): every page in every state, 100% covered.

@@ -3,6 +3,7 @@
 //! ends packages whose month is over, renews those that renew by themselves (carrying unused pieces when the package
 //! says so) and tells customers whose quota is nearly used.
 
+use crate::buy;
 use crate::kit::{Get, conflict, find, invalid, must, patch, rupees, vals};
 use crate::notify;
 use crate::settings;
@@ -81,27 +82,43 @@ pub async fn subscribe(
             "This customer already has a package for these days.",
         ));
     }
-    make(records, org, &c, &plan, &start, 0.0, s.auto_renew, who).await
+    let new = Month {
+        start: &start,
+        carried: 0.0,
+        renew: s.auto_renew,
+        bought: None,
+    };
+    make(records, org, &c, &plan, &new, who).await
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn make(
+/// A month of a package that begins.
+pub struct Month<'a> {
+    pub start: &'a str,
+    /// Pieces left of the month before.
+    pub carried: f64,
+    pub renew: bool,
+    /// The purchase in the app that paid for it, and how much that was.
+    pub bought: Option<(String, f64)>,
+}
+
+pub async fn make(
     records: &Records,
     org: &str,
     c: &RecordView,
     plan: &RecordView,
-    start: &str,
-    carried: f64,
-    renew: bool,
+    month: &Month<'_>,
     who: &Actor,
 ) -> ApiResult<RecordView> {
+    let start = month.start;
     let end = month_end(start);
     let v = vals(json!({
         "label": format!("{} · {} · {}", c.s("name"), plan.s("name"), &start[..7]), "customer": c.id, "plan": plan.id,
-        "start": start, "end": end, "piecesUsed": 0, "kgUsed": 0, "piecesLeft": plan.f("pieces") + carried,
-        "kgLeft": plan.f("kg"), "pickupsUsed": 0, "autoRenew": renew, "status": "active",
+        "start": start, "end": end, "piecesUsed": 0, "kgUsed": 0, "piecesLeft": plan.f("pieces") + month.carried,
+        "kgLeft": plan.f("kg"), "pickupsUsed": 0, "autoRenew": month.renew, "status": "active",
+        "paid": month.bought.as_ref().map(|b| b.1),
     }));
-    records.create(org, "subscriptions", &v, None, who).await
+    let source = month.bought.as_ref().map(|b| b.0.clone());
+    records.create(org, "subscriptions", &v, source, who).await
 }
 
 pub async fn cancel(records: &Records, org: &str, id: &str, who: &Actor) -> ApiResult<RecordView> {
@@ -140,31 +157,66 @@ pub async fn round(records: &Records, org: &str) -> ApiResult<usize> {
                 &who,
             )
             .await?;
-            if !sub.yes("autoRenew") {
-                continue;
-            }
             let (Some(c), Some(plan)) = (
                 records.get(org, "customers", sub.s("customer")).await?,
                 records.get(org, "plans", sub.s("plan")).await?,
             ) else {
                 continue;
             };
-            if plan.values.contains_key("active") && !plan.yes("active") {
-                continue;
-            }
             let carried = if plan.yes("carryOver") {
                 sub.f("piecesLeft").max(0.0)
             } else {
                 0.0
             };
             let start = add_days(sub.s("end"), 1);
-            make(records, org, &c, &plan, &start, carried, true, &who).await?;
+            if !sub.yes("autoRenew") {
+                carry(records, org, &sub, &start, carried, &who).await?;
+                continue;
+            }
+            if plan.values.contains_key("active") && !plan.yes("active") {
+                continue;
+            }
+            // A month paid in the app since the last round takes the place of the one that comes by itself.
+            let paid = buy::packages(records, org, &c.id, &start).await?;
+            if paid
+                .iter()
+                .any(|p| p.s("start") <= month_end(&start).as_str())
+            {
+                carry(records, org, &sub, &start, carried, &who).await?;
+                continue;
+            }
+            let next = Month {
+                start: &start,
+                carried,
+                renew: true,
+                bought: None,
+            };
+            make(records, org, &c, &plan, &next, &who).await?;
             renewed += 1;
         } else if sub.s("status") == "active" {
             warn(records, org, &s, &sub).await?;
         }
     }
     Ok(renewed)
+}
+
+/// Unused pieces go into the next month of the same package when the customer already paid for it.
+async fn carry(
+    records: &Records,
+    org: &str,
+    ended: &RecordView,
+    start: &str,
+    pieces: f64,
+    who: &Actor,
+) -> ApiResult<()> {
+    let next = json!({ "customer": ended.s("customer"), "plan": ended.s("plan"), "start": start });
+    let next = find(records, org, "subscriptions", next).await?;
+    let live = next.iter().find(|n| n.s("status") == "active");
+    if let Some(n) = live.filter(|_| pieces > 0.0) {
+        let more = vals(json!({ "piecesLeft": n.f("piecesLeft") + pieces }));
+        patch(records, org, "subscriptions", &n.id, &more, who).await?;
+    }
+    Ok(())
 }
 
 /// Tells a customer once when a fifth or less of the quota is left.

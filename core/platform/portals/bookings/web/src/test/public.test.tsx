@@ -1,9 +1,12 @@
 import { downloadBlob } from '@dashapp/platform-ui';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { textOn } from '../public/BookingApp.tsx';
-import { bookingOrgOf, withKey } from '../public/page.ts';
+import { serviceFacts } from '../public/HomePage.tsx';
+import { bookingOrgOf, browser, withKey } from '../public/page.ts';
+import { PlaceText } from '../public/parts.tsx';
+import { Price } from '../quote.tsx';
 import { click, dialog, from, pick, press, quote, slots, type } from './fixtures.tsx';
-import { card, eventFacts, events, GET, here, mine, POST, prove, service, visit } from './visit.tsx';
+import { card, eventFacts, events, facts, GET, here, mine, POST, prove, service, visit } from './visit.tsx';
 
 /** The private key a call carried. */
 const keyOf = (call: number) => (vi.mocked(fetch).mock.calls[call]![1]!.headers as Record<string, string>)['x-booking-key'];
@@ -14,6 +17,11 @@ describe('the page of a business', () => {
     expect(bookingOrgOf('/p/acme')).toBe('acme');
     expect(bookingOrgOf('/p/acme/e/e1')).toBe('acme');
     expect(bookingOrgOf('/o/acme')).toBeNull();
+  });
+
+  it('opens another site', () => {
+    browser.leave('#there');
+    expect(window.location.hash).toBe('#there');
   });
 
   it('writes on any colour so that it can be read', () => {
@@ -73,8 +81,8 @@ describe('the page of a business', () => {
 
   it('finds events by words, category, place and day, page by page', async () => {
     const all = { ...events(card({ image: 'f2', leader: 'Ben' }), card({ id: 'e2', title: 'Pilates', left: 1, price: 0 }), card({ id: 'e3', title: 'Chess', left: 0 }), card({ id: 'e4', title: 'Run', open: false })), total: 30 };
-    const place = { id: 'p2', name: 'Harbour', address: '', city: '', phone: '+49 1', map: 'https://maps.example.com', directions: '' };
-    const { api } = visit('', { [GET('/events')]: all }, { eventCategories: [{ value: 'sport', label: 'Sport' }], places: [{ id: 'p1', name: 'Main Street', address: '', city: '', phone: '', map: '', directions: '' }, place] });
+    const place = { id: 'p2', name: 'Harbour', address: '', city: '', phone: '+49 1', map: 'https://maps.example.com', directions: '', facilities: [] };
+    const { api } = visit('', { [GET('/events')]: all }, { eventCategories: [{ value: 'sport', label: 'Sport' }], places: [{ id: 'p1', name: 'Main Street', address: '', city: '', phone: '', map: '', directions: '', facilities: [] }, place] });
     const asked = () => Object.fromEntries(api.to(GET('/events')).at(-1)!.query);
     expect(await screen.findByText(/with Ben · .* · 5 places left$/)).toBeInTheDocument();
     for (const text of [/Free · 1 place left$/, /full, with a waiting list$/, /booking is closed$/]) expect(screen.getByText(text)).toBeInTheDocument();
@@ -302,9 +310,10 @@ describe('an event', () => {
     expect(screen.getByLabelText(/^Your name/)).toHaveValue('Zoe');
     expect(keys()).toContain('offer1');
     click('I accept these rules', 'checkbox');
+    click('Tell me by email about new events', 'checkbox');
     click('Book');
     await waitFor(() => expect(here()).toBe('/my#key1'));
-    expect(api.to(POST('/book'))[0]!.body).toMatchObject({ offer: 'offer1', guests: 2, proof: '' });
+    expect(api.to(POST('/book'))[0]!.body).toMatchObject({ offer: 'offer1', guests: 2, proof: '', news: true });
   });
 
   it('says when an offer ran out, and everybody can wait again', async () => {
@@ -453,6 +462,61 @@ describe('my booking', () => {
     expect(await status()).toHaveTextContent(/^Pay [^b]*to keep your place\.$/);
   });
 
+  describe('paid online', () => {
+    const page = (status = 'none', url = '', on = true) => ({ payPage: { on, status, url } });
+    const owing = (change: Partial<ReturnType<typeof mine>> = {}) => mine({ status: 'pending', owed: 20, payLink: 'https://pay.example.com/BK-1', ...page(), ...change });
+    const button = /^Pay .*20.* online$/;
+    beforeEach(() => sessionStorage.clear());
+
+    it('leads to the page of the gateway, which never sees the private key', async () => {
+      const leave = vi.spyOn(browser, 'leave').mockReturnValue();
+      const { api } = open(owing(), { [POST('/my/pay')]: owing(page('open', 'https://gateway.example.com/1')) });
+      expect(await screen.findByRole('button', { name: button })).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: /^Pay / })).toBeNull();
+      expect(screen.queryByText('Pay at your visit.')).toBeNull();
+      click(button);
+      expect(screen.getByRole('button', { name: 'Opening the payment page…' })).toBeDisabled();
+      await waitFor(() => expect(leave).toHaveBeenCalledWith('https://gateway.example.com/1'));
+      expect(await screen.findByRole('button', { name: button })).toBeEnabled();
+      expect(api.to(POST('/my/pay'))).toHaveLength(1);
+      expect(sessionStorage.getItem('booking-to-pay')).toBe('key1');
+      leave.mockRestore();
+    });
+
+    it('falls back to the own link when no gateway answers', async () => {
+      const { api } = open(owing({ payNote: 'Or by bank.' }), { [POST('/my/pay')]: owing(page('waiting')) });
+      await press(button);
+      expect(await screen.findByText(/^The payment page is being made\./)).toBeInTheDocument();
+      api.set(POST('/my/pay'), owing(page('failed')));
+      click(button);
+      expect(await screen.findByText(/^Online payment did not open\. Use the link below\./)).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: /^Pay .*20/ })).toHaveAttribute('href', 'https://pay.example.com/BK-1');
+      api.set(POST('/my/pay'), owing({ ...page('failed'), payLink: null }));
+      click(button);
+      expect(await screen.findByText(/Try again, or contact us\.$/)).toBeInTheDocument();
+      api.set(POST('/my/pay'), { status: 409, body: { error: 'This booking cannot be paid online now.' } });
+      click(button);
+      expect(await screen.findByText('This booking cannot be paid online now.')).toBeInTheDocument();
+      expect(sessionStorage).toHaveLength(0);
+    });
+
+    it('opens the booking again after the way back', async () => {
+      sessionStorage.setItem('booking-to-pay', 'key1');
+      const { api, unmount } = visit('/my?paid=1', { [GET('/my')]: owing() });
+      expect(await screen.findByText(/^If you have paid, it takes a moment/)).toBeInTheDocument();
+      expect(new Set(keys())).toEqual(new Set(['key1']));
+      api.set(GET('/my'), mine({ paid: 40 }));
+      click('Check again');
+      expect(await screen.findByText(/^Your booking is confirmed\./)).toBeInTheDocument();
+      expect(screen.queryByText(/^If you have paid/)).toBeNull();
+      unmount();
+      // Paid from the app, or in another window: this one knows no booking.
+      sessionStorage.clear();
+      visit('/my?paid=1');
+      expect(await screen.findByText(/^Thank you\. We write to you/)).toBeInTheDocument();
+    });
+  });
+
   it('can be paid for at the visit', async () => {
     open(mine({ payLink: 'https://pay.example.com/BK-1' }));
     expect(await screen.findByText('Pay at your visit.')).toBeInTheDocument();
@@ -464,5 +528,23 @@ describe('my booking', () => {
   ])('says how it stands: %j', async (change, text) => {
     open(mine(change));
     expect(await status()).toHaveTextContent(text);
+  });
+});
+
+describe('the cleaning fee and what a place has', () => {
+  it('are told before anybody books', async () => {
+    const tell = (n: number) => `€${n}`;
+    expect(serviceFacts(service({ price: 0, fee: 5 }), tell).filter(Boolean)).toEqual(['1 h', '€5 cleaning fee']);
+    expect(serviceFacts(service({ price: 0 }), tell).filter(Boolean)).toEqual(['1 h', 'Free']);
+    expect(serviceFacts(service({ price: 9, fee: 5, perPerson: true }), tell).filter(Boolean)).toEqual(['1 h', '€9 per person', '€5 cleaning fee']);
+    render(<PlaceText place={{ ...facts().places[0]!, facilities: ['Parking', 'Wi-Fi'] }} />);
+    expect(screen.getByText('There is: Parking, Wi-Fi')).toBeInTheDocument();
+    render(<Price answer={{ wish: '', problem: '', coupon: '', quote: quote({ total: 45, fee: 5 }) }} money={tell} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Price: €45With the cleaning fee: €5');
+  });
+
+  it('is a line of its own in the payment of a booking', async () => {
+    visit('/my#key1', { [GET('/my')]: mine({ price: 45, fee: 5 }) });
+    expect(await screen.findByText('Cleaning fee in it')).toBeInTheDocument();
   });
 });

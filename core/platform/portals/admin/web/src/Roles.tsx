@@ -1,14 +1,10 @@
 /**
  * Roles and permissions: the organization's roles, each with a level per portal (no access, view, edit, manage).
- * Pick a role on the left, set its levels in the matrix, save. System roles keep their names and cannot be deleted.
+ * Pick a role in the table, set its levels in the matrix below it, save. System roles keep their names and cannot be deleted.
  */
-import { Card, errorMessage, FormDialog, FormSelect, FormText, ScrollBox, SectionHeader, StatusChip, useApi, usePortal, useSchemaForm, y, type PortalRecord } from '@dashapp/platform-ui';
+import { Card, DataTable, errorMessage, FormDialog, FormSelect, FormText, ScrollBox, SectionHeader, StatusChip, t, useApi, usePortal, useSchemaForm, y, type DataColumn, type PortalRecord } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
-import List from '@mui/material/List';
-import ListItem from '@mui/material/ListItem';
-import ListItemButton from '@mui/material/ListItemButton';
-import ListItemText from '@mui/material/ListItemText';
 import Radio from '@mui/material/Radio';
 import Stack from '@mui/material/Stack';
 import Table from '@mui/material/Table';
@@ -25,6 +21,7 @@ import { ReasonField } from './forms.tsx';
 import { RoleAbout } from './RoleHistory.tsx';
 import { keyOf, maybeReason, roleSchema } from './schemas.ts';
 
+const STATUSES = [{ value: 'active', label: 'Active' }, { value: 'archived', label: 'Archived' }];
 const same = (a: Matrix, b: Matrix) => {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
   return [...keys].every((k) => (a[k] ?? 'none') === (b[k] ?? 'none'));
@@ -77,35 +74,41 @@ export function Roles({ title }: Readonly<{ title: string }>) {
     }
   };
   const dirty = !same(draft, stored);
+  const columns: DataColumn<PortalRecord>[] = [
+    { field: 'name', header: t('Role'), value: (r) => r.values.name, hideable: false },
+    { field: 'key', header: t('Key'), value: (r) => r.values.key },
+    { field: 'description', header: t('Description'), value: (r) => r.values.description, hidden: true },
+    { field: 'permissionCount', header: t('Portals'), type: 'number', value: (r) => num(r.values.permissionCount) },
+    { field: 'system', header: t('System'), type: 'boolean', value: (r) => bool(r.values.system) },
+    { field: 'status', header: t('Status'), type: 'enum', options: STATUSES, value: (r) => str(r.values.status) || 'active' },
+  ];
 
   return (
     <Stack spacing={2}>
       <SectionHeader
         title={title}
-        description="What each role may do in every portal. Give someone a role on their page under Members; the levels here decide what those roles open."
+        description="What each role may do in every portal. Give someone a role on their page under Members. View makes a member only read in that portal; a portal without a level stays as it is for them."
         actions={manager && <Button variant="contained" color="inherit" onClick={() => setEditing({})}>New role</Button>}
       />
       {!manager && <ReadOnly />}
       {items.length === 0 ? (
         <Card><Empty>No roles yet. Add one to give a group of members the same access.</Empty></Card>
       ) : (
-        <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ alignItems: 'flex-start' }}>
-          <Card title="Roles">
-            <List dense aria-label="Roles" sx={{ minWidth: 220 }}>
-              {items.map((r) => (
-                <ListItem key={r.id} disablePadding>
-                  <ListItemButton selected={r.id === role?.id} onClick={() => setSelected(r.id)}>
-                    <ListItemText
-                      primary={str(r.values.name)}
-                      secondary={`${num(r.values.permissionCount)} ${num(r.values.permissionCount) === 1 ? 'portal' : 'portals'}${r.values.status === 'archived' ? ' · archived' : ''}`}
-                    />
-                  </ListItemButton>
-                </ListItem>
-              ))}
-            </List>
-          </Card>
+        <>
+          <DataTable<PortalRecord>
+            tableId="admin-roles"
+            ariaLabel={t('Roles')}
+            columns={columns}
+            rows={items}
+            getRowId={(r) => r.id}
+            rowLabel={(r) => str(r.values.name)}
+            rowTone={(r) => (r.id === role?.id ? 'info' : undefined)}
+            onRowClick={(r) => setSelected(r.id)}
+            defaultPageSize={10}
+            searchPlaceholder={t('Search roles')}
+          />
           {role && (
-            <Stack spacing={2} sx={{ flex: 1, width: '100%' }}>
+            <Stack spacing={2}>
               <Card
                 title={str(role.values.name)}
                 action={manager && (
@@ -166,7 +169,7 @@ export function Roles({ title }: Readonly<{ title: string }>) {
               {manager && <RoleAbout key={`${role.id}/${role.version}`} id={role.id} />}
             </Stack>
           )}
-        </Stack>
+        </>
       )}
       {editing && (
         <RoleDialog
@@ -247,7 +250,7 @@ export function RoleDialog({ role, copy, onClose, onDone }: Readonly<{ role?: Po
       <FormText name="name" label="Name" disabled={system} onChange={(name) => !keyTouched && form.setValue('key', keyOf(name))} />
       <FormText name="key" label="Key" disabled={Boolean(role)} hint="How other portals refer to the role; it cannot change later." onChange={() => setKeyTouched(true)} />
       <FormText name="description" label="Description" multiline minRows={2} />
-      <FormSelect name="status" label="Status" disabled={system} options={[{ value: 'active', label: 'Active' }, { value: 'archived', label: 'Archived' }]} />
+      <FormSelect name="status" label="Status" disabled={system} options={STATUSES} />
     </FormDialog>
   );
 }

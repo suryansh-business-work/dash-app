@@ -127,6 +127,7 @@ fn only_some_providers_do_each_kind() {
     assert!(media::serves("elevenlabs", "tts.speak"));
     assert!(!media::serves("deepgram", "tts.speak"));
     assert!(media::serves("deepgram", "stt.transcribe"));
+    assert!(media::serves("sarvam", "tts.speak") && !media::serves("sarvam", "image.generate"));
     assert!(!media::serves("openai", "dns.records"));
     assert!(media::is_media("stt.transcribe") && !media::is_media("dns.save"));
     let e = media::file("big", "audio/mpeg", &vec![0; media::MAX_FILE + 1]).unwrap_err();
@@ -262,6 +263,50 @@ async fn elevenlabs_reads_a_text_aloud() {
     .await;
     assert!(v.is_ok());
     assert!(seen[0].json().get("language_code").is_none());
+}
+
+#[tokio::test]
+async fn sarvam_speaks_the_languages_of_india() {
+    let said = |v: &[u8]| ok(json!({ "audios": [STANDARD.encode(v)] }));
+    let (v, seen) = run(
+        "sarvam",
+        vec![("/text-to-speech", said(b"voice"))],
+        "tts.speak",
+        json!({ "text": "नमस्ते", "speed": 3 }),
+    )
+    .await;
+    let v = v.unwrap();
+    assert_eq!(decoded(&v), b"voice");
+    assert_eq!(seen[0].header("api-subscription-key"), "k-123456");
+    assert_eq!(
+        seen[0].json(),
+        json!({ "text": "नमस्ते", "language_code": "hi-IN", "model": "bulbul:v3", "speaker": "shubh",
+            "output_audio_codec": "mp3", "pace": 2.0 })
+    );
+    let named = json!({ "text": "Hello", "language": "or", "voice": "Priya" });
+    let replies = vec![("/text-to-speech", said(b"v"))];
+    let (v, seen) = run("sarvam", replies, "tts.speak", named).await;
+    assert_eq!(v.unwrap()["voice"], "priya");
+    assert_eq!(seen[0].json()["language_code"], "od-IN");
+    for (args, reply, why) in [
+        (json!({ "text": "Hi" }), said(b""), "gave back nothing"),
+        (
+            json!({ "text": "Hallo", "language": "de" }),
+            said(b"v"),
+            "languages of India",
+        ),
+        (json!({ "text": "a".repeat(2501) }), said(b"v"), "2500"),
+    ] {
+        let (v, _) = run(
+            "sarvam",
+            vec![("/text-to-speech", reply)],
+            "tts.speak",
+            args,
+        )
+        .await;
+        let e = v.unwrap_err();
+        assert!(e.contains(why), "{e}");
+    }
 }
 
 #[tokio::test]
@@ -604,7 +649,7 @@ async fn portals_ask_for_speech_pictures_and_transcripts_through_the_right_conne
     assert_eq!(v["status"], "failed");
     assert_eq!(
         v["error"],
-        "No connection makes a speech: add OpenAI (or ElevenLabs) in Integrations."
+        "No connection makes a speech: add OpenAI, ElevenLabs or Sarvam in Integrations."
     );
     let v = asked(
         &h,
@@ -719,7 +764,7 @@ async fn portals_ask_for_speech_pictures_and_transcripts_through_the_right_conne
     .await;
     assert_eq!(v["error"], "This connection cannot make a speech.");
 
-    // Transcripts for Website, Tech and Support; nothing else for them, and no transcripts for Marketing.
+    // Transcripts for Website, Tech, Support and Admin; nothing else for them, and no transcripts for Marketing.
     let link = json!({ "url": "https://files.example/a.mp3" });
     let v = asked(&h, "website", "r8", "stt.transcribe", link.clone(), &gram).await;
     assert_eq!(v["status"], "completed", "{v}");
@@ -745,7 +790,7 @@ async fn portals_ask_for_speech_pictures_and_transcripts_through_the_right_conne
             "{kind}"
         );
     }
-    for portal in ["tech", "support"] {
+    for portal in ["tech", "support", "admin"] {
         let v = asked(
             &h,
             portal,
@@ -839,5 +884,42 @@ async fn ai_clients_get_the_files_made_for_them_kept_for_a_day() {
         .unwrap();
     assert_eq!(v["segments"][0]["text"], "Hi", "{v}");
     assert!(v.get("file").is_none());
+    h.drop().await;
+}
+
+#[tokio::test]
+async fn the_chosen_connection_and_model_do_the_work() {
+    let (ctx, seen) = mock(vec![("/v1/audio/speech", text(200, "mp3", "audio/mpeg"))]).await;
+    let h = harness(ctx).await;
+    let first = connected(&h, "openai", "First", json!({ "api_key": "sk-first1" })).await;
+    let second = connected(&h, "openai", "Second", json!({ "api_key": "sk-second" })).await;
+    let speech = doc! { "connection": &second, "model": "tts-9" };
+    let choice = doc! { "_id": "demo", "tasks": { "speech": speech } };
+    let kept = h.records.db.collection("_ai_defaults");
+    kept.insert_one(choice).await.unwrap();
+    for (n, args, through, key, model) in [
+        ("d1", json!({ "text": "Hi" }), "", "sk-second", "tts-9"),
+        (
+            "d2",
+            json!({ "text": "Hi", "model": "tts-1" }),
+            "",
+            "sk-second",
+            "tts-1",
+        ),
+        (
+            "d3",
+            json!({ "text": "Hi" }),
+            first.as_str(),
+            "sk-first1",
+            "gpt-4o-mini-tts",
+        ),
+    ] {
+        let v = asked(&h, "marketing", n, "tts.speak", args, through).await;
+        assert_eq!(v["status"], "completed", "{v}");
+        let seen = seen.lock().unwrap();
+        let last = seen.last().unwrap();
+        assert_eq!(last.header("authorization"), format!("Bearer {key}"));
+        assert_eq!(last.json()["model"], model);
+    }
     h.drop().await;
 }

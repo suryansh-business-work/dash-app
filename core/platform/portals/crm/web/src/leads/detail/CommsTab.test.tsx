@@ -35,7 +35,7 @@ const log = (over: Partial<CommLog> = {}): CommLog => ({
 });
 
 function row(l: CommLog, onChanged = vi.fn()) {
-  renderPage(<CommRow log={l} onChanged={onChanged} />, { session: member, definition });
+  renderPage(<CommRow log={l} onChanged={onChanged} onSent={vi.fn()} />, { session: member, definition });
   return onChanged;
 }
 
@@ -60,6 +60,17 @@ describe('a call in the log', () => {
     expect(screen.getByText('Line dropped')).toBeInTheDocument();
     expect(screen.getByText(/by sam@acme\.com/)).toBeInTheDocument();
     expect(screen.getByText('A summary needs the call transcript.')).toBeInTheDocument();
+  });
+
+  it('lists what the AI did while it talked', () => {
+    const at = '2026-12-10T10:01:00Z';
+    row(log({ mode: 'AI', steps: [
+      { workflow: 'Booking', step: 'ask', what: 'ask "Which day?"', note: 'Friday', ok: true, result: '', at },
+      { workflow: 'Booking', step: 'move', what: 'action set_lead_stage', note: '', ok: false, result: 'There is no such stage.', at },
+    ] }));
+    const items = within(screen.getByRole('list', { name: 'Steps of the call' })).getAllByRole('listitem');
+    expect(items[0]).toHaveTextContent('ask "Which day?" “Friday” Booking');
+    expect(items[1]).toHaveTextContent('There is no such stage.');
   });
 
   it('shows an email without a subject, an unknown status and no provider', () => {
@@ -135,7 +146,7 @@ describe('a call in the log', () => {
 
   it('shows a failed summary with and without a reason, and reports a failed retry', async () => {
     mockApi({ [`POST ${CRM}/comms/k1/summary`]: { status: 500, body: { error: 'The AI is busy.' } } });
-    const { unmount } = renderPage(<CommRow log={log({ transcript: 'Agent: hi', summary: { ...summary, status: 'FAILED', error: 'Too short' } })} onChanged={vi.fn()} />, { session: member, definition });
+    const { unmount } = renderPage(<CommRow log={log({ transcript: 'Agent: hi', summary: { ...summary, status: 'FAILED', error: 'Too short' } })} onChanged={vi.fn()} onSent={vi.fn()} />, { session: member, definition });
     expect(screen.getByText('Summary failed: Too short')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Retry summary' }));
     await toasted('The AI is busy.');
@@ -211,5 +222,40 @@ describe('Communications tab', () => {
     expect(await screen.findByText('Email (2)')).toBeInTheDocument();
     expect(screen.queryByText('Log is down.')).not.toBeInTheDocument();
     expect(api.to(`GET ${CRM}/comms`).at(-1)!.query.get('type')).toBe('EMAIL');
+  });
+});
+
+describe('an email conversation', () => {
+  const at = `${CRM}/comms/k1/conversation`;
+  const first = log({ type: 'EMAIL', status: 'SENT', contactValue: 'asha@blue.in', subject: 'Lunch', body: 'Forty?<br/>Or fifty', cc: 'boss@blue.in', attachments: ['menu.pdf'] });
+  const back = log({ id: 'k2', type: 'EMAIL', direction: 'INBOUND', contactValue: 'asha@blue.in', subject: 'Re: Lunch', body: 'Forty please', attachments: ['map.png'] });
+
+  it('shows every email and answers in it', async () => {
+    const api = mockApi({ [`GET ${at}`]: { status: 500, body: { error: 'Try later.' } }, [`POST ${CRM}/leads/l1/email`]: { status: 400, body: { error: 'This lead asked not to be contacted.' } } });
+    const onSent = vi.fn();
+    renderPage(<CommRow log={{ ...first, subject: '' }} onChanged={vi.fn()} onSent={onSent} />, { session: member, definition });
+    const open = () => userEvent.click(screen.getByRole('button', { name: 'Conversation and answer' }));
+    await open();
+    expect(await screen.findByText('Try later.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    api.set(`GET ${at}`, { subject: 'Lunch', to: 'asha@blue.in', contactName: 'Asha', cc: 'boss@blue.in', messages: [first, back, { ...back, id: 'k3', contactName: 'Asha', attachments: undefined }] });
+    await open();
+    const mails = within(await screen.findByRole('list', { name: 'Emails' })).getAllByRole('listitem');
+    expect(mails[0]).toHaveTextContent(/You to asha@blue.in.*Copy to boss@blue.in.*Forty\?.*Or fifty.*Attached: menu.pdf/);
+    expect(mails[1]).toHaveTextContent(/asha@blue.in.*Forty please.*Attached, in the mailbox: map.png/);
+    const cc = screen.getByLabelText('Copy to (optional)');
+    expect(cc).toHaveValue('boss@blue.in');
+    await userEvent.type(cc, ', nobody');
+    await userEvent.type(screen.getByLabelText('Message'), 'Done');
+    await userEvent.click(screen.getByRole('button', { name: 'Send the answer' }));
+    expect(await screen.findByText('Enter email addresses separated by commas')).toBeInTheDocument();
+    await userEvent.clear(cc);
+    await userEvent.click(screen.getByRole('button', { name: 'Send the answer' }));
+    await toasted('This lead asked not to be contacted.');
+    api.set(`POST ${CRM}/leads/l1/email`, { ok: true, message: 'Email to asha@blue.in queued.', log: first });
+    await userEvent.click(screen.getByRole('button', { name: 'Send the answer' }));
+    await waitFor(() => expect(onSent).toHaveBeenCalled());
+    expect(api.to(`POST ${CRM}/leads/l1/email`).at(-1)!.body).toEqual({ to: 'asha@blue.in', contactName: 'Asha', cc: '', mode: 'text', subject: '', body: 'Done', files: [], answers: 'k1' });
   });
 });

@@ -5,6 +5,7 @@ use crate::Developers;
 use crate::common::{HASHES, today};
 use crate::keys;
 use crate::net::Net;
+use crate::records::Inside;
 use axum::body::Body;
 use axum::http::{HeaderMap, Method, Request, StatusCode};
 use http_body_util::BodyExt;
@@ -111,7 +112,18 @@ pub async fn world() -> World {
 
 /// `base`: where webhooks are really sent (a server of the test).
 pub async fn world_with(base: Option<String>) -> World {
-    let ext = Developers { net: Net { base } };
+    world_at(base, None).await
+}
+
+/// `inside`: where the services of the other portals are, with `{id}` for the portal.
+pub async fn world_at(base: Option<String>, inside: Option<String>) -> World {
+    let ext = Developers {
+        net: Net { base },
+        inside: Inside {
+            pattern: inside,
+            key: Some(portal_engine::internal::TEST_TOKEN.into()),
+        },
+    };
     let h = Harness::with_ext(DEFINITION, true, false, Some(Arc::new(ext))).await;
     h.send(org_event("beta", 1, "Beta")).await;
     h.send(member_event(

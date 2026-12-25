@@ -22,7 +22,7 @@ async fn feature_prompt(w: &World) -> String {
 
 impl World {
     /// The record form of the portal: the generic API.
-    async fn save(&self, who: &str, id: &str, changes: Value) -> (StatusCode, Value) {
+    pub(super) async fn save(&self, who: &str, id: &str, changes: Value) -> (StatusCode, Value) {
         let rec = self
             .h
             .records
@@ -47,15 +47,16 @@ async fn lists_the_library_by_tab_with_words_and_filters() {
     let w = world().await;
     let library = library_prompt(&w).await;
     feature_prompt(&w).await;
+    // The six prompts of the Note Taker are in the library too, as AI feature prompts.
     for (query, found) in [
-        ("", 2),
+        ("", 8),
         ("tab=library", 1),
-        ("tab=feature", 1),
+        ("tab=feature", 7),
         ("tab=archived", 0),
         ("q=friendly", 1),
         ("q=EMAIL", 1),
         ("category=support", 1),
-        ("role=user&sort=title", 1),
+        ("role=user&sort=title", 6),
         ("q=(nothing", 0),
     ] {
         let (s, got) = w.get(&w.asha, &format!("/prompts?{query}")).await;
@@ -76,7 +77,7 @@ async fn lists_the_library_by_tab_with_words_and_filters() {
     let (_, got) = w.get(&w.asha, "/prompts?tab=archived").await;
     assert_eq!(
         got["counts"],
-        json!({ "feature": 1, "library": 0, "archived": 1 })
+        json!({ "feature": 7, "library": 0, "archived": 1 })
     );
     let row = &got["items"][0];
     assert_eq!(
@@ -257,7 +258,7 @@ async fn counts_views_copies_and_opens() {
         (&plain["total"], &plain["byPerson"]),
         (&json!(4), &json!([]))
     );
-    let (_, list) = w.get(&w.asha, "/prompts").await;
+    let (_, list) = w.get(&w.asha, "/prompts?tab=library").await;
     assert_eq!(list["items"][0]["hits"], 4);
 }
 

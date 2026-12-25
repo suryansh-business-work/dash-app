@@ -9,7 +9,7 @@ import Link from '@mui/material/Link';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useMemo, useRef, useState } from 'react';
-import { deleteRecord, post, siteApi, txt, type ApplicationTotals, type JobList, type Rec } from '../api.ts';
+import { dropAt, post, siteApi, txt, type ApplicationTotals, type JobList, type Rec } from '../api.ts';
 import { Choice, choices, day, Loaded, useAct, useParam, useSite } from '../common.tsx';
 
 export const APPLICATION_STATUS: ReadonlyArray<readonly [string, string]> = [['new', 'New'], ['shortlisted', 'Shortlisted'], ['rejected', 'Rejected'], ['hired', 'Hired']];
@@ -57,7 +57,7 @@ export function Applications({ title }: Readonly<{ title: string }>) {
     id: 'delete', label: 'Delete', scopes: ['rows'], destructive: true,
     confirm: (n) => `Delete ${n} ${n === 1 ? 'application' : 'applications'}? The resumes are deleted too.`,
     run: async (selection) => {
-      for (const a of (selection as Extract<TableSelection<Rec>, { kind: 'rows' }>).rows) await deleteRecord(org, 'applications', a);
+      for (const a of (selection as Extract<TableSelection<Rec>, { kind: 'rows' }>).rows) await dropAt(org, 'careers/applications', a);
       changed();
     },
   }];
@@ -98,7 +98,7 @@ function ApplicationDialog({ id, onClose, onChanged }: Readonly<{ id: string; on
   };
   const remove = async (gone: Rec) => {
     const ask = { title: 'Delete this application?', message: `What ${txt(gone, 'name')} sent, with the resume, is deleted.`, confirmLabel: 'Delete', destructive: true };
-    if (await act(() => deleteRecord(org, 'applications', gone), { ask, done: 'Application deleted' })) onChanged();
+    if (await act(() => dropAt(org, 'careers/applications', gone), { ask, done: 'Application deleted' })) onChanged();
   };
   return (
     <FormDialog title={a ? txt(a, 'name') : 'Application'} description={a && `Applied for ${a.refs?.job?.title ?? txt(a, 'role')} on ${day(a.createdAt)}`} submitLabel="Save status" onClose={onClose}
@@ -111,6 +111,9 @@ function ApplicationDialog({ id, onClose, onChanged }: Readonly<{ id: string; on
               ['Phone', txt(app, 'phone') || '—'],
               ['Resume', resume(app)],
               ['Portfolio', link(txt(app, 'portfolioUrl'), 'Open the portfolio')],
+              ['Experience', txt(app, 'experience') || '—'],
+              ['Notice period', txt(app, 'noticePeriod') || '—'],
+              ['Expected pay', txt(app, 'expectedPay') || '—'],
             ]} />
             {txt(app, 'coverNote') && <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{txt(app, 'coverNote')}</Typography>}
             <FormSelect name="status" label="Status" options={choices(APPLICATION_STATUS)} />

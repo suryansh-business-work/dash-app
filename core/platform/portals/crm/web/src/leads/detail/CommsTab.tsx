@@ -17,7 +17,8 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useCallback, useEffect, useState } from 'react';
 import { recordingSchema, transcriptSchema } from '../../schemas.ts';
-import { clock, commsQuery, listComms, requestTranscript, saveTranscript, setRecording, summarize, type CommLog, type CommPage } from './api.ts';
+import { clock, commsQuery, listComms, requestTranscript, saveTranscript, setRecording, summarize, type CallStep, type CommLog, type CommPage } from './api.ts';
+import { ConversationDialog } from './ConversationDialog.tsx';
 
 export const STATUS_TONE: Record<string, Tone> = {
   QUEUED: 'neutral', SENT: 'info', DELIVERED: 'good', INITIATED: 'info', RINGING: 'info', IN_PROGRESS: 'info', COMPLETED: 'good',
@@ -179,7 +180,24 @@ function Letter({ log }: Readonly<{ log: CommLog }>) {
   );
 }
 
-export function CommRow({ log, onChanged }: Readonly<{ log: CommLog; onChanged: (l: CommLog) => void }>) {
+/** What the AI did in the CRM while it talked, step by step. */
+function Steps({ steps }: Readonly<{ steps: CallStep[] }>) {
+  return (
+    <Stack spacing={0.5}>
+      <Typography variant="subtitle2">What the AI did on the call</Typography>
+      <Stack component="ul" aria-label="Steps of the call" sx={{ m: 0, pl: 2.5 }}>
+        {steps.map((s) => (
+          <Typography component="li" variant="body2" key={`${s.at}-${s.step}`} color={s.ok ? undefined : 'error'} sx={{ overflowWrap: 'anywhere' }}>
+            {s.result || s.what}{s.note ? ` “${s.note}”` : ''} <Typography component="span" variant="caption" color="text.secondary">{s.workflow} · {formatDateTime(s.at)}</Typography>
+          </Typography>
+        ))}
+      </Stack>
+    </Stack>
+  );
+}
+
+export function CommRow({ log, onChanged, onSent }: Readonly<{ log: CommLog; onChanged: (l: CommLog) => void; onSent: () => void }>) {
+  const [talking, setTalking] = useState(false);
   const call = log.type === 'CALL';
   const received = log.direction === 'INBOUND';
   return (
@@ -200,6 +218,8 @@ export function CommRow({ log, onChanged }: Readonly<{ log: CommLog; onChanged: 
           {!call && <EmailStatusBadge email={log.contactValue} />}
         </Stack>
         {received && <Letter log={log} />}
+        {!call && <div><Button size="small" onClick={() => setTalking(true)}>Conversation and answer</Button></div>}
+        {talking && <ConversationDialog log={log} onClose={() => setTalking(false)} onSent={onSent} />}
         {log.status === 'FAILED' && log.errorMessage && <Typography variant="body2" color="error">{log.errorMessage}</Typography>}
         {call && (
           <Stack spacing={1}>
@@ -215,6 +235,7 @@ export function CommRow({ log, onChanged }: Readonly<{ log: CommLog; onChanged: 
                 <Link href={log.recordingUrl} target="_blank" rel="noopener noreferrer" variant="body2">Open recording</Link>
               </Stack>
             )}
+            {Boolean(log.steps?.length) && <Steps steps={log.steps!} />}
             <Transcript log={log} onChanged={onChanged} />
             <Summary log={log} onChanged={onChanged} />
           </Stack>
@@ -272,7 +293,7 @@ export function CommsTab({ leadId, refreshKey = 0 }: Readonly<{ leadId: string; 
       {error && <Problem error={error} retry={reload} />}
       {page.items.length === 0
         ? <Empty>No communication yet. Email or call from the actions above to start the log.</Empty>
-        : page.items.map((l) => <CommRow key={l.id} log={l} onChanged={replace} />)}
+        : page.items.map((l) => <CommRow key={l.id} log={l} onChanged={replace} onSent={reload} />)}
     </Stack>
   );
 }

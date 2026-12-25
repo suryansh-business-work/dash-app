@@ -537,7 +537,8 @@ async fn previews_a_prompt_and_summarises_the_library() {
             lib["featurePrompts"].as_u64(),
             lib["editedFeaturePrompts"].as_u64()
         ),
-        (Some(1), Some(1))
+        // The six prompts of the Note Taker are in the library too.
+        (Some(7), Some(1))
     );
 }
 
@@ -618,4 +619,44 @@ async fn a_used_up_allowance_queues_one_alert_per_recipient_and_takes_the_send_r
             .unwrap();
     assert_eq!(got.values["status"], "failed");
     assert_eq!(got.values["error"], "Mailbox full");
+}
+
+#[tokio::test]
+async fn the_plan_caps_the_ai_of_a_month_for_everybody_and_no_setting_lifts_it() {
+    let w = world().await;
+    let plan = async |version: i64, cap: Value| {
+        let mut e = org_event(ORG, version, "Acme");
+        e.data["plan"] =
+            json!({ "name": "Start", "portals": null, "endsAt": null, "aiMonthlyUsd": cap });
+        w.h.send(e).await;
+    };
+    let check = async |channel: &str| {
+        let body = json!({ "person": "dev@acme.com", "channel": channel, "app": "crm" });
+        w.post(&w.admin, "/limits/check", body).await.1
+    };
+    // $0.6 for a million tokens of answers.
+    w.post(&w.admin, "/calls", call_body("asha@acme.com", 0, 1_000_000))
+        .await;
+    assert_eq!(check("system").await["allowed"], true, "no plan");
+    plan(2, json!(1)).await;
+    assert_eq!(check("system").await["allowed"], true, "under the cap");
+    plan(3, json!(0.5)).await;
+    let refused = check("system").await;
+    assert_eq!(
+        (&refused["allowed"], &refused["reason"]),
+        (&json!(false), &json!("plan"))
+    );
+    let message = refused["message"].as_str().unwrap();
+    assert!(
+        message.starts_with("The AI usage of the Start plan ($0.50 a month) is used up."),
+        "{message}"
+    );
+    assert_eq!(check("own-ai-app").await["allowed"], true);
+    plan(4, Value::Null).await;
+    assert_eq!(
+        check("system").await["allowed"],
+        true,
+        "a plan without a cap"
+    );
+    w.h.drop().await;
 }

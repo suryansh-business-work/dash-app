@@ -70,7 +70,7 @@ function PayeeFields({ nameOf, kinds }: Readonly<{ nameOf: (field: string) => st
           ? <TextField label="Amount" value={formatMoney(sumOf(parts))} helperText="The parts together." disabled fullWidth />
           : <FormMoney name={nameOf('amount')} label="Amount" />}
         <FormMoney name={nameOf('gross')} label="Earned" hint="Before commission and tax. They see it in their statement." />
-        <FormMoney name={nameOf('commission')} label="Commission" />
+        <FormMoney name={nameOf('commission')} label="Commission" hint="Empty: the partner’s own share, or your default when it is on. 0 keeps nothing." />
         <FormMoney name={nameOf('tax')} label="Tax kept back" />
       </Two>
       <FormRows name={nameOf('breakdown')} label="Parts" newRow={(): PartDraft => ({ label: '', amount: '' })} addLabel="Add a part" rowTitle={(_, i) => `Part ${i + 1}`}>

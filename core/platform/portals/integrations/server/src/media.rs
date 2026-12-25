@@ -3,17 +3,18 @@
 //!
 //! - The connection: the one named, else the first one that is switched on, working and shared with the asking portal
 //!   among those whose provider can do it (ones kept for the portal first, then defaults, then the oldest). OpenAI (an
-//!   AI connection) does all three; ElevenLabs (speech) reads aloud and writes down; Deepgram (speech) writes down.
+//!   AI connection) does all three; ElevenLabs (speech) reads aloud and writes down; Deepgram (speech) writes down;
+//!   Sarvam (speech) does both in the languages of India, but writes down clips of at most 30 seconds.
 //! - A file made here goes back inside the answer (`file: { name, mime, size, data }`, base64, at most 8 MB). The
 //!   asking portal keeps it among its own files, which tells Uploads; nothing is kept here.
 //! - A recording is read from its https address on the open internet: OpenAI is sent the bytes (at most 25 MB),
-//!   Deepgram and ElevenLabs fetch it themselves. The transcript comes back in timed pieces and as WebVTT.
+//!   Sarvam too, Deepgram and ElevenLabs fetch it themselves. The transcript comes back in timed pieces and as WebVTT.
 
 use crate::http::{Ctx, Req, provider_message, truncate};
 use crate::lookups::read;
 use crate::ops::text;
 use crate::store::{self, Conn};
-use crate::{Integrations, attachments, dispatch, ops, storage};
+use crate::{Integrations, ai_defaults, attachments, dispatch, ops, storage};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use futures::TryStreamExt;
@@ -46,7 +47,12 @@ pub const SIZES: [&str; 4] = ["1024x1024", "1024x1536", "1536x1024", "auto"];
 const ELEVEN_VOICE: &str = "21m00Tcm4TlvDq8Ry4Ws";
 /// A piece of a transcript holds two lines of 42.
 const PIECE_CHARS: usize = 84;
-const PROVIDERS: [&str; 3] = ["openai", "elevenlabs", "deepgram"];
+const PROVIDERS: [&str; 4] = ["openai", "elevenlabs", "deepgram", "sarvam"];
+/// The languages Sarvam speaks; Odia is `od` there.
+const SARVAM_SPEAKS: [&str; 11] = [
+    "bn", "en", "gu", "hi", "kn", "ml", "mr", "od", "pa", "ta", "te",
+];
+const SARVAM_CHARS: usize = 2500;
 
 pub fn is_media(kind: &str) -> bool {
     KINDS.contains(&kind)
@@ -55,7 +61,7 @@ pub fn is_media(kind: &str) -> bool {
 /// Can a connection to this provider do this kind of work?
 pub fn serves(provider: &str, kind: &str) -> bool {
     match kind {
-        "tts.speak" => matches!(provider, "openai" | "elevenlabs"),
+        "tts.speak" => matches!(provider, "openai" | "elevenlabs" | "sarvam"),
         "image.generate" => provider == "openai",
         "stt.transcribe" => PROVIDERS.contains(&provider),
         _ => false,
@@ -84,6 +90,8 @@ pub async fn pick(
     id: &str,
     kind: &str,
 ) -> Result<Document, String> {
+    // The organization may have chosen who does this, unless a connection is kept for the portal that asks.
+    let (chosen, _) = ai_defaults::media(&records.db, org, kind).await?;
     let able: Vec<&str> = PROVIDERS.into_iter().filter(|p| serves(p, kind)).collect();
     let mut q = doc! { "org": org, "provider": { "$in": able } };
     if !id.is_empty() {
@@ -97,10 +105,14 @@ pub async fn pick(
         .try_collect()
         .await
         .map_err(|e| e.to_string())?;
-    let mine = found.iter().filter(|d| shared_with(d, portal));
-    let rest = found.iter().filter(|d| !shared_with(d, portal));
+    let (mine, rest): (Vec<_>, Vec<_>) = found.iter().partition(|d| shared_with(d, portal));
+    // Sarvam writes down short clips only, so it does when nothing else can.
+    let short = |d: &&Document| kind == "stt.transcribe" && d.get_str("provider") == Ok("sarvam");
+    let (last, first): (Vec<_>, Vec<_>) = mine.into_iter().chain(rest).partition(short);
+    let chosen = |d: &&Document| d.get_str("_id") == Ok(chosen.as_str()) || shared_with(d, portal);
+    let (first, others): (Vec<_>, Vec<_>) = first.into_iter().partition(chosen);
     let mut why = None;
-    for d in mine.chain(rest) {
+    for d in first.into_iter().chain(others).chain(last) {
         match dispatch::usable(d, portal, requester, what(kind)) {
             Ok(()) => return Ok(d.clone()),
             Err(e) => {
@@ -113,7 +125,7 @@ pub async fn pick(
             let others = if kind == "image.generate" {
                 ""
             } else {
-                " (or ElevenLabs)"
+                ", ElevenLabs or Sarvam"
             };
             format!(
                 "No connection makes a {}: add OpenAI{others} in Integrations.",
@@ -150,7 +162,7 @@ fn model_or(args: &Value, default: &str) -> Result<String, String> {
     }
     let fine = m.len() <= 60
         && m.chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'));
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ':'));
     if fine {
         Ok(m)
     } else {
@@ -167,6 +179,68 @@ fn language(args: &Value) -> Result<String, String> {
     } else {
         Err("Write the language like en or hi.".into())
     }
+}
+
+/// The language as Sarvam names it: `hi` and `hi-US` are `hi-IN`.
+fn of_india(lang: &str) -> String {
+    let l = lang.split('-').next().unwrap_or_default().to_lowercase();
+    format!("{}-IN", if l == "or" { "od" } else { l.as_str() })
+}
+
+fn sarvam(ctx: &Ctx, conn: &Conn, path: &str) -> Req {
+    ctx.http
+        .post(ctx.url(&format!("https://api.sarvam.ai/{path}")))
+        .header("api-subscription-key", conn.secret("api_key"))
+}
+
+/// Sarvam's speech comes as base64 inside JSON.
+async fn sarvam_speaks(
+    ctx: &Ctx,
+    conn: &Conn,
+    args: &Value,
+    input: &str,
+    lang: &str,
+) -> Result<(Vec<u8>, String, String), String> {
+    if input.chars().count() > SARVAM_CHARS {
+        return Err(format!(
+            "Sarvam reads at most {SARVAM_CHARS} characters aloud at once."
+        ));
+    }
+    let hindi = input.chars().any(|c| ('\u{900}'..='\u{97f}').contains(&c));
+    let lang = of_india(match lang {
+        "" if hindi => "hi",
+        "" => "en",
+        named => named,
+    });
+    if !SARVAM_SPEAKS.contains(&&lang[..lang.len() - 3]) {
+        return Err("Sarvam speaks English and ten languages of India.".into());
+    }
+    let own = |key: &str, default: &str| {
+        let v = conn.cfg(key);
+        if v.is_empty() { default.to_owned() } else { v }
+    };
+    let voice = text(args, "voice").to_lowercase();
+    let voice = if voice.is_empty() {
+        own("voice", "shubh")
+    } else {
+        voice
+    };
+    let model = model_or(args, &own("voice_model", "bulbul:v3"))?;
+    let mut body = json!({ "text": input, "language_code": lang, "model": model, "speaker": voice,
+        "output_audio_codec": "mp3" });
+    if let Some(s) = args["speed"].as_f64() {
+        body["pace"] = json!(s.clamp(0.5, 2.0));
+    }
+    let who = &conn.provider.name;
+    let req = sarvam(ctx, conn, "text-to-speech").json(&body);
+    let v = read(who, req.timeout(SPEAK_WAIT)).await;
+    let v = v.map_err(|f| f.message)?;
+    let said = v["audios"][0].as_str().unwrap_or_default();
+    let bytes = STANDARD.decode(said).unwrap_or_default();
+    if bytes.is_empty() {
+        return Err(format!("{who} gave back nothing."));
+    }
+    Ok((bytes, voice, model))
 }
 
 fn openai(ctx: &Ctx, conn: &Conn, path: &str) -> Req {
@@ -268,6 +342,17 @@ async fn speak(ctx: &Ctx, conn: &Conn, args: &Value) -> Result<Value, String> {
     }
     let lang = language(args)?;
     let voice = text(args, "voice");
+    let done = |bytes: &[u8], voice: String, model: String| -> Result<Value, String> {
+        let ms = mp3_ms(bytes).unwrap_or_else(|| guess_ms(&input, speed.unwrap_or(1.0)));
+        Ok(
+            json!({ "file": file("speech.mp3", "audio/mpeg", bytes)?, "ms": ms, "voice": voice, "model": model,
+            "provider": conn.provider.name }),
+        )
+    };
+    if conn.provider.id == "sarvam" {
+        let (bytes, voice, model) = sarvam_speaks(ctx, conn, args, &input, &lang).await?;
+        return done(&bytes, voice, model);
+    }
     let (req, voice, model) = if conn.provider.id == "openai" {
         let voice = if voice.is_empty() {
             "alloy".to_owned()
@@ -319,11 +404,7 @@ async fn speak(ctx: &Ctx, conn: &Conn, args: &Value) -> Result<Value, String> {
         (req, voice, model)
     };
     let bytes = bytes_of(&conn.provider.name, req.timeout(SPEAK_WAIT)).await?;
-    let ms = mp3_ms(&bytes).unwrap_or_else(|| guess_ms(&input, speed.unwrap_or(1.0)));
-    Ok(
-        json!({ "file": file("speech.mp3", "audio/mpeg", &bytes)?, "ms": ms, "voice": voice, "model": model,
-        "provider": conn.provider.name }),
-    )
+    done(&bytes, voice, model)
 }
 
 /* --------------------------------- pictures --------------------------------- */
@@ -538,6 +619,36 @@ async fn listen(ctx: &Ctx, conn: &Conn, args: &Value) -> Result<Value, String> {
                 model,
             )
         }
+        "sarvam" => {
+            let f = attachments::fetch(ctx, &link, MAX_RECORDING).await?;
+            let model = model_or(args, "saaras:v4")?;
+            let lang = if asked.is_empty() {
+                "unknown".to_owned()
+            } else {
+                of_india(&asked)
+            };
+            let fields = [
+                ("model", model.as_str()),
+                ("language_code", &lang),
+                ("timestamp_granularity", "word"),
+            ];
+            let (kind, body) = storage::multipart(&fields, &f.name, &f.mime, &f.bytes);
+            let req = sarvam(ctx, conn, "speech-to-text")
+                .header("content-type", kind)
+                .body(body)
+                .timeout(LISTEN_WAIT);
+            let v = read(who, req).await.map_err(|f| f.message)?;
+            let mut words = Vec::new();
+            for w in v["words"].as_array().into_iter().flatten() {
+                if !words.is_empty() {
+                    words.push(json!({ "type": "spacing" }));
+                }
+                words.push(w.clone());
+            }
+            let end = words.last().map_or(Value::Null, |w| w["end"].clone());
+            let lang = v["language_code"].as_str().unwrap_or(&asked).to_owned();
+            (group(&words), v["transcript"].clone(), lang, end, model)
+        }
         "deepgram" => {
             let model = model_or(args, &conn.cfg("model"))?;
             let lang = if asked.is_empty() {
@@ -682,13 +793,13 @@ async fn go(
 #[schemars(crate = "portal_engine::mcp::schemars")]
 #[serde(deny_unknown_fields)]
 struct Speak {
-    /// The id of an OpenAI or ElevenLabs connection; the first usable one when left out.
+    /// The id of an OpenAI, ElevenLabs or Sarvam connection; the first usable one when left out.
     #[serde(default)]
     connection: String,
     /// What the voice says, at most 4096 characters.
     text: String,
     /// OpenAI: alloy, ash, ballad, cedar, coral, echo, fable, marin, nova, onyx, sage, shimmer or verse. ElevenLabs:
-    /// the voice id.
+    /// the voice id. Sarvam: shubh, priya, ritu, rahul or another of its voices.
     #[serde(default)]
     voice: String,
     /// Like en or hi.
@@ -720,7 +831,7 @@ struct Draw {
 #[schemars(crate = "portal_engine::mcp::schemars")]
 #[serde(deny_unknown_fields)]
 struct Listen {
-    /// The id of an OpenAI, Deepgram or ElevenLabs connection; the first usable one when left out.
+    /// The id of an OpenAI, Deepgram, ElevenLabs or Sarvam (at most 30 seconds) connection; the first usable one when left out.
     #[serde(default)]
     connection: String,
     /// The https address of the recording (audio or video), on the open internet.
@@ -735,7 +846,7 @@ pub fn tools(ext: &Arc<Integrations>) -> Vec<McpTool> {
     vec![
         McpTool::write(
             "speak_text",
-            "Read a text aloud with the organization's OpenAI or ElevenLabs connection. The MP3 is kept among this \
+            "Read a text aloud with the organization's OpenAI, ElevenLabs or Sarvam connection (Sarvam speaks the languages of India). The MP3 is kept among this \
              portal's files for a day; the answer has its address and how long it plays. It costs money.",
             move |call: ToolCall, s: Speak| {
                 let ext = a.clone();

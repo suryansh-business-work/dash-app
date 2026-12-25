@@ -7,12 +7,14 @@
 
 pub mod bank;
 pub mod listings;
+pub mod news;
 pub mod offers;
 pub mod orders;
 pub mod payouts;
 pub mod places;
 pub mod removal;
 pub mod routes;
+pub mod sending;
 
 use crate::in_tx;
 use crate::notices::Letter;
@@ -66,6 +68,9 @@ pub struct Rules {
     pub papers_needed: i64,
     /// Days between the shop agreeing to a removal and the removal.
     pub notice_days: i64,
+    /// Sellers book the shop's couriers for what is fetched at their places, and put right or cancel orders that are
+    /// all theirs. The shop pays the courier.
+    pub couriers: bool,
 }
 
 impl Default for Rules {
@@ -75,6 +80,7 @@ impl Default for Rules {
             version: 1,
             papers_needed: 0,
             notice_days: 7,
+            couriers: false,
         }
     }
 }
@@ -85,6 +91,8 @@ pub struct RulesInput {
     pub agreement: String,
     pub papers_needed: i64,
     pub notice_days: i64,
+    /// Sellers may book the shop's couriers, and put right or cancel orders that are all theirs.
+    pub couriers: bool,
 }
 
 impl Default for RulesInput {
@@ -94,6 +102,7 @@ impl Default for RulesInput {
             agreement: r.agreement,
             papers_needed: r.papers_needed,
             notice_days: r.notice_days,
+            couriers: r.couriers,
         }
     }
 }
@@ -109,7 +118,7 @@ impl Rules {
     }
 
     pub fn json(&self) -> Value {
-        json!({ "agreement": self.agreement, "version": self.version, "papersNeeded": self.papers_needed, "noticeDays": self.notice_days })
+        json!({ "agreement": self.agreement, "version": self.version, "papersNeeded": self.papers_needed, "noticeDays": self.notice_days, "couriers": self.couriers })
     }
 }
 
@@ -136,6 +145,7 @@ pub async fn save_rules(
         agreement,
         papers_needed: input.papers_needed,
         notice_days: input.notice_days,
+        couriers: input.couriers,
     };
     let mut set = write(&next)?;
     set.insert("updatedBy", &actor.email);

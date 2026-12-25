@@ -23,7 +23,7 @@ export const payRules = (more: Partial<PayRules> = {}): PayRules => ({
   tax: { mode: 'slabs', label: 'Income tax', percent: 0, regime: 'Standard', startMonth: 4, rounding: 'whole' },
   taxTables: [table],
   log: [{ at: '2026-12-01T10:00:00Z', by: 'hr@acme.com', what: 'Pension changed' }],
-  currency: 'INR', taxYear: 2026, month: '2026-12',
+  starter: null, currency: 'INR', taxYear: 2026, month: '2026-12',
   employmentTypes: [{ value: 'full-time', label: 'Full-time' }], countries: [{ value: 'ca', label: 'Canada' }],
   ...more,
 });

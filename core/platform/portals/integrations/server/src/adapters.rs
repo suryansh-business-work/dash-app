@@ -40,6 +40,9 @@ pub struct Options {
     pub cc: Vec<String>,
     pub bcc: Vec<String>,
     pub reply_to: String,
+    /// The message this one answers and those before it (`<id@host>`), so that mail apps show one conversation.
+    pub in_reply_to: String,
+    pub references: String,
     /// Addresses of the files to attach, read into `files` right before sending.
     pub links: Vec<String>,
     pub files: Vec<File>,
@@ -195,11 +198,18 @@ async fn get(ctx: &Ctx, url: &str, token: &str) -> Result<Value, String> {
     .await
 }
 
+/// A company Page at LinkedIn: its names and address there.
+pub async fn linkedin_page(ctx: &Ctx, conn: &Conn, token: &str, id: &str) -> Result<Value, String> {
+    let url = ctx.url(&format!("https://api.linkedin.com/rest/organizations/{id}"));
+    let ask = crate::social::linked(conn, ctx.http.get(url), token);
+    json_or_error(ask.send().await.map_err(|e| e.to_string())?).await
+}
+
 /// Who the OAuth connection belongs to.
 pub async fn identify(ctx: &Ctx, conn: &mut Conn) -> Result<(), String> {
     let (token, _) = oauth::access_token(ctx, conn).await?;
     let (id, name) = match conn.provider.id.as_str() {
-        "gmail" => {
+        "gmail" | "google-calendar" => {
             let me = get(
                 ctx,
                 "https://openidconnect.googleapis.com/v1/userinfo",
@@ -228,6 +238,11 @@ pub async fn identify(ctx: &Ctx, conn: &mut Conn) -> Result<(), String> {
             let me = get(ctx, url, &token).await?;
             let mail = value_str(&me["user"]["emailAddress"]);
             (mail.clone(), mail)
+        }
+        "linkedin" if conn.account("kind") == "page" => {
+            let id = conn.account("id");
+            let page = linkedin_page(ctx, conn, &token, &id).await?;
+            (id, value_str(&page["localizedName"]))
         }
         "linkedin" => {
             let me = get(ctx, "https://api.linkedin.com/v2/userinfo", &token).await?;
@@ -275,6 +290,7 @@ pub async fn test(ctx: &Ctx, conn: &mut Conn) -> Result<String, String> {
         Category::Domains => return domains::test(ctx, conn).await,
         Category::Analytics => return analytics::test(ctx, conn).await,
         Category::Data => return crate::data::test(ctx, conn).await,
+        Category::Calendar => return crate::calendar::test(ctx, conn).await,
         Category::Search | Category::Verify => return lookups::test(ctx, conn).await,
         Category::Login | Category::Speech | Category::Stock | Category::Kyc => {
             return services::test(ctx, conn).await;
@@ -332,11 +348,13 @@ pub async fn test(ctx: &Ctx, conn: &mut Conn) -> Result<String, String> {
                 .test_connection()
                 .await
                 .map_err(|e| e.to_string())?;
-            if ok {
-                Ok(format!("Signed in to {}.", conn.cfg("host")))
-            } else {
-                Err("The SMTP server did not accept the connection.".into())
+            if !ok {
+                return Err("The SMTP server did not accept the connection.".into());
             }
+            if crate::mailbox::on(conn) {
+                crate::imap::Inbox::open(ctx, conn).await?.close().await;
+            }
+            Ok(format!("Signed in to {}.", conn.cfg("host")))
         }
         "mailflare" => {
             // No ping endpoint: an empty send is rejected for its body (400) only after the key and scope pass (401).
@@ -662,6 +680,7 @@ pub async fn send(ctx: &Ctx, conn: &mut Conn, out: &Outbound) -> Result<Sent, St
         | Category::Domains
         | Category::Analytics
         | Category::Data
+        | Category::Calendar
         | Category::Shipping
         | Category::Payments => Err(format!(
             "{} connections are tested, not sent through.",

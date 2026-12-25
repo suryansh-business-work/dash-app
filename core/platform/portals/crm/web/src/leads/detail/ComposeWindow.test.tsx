@@ -73,6 +73,7 @@ describe('email compose', () => {
     expect(onClose).toHaveBeenCalled();
     expect(toasts).toContain('Email queued.');
     expect(api.to(`POST ${L}/email`)[0]!.body).toEqual({
+      cc: '', files: [],
       to: 'asha@blue.in', contactName: 'Asha', mode: 'template', template: 't1', values: { promo: 'X20' }, subject: 'Regarding Blue Cafe', body: '', provider: 'ses',
     });
   });

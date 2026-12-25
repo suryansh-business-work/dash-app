@@ -224,7 +224,7 @@ pub async fn none_comes(tx: &mut Tx<'_>, r: &Stored) -> ApiResult<()> {
 }
 
 /// What the return's timeline says about a status.
-fn title(status: &str) -> &'static str {
+pub fn title(status: &str) -> &'static str {
     match status {
         "booked" => "A courier fetches it",
         "picked-up" => "Fetched from the customer",

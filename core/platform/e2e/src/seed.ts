@@ -36,7 +36,7 @@ const members = (portal: string): Member[] => [
   { org: B.slug, email: people.stranger.email, role: 'owner', portals: [] },
 ];
 
-async function seedTenantsByEvents(server: PortalServer): Promise<void> {
+export async function seedTenantsByEvents(server: PortalServer): Promise<void> {
   const connection = await connect(AMQP_URL!);
   const channel = await connection.createConfirmChannel();
   const send = (type: string, orgId: string, data: object) => {
@@ -76,7 +76,7 @@ async function uploadFiles(api: Api, module: Module, values: Record<string, unkn
  * A record through the API. A rule of the portal may refuse some of the made-up values: then the record goes without
  * them, and at last with only the fields a form must have. A rule on those needs a fitting value in `SPECIAL` in values.ts.
  */
-async function createByApi(api: Api, module: Module, n: number, refs: Map<string, string[]>, owner: string): Promise<string> {
+export async function createByApi(api: Api, module: Module, n: number, refs: Map<string, string[]>, owner: string): Promise<string> {
   const full = recordValues(module, n, refs, { owner });
   await uploadFiles(api, module, full);
   const send = () => api.call<{ id: string; fields?: Record<string, string> }>('POST', `/m/${module.id}`, { values: full });

@@ -3,29 +3,31 @@
 //! session is a random key the app keeps, stored here only as its SHA-256. With it a customer sees their orders and
 //! package, books pickups and keeps their address.
 
-use crate::kit::{Get, Values, find, invalid, now_ms, patch, random_code, vals};
+use crate::kit::{Get, Values, by_phone, find, invalid, locked, now_ms, patch, vals};
 use crate::orders::{self, NewCustomer, Pickup};
-use crate::{flow, notify};
+use crate::{buy, flow, notify};
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
+use axum::response::Html;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use mongodb::bson::{DateTime, Document, doc};
+use portal_engine::config::portal_url;
+use portal_engine::customer::{
+    HEADER, check_code, contact, fingerprint, new_code, new_key, open, signed_in, use_code,
+};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::http::AppState;
 use portal_engine::ratelimit::{Limit, client_ip};
 use portal_engine::records::{Actor, RecordView, Records};
-use portal_engine::tenancy::ORGS;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 
 const CODES: &str = "_laundry_codes";
 const SESSIONS: &str = "_laundry_sessions";
 const LOOK: (&str, Limit) = ("laundry.look", Limit::per_minute(120, 6000));
 const SEND: (&str, Limit) = ("laundry.code", Limit::per_minute(5, 300));
 const WRITE: (&str, Limit) = ("laundry.write", Limit::per_minute(30, 1200));
-const CODE_MS: i64 = 10 * 60_000;
 const SESSION_MS: i64 = 60 * 86_400_000;
 pub const CUSTOMER: &str = "customer@laundry";
 
@@ -36,29 +38,29 @@ pub fn router() -> Router<AppState> {
         .route(&at("/branches"), get(branches))
         .route(&at("/code"), post(send_code))
         .route(&at("/verify"), post(verify))
+        .route(&at("/paid"), get(paid))
         .route(&at("/me"), get(me).put(edit_me))
         .route(&at("/me/orders/{id}"), get(my_order))
         .route(&at("/me/pickups"), post(book))
+        .route(&at("/me/plans/{id}/buy"), post(buy_plan))
+        .route(&at("/me/packages/{id}/stop"), post(stop_renewal))
         .route(&at("/me/logout"), post(logout))
         .merge(crate::screens::customer_router())
 }
 
-/// The organization, if it is open.
-pub async fn open(st: &AppState, h: &HeaderMap, org: &str, limit: (&str, Limit)) -> ApiResult<()> {
-    st.limiter
-        .check(limit.0, client_ip(h).as_deref(), org, limit.1)?;
-    let active = doc! { "_id": org, "status": { "$nin": ["suspended", "deleted", "disabled"] } };
-    if st
-        .records
-        .db
-        .collection::<Document>(ORGS)
-        .find_one(active)
-        .await?
-        .is_none()
-    {
-        return Err(ApiError::not_found("This laundry is not open."));
-    }
-    Ok(())
+/// Where the payment page sends the customer of the app when they are done.
+pub fn paid_page(org: &str) -> String {
+    format!("{}/api/public/laundry/{org}/paid", portal_url("laundry"))
+}
+
+/// That page. It promises nothing: only Integrations says whether the money came, and the app shows it.
+async fn paid() -> Html<&'static str> {
+    Html(
+        "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\">\
+         <meta name=\"color-scheme\" content=\"light dark\"><title>Back to the app</title>\
+         <body style=\"font-family:system-ui;text-align:center;padding:3rem 1rem\"><h1>You can go back to the app</h1>\
+         <p>It shows your payment in a moment.</p></body></html>",
+    )
 }
 
 /// An order as its customer sees it: no tags of other customers, no workers' names.
@@ -152,70 +154,18 @@ async fn branches(
     Ok(Json(json!({ "name": name, "items": open_ones })))
 }
 
-/// Six random digits.
-fn six_digits() -> String {
-    let b = uuid::Uuid::new_v4().into_bytes();
-    format!(
-        "{:06}",
-        u32::from_le_bytes([b[0], b[1], b[2], b[3]]) % 1_000_000
-    )
-}
-
-fn hash(text: &str) -> String {
-    let d = Sha256::digest(text.as_bytes());
-    d.iter().map(|b| format!("{b:02x}")).collect()
-}
-
-/// A phone or email as it is kept: digits with a leading +, or lowercase.
-pub fn contact(raw: &str) -> ApiResult<(&'static str, String)> {
-    let t = raw.trim();
-    if t.contains('@') {
-        let e = t.to_lowercase();
-        return if portal_engine::values::is_email(&e) {
-            Ok(("email", e))
-        } else {
-            Err(invalid("contact", "Enter your phone number or email."))
-        };
-    }
-    let digits: String = t.chars().filter(char::is_ascii_digit).collect();
-    if !(10..=15).contains(&digits.len()) {
-        return Err(invalid("contact", "Enter your phone number or email."));
-    }
-    Ok((
-        "phone",
-        if t.starts_with('+') {
-            format!("+{digits}")
-        } else {
-            digits
-        },
-    ))
-}
-
-/// The customer with this phone or email (phones are compared by their last ten digits).
+/// The customer with this phone or email.
 async fn customer_by(
     records: &Records,
     org: &str,
     kind: &str,
     value: &str,
 ) -> ApiResult<Option<RecordView>> {
-    if kind == "email" {
-        return Ok(find(records, org, "customers", json!({ "email": value }))
-            .await?
-            .into_iter()
-            .next());
+    if kind == "phone" {
+        return by_phone(records, org, "customers", value).await;
     }
-    let tail = |p: &str| {
-        p.chars()
-            .filter(char::is_ascii_digit)
-            .collect::<String>()
-            .chars()
-            .rev()
-            .take(10)
-            .collect::<String>()
-    };
-    let want = tail(value);
-    let all = find(records, org, "customers", json!({})).await?;
-    Ok(all.into_iter().find(|c| tail(c.s("phone")) == want))
+    let all = find(records, org, "customers", json!({ "email": value })).await?;
+    Ok(all.into_iter().next())
 }
 
 #[derive(Deserialize)]
@@ -231,20 +181,7 @@ async fn send_code(
 ) -> ApiResult<Json<Value>> {
     open(&st, &h, &org, SEND).await?;
     let (kind, value) = contact(&a.contact)?;
-    let coll = st.records.db.collection::<Document>(CODES);
-    let hour = now_ms() - 3_600_000;
-    let sent = coll
-        .count_documents(doc! { "orgId": &org, "contact": &value, "at": { "$gt": hour } })
-        .await?;
-    if sent >= 5 {
-        return Err(ApiError::new(
-            StatusCode::TOO_MANY_REQUESTS,
-            "Too many codes. Try again in an hour.",
-        ));
-    }
-    let code = six_digits();
-    let at = now_ms();
-    coll.insert_one(doc! { "orgId": &org, "contact": &value, "hash": hash(&format!("{org}:{value}:{code}")), "at": at, "tries": 0, "expireAt": DateTime::from_millis(at + 86_400_000) }).await?;
+    let code = new_code(&st.records, CODES, &org, &value).await?;
     let channel = if kind == "email" { "email" } else { "whatsapp" };
     notify::code(&st.records, &org, channel, &value, &code).await?;
     Ok(Json(json!({ "sent": true, "channel": channel })))
@@ -267,21 +204,7 @@ async fn verify(
 ) -> ApiResult<Json<Value>> {
     open(&st, &h, &org, WRITE).await?;
     let (kind, value) = contact(&v.contact)?;
-    let coll = st.records.db.collection::<Document>(CODES);
-    let fresh = doc! { "orgId": &org, "contact": &value, "at": { "$gt": now_ms() - CODE_MS }, "used": { "$ne": true } };
-    let last = coll.find_one(fresh).sort(doc! { "at": -1 }).await?;
-    let wrong = || invalid("code", "This code is wrong or too old. Ask for a new one.");
-    let last = last.ok_or_else(wrong)?;
-    let id = last.get_object_id("_id").map_err(|_| wrong())?;
-    if last.get_i32("tries").unwrap_or(0) >= 5 {
-        return Err(wrong());
-    }
-    if last.get_str("hash").unwrap_or_default() != hash(&format!("{org}:{value}:{}", v.code.trim()))
-    {
-        coll.update_one(doc! { "_id": id }, doc! { "$inc": { "tries": 1 } })
-            .await?;
-        return Err(wrong());
-    }
+    let used = check_code(&st.records, CODES, &org, &value, &v.code).await?;
     let c = match customer_by(&st.records, &org, kind, &value).await? {
         Some(c) => c,
         None => {
@@ -309,23 +232,52 @@ async fn verify(
         }
     };
     // The code is used up only now: asking a new customer's name keeps it good for the answer.
-    coll.update_one(doc! { "_id": id }, doc! { "$set": { "used": true } })
-        .await?;
-    let key = format!("{}{}", random_code(24), random_code(24));
+    use_code(&st.records, CODES, used).await?;
+    let key = new_key();
     let until = now_ms() + SESSION_MS;
     st.records
         .db
         .collection::<Document>(SESSIONS)
-        .insert_one(doc! { "_id": hash(&key), "orgId": &org, "customer": &c.id, "until": until, "expireAt": DateTime::from_millis(until) })
+        .insert_one(doc! { "_id": fingerprint(&key), "orgId": &org, "customer": &c.id, "until": until, "expireAt": DateTime::from_millis(until) })
         .await?;
     Ok(Json(
         json!({ "session": key, "until": crate::kit::stamp(until), "customer": mine(&c) }),
     ))
 }
 
-/// The signed-in customer of the app.
+/// The laundry's own record of who signed in at the Customers portal, by the phone they proved; made when they are new.
+async fn of_app(st: &AppState, h: &HeaderMap, org: &str) -> ApiResult<RecordView> {
+    let who = signed_in(st, h, org).await?;
+    let records = &st.records;
+    let known = || by_phone(records, org, "customers", &who.phone);
+    if let Some(c) = known().await? {
+        return Ok(c);
+    }
+    let named = [who.name.trim(), "Customer"];
+    let new = NewCustomer {
+        name: named[usize::from(named[0].is_empty())].to_owned(),
+        phone: who.phone.clone(),
+        ..NewCustomer::default()
+    };
+    // Two screens open at once: one of them makes the record.
+    let make = async {
+        match known().await? {
+            Some(c) => Ok(c),
+            None => {
+                let by = Actor::person(CUSTOMER);
+                orders::customer_of(records, org, "", Some(&new), "", &by).await
+            }
+        }
+    };
+    locked(records, org, &format!("customer:{}", who.id), make).await
+}
+
+/// The signed-in customer of the app: at the Customers portal, or with this portal's own code.
 pub async fn session(st: &AppState, h: &HeaderMap, org: &str) -> ApiResult<RecordView> {
     open(st, h, org, LOOK).await?;
+    if h.contains_key(HEADER) {
+        return of_app(st, h, org).await;
+    }
     let key = h
         .get("x-laundry-session")
         .and_then(|v| v.to_str().ok())
@@ -338,7 +290,7 @@ pub async fn session(st: &AppState, h: &HeaderMap, org: &str) -> ApiResult<Recor
         .records
         .db
         .collection::<Document>(SESSIONS)
-        .find_one(doc! { "_id": hash(key), "orgId": org, "until": { "$gt": now_ms() } })
+        .find_one(doc! { "_id": fingerprint(key), "orgId": org, "until": { "$gt": now_ms() } })
         .await?
         .ok_or_else(gone)?;
     let id = s.get_str("customer").unwrap_or_default();
@@ -409,15 +361,21 @@ pub fn own_changes(body: &Values) -> ApiResult<Values> {
     Ok(out)
 }
 
+/// The signed-in customer, when they change something.
+async fn writer(st: &AppState, h: &HeaderMap, org: &str) -> ApiResult<RecordView> {
+    let c = session(st, h, org).await?;
+    st.limiter
+        .check(WRITE.0, client_ip(h).as_deref(), org, WRITE.1)?;
+    Ok(c)
+}
+
 async fn edit_me(
     State(st): State<AppState>,
     h: HeaderMap,
     Path(org): Path<String>,
     Json(body): Json<Value>,
 ) -> ApiResult<Json<Value>> {
-    let c = session(&st, &h, &org).await?;
-    st.limiter
-        .check(WRITE.0, client_ip(&h).as_deref(), &org, WRITE.1)?;
+    let c = writer(&st, &h, &org).await?;
     let changes = own_changes(&vals(body))?;
     let after = patch(
         &st.records,
@@ -452,11 +410,33 @@ async fn book(
     Path(org): Path<String>,
     Json(p): Json<Pickup>,
 ) -> ApiResult<Json<Value>> {
-    let c = session(&st, &h, &org).await?;
-    st.limiter
-        .check(WRITE.0, client_ip(&h).as_deref(), &org, WRITE.1)?;
+    let c = writer(&st, &h, &org).await?;
     let o = orders::book_pickup(&st.records, &org, &c, &p, &Actor::person(CUSTOMER)).await?;
     Ok(Json(public_order(&st.records, &org, &o).await?))
+}
+
+/// Begins to pay a month of a package.
+async fn buy_plan(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path((org, plan)): Path<(String, String)>,
+) -> ApiResult<Json<Value>> {
+    let c = writer(&st, &h, &org).await?;
+    let id = buy::begin(&st.records, &org, &c, &plan).await?;
+    Ok(Json(
+        json!({ "purchase": id, "route": format!("plans/pay/{id}") }),
+    ))
+}
+
+/// A package does not renew by itself any more; it stays until its month is over.
+async fn stop_renewal(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+) -> ApiResult<Json<Value>> {
+    let c = writer(&st, &h, &org).await?;
+    buy::stop(&st.records, &org, &c, &id).await?;
+    Ok(Json(json!({ "stopped": true })))
 }
 
 async fn logout(
@@ -472,7 +452,7 @@ async fn logout(
     st.records
         .db
         .collection::<Document>(SESSIONS)
-        .delete_one(doc! { "_id": hash(key), "orgId": &org })
+        .delete_one(doc! { "_id": fingerprint(key), "orgId": &org })
         .await?;
     Ok(Json(json!({ "signedOut": true })))
 }
@@ -482,24 +462,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn contacts_and_steps() {
-        assert_eq!(
-            contact("+91 98765-43210").unwrap(),
-            ("phone", "+919876543210".to_owned())
-        );
-        assert_eq!(
-            contact("98765 43210").unwrap(),
-            ("phone", "9876543210".to_owned())
-        );
-        assert_eq!(contact(" A@B.CO ").unwrap(), ("email", "a@b.co".to_owned()));
-        assert!(contact("12345").is_err());
-        assert!(contact("x@").is_err());
+    fn steps_and_own_changes() {
         let s = steps("ready");
         assert_eq!(s.len(), 6);
         assert_eq!(s.iter().filter(|x| x["done"] == true).count(), 4);
         assert!(steps("cancelled").iter().all(|x| x["done"] == false));
-        assert_eq!(hash("a").len(), 64);
-        assert!(six_digits().len() == 6 && six_digits().bytes().all(|b| b.is_ascii_digit()));
         assert!(own_changes(&vals(json!({ "name": "A", "lat": 1 }))).is_ok());
         assert!(own_changes(&vals(json!({ "points": 9 }))).is_err());
     }

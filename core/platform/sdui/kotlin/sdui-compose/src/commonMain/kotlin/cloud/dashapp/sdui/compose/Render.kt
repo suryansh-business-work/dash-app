@@ -28,6 +28,7 @@ class RenderScope(
     val registry: Map<String, NodeRenderer> = Components.defaults,
     /** Called for a node type the registry lacks (logged by the app; the node renders nothing). */
     val onUnknown: (String) -> Unit = {},
+    val pictures: Pictures = Pictures(client),
 )
 
 /** Renders [node] when its `visibleWhen` holds; unknown types render nothing. */
@@ -90,6 +91,8 @@ object Components {
             "section" to { n, s -> SectionNode(n, s) },
             "text" to { n, _ -> TextNode(n) },
             "badge" to { n, _ -> BadgeNode(n) },
+            "image" to { n, s -> ImageNode(n, s) },
+            "qr" to { n, _ -> QrNode(n) },
             "kpi" to { n, s -> KpiNode(n, s) },
             "progress" to { n, _ -> ProgressNode(n) },
             "keyValue" to { n, _ -> KeyValueNode(n) },
@@ -99,6 +102,7 @@ object Components {
             "list" to { n, s -> ListNode(n, s) },
             "textField" to { n, s -> TextFieldNode(n, s) },
             "select" to { n, s -> SelectNode(n, s) },
+            "capture" to { n, s -> CaptureNode(n, s) },
             "button" to { n, s -> ButtonNode(n, s) },
             "tabs" to { n, s -> TabsNode(n, s) },
             "chat" to { n, s -> ChatNode(n, s) },

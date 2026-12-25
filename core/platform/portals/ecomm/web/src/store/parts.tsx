@@ -1,5 +1,5 @@
 /** Pieces the pages of the shop share: titles, prices, stars, product cards and plain text with headings and lists. */
-import { ApiError, hiddenText, Loading, notifySuccess, Problem, StatusChip } from '@dashapp/platform-ui';
+import { ApiError, hiddenText, Loading, notifySuccess, Problem, StatusChip, t } from '@dashapp/platform-ui';
 import Favorite from '@mui/icons-material/Favorite';
 import FavoriteBorder from '@mui/icons-material/FavoriteBorder';
 import ImageOutlined from '@mui/icons-material/ImageOutlined';
@@ -32,7 +32,7 @@ export function Nothing({ title, text }: Readonly<{ title: string; text: string 
   return (
     <Stack spacing={1.5} sx={{ alignItems: 'flex-start', py: 4 }}>
       <Title text={text}>{title}</Title>
-      <Button component={RouterLink} to="/shop" variant="contained" color="inherit">See all products</Button>
+      <Button component={RouterLink} to="/shop" variant="contained" color="inherit">{t('See all products')}</Button>
     </Stack>
   );
 }
@@ -41,7 +41,7 @@ type State<T> = { data: T | null; error: Error | null; reload: () => void };
 
 /** Loading, why it did not open, or the page. */
 export function Shown<T>({ state, children }: Readonly<{ state: State<T>; children: (data: T) => ReactNode }>) {
-  if (state.error instanceof ApiError && state.error.status === 404) return <Nothing title="Not here" text={state.error.message} />;
+  if (state.error instanceof ApiError && state.error.status === 404) return <Nothing title={t('Not here')} text={state.error.message} />;
   if (state.error) return <Problem error={state.error} retry={state.reload} />;
   return state.data ? <>{children(state.data)}</> : <Loading />;
 }
@@ -64,9 +64,9 @@ export function Price({ price, before, from, large }: Readonly<{ price: number; 
   const off = percentOff(price, before);
   return (
     <Stack direction="row" sx={{ alignItems: 'baseline', flexWrap: 'wrap', columnGap: 1 }}>
-      <Typography component="span" sx={{ fontWeight: 650, fontSize: large ? '1.5rem' : undefined }}>{from && 'From '}{money(price)}</Typography>
+      <Typography component="span" sx={{ fontWeight: 650, fontSize: large ? '1.5rem' : undefined }}>{from ? t('From {{price}}', { price: money(price) }) : money(price)}</Typography>
       {off > 0 && (
-        <Typography component="span" variant="body2" color="text.secondary"><Said>Before </Said><s>{money(before!)}</s> {off}% off</Typography>
+        <Typography component="span" variant="body2" color="text.secondary"><Said>{t('Before ')}</Said><s>{money(before!)}</s> {t('{{percent}}% off', { percent: off })}</Typography>
       )}
     </Stack>
   );
@@ -76,7 +76,7 @@ export function Stars({ rating, count }: Readonly<{ rating: number | null; count
   if (!count) return null;
   return (
     <Stack direction="row" sx={{ alignItems: 'center', gap: 0.5 }}>
-      <Rating value={rating} precision={0.1} size="small" readOnly aria-label={`${rating} of 5 stars`} />
+      <Rating value={rating} precision={0.1} size="small" readOnly aria-label={t('{{rating}} of 5 stars', { rating: rating! })} />
       <Typography variant="caption" color="text.secondary">({count})</Typography>
     </Stack>
   );
@@ -94,7 +94,7 @@ export function Picture({ id, alt = '', size }: Readonly<{ id?: string | null; a
 export function SaveButton({ slug, name }: Readonly<{ slug: string; name: string }>) {
   const { saved, toggleSaved } = useStore();
   const on = saved.includes(slug);
-  return <IconButton aria-label={`Save ${name}`} aria-pressed={on} onClick={() => toggleSaved(slug)}>{on ? <Favorite color="error" /> : <FavoriteBorder />}</IconButton>;
+  return <IconButton aria-label={t('Save {{name}}', { name })} aria-pressed={on} onClick={() => toggleSaved(slug)}>{on ? <Favorite color="error" /> : <FavoriteBorder />}</IconButton>;
 }
 
 /** Puts something in the cart and says so. */
@@ -102,7 +102,7 @@ export function useAdd() {
   const { add, openCart } = useStore();
   return (variant: string, name: string, quantity = 1) => {
     add(variant, quantity);
-    notifySuccess(`${name} is in the cart.`, { action: { label: 'Open the cart', onClick: () => openCart(true) } });
+    notifySuccess(t('{{name}} is in the cart.', { name }), { action: { label: t('Open the cart'), onClick: () => openCart(true) } });
   };
 }
 
@@ -120,9 +120,9 @@ function Card({ product }: Readonly<{ product: ProductCard }>) {
       <Stars rating={product.rating} count={product.reviewCount} />
       <Price price={product.price} before={product.compareAtPrice} from={product.from} />
       <Box sx={{ mt: 'auto', pt: 0.5 }}>
-        {soldOut && <StatusChip label="Sold out" />}
-        {!soldOut && variant && <Button variant="outlined" fullWidth onClick={() => add(variant, name)} aria-label={`Add to cart: ${name}`}>Add to cart</Button>}
-        {!soldOut && !variant && <Button component={RouterLink} to={page} variant="outlined" fullWidth aria-label={`Choose options: ${name}`}>Choose options</Button>}
+        {soldOut && <StatusChip label={t('Sold out')} />}
+        {!soldOut && variant && <Button variant="outlined" fullWidth onClick={() => add(variant, name)} aria-label={t('Add to cart: {{name}}', { name })}>{t('Add to cart')}</Button>}
+        {!soldOut && !variant && <Button component={RouterLink} to={page} variant="outlined" fullWidth aria-label={t('Choose options: {{name}}', { name })}>{t('Choose options')}</Button>}
       </Box>
     </Paper>
   );
@@ -172,22 +172,29 @@ function Sum({ label, amount, strong }: Readonly<{ label: string; amount: string
 }
 
 type Money = {
-  subtotal: number; total: number; discount?: number; shipping?: number; shippingName?: string; fee?: number; tax?: number; pricesIncludeTax?: boolean; code?: string | null; creditUsed?: number; due?: number;
+  subtotal: number; total: number; discount?: number; onlineOff?: number; shipping?: number; shippingName?: string; fee?: number; tax?: number; pricesIncludeTax?: boolean; code?: string | null; creditUsed?: number; due?: number;
 };
 /** What an order costs, part by part. */
 export function Sums({ of }: Readonly<{ of: Money }>) {
   const { money } = useStore();
-  const { discount = 0, shipping = 0, fee = 0, tax = 0, creditUsed = 0, due = 0 } = of;
+  const { discount = 0, onlineOff = 0, shipping = 0, fee = 0, tax = 0, creditUsed = 0, due = 0 } = of;
   return (
     <Stack spacing={0.5}>
-      <Sum label="Products" amount={money(of.subtotal)} />
-      {discount > 0 && <Sum label={of.code ? `Discount (${of.code})` : 'Discount'} amount={`- ${money(discount)}`} />}
-      {of.shippingName && <Sum label={of.shippingName} amount={shipping > 0 ? money(shipping) : 'Free'} />}
-      {fee > 0 && <Sum label="Pay-on-delivery fee" amount={money(fee)} />}
-      {tax > 0 && !of.pricesIncludeTax && <Sum label="Tax" amount={money(tax)} />}
-      <Sum label="Total" amount={money(of.total)} strong />
-      {creditUsed > 0 && <><Sum label="Store credit" amount={`- ${money(creditUsed)}`} /><Sum label="Still to pay" amount={money(due)} strong /></>}
-      {tax > 0 && of.pricesIncludeTax && <Typography variant="caption" color="text.secondary">Includes {money(tax)} tax</Typography>}
+      <Sum label={t('Products')} amount={money(of.subtotal)} />
+      {discount > 0 && <Sum label={of.code ? t('Discount ({{code}})', { code: of.code }) : t('Discount')} amount={`- ${money(discount)}`} />}
+      {onlineOff > 0 && <Sum label={t('Discount for paying online')} amount={`- ${money(onlineOff)}`} />}
+      {of.shippingName && <Sum label={of.shippingName} amount={shipping > 0 ? money(shipping) : t('Free')} />}
+      {fee > 0 && <Sum label={t('Pay-on-delivery fee')} amount={money(fee)} />}
+      {tax > 0 && !of.pricesIncludeTax && <Sum label={t('Tax')} amount={money(tax)} />}
+      <Sum label={t('Total')} amount={money(of.total)} strong />
+      {creditUsed > 0 && <><Sum label={t('Store credit')} amount={`- ${money(creditUsed)}`} /><Sum label={t('Still to pay')} amount={money(due)} strong /></>}
+      {tax > 0 && of.pricesIncludeTax && <Typography variant="caption" color="text.secondary">{t('Includes {{tax}} tax', { tax: money(tax) })}</Typography>}
     </Stack>
   );
+}
+
+/** A sentence with something in it that is more than text, such as a link: it stands where the text says `{{it}}`. */
+export function With({ text, it }: Readonly<{ text: string; it: ReactNode }>) {
+  const [before, after] = text.split('{{it}}');
+  return <>{before}{it}{after}</>;
 }

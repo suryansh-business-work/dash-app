@@ -251,7 +251,7 @@ describe('Membership benefits, more cases', () => {
     mockApi({ [`GET ${M}/membership-plans`]: pageOf([free, plus]), [`GET ${M}/membership-benefits`]: pageOf([lounge, quiet]) });
     renderPage(<Benefits title="Benefits" />, { session: owner });
     const row = (await screen.findByText('Badge')).closest('tr')!;
-    expect(within(row).getByText('Off')).toBeInTheDocument();
+    expect(within(row).getByText('No')).toBeInTheDocument();
     expect(within(row).getAllByText('—')).toHaveLength(2);
     await userEvent.click(screen.getByRole('button', { name: 'Edit Lounge' }));
     expect(within(screen.getByRole('dialog')).getByLabelText('Free')).toHaveValue('');

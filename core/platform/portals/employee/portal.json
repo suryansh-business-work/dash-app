@@ -279,8 +279,10 @@
         { "key": "dueDate", "label": "Due", "type": "date", "list": true },
         { "key": "goal", "label": "What good looks like", "type": "longtext" },
         { "key": "targetValue", "label": "Target value", "type": "number" },
+        { "key": "goals", "label": "Goals", "type": "longtext", "help": "One goal a line: its name, a number and its unit." },
         { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "assigned", "list": true, "filter": true, "options": [{ "value": "assigned", "label": "Assigned" }, { "value": "submitted", "label": "Submitted" }, { "value": "reviewed", "label": "Reviewed" }, { "value": "missed", "label": "Missed" }] },
         { "key": "achievedValue", "label": "Achieved", "type": "number" },
+        { "key": "goalResults", "label": "Goals reached", "type": "longtext", "help": "The report on each goal, one a line." },
         { "key": "selfPercent", "label": "My assessment (%)", "type": "number" },
         { "key": "selfComment", "label": "My comment", "type": "longtext", "help": "The whole report as HR reads it." },
         { "key": "reportNote", "label": "My report", "type": "longtext" },
@@ -313,6 +315,10 @@
         { "key": "bill", "label": "Receipt", "type": "file", "accept": ["application/pdf", "image/*"], "maxSizeMb": 10, "help": "A photo or PDF of the bill." },
         { "key": "receipt", "label": "Receipt link", "type": "url", "help": "Where the bill opens; filled from the uploaded receipt." },
         { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "submitted", "list": true, "filter": true, "help": "Set by Finance.", "options": [{ "value": "submitted", "label": "Submitted" }, { "value": "approved", "label": "Approved" }, { "value": "rejected", "label": "Rejected" }, { "value": "paid", "label": "Paid" }, { "value": "withdrawn", "label": "Withdrawn" }] },
+        { "key": "managerDecision", "label": "Manager's answer", "type": "select", "filter": true, "help": "What the reporting manager thinks; Finance has the last word.", "options": [{ "value": "approved", "label": "Approved" }, { "value": "declined", "label": "Declined" }] },
+        { "key": "managerNote", "label": "Manager's note", "type": "longtext" },
+        { "key": "managerBy", "label": "Answered by", "type": "text" },
+        { "key": "managerAt", "label": "Answered at", "type": "datetime" },
         { "key": "reviewNote", "label": "Note from Finance", "type": "longtext" },
         { "key": "reviewedAt", "label": "Decided at", "type": "datetime" },
         { "key": "paidOn", "label": "Paid on", "type": "date" },
@@ -398,7 +404,9 @@
         { "key": "targetReminders", "label": "Reminders to report on targets", "type": "boolean" },
         { "key": "targetRemindBefore", "label": "Reminders start (days before the due day)", "type": "number" },
         { "key": "targetRemindAfter", "label": "Reminders stop (days after the due day)", "type": "number" },
-        { "key": "staffPolicies", "label": "Policy categories everyone accepts", "type": "tags" }
+        { "key": "staffPolicies", "label": "Policy categories everyone accepts", "type": "tags" },
+        { "key": "payslipAddress", "label": "Address on payslips", "type": "longtext" },
+        { "key": "payslipContact", "label": "HR contact on payslips", "type": "text" }
       ]
     },
     {
@@ -651,6 +659,7 @@
     { "id": "reviews", "label": "Reviews", "kind": "custom", "module": "reviews", "group": "Work" },
     { "id": "trainings", "label": "Trainings", "kind": "custom", "module": "trainings", "group": "Work" },
     { "id": "tracked-hours", "label": "Tracked hours", "kind": "custom", "group": "Work" },
+    { "id": "meetings", "label": "Meetings", "kind": "custom", "group": "Work" },
     { "id": "people", "label": "People", "kind": "custom", "group": "Work" },
     { "id": "team", "label": "My team", "kind": "custom", "module": "profiles", "group": "Work" },
     { "id": "hand-over", "label": "Hand over approvals", "kind": "custom", "module": "delegations", "group": "Work" },
@@ -740,7 +749,7 @@
       "module": "targets",
       "set": {
         "title": "$title", "employee": "$values.employee", "month": "$values.month", "dueDate": "$values.dueDate", "goal": "$values.goal",
-        "targetValue": "$values.targetValue", "status": "$values.status", "completionPercent": "$values.completionPercent",
+        "targetValue": "$values.targetValue", "goals": "$values.goals", "status": "$values.status", "completionPercent": "$values.completionPercent",
         "reviewNote": "$values.reviewNote"
       }
     },
@@ -750,7 +759,7 @@
       "module": "targets",
       "set": {
         "title": "$title", "employee": "$values.employee", "month": "$values.month", "dueDate": "$values.dueDate", "goal": "$values.goal",
-        "targetValue": "$values.targetValue", "status": "$values.status", "completionPercent": "$values.completionPercent",
+        "targetValue": "$values.targetValue", "goals": "$values.goals", "status": "$values.status", "completionPercent": "$values.completionPercent",
         "reviewNote": "$values.reviewNote"
       }
     },
@@ -820,7 +829,8 @@
       "module": "work-rules",
       "set": { "name": "$title", "weeklyOffDays": "$values.weeklyOffDays", "leaveYearStartMonth": "$values.leaveYearStartMonth", "backdateDays": "$values.backdateDays",
         "timeZone": "$values.timeZone", "payTiming": "$values.payTiming", "payDay": "$values.payDay", "targetReminders": "$values.targetReminders",
-        "targetRemindBefore": "$values.targetRemindBefore", "targetRemindAfter": "$values.targetRemindAfter", "staffPolicies": "$values.staffPolicies" }
+        "targetRemindBefore": "$values.targetRemindBefore", "targetRemindAfter": "$values.targetRemindAfter", "staffPolicies": "$values.staffPolicies",
+        "payslipAddress": "$values.payslipAddress", "payslipContact": "$values.payslipContact" }
     },
     {
       "on": "hr.settings.updated",
@@ -828,7 +838,8 @@
       "module": "work-rules",
       "set": { "name": "$title", "weeklyOffDays": "$values.weeklyOffDays", "leaveYearStartMonth": "$values.leaveYearStartMonth", "backdateDays": "$values.backdateDays",
         "timeZone": "$values.timeZone", "payTiming": "$values.payTiming", "payDay": "$values.payDay", "targetReminders": "$values.targetReminders",
-        "targetRemindBefore": "$values.targetRemindBefore", "targetRemindAfter": "$values.targetRemindAfter", "staffPolicies": "$values.staffPolicies" }
+        "targetRemindBefore": "$values.targetRemindBefore", "targetRemindAfter": "$values.targetRemindAfter", "staffPolicies": "$values.staffPolicies",
+        "payslipAddress": "$values.payslipAddress", "payslipContact": "$values.payslipContact" }
     },
     {
       "on": "finance.expenses.updated",

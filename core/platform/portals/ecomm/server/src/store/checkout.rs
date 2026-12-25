@@ -3,7 +3,9 @@
 
 use super::{Answer, FORMS, READS, opened, read, robot, shopper};
 use crate::accounts::{self, Book, email_of};
+use crate::bags;
 use crate::credit;
+use crate::customers;
 use crate::money::{self, Money};
 use crate::orders::{self, Address, Detail, Input, LineInput};
 use crate::phones;
@@ -13,7 +15,7 @@ use crate::settings::Settings;
 use crate::stock::called;
 use crate::subscriptions::{self, Cycle, Off};
 use crate::tx::{Stored, Tx};
-use crate::util::{bad_field, conflict, now_ms, s, yes};
+use crate::util::{bad_field, conflict, int, now_ms, s, yes};
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
@@ -44,8 +46,8 @@ pub enum Pays {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields, default)]
 pub struct Want {
-    variant: String,
-    quantity: i64,
+    pub(super) variant: String,
+    pub(super) quantity: i64,
     /// The lower price of a subscription, worked out here.
     #[serde(skip)]
     price: Option<i64>,
@@ -54,15 +56,20 @@ pub struct Want {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields, default)]
 pub struct Cart {
-    lines: Vec<Want>,
-    coupon: String,
-    delivery: Address,
-    shipping_rate: String,
-    pay: Pays,
+    pub(super) lines: Vec<Want>,
+    pub(super) coupon: String,
+    pub(super) delivery: Address,
+    pub(super) shipping_rate: String,
+    pub(super) pay: Pays,
     email: String,
     phone: String,
     /// Pay with the store credit of whoever is signed in, as far as it goes.
-    credit: bool,
+    pub(super) credit: bool,
+    /// Pay with the points of whoever is signed in, as far as the shop allows it.
+    pub(super) points: bool,
+    /// How many that are, worked out here.
+    #[serde(skip)]
+    using: i64,
     /// The subscription of the shopper this is ordered for.
     subscription: String,
     /// What that takes off.
@@ -71,6 +78,20 @@ pub struct Cart {
 }
 
 impl Cart {
+    /// So many of these variants, with a discount code.
+    pub(super) fn of(lines: Vec<(String, i64)>, coupon: String) -> Self {
+        let line = |(variant, quantity)| Want {
+            variant,
+            quantity,
+            price: None,
+        };
+        Self {
+            lines: lines.into_iter().map(line).collect(),
+            coupon,
+            ..Self::default()
+        }
+    }
+
     fn input(&self, lines: &[Want], who: Option<&Stored>) -> Input {
         Input {
             customer: who.map(|c| c.id().to_owned()),
@@ -86,9 +107,16 @@ impl Cart {
             coupon: self.coupon.clone(),
             shipping_rate: Some(self.shipping_rate.clone()).filter(|r| !r.is_empty()),
             pay_on_delivery: self.pay == Pays::Delivery,
+            pay_online: self.pay == Pays::Online,
             // Who signed in orders with the address they proved.
-            email: who.map_or(self.email.as_str(), email_of).to_owned(),
+            // An app's customers may have none; then the one they typed in gets the news of this order.
+            email: who
+                .map(email_of)
+                .filter(|e| !e.is_empty())
+                .unwrap_or(&self.email)
+                .to_owned(),
             phone: self.phone.clone(),
+            points: self.using,
             ..Input::default()
         }
     }
@@ -117,6 +145,14 @@ fn no_cod(settings: &Settings, items: i64, postal: &str, currency: &str) -> Opti
         return Some(NOT_HERE.into());
     }
     None
+}
+
+/// Why the products of these cart lines cannot be paid on delivery, or None.
+fn never_at_the_door(lines: &Value) -> Option<String> {
+    let all = lines.as_array()?;
+    let one = all.iter().find(|l| l["noCod"] == true)?;
+    let name = one["name"].as_str().unwrap_or_default();
+    Some(format!("{name} cannot be paid on delivery."))
 }
 
 async fn has_rates(records: &Records, org: &str) -> ApiResult<bool> {
@@ -171,7 +207,7 @@ async fn line(
         "title": called(p.values(), &v), "image": products::photo(p.values(), &v), "quantity": want.quantity,
         "price": money::major(price), "compareAtPrice": money::major_opt(before),
         "total": money::major(total), "least": least, "most": most, "gone": false, "problem": problem,
-        "subscribed": off.map(|o| o.percent),
+        "subscribed": off.map(|o| o.percent), "noCod": yes(p.values(), "noCod"),
     });
     let good = problem.is_none().then(|| Want {
         price: off.map(|_| price),
@@ -189,14 +225,14 @@ pub async fn cart(
 ) -> Answer {
     let settings = opened(&st, &h, &org, READS).await?;
     let mut cart: Cart = read(body)?;
-    let who = accounts::signed_in(&st.records, &org, &settings, &h).await?;
+    let who = accounts::signed_in(&st, &org, &settings, &h).await?;
     let id = &cart.subscription;
     cart.off = subscriptions::off(&st.records, &org, &settings, who.as_ref(), id).await?;
     let out = work_out(&st.records, &org, &settings, &mut cart, who.as_ref()).await?;
     Ok(Json(out))
 }
 
-async fn work_out(
+pub(super) async fn work_out(
     records: &Records,
     org: &str,
     settings: &Settings,
@@ -206,6 +242,7 @@ async fn work_out(
     if cart.lines.len() > 100 {
         return Err(ApiError::bad_request("A cart holds at most 100 products."));
     }
+    cart.using = 0;
     let nobody = Actor::person("");
     let currency = records.currency(org);
     let mut lines = Vec::new();
@@ -260,6 +297,19 @@ async fn work_out(
             _ => return Err(e),
         }
     };
+    let part = |q: &Value, k: &str| money::of(q.get(k)).unwrap_or(0);
+    let net = part(&quote, "subtotal") - part(&quote, "discount");
+    let balance = match who {
+        Some(c) if !settings.page.test => int(c.values(), "points"),
+        _ => 0,
+    };
+    let most = customers::most_points(balance, net, settings);
+    if cart.points && most > 0 {
+        cart.using = most;
+        quote = orders::quote(records, org, &cart.input(&good, who), None).await?;
+    }
+    let worth = most.saturating_mul(settings.loyalty.point_value);
+    out["pointsMost"] = json!({ "points": most, "worth": money::major(worth) });
     let mut at_the_door = true;
     let asked = !cart.delivery.country.trim().is_empty();
     let rates = quote["shippingRates"].clone();
@@ -298,7 +348,10 @@ async fn work_out(
     for k in [
         "subtotal",
         "discount",
+        "onlineOff",
         "coupon",
+        "pointsUsed",
+        "pointsWorth",
         "shipping",
         "fee",
         "tax",
@@ -322,9 +375,8 @@ async fn work_out(
             out["problem"] = json!("The shop does not deliver to this address.");
         }
     }
-    let part = |k: &str| money::of(quote.get(k)).unwrap_or(0);
-    let net = part("subtotal") - part("discount");
     let cod = no_cod(settings, net, &cart.delivery.postal_code, &currency)
+        .or_else(|| never_at_the_door(&out["lines"]))
         .or_else(|| (!at_the_door).then(|| NOT_HERE.to_owned()));
     if let Some((from, everywhere)) = orders::free_from(records, org, &cart.delivery).await? {
         let left = (from - net).max(0);
@@ -371,9 +423,10 @@ pub async fn delivery(
         quantity: 1,
         price: None,
     };
-    let (_, _, price) = line(&mut tx, &one, &settings, None).await?;
+    let (shown, _, price) = line(&mut tx, &one, &settings, None).await?;
     let rates = orders::rates_for(&mut tx, &to, price, 0).await?;
-    let cod = no_cod(&settings, price, &to.postal_code, &records.currency(&org));
+    let cod = no_cod(&settings, price, &to.postal_code, &records.currency(&org))
+        .or_else(|| never_at_the_door(&json!([shown])));
     let spot = postcodes::served(records, &org, &to.postal_code).await?;
     let reached = spot.is_some() || !settings.page.postcodes_only;
     let delivers = reached && (!rates.is_empty() || !has_rates(records, &org).await?);
@@ -404,6 +457,8 @@ struct Checkout {
     note: String,
     /// Pay with store credit as far as it goes.
     credit: bool,
+    /// Pay with points as far as the shop allows it.
+    points: bool,
     /// Keep the address in the account.
     save_address: bool,
     /// The subscription of the shopper this is ordered for.
@@ -531,7 +586,7 @@ pub async fn place(
     if let Some(o) = known(records, &org, &key).await? {
         return Ok(Json(placed(&o)?));
     }
-    let who = accounts::signed_in(records, &org, &settings, &h).await?;
+    let who = accounts::signed_in(&st, &org, &settings, &h).await?;
     if who.is_none() && !settings.accounts.guests {
         return Err(accounts::sign_in_first());
     }
@@ -556,6 +611,8 @@ pub async fn place(
         email: c.email,
         phone,
         credit: c.credit,
+        points: c.points,
+        using: 0,
         off: subscriptions::off(records, &org, &settings, who.as_ref(), &c.subscription).await?,
         subscription: c.subscription,
     };
@@ -571,7 +628,8 @@ pub async fn place(
     if cart.pay == Pays::Open && due > 0 {
         return Err(bad_field("pay", "Choose how you pay."));
     }
-    if cart.pay == Pays::Delivery && due > 0 && !settings.online.code.is_empty() {
+    let asks = cart.pay == Pays::Delivery && due > 0 && !settings.online.code.is_empty();
+    if asks && !proven(&st, &org, &settings, &h, &cart.phone).await? {
         phones::confirmed(records, &org, &cart.phone, &key).await?;
     }
     let same =
@@ -606,7 +664,24 @@ pub async fn place(
         let kept = accounts::book(records, &org, c.id(), Book::Keep(&d.delivery)).await;
         drop(kept);
     }
+    if let Some(c) = who.as_ref().filter(|_| accounts::from_app(&h)) {
+        // The app has its cart here only.
+        bags::step(records, &org, c.id(), &bags::Step::Empty {}).await?;
+    }
     Ok(Json(placed(&o)?))
+}
+
+/// Whether the app's customer proved this number when they signed in.
+async fn proven(
+    st: &AppState,
+    org: &str,
+    settings: &Settings,
+    h: &HeaderMap,
+    phone: &str,
+) -> ApiResult<bool> {
+    let theirs = accounts::app_phone(st, org, h).await?;
+    let theirs = theirs.and_then(|p| phones::whole(&p, settings).ok());
+    Ok(theirs.as_deref() == Some(phone))
 }
 
 /// What the browser hears about its order; `pay`: it is paid on the next page.
@@ -616,6 +691,8 @@ fn placed(o: &Stored) -> ApiResult<Value> {
     Ok(json!({
         "number": o.values()["number"], "total": money::major(d.total), "due": money::major(d.due(cancelled)),
         "test": d.test, "pay": d.quiet && !cancelled,
+        // The screen of the app that shows it.
+        "route": format!("order/{}", s(o.values(), "number")),
     }))
 }
 

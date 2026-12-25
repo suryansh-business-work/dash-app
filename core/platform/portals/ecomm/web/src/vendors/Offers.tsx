@@ -73,14 +73,14 @@ export function OfferList() {
   );
 }
 
-const termsSchema = y.object({ agreement: rules.text(4000).required('Write what a seller agrees to.'), papersNeeded: count().required('Enter a number from 0 to 10.'), noticeDays: count().required('Enter a number of days.') });
+const termsSchema = y.object({ agreement: rules.text(4000).required('Write what a seller agrees to.'), papersNeeded: count().required('Enter a number from 0 to 10.'), noticeDays: count().required('Enter a number of days.'), couriers: y.boolean().defined() });
 
 function TermsForm({ rules: start, reload }: Readonly<{ rules: Rules; reload: () => void }>) {
   const { api, manager } = useShop();
   const form = useSchemaForm(termsSchema, {
-    defaultValues: { agreement: start.agreement, papersNeeded: String(start.papersNeeded), noticeDays: String(start.noticeDays) },
-    onSubmit: async ({ agreement, papersNeeded, noticeDays }) => {
-      await send(`${api}/vendors/rules`, { agreement, papersNeeded: Number(papersNeeded), noticeDays: Number(noticeDays) }, 'PUT');
+    defaultValues: { agreement: start.agreement, papersNeeded: String(start.papersNeeded), noticeDays: String(start.noticeDays), couriers: start.couriers },
+    onSubmit: async ({ agreement, papersNeeded, noticeDays, couriers }) => {
+      await send(`${api}/vendors/rules`, { agreement, papersNeeded: Number(papersNeeded), noticeDays: Number(noticeDays), couriers }, 'PUT');
       notifySuccess('The terms were saved.');
       reload();
     },
@@ -91,6 +91,7 @@ function TermsForm({ rules: start, reload }: Readonly<{ rules: Rules; reload: ()
       <FormText name="agreement" label="What a seller agrees to" size="small" multiline minRows={4} disabled={!manager} required />
       <FormText name="papersNeeded" label="Papers a seller has to name" size="small" hint="From 0 to 10." disabled={!manager} />
       <FormText name="noticeDays" label="Days of notice before a product or a seller is taken away" size="small" hint="Open orders are sent first." disabled={!manager} />
+      <FormSwitch name="couriers" label="Sellers may book the shop's couriers" hint="For what is fetched at their approved places. The shop pays the courier. They can also put the address right and cancel, when an order is all theirs." disabled={!manager} />
       {manager && <FormSubmit>Save the terms</FormSubmit>}
     </Form>
   );

@@ -11,6 +11,7 @@ import { addLedgerRefund, createLedger, jsonList, num, removeLedgerRefund, str, 
 import { Empty } from './common.tsx';
 import { Two } from './Dialogs.tsx';
 import { choices } from './LedgerFilters.tsx';
+import { RelatedField } from './Related.tsx';
 import { ledgerRefundSchema, ledgerSchema } from './schemas.ts';
 
 /** The bill of an expense: one file. */
@@ -21,14 +22,14 @@ export const billOf = (r: PortalRecord | null): FileValue[] => {
 
 type Draft = {
   description: string; date: string; category: string; amount: string; vendor: string; paymentMethod: string; reference: string;
-  relatedType: string; relatedTo: string; paidBy: string; compensationMethod: string; compensatedAmount: string; compensationDate: string;
+  relatedType: string; relatedTo: string; relatedRecord: string; paidBy: string; compensationMethod: string; compensatedAmount: string; compensationDate: string;
   compensationReference: string; compensationRejected: boolean; attachment: FileValue[];
 };
 
 const draftOf = (r: PortalRecord | null): Draft => ({
   description: str(r?.values.description), date: str(r?.values.date) || dates.todayKey(), category: str(r?.values.category),
   amount: r ? String(num(r.values.amount) ?? '') : '', vendor: str(r?.values.vendor), paymentMethod: str(r?.values.paymentMethod),
-  reference: str(r?.values.reference), relatedType: str(r?.values.relatedType), relatedTo: str(r?.values.relatedTo), paidBy: str(r?.values.paidBy),
+  reference: str(r?.values.reference), relatedType: str(r?.values.relatedType), relatedTo: str(r?.values.relatedTo), relatedRecord: str(r?.values.relatedRecord), paidBy: str(r?.values.paidBy),
   compensationMethod: str(r?.values.compensationMethod), compensatedAmount: r && num(r.values.compensatedAmount) ? String(num(r.values.compensatedAmount)) : '',
   compensationDate: str(r?.values.compensationDate), compensationReference: str(r?.values.compensationReference),
   compensationRejected: r?.values.compensationStatus === 'rejected', attachment: billOf(r),
@@ -45,10 +46,7 @@ export function LedgerDialog({ entry, options, names, onClose, onDone }: Readonl
   });
   const now = form.watch();
   const list = (kind: string, key: keyof Draft) => choices(options, kind, String(now[key])).map((o) => ({ value: o.key, label: o.label }));
-  // A name the ledger already uses is offered, so one project does not end up under two spellings.
   const known = (offered: readonly string[] = []) => [...new Set(offered)].map((value) => ({ value, label: value }));
-  const related = (names?.related ?? []).filter((r) => !now.relatedType || r.type === now.relatedType);
-  const one = related.find((r) => r.name === now.relatedTo.trim() && r.type === now.relatedType);
   const billField = definition.modules.find((m) => m.id === 'ledger')!.fields.find((f) => f.key === 'attachment')!;
   return (
     <FormDialog form={form} title={entry ? 'Edit expense' : 'New expense'} maxWidth="md" onClose={onClose}>
@@ -63,8 +61,8 @@ export function LedgerDialog({ entry, options, names, onClose, onDone }: Readonl
       </Two>
       <FormRecordInput field={billField} module="ledger" />
       <Two>
-        <FormSelect name="relatedType" label="Spent on a" none="None" options={list('related-type', 'relatedType')} />
-        <FormAutocomplete name="relatedTo" label="Which one" freeSolo options={known(related.map((r) => r.name))} hint={one && `${one.count} ${one.count === 1 ? 'expense' : 'expenses'} so far, ${formatMoney(one.net)}`} />
+        <FormSelect name="relatedType" label="Spent on a" none="None" options={list('related-type', 'relatedType')} onChange={() => form.setValue('relatedRecord', '')} />
+        <RelatedField names={names} />
       </Two>
       <FormAutocomplete name="paidBy" label="Paid by (if someone paid from their pocket)" freeSolo options={known(names?.people)} />
       <Typography variant="subtitle2" component="h3">Paying them back</Typography>

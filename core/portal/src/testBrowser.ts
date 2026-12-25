@@ -97,6 +97,8 @@ export async function openBrowser() {
     },
     answer: (next: Replies) => { replies = { ...replies, ...next }; },
     type: (label: string | RegExp, value: string) => act(async () => { fireEvent.change(field(label), { target: { value } }); }),
+    /** Picks an option, by its value, of a list that is the browser's own. */
+    change: (element: Element, value: string) => act(async () => { fireEvent.change(element, { target: { value } }); }),
     press: (name: string | RegExp) => act(async () => { fireEvent.click(page.getByRole('button', { name })); }),
     click: (element: Element) => act(async () => { fireEvent.click(element); }),
   };

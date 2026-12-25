@@ -30,6 +30,7 @@ mod tests;
 mod uploads;
 mod util;
 mod versions;
+mod watch;
 mod webcall;
 
 use portal_engine::ai::PromptDef;
@@ -63,7 +64,12 @@ impl Extension for Ai {
     }
 
     fn bindings(&self) -> Vec<String> {
-        intake::bindings()
+        let mut all = intake::bindings();
+        all.push(notetaker::REQUEST_BINDING.to_owned());
+        all.push(notetaker::platform::HEARD.to_owned());
+        all.push(portal_engine::asks::HEARD.to_owned());
+        all.push(watch::BINDING.to_owned());
+        all
     }
 
     fn on_event<'a>(
@@ -71,7 +77,26 @@ impl Extension for Ai {
         records: &'a Records,
         ev: &'a Envelope,
     ) -> BoxFuture<'a, Result<(), String>> {
-        Box::pin(intake::on_event(records, ev))
+        Box::pin(async move {
+            if notetaker::is_request(ev) {
+                return notetaker::on_request(records, ev)
+                    .await
+                    .map_err(|e| e.message);
+            }
+            if ev.kind == portal_engine::asks::HEARD {
+                return notetaker::CALENDARS
+                    .heard(records, ev)
+                    .await
+                    .map_err(|e| e.to_string());
+            }
+            if ev.kind == notetaker::platform::HEARD {
+                return notetaker::platform::on_event(records, ev).await;
+            }
+            if watch::is_upload(ev) {
+                return watch::on_upload(records, ev).await.map_err(|e| e.message);
+            }
+            intake::on_event(records, ev).await
+        })
     }
 
     /// The help knows the pages of every portal from what the portals say they are made of.
@@ -85,13 +110,21 @@ impl Extension for Ai {
         draft: &'a mut Draft,
     ) -> BoxFuture<'a, ApiResult<()>> {
         prices::before_write(draft);
-        Box::pin(library::before_write(records, draft))
+        Box::pin(async move {
+            watch::before_write(records, draft).await?;
+            library::before_write(records, draft).await
+        })
     }
 
     fn routes(self: Arc<Self>) -> axum::Router<AppState> {
         routes::router()
             .merge(assistant::routes::router())
             .merge(notetaker::router())
+    }
+
+    /// The assistant answers in the header of every portal.
+    fn shared(&self) -> &'static [&'static str] {
+        assistant::routes::SHARED
     }
 
     fn public_routes(self: Arc<Self>) -> axum::Router<AppState> {

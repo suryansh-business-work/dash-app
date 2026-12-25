@@ -759,7 +759,7 @@ async fn an_address_is_registered_for_pickups() {
     }
     assert_eq!(asked(&seen, "/settings/company/addpickup").len(), 1);
     let (_, log) = h.get("/api/o/demo/m/deliveries").await;
-    for private in ["Ravi", "98220", "Hill"] {
+    for private in ["Ravi", "98220 0", "9822000000", "Hill"] {
         assert!(!log.to_string().contains(private), "{private}");
     }
     h.drop().await;

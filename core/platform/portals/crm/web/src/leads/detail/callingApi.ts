@@ -29,6 +29,17 @@ export const logPhoneCall = (org: string, call: PhoneCall) => request<CommLog>(`
 export const incomingOutcome = (org: string, log: string, outcome: 'ANSWERED' | 'MISSED') =>
   request<CommLog>(`${crmPath(org)}/calls/${enc(log)}/incoming`, { method: 'POST', body: { outcome } });
 
+// ---- Calls from the browser ----
+
+export type BrowserToken = { available: boolean; token: string | null; expiresAt: string | null; identity: string | null; callerId: string | null; reason: string | null };
+export type BrowserState = 'RINGING' | 'IN_PROGRESS' | 'COMPLETED' | 'NO_ANSWER' | 'BUSY' | 'FAILED';
+
+export const browserToken = (org: string) => request<BrowserToken>(`${crmPath(org)}/calls/browser/token`);
+export const browserPresence = (org: string, registered: boolean, error: string) =>
+  request<unknown>(`${crmPath(org)}/calls/browser/presence`, { method: 'POST', body: { registered, error } });
+export const browserEvent = (org: string, log: string, status: BrowserState, error = '') =>
+  request<CommLog>(`${crmPath(org)}/calls/${enc(log)}/browser`, { method: 'POST', body: { status, error } });
+
 /** A `tel:` link of a number (digits and a leading plus only). */
 export function telHref(number: string): string {
   const plus = number.trim().startsWith('+') ? '+' : '';

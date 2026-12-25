@@ -1,6 +1,6 @@
 import { checkForm } from '@dashapp/platform-ui/testing';
 import { describe, expect, it } from 'vitest';
-import { accessSchema, badgeSchema, brandingSchema, categorySchema, giveSchema, isEmail, isHttpUrl, keyOf, TOKENS } from './schemas.ts';
+import { accessSchema, addressSchema, badgeSchema, brandingSchema, categorySchema, giveSchema, isEmail, isHttpUrl, keyOf, TOKENS } from './schemas.ts';
 
 const badge = { title: 'Helper', description: '', condition: 'manual', threshold: null, role: null, category: null, active: true, image: [] };
 const none = Object.fromEntries(Object.keys(TOKENS).map((name) => [name, '']));
@@ -56,5 +56,28 @@ describe('Admin form rules', () => {
     const wrong = checkForm(brandingSchema, { ...branding, supportEmail: 'help' });
     expect(wrong.errors).toEqual({ supportEmail: 'Enter a valid email address' });
     expect(checkForm(brandingSchema, { ...branding, supportEmail: 'help@acme.com', website: 'https://acme.com' }).errors).toEqual({});
+  });
+});
+
+describe('Address rules', () => {
+  const address = { label: '', name: '', phone: '', line1: '12 Park Road', line2: '', landmark: '', city: 'Lucknow', state: '', postalCode: '', country: '', lat: '', lng: '', placeId: '', isDefault: false };
+
+  it('needs the street and the city, and keeps the rest optional', () => {
+    expect(checkForm(addressSchema, address).errors).toEqual({});
+    expect(checkForm(addressSchema, { ...address, line1: ' ', city: '' }).errors).toEqual({ line1: 'Write the house and street.', city: 'Write the city.' });
+  });
+
+  it('checks the number, the postal code and the place', () => {
+    expect(checkForm(addressSchema, { ...address, phone: '+91 98765 43210', postalCode: 'SW1A 1AA', placeId: 'abc' }).errors).toEqual({});
+    const bad = checkForm(addressSchema, { ...address, phone: '12', postalCode: '1', placeId: 'two words' }).errors;
+    expect(bad).toEqual({ phone: expect.any(String), postalCode: expect.any(String), placeId: 'This place id is not valid.' });
+    expect(checkForm(addressSchema, { ...address, phone: 'call me' }).errors).toHaveProperty('phone');
+  });
+
+  it('wants both halves of a pin, or none', () => {
+    expect(checkForm(addressSchema, { ...address, lat: '26.85', lng: '80.95' }).errors).toEqual({});
+    expect(checkForm(addressSchema, { ...address, lat: '26.85' }).errors).toEqual({ lat: 'Give both the latitude and the longitude, or neither.' });
+    expect(checkForm(addressSchema, { ...address, lat: '95', lng: '181' }).errors).toEqual({ lat: 'Latitude is a number from -90 to 90.', lng: 'Longitude is a number from -180 to 180.' });
+    expect(checkForm(addressSchema, { ...address, lat: 'north', lng: '1' }).errors).toHaveProperty('lat');
   });
 });

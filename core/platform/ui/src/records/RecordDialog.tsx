@@ -25,6 +25,8 @@ type Props = Readonly<{
   onSaved: (record: PortalRecord) => void; onClose: () => void;
   /** For a module written by its extension: the extension's route that takes a new record (`POST { values }`). */
   createUrl?: string;
+  /** What a new record starts with, and the titles of the links in it. */
+  start?: Pick<PortalRecord, 'values' | 'refs'>;
 }>;
 
 /** The newer record a 409 answer carries, if any. */
@@ -35,7 +37,7 @@ function conflictRecord(error: unknown): PortalRecord | null {
 }
 
 /** Create or edit a record. The form is built from the module's fields and checked before it is sent. */
-export function RecordDialog({ org, module, record, apps, onSaved, onClose, createUrl }: Props) {
+export function RecordDialog({ org, module, record, apps, onSaved, onClose, createUrl, start }: Props) {
   const fullScreen = useMediaQuery(theme.breakpoints.down('sm'), { noSsr: true });
   const [base, setBase] = useState(record);
   const [conflict, setConflict] = useState<PortalRecord | null>(null);
@@ -43,7 +45,7 @@ export function RecordDialog({ org, module, record, apps, onSaved, onClose, crea
   const readOnly = module.writes === 'extension' && !(record === null && createUrl);
 
   const form = useSchemaForm(recordSchema(module.fields), {
-    defaultValues: initialFormValues(module.fields, record),
+    defaultValues: { ...initialFormValues(module.fields, record), ...(!record && start ? initialFormValues(module.fields.filter((f) => f.key in start.values), { values: start.values } as PortalRecord) : {}) },
     onSubmit: async (values) => {
       try {
         onSaved(base
@@ -82,7 +84,7 @@ export function RecordDialog({ org, module, record, apps, onSaved, onClose, crea
             <Box component="fieldset" disabled={readOnly} sx={{ border: 0, m: 0, p: 0, minWidth: 0, display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'repeat(2, minmax(0, 1fr))' }, gap: 2.5, alignItems: 'start', pt: 0.5 }}>
               {module.fields.map((field) => (
                 <Box key={field.key} sx={{ gridColumn: field.type === 'longtext' || field.type === 'file' ? '1 / -1' : undefined, minWidth: 0 }}>
-                  <FormRecordInput field={field} org={org} module={module.id} link={base?.refs?.[field.key]} />
+                  <FormRecordInput field={field} org={org} module={module.id} link={(base ?? start)?.refs?.[field.key]} />
                 </Box>
               ))}
             </Box>

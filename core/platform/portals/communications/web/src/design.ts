@@ -31,6 +31,19 @@ export const firstDesign = (subject: string): Design => ({
   color: '#1f2933', background: '', blocks: [{ type: 'heading', text: subject || 'Heading', align: 'left' }, { type: 'text', text: 'Hello {{name}},', align: 'left' }],
 });
 
+/** What an email starts with when someone goes on in MJML. */
+export const firstMjml = (subject: string): string => `<mjml>
+  <mj-body>
+    <mj-section>
+      <mj-column>
+        <mj-text font-size="24px" font-weight="700">${subject.replace(/&/g, '&amp;').replace(/</g, '&lt;') || 'Heading'}</mj-text>
+        <mj-text>Hello {{name}},</mj-text>
+      </mj-column>
+    </mj-section>
+  </mj-body>
+</mjml>
+`;
+
 /** A kept design, or null when there is none (or it cannot be read). */
 export function designOf(raw: string): Design | null {
   try {

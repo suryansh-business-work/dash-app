@@ -51,6 +51,9 @@ pub const KNOWN_TYPES: &[&str] = &[
     "text/plain",
 ];
 
+/// Videos, such as a screen recording. Only a field whose `accept` names them takes one.
+pub const VIDEO_TYPES: &[&str] = &["video/mp4", "video/webm", "video/quicktime"];
+
 /// `image/*` matches every image type; anything else matches only itself.
 pub fn mime_matches(accept: &str, mime: &str) -> bool {
     match accept.strip_suffix("/*") {
@@ -63,6 +66,23 @@ pub fn mime_matches(accept: &str, mime: &str) -> bool {
 
 fn contains(haystack: &[u8], needle: &[u8]) -> bool {
     haystack.windows(needle.len()).any(|w| w == needle)
+}
+
+/// The video type of an MP4 or QuickTime container (`ftyp`) or of WebM (EBML).
+fn sniff_video(b: &[u8]) -> Option<&'static str> {
+    if b.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
+        return contains(&b[..b.len().min(64)], b"webm").then_some("video/webm");
+    }
+    if b.get(4..8)? != b"ftyp" {
+        return None;
+    }
+    // The same container also holds sounds and pictures.
+    match b.get(8..12)? {
+        b"qt  " => Some("video/quicktime"),
+        b"isom" | b"iso2" | b"iso4" | b"iso5" | b"iso6" | b"mp41" | b"mp42" | b"avc1" | b"M4V "
+        | b"dash" | b"MSNV" | b"3gp4" | b"3gp5" => Some("video/mp4"),
+        _ => None,
+    }
 }
 
 fn extension(name: &str) -> String {
@@ -90,6 +110,9 @@ pub fn sniff(bytes: &[u8], name: &str) -> Option<&'static str> {
     }
     if b.starts_with(b"%PDF-") {
         return Some("application/pdf");
+    }
+    if let Some(video) = sniff_video(b) {
+        return Some(video);
     }
     if b.starts_with(b"PK\x03\x04") {
         if !contains(b, b"[Content_Types].xml") {
@@ -222,20 +245,36 @@ pub async fn ensure_indexes(db: &Database) -> Result<(), mongodb::error::Error> 
     Ok(())
 }
 
-/// The organization's stored files among `ids`, by id.
+/// The organization's stored files among `ids`, by id. One that is held back ([`crate::file_checks`]) is not among them:
+/// nobody sees it anywhere, and no record takes it up.
 pub async fn lookup(
     db: &Database,
     org: &str,
     ids: &[String],
 ) -> Result<HashMap<String, FileMeta>, mongodb::error::Error> {
+    find(db, org, ids, doc! { "metadata.held": { "$ne": true } }).await
+}
+
+/// The same with the files that are held back.
+pub(crate) async fn any(
+    db: &Database,
+    org: &str,
+    ids: &[String],
+) -> Result<HashMap<String, FileMeta>, mongodb::error::Error> {
+    find(db, org, ids, Document::new()).await
+}
+
+async fn find(
+    db: &Database,
+    org: &str,
+    ids: &[String],
+    mut filter: Document,
+) -> Result<HashMap<String, FileMeta>, mongodb::error::Error> {
     if ids.is_empty() {
         return Ok(HashMap::new());
     }
-    let docs: Vec<Document> = files_coll(db)
-        .find(doc! { "_id": { "$in": ids }, "metadata.orgId": org })
-        .await?
-        .try_collect()
-        .await?;
+    filter.extend(doc! { "_id": { "$in": ids }, "metadata.orgId": org });
+    let docs: Vec<Document> = files_coll(db).find(filter).await?.try_collect().await?;
     Ok(docs
         .iter()
         .filter_map(FileMeta::from_doc)
@@ -604,9 +643,8 @@ pub async fn download(
     if !is_id(&id) {
         return Err(missing());
     }
-    if crate::http::limited(&user, &access)
-        && !member_may_read(&s.records, &org, &id, &user.email).await?
-    {
+    let limited = crate::http::limited(&user, &access);
+    if limited && !member_may_read(&s.records, &org, &id, &user.email).await? {
         return Err(missing());
     }
     if let Some(open) = crate::access::modules(&s.records, &user, &org).await?
@@ -614,10 +652,15 @@ pub async fn download(
     {
         return Err(missing());
     }
-    let meta = lookup(&s.records.db, &org, std::slice::from_ref(&id))
-        .await?
-        .remove(&id)
-        .ok_or_else(missing)?;
+    // Owners and admins decide about a picture that is held back, so they see it.
+    let one = std::slice::from_ref(&id);
+    let found = if limited {
+        lookup(&s.records.db, &org, one).await?
+    } else {
+        any(&s.records.db, &org, one).await?
+    }
+    .remove(&id);
+    let meta = found.ok_or_else(missing)?;
     let reader = bucket(&s.records.db)
         .open_download_stream(Bson::String(id))
         .await?;
@@ -667,11 +710,18 @@ pub async fn bytes(db: &Database, org: &str, id: &str) -> ApiResult<Option<(File
     else {
         return Ok(None);
     };
+    Ok(Some((meta, read(db, &id).await?)))
+}
+
+/// The bytes of a small stored file.
+pub(crate) async fn read(db: &Database, id: &str) -> ApiResult<Vec<u8>> {
     let mut out = Vec::new();
-    let mut reader = bucket(db).open_download_stream(Bson::String(id)).await?;
+    let mut reader = bucket(db)
+        .open_download_stream(Bson::String(id.to_owned()))
+        .await?;
     let read = reader.read_to_end(&mut out).await;
     read.map_err(|e| ApiError::internal(&e))?;
-    Ok(Some((meta, out)))
+    Ok(out)
 }
 
 /// Bytes made just now (a PDF) as a file to save. Never cached: the next one may say something else.
@@ -731,6 +781,20 @@ mod tests {
             "the name never decides alone"
         );
         assert_eq!(sniff(b"", "x.txt"), None);
+    }
+
+    #[test]
+    fn sniffs_videos_but_not_their_sounds_and_pictures() {
+        let of = |b: &[u8]| sniff(b, "x.mp4");
+        assert_eq!(of(b"\0\0\0\x18ftypisom\0\0"), Some("video/mp4"));
+        assert_eq!(of(b"\0\0\0\x14ftypqt  \0\0"), Some("video/quicktime"));
+        assert_eq!(of(b"\0\0\0\x18ftypM4A \0\0"), None);
+        assert_eq!(of(b"\0\0\0\x18ftypavif\0\0"), None);
+        assert_eq!(of(b"\0\0\0\x18ftyp"), None);
+        let webm = b"\x1a\x45\xdf\xa3\x9f\x42\x82\x84webm";
+        assert_eq!(of(webm), Some("video/webm"));
+        assert_eq!(of(b"\x1a\x45\xdf\xa3\x42\x82\x88matroska"), None);
+        assert!(VIDEO_TYPES.iter().all(|t| !KNOWN_TYPES.contains(t)));
     }
 
     #[test]

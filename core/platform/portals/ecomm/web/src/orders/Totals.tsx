@@ -26,6 +26,7 @@ export function Totals({ of, paid, refunded, due, left, money = own }: Readonly<
       <Sum label="Items" value={money(of.subtotal)} />
       {of.discount > 0 && <Sum label="Discount" value={`− ${money(of.discount)}`} />}
       {of.pointsUsed > 0 && <Sum label={`${of.pointsUsed} points`} value={`− ${money(of.pointsWorth)}`} />}
+      {of.onlineOff > 0 && <Sum label="Paying online" value={`− ${money(of.onlineOff)}`} />}
       {of.shippingName && <Sum label={of.shippingName} value={of.shipping > 0 ? money(of.shipping) : 'Free'} />}
       {of.fee > 0 && <Sum label="Paying on delivery" value={money(of.fee)} />}
       {of.taxes.map((t) => <Sum key={`${t.name}-${t.rate}`} label={`${t.name} ${t.rate}%${of.pricesIncludeTax ? ' (in the price)' : ''}`} value={money(t.tax)} />)}

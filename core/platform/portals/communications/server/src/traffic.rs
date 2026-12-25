@@ -6,7 +6,7 @@ use crate::{logs, outbox, routes, rules, secrets};
 use mongodb::bson::{Bson, DateTime, Document, doc};
 use portal_engine::calendar;
 use portal_engine::error::{ApiError, ApiResult};
-use portal_engine::records::{RecordView, Records};
+use portal_engine::records::{Actor, Outcome, RecordView, Records};
 use portal_engine::values::FieldErrors;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
@@ -16,6 +16,8 @@ const MAX_DAYS: i64 = 366;
 const DEFAULT_DAYS: i64 = 30;
 /// A queued message nobody answered for this long is stuck.
 const STUCK_MS: i64 = 15 * 60_000;
+/// The currencies a call is priced in here.
+const CURRENCIES: [&str; 4] = ["inr", "usd", "eur", "gbp"];
 /// So many refusals in a row mean the channel is down, not the address.
 const FAILING_RUN: usize = 3;
 
@@ -371,7 +373,19 @@ pub fn call_event(values: &Map<String, Value>) -> Option<(String, &'static str, 
         let v = rules::text(values, key);
         if v.is_empty() { other.to_owned() } else { v }
     };
-    match rules::text(values, "status").as_str() {
+    match step(values).as_str() {
+        "agent-ringing" => Some(("The agent's phone rings".to_owned(), "status", "info")),
+        "customer-ringing" => Some(("The customer's phone rings".to_owned(), "status", "info")),
+        "talking" => Some(("Both are talking".to_owned(), "status", "info")),
+        "priced" => Some((
+            format!(
+                "The call cost {} {}",
+                rules::number(values, "cost").unwrap_or_default(),
+                or("currency", "")
+            ),
+            "cost",
+            "info",
+        )),
         "initiated" => Some((
             format!("Call placed through {}", or("provider", "the carrier")),
             "placed",
@@ -384,6 +398,75 @@ pub fn call_event(values: &Map<String, Value>) -> Option<(String, &'static str, 
         }
         _ => None,
     }
+}
+
+/// Where a call is: the step while it goes on, else its status, and `priced` once its cost is known.
+pub fn step(values: &Map<String, Value>) -> String {
+    let status = rules::text(values, "status");
+    let phase = rules::text(values, "phase");
+    if status == "initiated" && !phase.is_empty() {
+        return phase;
+    }
+    if status == "completed" && rules::number(values, "cost").is_some() {
+        return "priced".into();
+    }
+    status
+}
+
+/// What the carrier reported, on the call: that it rings or goes on, how long they talked and what it cost.
+pub async fn follow(
+    records: &Records,
+    org: &str,
+    mut call: RecordView,
+    told: &Map<String, Value>,
+) -> ApiResult<RecordView> {
+    let mut news = Map::new();
+    match step(told).as_str() {
+        "agent-ringing" | "customer-ringing" => news.insert("status".into(), json!("ringing")),
+        "talking" => news.insert("status".into(), json!("in-progress")),
+        _ => None,
+    };
+    let from = rules::text(told, "fromNumber");
+    if !from.is_empty() {
+        news.insert("fromNumber".into(), json!(from));
+    }
+    // Until the carrier says how long they talked, it is the time the request took, never whole seconds.
+    let ms = rules::number(told, "durationMs").filter(|ms| *ms > 0.0 && ms % 1000.0 == 0.0);
+    if let Some(ms) = ms.filter(|_| rules::text(told, "status") == "completed") {
+        news.insert("durationSeconds".into(), json!(ms / 1000.0));
+    }
+    if let Some(cost) = rules::number(told, "cost") {
+        news.insert("cost".into(), json!(cost));
+        let currency = rules::text(told, "currency").to_lowercase();
+        if CURRENCIES.contains(&currency.as_str()) {
+            news.insert("costCurrency".into(), json!(currency));
+        }
+    }
+    let recording = rules::text(told, "recordingUrl");
+    if !recording.is_empty() {
+        news.insert("recordingUrl".into(), json!(recording));
+    }
+    for _ in 0..5 {
+        // Reports may come late: a call that is over does not ring again.
+        let over = ["completed", "failed"].contains(&rules::text(&call.values, "status").as_str());
+        let mut values = call.values.clone();
+        values.extend(
+            news.clone()
+                .into_iter()
+                .filter(|(k, _)| !over || k != "status"),
+        );
+        if values == call.values {
+            return Ok(call);
+        }
+        let actor = Actor::person("integrations@communications");
+        let done = records.update(org, "calls", &call.id, &values, call.version, &actor);
+        match done.await? {
+            Outcome::Done(now) => return Ok(now),
+            Outcome::Conflict(now) => call = now,
+            Outcome::NotFound => return Ok(call),
+        }
+    }
+    Ok(call)
 }
 
 #[cfg(test)]

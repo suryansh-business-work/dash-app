@@ -7,7 +7,7 @@
 
 use crate::store::{self, Conn};
 use crate::webhooks::{expires, expiry};
-use crate::{Integrations, calls, dispatch, mailbox_work, slack_work, whatsapp_work};
+use crate::{Integrations, calls, dispatch, mailbox_work, slack_work, slot_status, whatsapp_work};
 use mongodb::bson::{Bson, Document, doc};
 use portal_engine::events::Envelope;
 use portal_engine::reactions::source_ref;
@@ -17,6 +17,8 @@ use std::time::Duration;
 
 pub const REQUESTS: &str = "communications.provider-requests.created";
 const ANSWER: &str = "integrations.provider-answers.created";
+/// The kinds of connection Communications sends through, whose state its dashboard shows.
+const CHANNELS: [&str; 5] = ["email", "whatsapp", "sms", "voice", "chat"];
 const FROM: &str = "communications";
 /// Requests that were taken on; they forget themselves.
 const TAKEN: &str = "_provider_asks";
@@ -87,6 +89,12 @@ async fn run(
     }
     if let Some(what) = kind.strip_prefix("mailbox.") {
         return mailbox_work::run(ext, records, ev, what, args).await;
+    }
+    if kind == "connections.status" {
+        let mut all = slot_status::overview(&records.db, &ev.org_id).await;
+        let items = all.as_mut().map_err(|e| e.message.clone())?;
+        items.retain(|s| CHANNELS.iter().any(|c| s["slot"] == *c));
+        return Ok(json!({ "items": items }));
     }
     let Some(what) = kind.strip_prefix("slack.") else {
         return Err("Integrations does not know this request.".into());

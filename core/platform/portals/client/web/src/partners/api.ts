@@ -14,19 +14,39 @@ export type Case = {
 };
 export type ApplyPage = {
   org: string; logo: string | null; open: boolean; word: string; title: string; maxMb: number; maxFiles: number;
-  intro?: string; consent?: string; kinds?: Choice[]; questions?: Question[]; filesHint?: string;
+  /** What an applicant signs. */
+  agreements?: Agreement[]; intro?: string; consent?: string; kinds?: Choice[]; questions?: Question[]; filesHint?: string;
 };
 /** An application kept for later, with the files that are still there. */
 export type Draft = { kind: string; name: string; company: string; phone: string; answers: Record<string, string>; files: SentFile[]; savedAt: string };
-export type Mine = { email: string; case: Case | null; blocked: string | null; signIn: boolean; draft: Draft | null; draftDays: number };
+/** A text to sign, named by the fingerprint of its wording. */
+export type Agreement = { title: string; text: string; version: string; hash: string };
+export type Signature = Agreement & { name: string; at: string };
+/** A phone number and how the code for it stands: asked, sent, verified, failed or expired. `page`: where the code is typed. */
+export type PhoneProof = { phone: string; status: string; page: string; problem: string; at: string | null };
+export type Mine = { email: string; case: Case | null; blocked: string | null; signIn: boolean; draft: Draft | null; draftDays: number; signed: Signature[]; phone: PhoneProof | null };
 
 export type Seat = { org: string; orgName: string; partner: string; name: string };
+/** Everywhere this person may go: partners they work for, and organizations they are a member of. */
+export type Seats = { email: string; partners: Seat[]; member: Array<{ slug: string; name: string }> };
+export type Bookings = {
+  coming: number; done: number; cancelled: number; missed: number; guests: number; next: Array<{ what: string; at: string; guests: number; status: string }>;
+  trend: { months: string[]; done: number[]; cancelled: number[] };
+};
+/** What a partner's banners are made of; pictures as their addresses. */
+export type BannerKit = { name: string; tagline: string; colour: string; logo: string | null; photo: string | null; maxMb: number };
 export type Paper = { key: string; label: string; required: boolean; status: string; case: string };
 export type Home = {
   org: string; logo: string | null; name: string; email: string; word: string; kinds: string[]; services: Choice[]; papers: Paper[];
   maxMb: number; maxFiles: number; open: number; waiting: number; money: Sums; trend: Trend; recent: Case[];
   /** Partners may post gigs here. */
   gigs: boolean;
+  /** Where the organization's learning videos are, when it shows them. */
+  videos?: string | null;
+  /** None while nobody of the partner takes bookings. */
+  bookings: Bookings | null;
+  /** The person's own number. */
+  phone: PhoneProof | null;
 };
 export type Sums = { currency: string; paid: number; coming: number; waiting: number };
 /** A month (its first day) with what was earned and paid out in it. */

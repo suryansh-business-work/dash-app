@@ -7,6 +7,7 @@ use crate::orders::word;
 use crate::routes::{obj, one_error};
 use crate::rules;
 use crate::startup::{Metric, Point, months, pct};
+use crate::told;
 use futures::TryStreamExt;
 use mongodb::Collection;
 use mongodb::bson::{Bson, Document, doc};
@@ -218,6 +219,12 @@ pub async fn list(records: &Records, org: &str) -> ApiResult<Value> {
                 "setting": Some(setting).filter(|s| !s.is_empty()),
             })
         })
+        .chain(told::COUNTED.iter().map(|(key, label, _, _, meaning, formula)| {
+            json!({
+                "key": key, "label": label, "meaning": meaning, "setting": null,
+                "formula": format!("{formula}. Add a figure of your own with this name to enter it by hand instead."),
+            })
+        }))
         .collect();
     let own: Vec<Value> = all(records, org).await?.iter().map(shown).collect();
     Ok(json!({ "computed": computed, "own": own }))
@@ -247,24 +254,37 @@ fn metric_of(d: &Document, last: &str, span: &[(String, String)]) -> Option<Metr
     })
 }
 
-/// The organization's own figures for a period.
+/// The organization's own figures for a period, and those counted from other portals. A figure entered by hand under
+/// the name of a counted one stands in its place for every period it has a value in.
 pub async fn in_period(
     records: &Records,
     org: &str,
     from: &str,
     to: &str,
-) -> ApiResult<Vec<Value>> {
+) -> ApiResult<(Vec<Value>, Vec<Value>)> {
     let last = to.get(..7).unwrap_or_default();
     let span = months(from, to);
     let figures = all(records, org).await?;
-    Ok(figures
+    let by_hand: Vec<String> = figures
         .iter()
+        .filter(|d| {
+            let known = values_of(d);
+            known.iter().any(|(m, _)| span.iter().any(|(s, _)| s == m))
+        })
+        .map(|d| word(d, "key").to_owned())
+        .collect();
+    let told = told::figures(records, org, from, to, &by_hand).await?;
+    let counted = |d: &Document| told.iter().any(|t| t["key"] == word(d, "key"));
+    let own = figures
+        .iter()
+        .filter(|d| !counted(d))
         .map(|d| {
             let mut row = shown(d);
             row["metric"] = json!(metric_of(d, last, &span));
             row
         })
-        .collect())
+        .collect();
+    Ok((own, told))
 }
 
 fn problem(m: &OwnMetric) -> Option<(&'static str, &'static str)> {

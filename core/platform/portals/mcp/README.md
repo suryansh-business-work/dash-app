@@ -13,6 +13,7 @@ organization's rules. The tools themselves live in each portal, at `https://<por
 | Connect an AI app | The address of each portal with a Copy button, and the steps for Claude, Claude Code, ChatGPT, Cursor, VS Code, Gemini CLI and others |
 | Connected apps | Apps people allowed: whose, which portal, read or change, last used, Stop. Own for everybody, all for owners and admins |
 | Personal tokens | Tokens for scripts: name, portals, read or change, 7 to 365 days. Shown once |
+| Shared connectors | Tools of one portal that a member shares with somebody outside (a partner, a client): who it is for, which tools, read or change, how long, the link and its answer, last used, Stop. Own for everybody, all for owners and admins |
 | Tools | Every tool of every portal the person may open: search, parameters, reads / changes data / asks first, who may use it, an example call |
 | Ready-made prompts | Prompts to copy into an AI app, with blanks to fill in: nine that come with the portal, and the organization's own |
 | Own prompts | The organization's prompts (module `prompts`): members read, owners and admins write. `{{value}}` is a blank, `{{value|fallback}}` one with a usual answer |
@@ -20,8 +21,34 @@ organization's rules. The tools themselves live in each portal, at `https://<por
 | Calls | Each call: when, who, app, portal, tool, result, time, the reason the app gave. Kept 180 days |
 | Settings | The organization's rules, the guard against prompt injection, and the prices of AI models that the cost of calls is worked out with. Everybody reads them, owners and admins change them |
 
-Two pages stand outside the portal (`web/src/main.tsx`): `/authorize`, where an app asks for permission, and `/guide`,
-the public page on how to connect an app.
+Three pages stand outside the portal (`web/src/main.tsx`): `/authorize`, where an app asks for permission, `/guide`,
+the public page on how to connect an app, and `/share/<code>`, the page of somebody a connector was shared with.
+
+## Shared connectors (a limited connector for somebody outside)
+
+A member who may use AI apps in a portal lets a partner, a client or a freelancer, who has no seat and no MCP access of their
+own, use a few tools of that portal through their own AI app. The member picks the portal, the tools (ones that read or
+change data; never the ones that ask first, like deleting; never a tool the member may not use, the organization switched
+off, or that changes data in a read-only organization), who it is for, and how long it works (7, 30 or 90 days from the day
+it is allowed). The answer is a link, shown once (only its hash is kept).
+
+1. The outsider opens `/share/<code>` (no sign-in; the link is the proof, so send it only to them). The page says who
+   shared it, in which organization, the portal, every tool with whether it reads or changes data, how long it works, and
+   that it works as the member and is logged. They allow or decline. The link answers once and waits 7 days.
+2. A yes makes the connector's address `https://mcp.<domain>/api/shared/<secret>/mcp`, shown once (only its hash is kept).
+   They add it in their AI app as a remote MCP server; it needs no other sign-in.
+3. The address is MCP over HTTP with plain JSON answers (`initialize`, `ping`, `tools/list`, `tools/call`). It shows and
+   runs **only the shared tools**: nothing else of the portal, and nothing of this portal. A call goes to the portal's own
+   `/mcp` as the member (the same one-minute signed token as the gateway), so the portal checks access, rules, limits and
+   writes the call in its log under the name `Shared: <name>` with the connector's id. A tool that changes data needs a
+   `reason`. The guard against prompt injection looks at what is sent and what comes back.
+4. It stops at once when the member or an owner or admin stops it, when its time is over, when the member is removed or loses
+   the portal, when the organization switches AI apps or the portal off, or (for a tool that changes data) makes AI apps read
+   only. Every call also counts against the member's calls per hour.
+
+A shared connector is not a connection or a token: it has no grant in the other portals, so it cannot be used at a portal's
+`/mcp` or in the gateway. Not built: a tool that asks first (deleting) through a shared connector, and a limit of tools
+at the portals' own `/mcp` for a person's own app (that needs the engine).
 
 ## One connector for every portal
 
@@ -89,6 +116,11 @@ use a personal token).
 | `GET`, `PUT /api/o/:org/mcp/prices` | member reads, owners and admins change | the prices; `version` guards against overwriting (409 `{ current }`) |
 | `/api/o/:org/m/prompts` | member reads, owners and admins write | the organization's own prompts |
 | `GET /api/oauth/request`, `POST /api/oauth/decision` | signed-in person | what `/authorize` shows, and the answer |
+| `GET /api/o/:org/mcp/shares?q=&f.status=&mine=1&page=&pageSize=` | member (own), owners and admins (all) | shared connectors |
+| `POST /api/o/:org/mcp/shares` `{ name, partner, portal, tools, days }` | who may use AI apps in that portal | 201 `{ share, link }`; 20 waiting or working per person |
+| `POST /api/o/:org/mcp/shares/:id/revoke` | its member, owners and admins | stops the link and the connector |
+| `GET /api/shared/offer?code=`, `POST /api/shared/decision` `{ code, allow }` | the outsider, no sign-in | what the page shows; their answer (a yes answers the connector's address once) |
+| `POST /api/shared/<secret>/mcp` | the outsider's AI app, no sign-in | the shared connector |
 | `POST /api/oauth/register`, `/token`, `/revoke` | AI apps | OAuth |
 
 ## Events
@@ -97,7 +129,7 @@ use a personal token).
 | --- | --- | --- |
 | `mcp.access.snapshot` | out, to every portal | the public key, connections (hashes only) and rules; changes at once, everything again every 6 hours |
 | `mcp.tool-requests.created` | out | asks every portal to tell its tools |
-| `mcp.settings.updated`, `mcp.prices.updated`, `mcp.guard.updated`, `mcp.connections.*` | out | for the Logs portal |
+| `mcp.settings.updated`, `mcp.prices.updated`, `mcp.guard.updated`, `mcp.connections.*`, `mcp.shares.*` | out | for the Logs portal (a shared connector's record, never its link or address) |
 | `<portal>.mcp-tools.snapshot` | in | a portal's tools |
 | `<portal>.mcp-calls.created` | in | one call: who, app, tool, result, time. Never its arguments or its answer; `askedChars` and `answerChars` (only their lengths) are kept when a portal tells them, and give the estimated tokens and cost. The engine sends them, so cost shows once prices are set |
 
@@ -106,7 +138,8 @@ use a personal token).
 `list_ai_connections`, `ai_usage`, `list_ai_calls`, `search_ai_tools`, `list_portal_tools`, `describe_ai_tool`, `call_portal_tool`,
 `get_ai_rules`, `get_ai_guard`, `list_ai_prompts`, `get_ai_prompt` read, `change_in_portal` changes data in another portal (reason needed),
 and `ai_tool_coverage` for owners and admins; `end_ai_connection` ends a
-connection (needs a reason and a yes). Each person gets the same rows as on the pages.
+connection (needs a reason and a yes). `list_shared_connectors` lists the shared connectors and `end_shared_connector` stops
+one (a reason and a yes); an AI app never shares a connector. Each person gets the same rows as on the pages.
 
 ## Tests
 

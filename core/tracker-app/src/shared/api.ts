@@ -35,7 +35,7 @@ export type Settings = {
   version: number;
   intervalMinutes: number;
   syncMinutes: number;
-  screenshots: { perInterval: number; random: boolean; blur: boolean; maxWidth: number; quality: number; sound: boolean };
+  screenshots: { perInterval: number; random: boolean; blur: boolean; maxWidth: number; quality: number; sound: boolean; /** People may look at their own pictures in the app. */ inApp: boolean };
   windowTitles: boolean;
   webcam: { enabled: boolean; corner: Corner };
   idle: { afterSeconds: number; pauseMinutes: number };
@@ -45,6 +45,8 @@ export type Settings = {
   deleteScreenshots: { allowed: boolean; withinMinutes: number };
   /** A yes to the text needs the person's full name. The same as `nameRequired` of the text, and never out of date. */
   consentName: boolean;
+  /** People mark their attendance before they record. */
+  askAttendance: boolean;
 };
 
 export type Today = {
@@ -57,6 +59,8 @@ export type PresenceState = (typeof PRESENCES)[number];
 export type Presence = { state: PresenceState; note: string; since: number };
 
 export type Notice = { id: string; title: string; text: string; from: string; at: number };
+/** A notice in the list of all, also after it was seen. */
+export type PastNotice = Notice & { seen: boolean };
 export type ServerSession = { id: string; endedAt: number | null; endReason: string | null };
 
 export type Heartbeat = {
@@ -95,10 +99,24 @@ export type Interval = { id: string; session: string; startedAt: number; endedAt
 export type ItemResult = { id: string; status: 'stored' | 'duplicate' | 'refused'; code?: string; message?: string };
 export type SyncAnswer = { clockOffsetMs: number; sessions: ItemResult[]; intervals: ItemResult[]; today: Today };
 
-export type ShotFacts = { id: string; session: string; takenAt: number; screen: number; width: number; height: number; size: number; sha256: string; blurred: boolean; webcam: boolean };
+export type ShotFacts = { id: string; session: string; takenAt: number; screen: number; width: number; height: number; size: number; sha256: string; blurred: boolean; webcam: boolean; /** The same picture, small, in base64. */ thumb?: string };
 export type ShotAnswer = { id: string; partBytes: number; missing: number[]; done: boolean };
 
 export type Place = { id: string; at: number; latitude: number; longitude: number; accuracy: number };
+/** A place the server keeps: from recording, or from the mark of the attendance. */
+export type KeptPlace = Place & { day: string; kind: 'track' | 'attendance' };
+
+export type Mark = { at: number; status: string; label: string; note: string };
+export type Attendance = {
+  asked: boolean; day: string;
+  /** Also when the first session of the day made the attendance; then there is no `mark`. */
+  marked: boolean;
+  mark: Mark | null;
+  statuses: { value: string; label: string }[];
+  /** The place may be added. */
+  place: boolean;
+};
+export type NewMark = { status: string; note: string; place?: Pick<Place, 'latitude' | 'longitude' | 'accuracy'> };
 
 export type Project = { id: string; name: string; code: string; client: string; color: string; tasks: Task[] };
 /** `mine`: it is this person's own. Those come first, and so do the projects that have one. */
@@ -115,12 +133,13 @@ export type Days = {
   days: Day[];
   total: { targetMs: number; activeMs: number; offComputerMs: number; workedMs: number; idleMs: number; missingMs: number; overMs: number; activity: number | null };
 };
-export type DayShot = { id: string; takenAt: number; screen: number; blurred: boolean; webcam: boolean; deletableUntil: number };
+export type DayShot = { id: string; takenAt: number; screen: number; blurred: boolean; webcam: boolean; /** Percent of the piece of time it belongs to; null when that did not arrive. */ activity: number | null; deletableUntil: number };
 export type DayDetail = {
   day: Day;
   sessions: { id: string; startedAt: number; endedAt: number | null; project: string | null; task: string | null; note: string; activeMs: number; idleMs: number; keys: number; clicks: number }[];
   apps: { name: string; ms: number }[];
   screenshots: DayShot[];
+  attendance: Mark | null;
 };
 
 /** What the worked hours are worth. The server does the sum; `rate` is null when the organization does not use this. */

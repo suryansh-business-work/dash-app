@@ -151,7 +151,8 @@ impl OrgSettings {
             let name = catalog().app(portal).map_or(portal, |a| a.name.as_str());
             return Some(format!("{} does not allow AI apps in {name}.", access.name));
         }
-        if self.who == Who::Admins && !admin && access.role == "member" {
+        let plain = ["member", crate::access::MANAGER].contains(&access.role.as_str());
+        if self.who == Who::Admins && !admin && plain {
             return Some(format!(
                 "Only owners and admins of {} may use AI apps. Ask one of them to allow it for everyone.",
                 access.name

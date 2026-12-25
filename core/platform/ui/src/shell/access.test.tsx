@@ -13,7 +13,7 @@ const LIST = 'GET /api/o/acme/access';
 
 it('lets an owner give a member some pages, only to read', async () => {
   const user = userEvent.setup();
-  const people = [person('Asha', 'owner'), person('Bela', 'admin'), person('Ravi', 'member'), person('Zoya', 'member', { readOnly: true, pages: null }), person('Yash', 'member', { readOnly: false, pages: ['deals'] })];
+  const people = [person('Asha', 'owner'), person('Bela', 'admin'), person('Ravi', 'member'), person('Zoya', 'member', { readOnly: true, pages: null }), person('Yash', 'member', { readOnly: false, pages: ['deals'] }), { ...person('Uma', 'member'), byRole: true }];
   const api = mockApi({ [LIST]: { people, pages }, 'PUT /api/o/acme/access/ravi%40acme.com': { readOnly: true, pages: ['deals'] }, 'PUT /api/o/acme/access/yash%40acme.com': { readOnly: false, pages: null } });
   const as = sessionAs('crm', 'owner');
   renderPage(<UserMenu session={as} org={as.orgs[0]} />, { session: as });
@@ -22,7 +22,7 @@ it('lets an owner give a member some pages, only to read', async () => {
   const list = await screen.findByRole('list', { name: 'People' });
   expect(within(list).getAllByRole('listitem').map((row) => row.textContent)).toEqual([
     'AshaOwner: everything', 'BelaAdmin: everything', 'RaviEvery page, and may change what members may changeChange',
-    'ZoyaEvery page, only to readChange', 'YashOnly 1 pageChange',
+    'ZoyaEvery page, only to readChange', 'YashOnly 1 pageChange', 'UmaEvery page, only to read because of a role from AdminChange',
   ]);
 
   await user.click(within(list).getByRole('button', { name: 'Change what Ravi may do' }));
@@ -44,6 +44,12 @@ it('lets an owner give a member some pages, only to read', async () => {
   await user.click(within(yash).getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(api.to('PUT /api/o/acme/access/yash%40acme.com')[0]!.body).toEqual({ readOnly: false, pages: null }));
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'What Yash may do' })).not.toBeInTheDocument());
+
+  await user.click(screen.getByRole('button', { name: 'Change what Uma may do' }));
+  const uma = await screen.findByRole('dialog', { name: 'What Uma may do' });
+  expect(within(uma).getByText('A role from Admin lets them only read, whatever is chosen here.')).toBeInTheDocument();
+  await user.click(within(uma).getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'What Uma may do' })).not.toBeInTheDocument());
 
   await user.click(screen.getByRole('button', { name: 'Change what Zoya may do' }));
   await user.click(within(await screen.findByRole('dialog', { name: 'What Zoya may do' })).getByRole('button', { name: 'Cancel' }));

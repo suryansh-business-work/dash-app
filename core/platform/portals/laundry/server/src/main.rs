@@ -7,6 +7,7 @@
 //! and pays approved wages, CRM keeps customers as contacts, Ecomm keeps loyalty points, HR's people become workers.
 
 mod ai;
+mod buy;
 mod flow;
 mod kit;
 mod notify;
@@ -31,7 +32,9 @@ use mongodb::IndexModel;
 use mongodb::bson::{Document, doc};
 use mongodb::options::IndexOptions;
 use portal_engine::ai::PromptDef;
+use portal_engine::checkout;
 use portal_engine::error::ApiResult;
+use portal_engine::events::Envelope;
 use portal_engine::extension::{BoxFuture, Draft, Extension, Via, WriteKind};
 use portal_engine::http::AppState;
 use portal_engine::mcp::McpTool;
@@ -99,7 +102,13 @@ async fn indexes(records: &Records) -> Result<(), mongodb::error::Error> {
         None,
     )
     .await?;
-    add("_laundry_sessions", doc! { "expireAt": 1 }, Some(0)).await
+    add("_laundry_sessions", doc! { "expireAt": 1 }, Some(0)).await?;
+    add(
+        buy::COLL,
+        doc! { "orgId": 1, "customer": 1, "at": -1 },
+        None,
+    )
+    .await
 }
 
 /// Rules on the generic screens and MCP: a branch code and a service code are written in capitals; a maintenance job
@@ -138,7 +147,26 @@ async fn guard(records: &Records, d: &mut Draft) -> ApiResult<()> {
 
 impl Extension for Laundry {
     fn init<'a>(&'a self, records: &'a Records) -> BoxFuture<'a, Result<(), String>> {
-        Box::pin(async move { indexes(records).await.map_err(|e| e.to_string()) })
+        Box::pin(async move {
+            let made = indexes(records).await.and(checkout::indexes(records).await);
+            made.map_err(|e| e.to_string())
+        })
+    }
+
+    fn bindings(&self) -> Vec<String> {
+        checkout::HEARD.iter().map(|k| (*k).to_owned()).collect()
+    }
+
+    fn customers(&self) -> bool {
+        true
+    }
+
+    fn on_event<'a>(
+        &'a self,
+        records: &'a Records,
+        ev: &'a Envelope,
+    ) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(buy::heard(records, ev))
     }
 
     fn before_write<'a>(
@@ -186,6 +214,9 @@ async fn packages_round(records: Records) -> Result<(), String> {
         .filter_map(|b| b.as_str().map(str::to_owned))
         .collect();
     for org in orgs {
+        if let Err(e) = buy::finish(&records, &org).await {
+            tracing::warn!(org, error = %e.message, "laundry packages paid in the app");
+        }
         if let Err(e) = subs::round(&records, &org).await {
             tracing::warn!(org, error = %e.message, "laundry packages round");
         }

@@ -207,7 +207,7 @@ async fn this_hour(records: &Records, org: &str, channel: &str, to: &str) -> Api
         .coll(MODULE)
         .count_documents(doc! {
             "orgId": org, "createdAt": { "$gte": since },
-            "values.identifier": { "$regex": person_pattern(channel, to), "$options": "i" },
+            "values.identifier": { "$regex": person_pattern(channel, to), "$options": "i" }, "values.ownCode": { "$ne": true },
             "$or": [{ "values.status": "queued" }, { "values.sentAt": { "$nin": [Bson::Null, ""] } }],
         })
         .await?;
@@ -331,6 +331,64 @@ pub async fn heard(records: &Records, ev: &Envelope) -> ApiResult<()> {
         .create(&ev.org_id, MODULE, &made, Some(source), &actor)
         .await?;
     Ok(())
+}
+
+/// A portal may make and check a code itself and only have it carried from here, as a message of the category
+/// authentication. The log shows that it went out; whether it was typed, only that portal knows.
+pub async fn own_code(records: &Records, ev: &Envelope) -> ApiResult<()> {
+    let empty = Map::new();
+    let values = ev.data["values"].as_object().unwrap_or(&empty);
+    let from = ev.data["source"].as_str().and_then(|s| s.split_once('.'));
+    let status = match text(values, "status").as_str() {
+        "sent" | "delivered" | "read" => "sent",
+        "failed" => "failed",
+        _ => return Ok(()),
+    };
+    let (Some((from, _)), "authentication") = (from, text(values, "category").as_str()) else {
+        return Ok(());
+    };
+    let source = format!(
+        "communications.messages:{}",
+        ev.data["id"].as_str().unwrap_or_default()
+    );
+    let actor = Actor {
+        email: ev.actor.clone(),
+        hops: ev.hops + 1,
+    };
+    let known = doc! { "orgId": &ev.org_id, "source": &source };
+    if records.coll(MODULE).find_one(known).await?.is_some() {
+        // A failed one may go out after all.
+        let row = records.find_by_source(&ev.org_id, MODULE, &source).await?;
+        if let Some(r) = row.filter(|r| status == "sent" && text(&r.values, "status") == "failed") {
+            let mut now = r.values.clone();
+            now.extend(carried(values, from, status));
+            count(&mut now, 1, "");
+            records
+                .update(&ev.org_id, MODULE, &r.id, &now, r.version, &actor)
+                .await?;
+        }
+        return Ok(());
+    }
+    let mut made = carried(values, from, status);
+    if status == "sent" {
+        count(&mut made, 1, "");
+    }
+    records
+        .create(&ev.org_id, MODULE, &made, Some(source), &actor)
+        .await?;
+    Ok(())
+}
+
+/// The row of a message that carried another portal's own code. Its subject may hold the code, so it is left out.
+fn carried(message: &Map<String, Value>, from: &str, status: &str) -> Map<String, Value> {
+    let t = |key: &str| text(message, key);
+    let at = |key: &str| Some(t(key)).filter(|v| !v.is_empty());
+    let values = json!({
+        "identifier": t("recipient"), "channel": t("channel"), "purpose": format!("Code or sign-in link of {from}"),
+        "status": status, "requestedAt": at("queuedAt").or_else(|| at("sentAt")), "sentAt": at("sentAt"),
+        "reference": t("reference"), "error": t("error"), "requestedBy": from, "ownCode": true,
+    });
+    values.as_object().cloned().unwrap_or_default()
 }
 
 /* ------------------------------- how it stands ------------------------------- */

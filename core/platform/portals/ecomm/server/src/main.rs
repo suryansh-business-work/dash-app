@@ -27,11 +27,13 @@ mod online;
 mod orders;
 mod own;
 mod parcels;
+mod passwords;
 mod phones;
 mod pictures;
 mod postcodes;
 mod pricing;
 mod products;
+mod questions;
 mod referrals;
 mod remittances;
 mod returns;
@@ -89,6 +91,7 @@ async fn indexes(records: &Records) -> Result<(), mongodb::error::Error> {
         ("returns", "values.number"),
         ("customers", "values.email"),
         ("customers", "detail.code"),
+        ("customers", "detail.app"),
     ] {
         let only = doc! { "deletedAt": Bson::Null, key: { "$type": "string" } };
         records.coll(module).create_index(unique(key, only)).await?;
@@ -244,6 +247,7 @@ async fn indexes(records: &Records) -> Result<(), mongodb::error::Error> {
         (accounts::CODES, "expiresAt", 3600),
         (phones::COLL, "expiresAt", 3600),
         (accounts::SESSIONS, "expiresAt", 0),
+        (passwords::TRIES, "until", 0),
         (carts::COLL, "expiresAt", 0),
         (giftcards::WRONG, "until", 0),
         (activity::VIEWS, "at", 100 * 86_400),
@@ -264,18 +268,28 @@ async fn indexes(records: &Records) -> Result<(), mongodb::error::Error> {
             .await?;
     }
     vendors::bank::LINE.ensure_indexes(&records.db).await?;
+    portal_engine::checkout::indexes(records).await?;
     online::indexes(records).await
 }
 
 impl Extension for Ecomm {
+    fn csp(&self) -> Option<&'static str> {
+        Some(store::video::CSP)
+    }
+
     fn init<'a>(&'a self, records: &'a Records) -> BoxFuture<'a, Result<(), String>> {
         Box::pin(async move { indexes(records).await.map_err(|e| e.to_string()) })
+    }
+
+    fn customers(&self) -> bool {
+        true
     }
 
     fn bindings(&self) -> Vec<String> {
         [parcels::ANSWERS]
             .iter()
             .chain(&parcels::NEWS)
+            .chain(&parcels::line::EVENTS)
             .chain(&online::EVENTS)
             .chain(&phones::EVENTS)
             .chain(&vendors::payouts::EVENTS)
@@ -291,7 +305,12 @@ impl Extension for Ecomm {
     ) -> BoxFuture<'a, Result<(), String>> {
         let kind = ev.kind.as_str();
         if online::EVENTS.contains(&kind) {
-            Box::pin(online::on_event(records, ev))
+            Box::pin(async {
+                giftcards::online::on_event(records, ev).await?;
+                online::on_event(records, ev).await
+            })
+        } else if parcels::line::EVENTS.contains(&kind) {
+            Box::pin(parcels::line::on_event(records, ev))
         } else if phones::EVENTS.contains(&kind) {
             Box::pin(phones::on_event(records, ev))
         } else if vendors::payouts::EVENTS.contains(&kind) {
@@ -319,6 +338,10 @@ impl Extension for Ecomm {
 
     fn public_routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
         store::router()
+    }
+
+    fn public_uploads(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
+        store::uploads()
     }
 
     fn root_routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {

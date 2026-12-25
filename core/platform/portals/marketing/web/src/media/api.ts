@@ -1,5 +1,6 @@
 /** The media library on the server: files in folders, where each is used, and files from a web address. */
-import { orgApi, request, type FileValue, type PortalRecord } from '@dashapp/platform-ui';
+import { orgApi, request, uploadFile, type FileValue, type PortalRecord } from '@dashapp/platform-ui';
+import { createRecord } from '../api.ts';
 
 export type MediaFile = PortalRecord & { used: number };
 export type Folder = { path: string; name: string; parent: string; files: number };
@@ -24,6 +25,13 @@ export const removeFolder = (org: string, path: string) => post<{ path: string; 
 export const moveFiles = (org: string, ids: string[], folder: string) => post<{ moved: number }>(org, 'move', { ids, folder });
 export const removeFiles = (org: string, ids: string[]) => post<{ deleted: number }>(org, 'remove', { ids });
 export const importFile = (org: string, body: Wanted) => post<{ file: PortalRecord }>(org, 'import', body);
+
+/** Uploads a file into the media library; its record. */
+export async function addFile(org: string, file: File, folder: string, onPart?: (part: number) => void): Promise<PortalRecord> {
+  const value = await uploadFile(org, file, { module: 'media', field: 'file' }, onPart);
+  const kind = value.mime === 'application/pdf' ? 'document' : 'photo';
+  return createRecord(org, 'media', { name: file.name.slice(0, 80), kind, file: value as never, folder: folder || null, tags: [] });
+}
 
 /** The stored file of a record; a video has none, it has an address. */
 export const stored = (r: PortalRecord): FileValue | null => (r.values.file as unknown as FileValue | null | undefined) ?? null;

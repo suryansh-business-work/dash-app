@@ -413,6 +413,50 @@ async fn products_offers_and_videos_are_shown_while_they_should() {
 }
 
 #[tokio::test]
+async fn an_uploaded_video_plays_from_its_own_address() {
+    let w = world().await;
+    let film = b"\0\0\0\x18ftypisom\0\0 and what is in it";
+    let to = format!("/api/o/{ORG}/files?module=videos&field=file");
+    let (st, f) = w.h.upload(&to, "tip.mp4", film, Some(&w.member)).await;
+    assert!(st.is_success(), "{f}");
+    let v = json!({ "title": "Tip", "kind": "reel", "file": f, "status": "published" });
+    let (st, made) = w.make("videos", v).await;
+    assert_eq!(st, CREATED, "{made}");
+    let url = made["values"]["url"].as_str().unwrap().to_owned();
+    assert!(url.ends_with(&format!(
+        "/media/{ORG}/video/{}.mp4",
+        f["id"].as_str().unwrap()
+    )));
+    let html = crate::live::player(&url);
+    assert_eq!(html, Some(crate::live::Player::File(url.clone())));
+    let path = &url[url.find("/media/").unwrap()..];
+    let res = w.raw_get(path).await;
+    assert_eq!(res.status(), OK);
+    let h = res.headers();
+    assert_eq!(h["content-type"], "video/mp4");
+    assert_eq!(h["accept-ranges"], "bytes");
+    assert_eq!(h["cross-origin-resource-policy"], "cross-origin");
+    let part = [("range", "bytes=4-7")];
+    let nothing = Body::empty();
+    let (st, some) = w.h.with_headers(Method::GET, path, nothing, &part).await;
+    assert_eq!((st, &some[..]), (StatusCode::PARTIAL_CONTENT, &b"ftyp"[..]));
+
+    // Without the file its address plays nothing any more.
+    let id = made["id"].as_str().unwrap();
+    let change = json!({ "version": made["version"], "values": { "file": null } });
+    let to = format!("/api/o/{ORG}/m/videos/{id}");
+    let (st, b) =
+        w.h.call(Method::PUT, &to, Some(change), Some(&w.member))
+            .await;
+    assert_eq!((st, b["fields"]["url"].is_string()), (REFUSED, true), "{b}");
+    assert!(w.delete("videos", id).await.0.is_success());
+    for gone in [path, "/media/acme/video/nope.mp4"] {
+        assert_eq!(w.raw_get(gone).await.status(), MISSING, "{gone}");
+    }
+    w.h.drop().await;
+}
+
+#[tokio::test]
 async fn fonts_of_the_organization_are_public_files() {
     let w = world().await;
     let site = w.site().await;
@@ -649,5 +693,89 @@ async fn the_plans_of_admin_are_shown_as_it_said_them_last() {
     w.h.send(said(ORG, "2026-12-19T10:00:01Z", "Platinum"))
         .await;
     assert!(w.html_at("/").await.contains("<h3>Platinum</h3>"));
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn the_social_accounts_of_marketing_are_linked() {
+    let w = world().await;
+    let s = w.site().await;
+    let tell = |org: &str, id: &str, action: &str, values: Value| {
+        let data =
+            json!({ "id": id, "title": "", "values": values, "changed": [], "source": null });
+        let kind = format!("marketing.channels.{action}");
+        w.h.send(Envelope::new(&kind, "marketing", org, "", 0, data))
+    };
+    let account = |network: &str, name: &str, url: &str| json!({ "network": network, "name": name, "profileUrl": url, "active": true });
+    let block = tag("social", json!({}));
+    w.publish("pages", &s.home, &block).await;
+    assert!(!w.html_at("/").await.contains("cms-profiles"));
+    let insta = account("instagram", "Acme <1>", "https://instagram.com/acme");
+    tell(ORG, "a", "created", insta.clone()).await;
+    tell(
+        ORG,
+        "b",
+        "created",
+        account("x", "Acme", "https://x.com/acme"),
+    )
+    .await;
+    tell(
+        ORG,
+        "c",
+        "created",
+        account("", "Our blog", "https://blog.example/"),
+    )
+    .await;
+    tell(ORG, "", "created", insta.clone()).await;
+    tell(
+        ORG,
+        "d",
+        "created",
+        account("facebook", "Bad", "javascript:alert(1)"),
+    )
+    .await;
+    tell(
+        "other",
+        "e",
+        "created",
+        account("facebook", "Others", "https://facebook.com/o"),
+    )
+    .await;
+    let html = w.html_at("/").await;
+    let link = |url: &str, label: &str| {
+        format!(
+            "<li><a href=\"{url}\" target=\"_blank\" rel=\"me noopener noreferrer\">{label}</a></li>"
+        )
+    };
+    let shown = [
+        link("https://instagram.com/acme", "Instagram"),
+        link("https://x.com/acme", "X"),
+        link("https://blog.example/", "Our blog"),
+    ];
+    assert!(
+        html.contains(&format!(
+            "<ul class=\"cms-tags cms-profiles\">{}</ul>",
+            shown.concat()
+        )),
+        "{html}"
+    );
+    // Two of one network go by their names; one that is off or deleted is gone.
+    tell(
+        ORG,
+        "f",
+        "created",
+        account("instagram", "Shop", "https://instagram.com/shop"),
+    )
+    .await;
+    let mut off = account("x", "Acme", "https://x.com/acme");
+    off["active"] = json!(false);
+    tell(ORG, "b", "updated", off).await;
+    tell(ORG, "c", "deleted", json!({})).await;
+    let html = w.html_at("/").await;
+    assert!(
+        html.contains(">Instagram: Acme &lt;1&gt;</a>") && html.contains(">Instagram: Shop</a>"),
+        "{html}"
+    );
+    assert!(!html.contains("x.com") && !html.contains("Our blog"));
     w.h.drop().await;
 }

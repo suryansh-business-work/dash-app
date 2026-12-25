@@ -114,6 +114,27 @@ describe('One bug', () => {
     expect(await screen.findByRole('link', { name: 'A deleted case' })).toBeInTheDocument();
   });
 
+  const withTicket = (values: object, id = 'b1') => bugPage({ bug: { ...bugRecord, id, values: { ...bugRecord.values, ...values } } });
+  it('asks for a ticket, waits for it and links to it', async () => {
+    let asked = 0;
+    const answers = [bugPage(), withTicket({ ticketState: 'asked' }), withTicket({ ticket: 'SHOP-4', ticketLink: 'https://tracker.example.com/o/acme/board/SHOP-4', ticketState: 'open' })];
+    const api = mockApi({ ...PROJECTS, [PAGE]: () => answers[Math.min(asked++, 2)], [`POST ${API}/bugs/b1/ticket`]: bugRecord });
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Make a ticket' }));
+    expect(await screen.findByText('On its way')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Make a ticket' })).toBeDisabled();
+    expect(await screen.findByRole('link', { name: 'SHOP-4 (Open)' }, { timeout: 4000 })).toHaveAttribute('href', 'https://tracker.example.com/o/acme/board/SHOP-4');
+    expect(screen.queryByRole('button', { name: 'Make a ticket' })).not.toBeInTheDocument();
+    expect(api.to(`POST ${API}/bugs/b1/ticket`)).toHaveLength(1);
+  });
+
+  it('offers no ticket for a settled bug', async () => {
+    mockApi({ ...PROJECTS, [PAGE]: withTicket({ status: 'closed' }) });
+    open();
+    expect(await screen.findByRole('button', { name: 'Edit' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Make a ticket' })).not.toBeInTheDocument();
+  });
+
   it('closes its edit form without saving', async () => {
     const api = mockApi({ ...PROJECTS, ...STAFF, [PAGE]: bugPage(), [`PUT ${ONE}`]: bugRecord });
     open();

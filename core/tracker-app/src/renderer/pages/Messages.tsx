@@ -9,6 +9,7 @@ import { useApp, useCall, useLoad } from '../bridge.tsx';
 import { momentOf } from '../format.ts';
 import { Field, useSubmit } from '../kit/form.tsx';
 import { Empty, ErrorLine, Loading, Page, Section } from '../kit/layout.tsx';
+import { NoticeList } from './NoticeList.tsx';
 
 /** The conversation with the people who manage the person's time. */
 export function Messages() {
@@ -29,6 +30,7 @@ export function Messages() {
           <Write onSent={list.reload} />
         </Stack>
       </Section>
+      <NoticeList />
     </Page>
   );
 }

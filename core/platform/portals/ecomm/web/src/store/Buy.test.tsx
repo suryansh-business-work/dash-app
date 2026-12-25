@@ -132,7 +132,7 @@ describe('the checkout', () => {
     expect(await screen.findByText('Only for orders from €50.00.')).toBeInTheDocument();
     expect(screen.getByLabelText('Pay when it arrives')).toBeDisabled();
     expect(screen.getByText('The code is over.')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Website', { selector: 'input' }), { target: { value: 'spam' } });
+    fireEvent.change(within(screen.getByRole('main')).getByLabelText('Website', { selector: 'input' }), { target: { value: 'spam' } });
     fireEvent.click(screen.getByLabelText('The bill goes to another address'));
     fireEvent.click(screen.getByLabelText('The bill goes to another address'));
     expect(screen.queryByRole('group', { name: 'Billing address' })).not.toBeInTheDocument();

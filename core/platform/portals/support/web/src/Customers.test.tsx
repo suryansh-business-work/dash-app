@@ -3,7 +3,7 @@ import { mockApi, renderPage } from '@dashapp/platform-ui/testing';
 import { fireEvent, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import type { CustomerHistory, HistoryItem } from './api.ts';
+import type { CustomerHistory, HistoryItem, ShopOrder } from './api.ts';
 import { CustomerCard, Customers } from './Customers.tsx';
 import { agent, API } from './fixtures.ts';
 
@@ -13,8 +13,10 @@ const history = (over: Partial<CustomerHistory> = {}): CustomerHistory => ({
   name: 'Asha', email: 'asha@example.com', phone: '+919800000000', firstSeen: '2026-11-01T10:00:00Z', lastSeen: '2026-12-10T10:00:00Z', openTickets: 1, rating: 4.5,
   counts: { tickets: 1, callbacks: 0, chats: 1, problems: 0, 'faq-submissions': 0 },
   items: [item({}), item({ module: 'chats', id: 'h1', no: null, title: '', status: 'closed' })],
+  orders: [],
   ...over,
 });
+const order = (over: Partial<ShopOrder> = {}): ShopOrder => ({ number: '1001', status: 'shipped', payment: 'paid', total: 499.5, items: '2 x Tea', at: '2026-12-01T10:00:00Z', ...over });
 
 describe('Customer history', () => {
   it('asks for an email or a phone, then shows everything that customer asked', async () => {
@@ -32,6 +34,14 @@ describe('Customer history', () => {
     expect(screen.getByText(formatDateTime('2026-11-01T10:00:00Z'))).toBeInTheDocument();
     const { query } = api.to(GET)[0]!;
     expect([query.get('email'), query.get('phone')]).toEqual(['asha@example.com', '+919800000000']);
+  });
+
+  it('shows what they bought, also when they never asked anything', async () => {
+    mockApi({ [GET]: history({ items: [], orders: [order(), order({ number: '1002', items: '' })] }) });
+    renderPage(<Customers title="Customers" />, { session: agent, path: '/o/acme?email=asha@example.com' });
+    expect(await screen.findByText('Order 1001')).toBeInTheDocument();
+    expect(screen.getByText(/2 x Tea/)).toBeInTheDocument();
+    expect(screen.getByText('Order 1002')).toBeInTheDocument();
   });
 
   it('shows gaps as dashes when little is known', async () => {
@@ -63,7 +73,7 @@ describe('The customer of a ticket', () => {
 
   it('lists what else they asked, with the full history one click away', async () => {
     const many = Array.from({ length: 6 }, (_, n) => item({ module: 'callbacks', id: `c${n}`, no: `CB-${n}`, title: `Call ${n}`, status: 'pending' }));
-    mockApi({ [GET]: history({ items: [item({}), item({ module: 'problems', id: 'p1', no: null, title: '' }), ...many] }) });
+    mockApi({ [GET]: history({ orders: [order()], items: [item({}), item({ module: 'problems', id: 'p1', no: null, title: '' }), ...many] }) });
     card();
     expect(await screen.findByRole('link', { name: 'Reported problem · Open' })).toHaveAttribute('href', '/o/acme/problems?problem=p1');
     expect(screen.getByRole('link', { name: 'Callback CB-3 · Call 3' })).toBeInTheDocument();
@@ -71,6 +81,7 @@ describe('The customer of a ticket', () => {
     expect(screen.queryByText(/Refund not received/)).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Full history' })).toHaveAttribute('href', '/o/acme/customers?email=asha%40example.com&phone=');
     expect(screen.getByText('4.5/5')).toBeInTheDocument();
+    expect(screen.getByText('Order 1001')).toBeInTheDocument();
   });
 
   it('says when this is their first request, and when it cannot be read', async () => {

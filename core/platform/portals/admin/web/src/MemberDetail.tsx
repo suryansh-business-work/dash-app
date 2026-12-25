@@ -16,6 +16,8 @@ import { PersonBadges } from './BadgeAwards.tsx';
 import { useManager } from './common.tsx';
 import { useEmailChecks } from './emailChecks.tsx';
 import { PersonHealth } from './Health.tsx';
+import { PersonPayments } from './Payments.tsx';
+import { MyAddressBook, MyData, SignInCodes } from './OwnSettings.tsx';
 import { AccessDialog, CancelDialog, PlacesDialog, placesOf, ProfileDialog, RolesDialog, TakeDialog, type Take } from './MemberDialogs.tsx';
 import { ACTION, issueText, Lines, Moves, nameOf, PersonChip, RoleChip, roleLabel, StepChip, useOpens, usePortalNames } from './people.tsx';
 
@@ -24,20 +26,29 @@ type Open = 'profile' | 'access' | 'roles' | 'places' | 'cancel' | Take;
 type Full = Required<PersonDetail>;
 
 export function MemberDetail({ email }: Readonly<{ email: string }>) {
-  const { org } = usePortal();
+  const { org, session } = usePortal();
   const answer = useApi<PersonDetail>(memberPath(org.slug, email));
   const [open, setOpen] = useState<Open | null>(null);
   const checks = useEmailChecks();
   const person = answer.data;
   const full = person?.full ? (person as Full) : null;
+  const own = full?.email === session.user.email.toLowerCase();
   const tabs: TabItem[] = full
     ? [
         { value: 'details', label: 'Details', content: <Details person={full} /> },
         { value: 'access', label: 'Access', content: <Access person={full} onRoles={() => setOpen('roles')} onPlaces={() => setOpen('places')} /> },
         { value: 'activity', label: 'Activity', content: <YearOf email={full.email} /> },
         { value: 'health', label: 'Health', content: <PersonHealth email={full.email} /> },
+        { value: 'payments', label: 'Payments', content: <PersonPayments email={full.email} /> },
         { value: 'badges', label: 'Badges', content: <PersonBadges email={full.email} /> },
         { value: 'history', label: 'History', content: <History key={`${full.profile?.version}/${full.waiting?.id}`} email={full.email} /> },
+        ...(own
+          ? [
+              { value: 'codes', label: 'Sign-in codes', content: <SignInCodes email={full.email} /> },
+              { value: 'addresses', label: 'Addresses', content: <MyAddressBook email={full.email} /> },
+              { value: 'data', label: 'My data', content: <MyData email={full.email} /> },
+            ]
+          : []),
       ]
     : [];
   return (

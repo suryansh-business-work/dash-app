@@ -1,0 +1,435 @@
+//! Companies, contacts, deals and activities, over HTTP.
+
+use crate::leads::support::Crew;
+use axum::http::{Method, StatusCode};
+use serde_json::{Value, json};
+
+async fn make(c: &Crew, module: &str, values: Value) -> Value {
+    let body = Some(json!({ "values": values }));
+    c.raw_ok(&c.member, Method::POST, &format!("/m/{module}"), body)
+        .await
+}
+
+fn id(v: &Value) -> &str {
+    v["id"].as_str().unwrap()
+}
+
+async fn change(c: &Crew, module: &str, r: &Value, set: Value) -> Value {
+    let mut v = r["values"].clone();
+    for (k, x) in set.as_object().unwrap() {
+        v[k] = x.clone();
+    }
+    let body = Some(json!({ "values": v, "version": r["version"] }));
+    c.raw_ok(
+        &c.member,
+        Method::PUT,
+        &format!("/m/{module}/{}", id(r)),
+        body,
+    )
+    .await
+}
+
+/// Delivers an event of a record: its `id` and `values`.
+async fn hear(c: &Crew, kind: &str, v: Value) {
+    c.hear(kind, id(&v), v["values"].clone()).await;
+}
+
+#[tokio::test]
+async fn names_and_links_complete_each_other() {
+    let c = Crew::new(false, false).await;
+    let blue = make(&c, "companies", json!({ "name": "Blue Ltd" })).await;
+    let red = make(&c, "companies", json!({ "name": "Red Ltd" })).await;
+    // A name finds its company, a company gives its name.
+    let asha = make(
+        &c,
+        "contacts",
+        json!({ "name": "Asha", "company": "blue ltd " }),
+    )
+    .await;
+    assert_eq!(asha["values"]["account"], blue["id"]);
+    let deal = make(
+        &c,
+        "deals",
+        json!({ "name": "D", "value": 10, "person": asha["id"] }),
+    )
+    .await;
+    assert_eq!(deal["values"]["account"], blue["id"]);
+    assert_eq!(deal["values"]["company"], "Blue Ltd");
+    assert_eq!(deal["values"]["contact"], "Asha");
+    let moved = change(&c, "deals", &deal, json!({ "account": red["id"] })).await;
+    assert_eq!(moved["values"]["company"], "Red Ltd");
+    let billed = change(&c, "deals", &moved, json!({ "company": "Red Billing" })).await;
+    assert_eq!(billed["values"]["company"], "Red Billing");
+    let free = make(
+        &c,
+        "contacts",
+        json!({ "name": "Ravi", "company": "Unknown" }),
+    )
+    .await;
+    assert!(free["values"]["account"].is_null());
+    let body = json!({ "values": { "name": "No company", "value": 1 } });
+    let (s, v) = c.raw(&c.member, Method::POST, "/m/deals", Some(body)).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(v["fields"]["account"], "Pick or add the company.");
+    // A call without a time was just had; a note is never open; a task stays to do.
+    let call = make(
+        &c,
+        "activities",
+        json!({ "title": "Rang", "kind": "call", "person": asha["id"] }),
+    )
+    .await;
+    assert_eq!(call["values"]["status"], "done");
+    assert!(call["values"]["dueAt"].is_string());
+    let task = make(&c, "activities", json!({ "title": "Do", "kind": "task" })).await;
+    assert_eq!(task["values"]["status"], "open");
+    assert!(task["values"]["dueAt"].is_null());
+}
+
+#[tokio::test]
+async fn a_won_deal_makes_a_client() {
+    let c = Crew::new(false, false).await;
+    let blue = make(&c, "companies", json!({ "name": "Blue" })).await;
+    let read = async || {
+        let path = format!("/m/companies/{}", id(&blue));
+        c.raw_ok(&c.owner, Method::GET, &path, None).await["values"]["status"].clone()
+    };
+    let deal = json!({ "id": "d1", "title": "D", "values": { "stage": "proposal", "account": blue["id"] }, "changed": ["stage"] });
+    hear(&c, "crm.deals.updated", deal.clone()).await;
+    assert_eq!(read().await, "prospect");
+    let mut won = deal;
+    won["values"]["stage"] = json!("won");
+    hear(&c, "crm.deals.updated", won).await;
+    assert_eq!(read().await, "client");
+}
+
+#[tokio::test]
+async fn a_lead_becomes_a_contact_a_company_and_a_deal() {
+    let c = Crew::new(false, false).await;
+    let lead = c
+        .create(json!({ "name": "Blue Cafe", "company": "Blue Ltd", "city": "Lucknow", "value": 5000, "leadType": "business",
+            "contacts": [{ "name": "Asha", "phone": "+91 98765 43210", "email": "asha@blue.in" }] }), json!({}))
+        .await;
+    let path = format!("/leads/{lead}/convert");
+    let p = c.ok(&c.member, Method::GET, &path, None).await;
+    assert_eq!(
+        (&p["contact"], &p["company"], &p["deal"]),
+        (&json!("Asha"), &json!("Blue Ltd"), &json!("Blue Cafe"))
+    );
+    assert_eq!(
+        (&p["found"]["contact"], &p["converted"]),
+        (&Value::Null, &json!(false))
+    );
+    let (s, _) = c
+        .call(
+            &c.member,
+            Method::POST,
+            &path,
+            Some(json!({ "contact": " " })),
+        )
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    let body = json!({ "company": "Blue Ltd", "contact": "Asha", "withDeal": true, "deal": "", "expectedClose": "2027-01-31" });
+    let made = c
+        .ok(&c.member, Method::POST, &path, Some(body.clone()))
+        .await;
+    let deal = c
+        .raw_ok(
+            &c.member,
+            Method::GET,
+            &format!("/m/deals/{}", id(&made["deal"])),
+            None,
+        )
+        .await;
+    let v = &deal["values"];
+    assert_eq!(
+        (&v["account"], &v["person"], &v["lead"]),
+        (&made["company"]["id"], &made["contact"]["id"], &json!(lead))
+    );
+    assert_eq!(
+        (&v["value"], &v["name"], &v["company"]),
+        (&json!(5000.0), &json!("Blue Cafe"), &json!("Blue Ltd"))
+    );
+    let l = c
+        .raw_ok(&c.member, Method::GET, &format!("/m/leads/{lead}"), None)
+        .await;
+    assert_eq!(l["values"]["stage"], "converted");
+    // Again: the same three.
+    assert_eq!(c.ok(&c.member, Method::POST, &path, Some(body)).await, made);
+    let p = c.ok(&c.member, Method::GET, &path, None).await;
+    assert_eq!(
+        (&p["found"]["company"]["name"], &p["converted"]),
+        (&json!("Blue Ltd"), &json!(true))
+    );
+
+    // A private lead whose person the CRM already knows: the contact is linked, with the company they are at.
+    let green = make(&c, "companies", json!({ "name": "Green" })).await;
+    let known = json!({ "name": "Ravi", "email": "ravi@green.in", "account": green["id"] });
+    let ravi = make(&c, "contacts", known).await;
+    let person = json!([{ "name": "Ravi", "phone": "+91 98765 43299", "email": "Ravi@green.in" }]);
+    let values = json!({ "name": "Ravi home", "leadType": "individual", "contacts": person });
+    let second = c.create(values, json!({})).await;
+    let path = format!("/leads/{second}/convert");
+    let p = c.ok(&c.member, Method::GET, &path, None).await;
+    assert_eq!(p["found"]["contact"]["id"], ravi["id"]);
+    assert_eq!(p["found"]["company"]["id"], green["id"]);
+    let body = Some(json!({ "contact": "Ravi" }));
+    let again = c.ok(&c.member, Method::POST, &path, body).await;
+    assert_eq!(again["contact"]["id"], ravi["id"]);
+    assert!(again["company"].is_null() && again["deal"].is_null());
+}
+
+#[tokio::test]
+async fn a_page_shows_everything_that_happened() {
+    let c = Crew::new(false, false).await;
+    let lead = c
+        .create(json!({ "name": "Blue Cafe", "leadType": "business", "contacts": [{ "name": "Asha", "phone": "+91 98765 43210", "email": "asha@blue.in" }] }), json!({}))
+        .await;
+    let body = json!({ "company": "Blue Ltd", "contact": "Asha", "withDeal": true, "value": 900 });
+    let made = c
+        .ok(
+            &c.member,
+            Method::POST,
+            &format!("/leads/{lead}/convert"),
+            Some(body),
+        )
+        .await;
+    let (company, contact, deal) = (
+        id(&made["company"]),
+        id(&made["contact"]),
+        id(&made["deal"]),
+    );
+    make(
+        &c,
+        "activities",
+        json!({ "title": "Kickoff", "kind": "meeting", "deal": deal }),
+    )
+    .await;
+    make(
+        &c,
+        "activities",
+        json!({ "title": "Likes blue", "kind": "note", "person": contact }),
+    )
+    .await;
+    make(
+        &c,
+        "activities",
+        json!({ "title": "Credit check", "kind": "task", "account": company }),
+    )
+    .await;
+    make(&c, "reminders", json!({ "title": "Ring", "dueAt": "2027-01-01T10:00:00Z", "lead": lead, "status": "pending" })).await;
+    c.ok(
+        &c.member,
+        Method::POST,
+        &format!("/leads/{lead}/notes"),
+        Some(json!({ "summary": "Met them", "bodyHtml": "<p>Nice</p>" })),
+    )
+    .await;
+    hear(&c, "integrations.inbound-emails.created", json!({ "id": "m1", "values": { "mailbox": "hi@acme.com", "from": "asha@blue.in", "name": "Asha", "subject": "Order", "text": "Ten please", "messageId": "<1@blue>" } })).await;
+    let ticket = json!({ "id": "t1", "values": { "ticketNo": "T-1", "subject": "Broken", "email": "ASHA@blue.in", "status": "open", "description": "It broke" } });
+    hear(&c, "support.tickets.created", ticket.clone()).await;
+    hear(&c, "support.chats.created", json!({ "id": "c1", "values": { "chatNo": "C-1", "email": "asha@blue.in", "status": "closed", "lastMessage": "Bye" } })).await;
+    hear(
+        &c,
+        "support.chats.created",
+        json!({ "id": "c2", "values": { "chatNo": "C-2", "status": "closed" } }),
+    )
+    .await;
+    hear(&c, "website.submissions.created", json!({ "id": "f1", "values": { "name": "Asha", "email": "asha@blue.in", "subject": "Quote", "formType": "other", "message": "How much?", "status": "new" } })).await;
+
+    let kinds = async |module: &str, id: &str| -> Vec<String> {
+        let p = c
+            .ok(
+                &c.member,
+                Method::GET,
+                &format!("/{module}/{id}/page"),
+                None,
+            )
+            .await;
+        let mut k: Vec<String> = p["timeline"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|l| l["kind"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(p["totals"]["timeline"], k.len());
+        k.sort();
+        k
+    };
+    let all = [
+        "chat", "deal", "email", "form", "lead", "meeting", "note", "note", "reminder", "task",
+        "ticket",
+    ];
+    assert_eq!(kinds("companies", company).await, all);
+    let of_person = [
+        "chat", "deal", "email", "form", "lead", "meeting", "note", "note", "reminder", "ticket",
+    ];
+    assert_eq!(kinds("contacts", contact).await, of_person);
+    let of_deal = kinds("deals", deal).await;
+    assert!(
+        of_deal.contains(&"meeting".to_owned()) && !of_deal.contains(&"task".to_owned()),
+        "{of_deal:?}"
+    );
+
+    let p = c
+        .ok(
+            &c.member,
+            Method::GET,
+            &format!("/companies/{company}/page"),
+            None,
+        )
+        .await;
+    assert_eq!(
+        (&p["totals"]["open"], &p["totals"]["won"]),
+        (&json!(900.0), &json!(0.0))
+    );
+    assert_eq!(
+        (
+            &p["contacts"][0]["id"],
+            &p["deals"][0]["id"],
+            &p["leads"][0]["id"]
+        ),
+        (&json!(contact), &json!(deal), &json!(lead))
+    );
+    let line = |k: &str| {
+        p["timeline"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|l| l["kind"] == k)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(line("ticket")["title"], "T-1 Broken");
+    assert!(
+        line("ticket")["link"]
+            .as_str()
+            .unwrap()
+            .ends_with("/o/acme/tickets")
+    );
+    assert_eq!(line("email")["detail"], "Ten please");
+    assert_eq!(line("deal")["link"], format!("/deals/{deal}"));
+    hear(&c, "support.tickets.deleted", ticket).await;
+    assert!(
+        !kinds("contacts", contact)
+            .await
+            .contains(&"ticket".to_owned())
+    );
+    let (s, _) = c
+        .call(&c.member, Method::GET, "/companies/none/page", None)
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn files_of_companies_contacts_and_deals_are_imported() {
+    let c = Crew::new(false, false).await;
+    let send = async |module: &str, rows: Value| {
+        c.ok(
+            &c.member,
+            Method::POST,
+            &format!("/import/{module}"),
+            Some(json!({ "rows": rows })),
+        )
+        .await
+    };
+    let r = send("companies", json!([{ "name": "Blue", "status": "Client", "size": "11-50", "revenue": "₹ 1,20,000", "tags": "vip; north" }, { "name": "blue" }, { "city": "Delhi" }])).await;
+    assert_eq!(
+        (&r["inserted"], &r["failed"]),
+        (&json!(1), &json!(2)),
+        "{r}"
+    );
+    assert_eq!(r["errors"][0]["row"], 3);
+    let blue = c
+        .raw_ok(
+            &c.owner,
+            Method::GET,
+            &format!("/m/companies/{}", r["ids"][0].as_str().unwrap()),
+            None,
+        )
+        .await;
+    assert_eq!(
+        (
+            &blue["values"]["status"],
+            &blue["values"]["revenue"],
+            &blue["values"]["tags"]
+        ),
+        (
+            &json!("client"),
+            &json!(120_000.0),
+            &json!(["vip", "north"])
+        )
+    );
+    let r = send("contacts", json!([{ "name": "Asha", "company": "Blue", "email": "asha@blue.in" }, { "name": "Ravi", "company": "Green" }, { "name": "Asha 2", "email": "asha@blue.in" }])).await;
+    assert_eq!(
+        (&r["inserted"], &r["errors"][0]["row"]),
+        (&json!(2), &json!(4)),
+        "{r}"
+    );
+    let made = c
+        .raw_ok(&c.owner, Method::GET, "/m/companies?q=Green", None)
+        .await;
+    assert_eq!(made["total"], 1);
+    let r = send("deals", json!([{ "name": "D1", "company": "Blue", "contact": "asha@blue.in", "value": "500", "expectedClose": "31/12/2026", "stage": "Proposal" }, { "name": "D2", "value": "1" }])).await;
+    assert_eq!(
+        (&r["inserted"], &r["failed"]),
+        (&json!(1), &json!(1)),
+        "{r}"
+    );
+    let d = c
+        .raw_ok(
+            &c.owner,
+            Method::GET,
+            &format!("/m/deals/{}", r["ids"][0].as_str().unwrap()),
+            None,
+        )
+        .await;
+    assert_eq!(
+        (
+            &d["values"]["account"],
+            &d["values"]["expectedClose"],
+            &d["values"]["contact"]
+        ),
+        (&blue["id"], &json!("2026-12-31"), &json!("Asha"))
+    );
+    let f = c.ok(&c.member, Method::GET, "/import/deals", None).await;
+    let need: Vec<&str> = f["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|x| x["required"] == true)
+        .filter_map(|x| x["key"].as_str())
+        .collect();
+    assert_eq!(need, ["name", "company", "value"]);
+    for (path, want) in [
+        ("/import/companies/template", StatusCode::OK),
+        ("/import/leads", StatusCode::NOT_FOUND),
+    ] {
+        let (s, _) = c.call(&c.member, Method::GET, path, None).await;
+        assert_eq!(s, want);
+    }
+    let (s, v) = c
+        .call(
+            &c.member,
+            Method::POST,
+            "/import/deals",
+            Some(json!({ "rows": [] })),
+        )
+        .await;
+    assert_eq!(
+        (s, &v["error"]),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &json!("The file has no rows to import.")
+        )
+    );
+    let many: Vec<Value> = (0..2001).map(|_| json!({})).collect();
+    let (s, _) = c
+        .call(
+            &c.member,
+            Method::POST,
+            "/import/deals",
+            Some(json!({ "rows": many })),
+        )
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+}

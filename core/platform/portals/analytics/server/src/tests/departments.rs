@@ -36,8 +36,10 @@ fn tile(v: &Value, key: &str) -> Value {
 }
 
 fn row<'a>(v: &'a Value, name: &str) -> &'a Value {
-    let rows = v["board"]["table"]["rows"].as_array().unwrap();
-    &rows.iter().find(|r| r[0] == name).unwrap()[1]
+    let rows = v["board"]["table"]["rows"].as_array();
+    let rows = rows.unwrap_or_else(|| panic!("no table: {v}"));
+    let found = rows.iter().find(|r| r[0] == name);
+    &found.unwrap_or_else(|| panic!("no {name}: {rows:?}"))[1]
 }
 
 #[tokio::test]
@@ -657,5 +659,202 @@ async fn money_customers_messages_campaigns_and_content_have_their_dashboards() 
         let tiles = v["board"]["tiles"].as_array().unwrap();
         assert!(tiles.iter().all(|t| t["value"].is_null()), "{area}: {v}");
     }
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn tests_accounts_errors_safety_and_files_have_their_dashboards() {
+    let w = world().await;
+    w.h.hear_definitions().await;
+    w.hears(
+        "tests.projects.created",
+        "p1",
+        40,
+        json!({ "name": "Shop app" }),
+    )
+    .await;
+    let run = json!({ "title": "CI 7", "project": "p1", "kind": "unit", "status": "passed", "passed": 9, "failed": 1, "lineCoverage": 81.5, "author": "asha@acme.com" });
+    w.hears("tests.test-runs.created", "r1", 5, run).await;
+    let v = w.board("automated").await;
+    assert_eq!(
+        (tile(&v, "automated-runs"), tile(&v, "automated-lines")),
+        (json!(1.0), json!(81.5))
+    );
+    assert_eq!(row(&v, "Shop app")[2], 81.5);
+    let stress = json!({ "title": "Load", "project": "p1", "scenario": "soak", "status": "completed", "requests": 200, "errors": 1, "p95Ms": 220 });
+    w.hears("tests.stress-runs.created", "s1", 4, stress).await;
+    let path = "/analytics/board/stress?days=7";
+    let (s, _) = w.get(path).await;
+    assert_eq!(
+        s,
+        StatusCode::FORBIDDEN,
+        "Tests shows them to the platform team only"
+    );
+    let root = sso("root@dashapp.cloud", true);
+    let (_, v) = w.call(&root, Method::GET, path, None).await;
+    assert_eq!(
+        (&row(&v, "Soak")[2], &row(&v, "Soak")[4]),
+        (&json!(0.5), &json!(220.0))
+    );
+
+    // Followers are remembered day by day: the newest telling of a day stays.
+    let account = |n: i64| json!({ "name": "Our Insta", "network": "instagram", "status": "connected", "followers": n });
+    w.hears("marketing.channels.created", "c1", 24 * 9, account(100))
+        .await;
+    w.hears("marketing.channels.updated", "c1", 1, account(140))
+        .await;
+    w.hears("marketing.channels.updated", "c1", 24 * 9, account(90))
+        .await;
+    let post = json!({ "title": "Hi", "network": "instagram", "status": "published", "likes": 5, "comments": 1 });
+    w.hears("marketing.posts.created", "m1", 3, post).await;
+    let v = w.board("social").await;
+    assert_eq!(
+        (tile(&v, "social-followers"), tile(&v, "social-reactions")),
+        (json!(140.0), json!(6.0))
+    );
+    assert_eq!(row(&v, "Instagram")[0], 140.0);
+
+    let error = json!({ "title": "Null of asha@acme.com", "message": "secret", "fingerprint": "f", "status": "open", "count": 4, "app": "Shop", "firstRelease": "2.0" });
+    w.hears("tech.error-groups.created", "e1", 3, error).await;
+    assert_eq!(row(&w.board("errors").await, "2.0")[1], 4.0);
+    let check = json!({ "email": "asha@acme.com", "ip": "10.1.1.1", "location": "Pune", "app": "Shop", "method": "device", "outcome": "failed" });
+    w.hears("tech.login-verifications.created", "l1", 3, check)
+        .await;
+    let gone = json!({ "email": "ravi@acme.com", "status": "pending", "channel": "app" });
+    w.hears("tech.deletion-requests.created", "x1", 2, gone)
+        .await;
+    let v = w.board("safety").await;
+    assert_eq!(
+        (tile(&v, "safety-refused"), tile(&v, "safety-waiting")),
+        (json!(100.0), json!(1.0))
+    );
+
+    let file = |size: i64| json!({ "name": "cv of asha.pdf", "mime": "application/pdf", "size": size, "uploadedBy": "asha@acme.com" });
+    w.hears("hr.files.created", "f1", 3, file(2_097_152)).await;
+    w.hears("crm.files.created", "f1", 3, file(1_048_576)).await;
+    w.hears("crm.files.deleted", "f1", 2, file(1_048_576)).await;
+    let v = w.board("files").await;
+    assert_eq!(
+        (tile(&v, "files-size"), tile(&v, "files-count")),
+        (json!(2.0), json!(1.0))
+    );
+
+    // Nobody is named, and no place is kept.
+    let facts = w.h.records.db.collection::<Document>(crate::facts::FACTS);
+    let all: Vec<Document> = futures::TryStreamExt::try_collect(facts.find(doc! {}).await.unwrap())
+        .await
+        .unwrap();
+    let text = all.iter().map(ToString::to_string).collect::<String>();
+    for secret in ["asha", "ravi@", "10.1.1.1", "Pune", "secret"] {
+        assert!(!text.contains(secret), "{secret}");
+    }
+    let (s, _) = w
+        .call(&w.member, Method::GET, "/analytics/board/safety", None)
+        .await;
+    assert_eq!(
+        s,
+        StatusCode::FORBIDDEN,
+        "who may not open Tech does not see it here"
+    );
+    w.h.drop().await;
+}
+
+/// Answers, as Integrations, every question that waits until `n` were answered.
+async fn answers(w: &World, n: usize, of: impl Fn(&str) -> Result<Value, &'static str>) {
+    let asks = w.h.records.db.collection::<Document>("_asks");
+    let mut done = 0;
+    while done < n {
+        let Some(d) = asks.find_one(doc! { "status": "queued" }).await.unwrap() else {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            continue;
+        };
+        let values = match of(d.get_str("kind").unwrap()) {
+            Ok(data) => json!({ "status": "completed", "data": data }),
+            Err(why) => json!({ "status": "failed", "error": why }),
+        };
+        let source = format!(
+            "analytics.connection-requests:{}",
+            d.get_str("_id").unwrap()
+        );
+        let data = json!({ "id": format!("a{done}"), "title": "", "values": values, "changed": [], "source": source });
+        let kind = "integrations.connection-answers.created";
+        w.h.send(Envelope::new(kind, "integrations", ORG, "", 0, data))
+            .await;
+        done += 1;
+    }
+}
+
+#[tokio::test]
+async fn the_stores_are_read_every_day_and_their_stars_kept() {
+    let w = world_with(true).await;
+    let (_, log) = w.get("/analytics/outside/stores/log").await;
+    assert_eq!(log["pulls"], json!([]));
+    let set = json!({ "appleAppId": "1234567890", "playPackage": "com.acme.shop" });
+    let (s, v) = w
+        .call(&w.owner, Method::PUT, "/analytics/outside", Some(set))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let at = |days: i64| iso(store::now() - days * DAY_MS);
+    let old = json!({ "reviews": [
+        { "rating": 2, "author": "Asha Rao", "text": "Slow", "at": at(3), "version": "1.0", "reply": "" }, { "text": "No stars" },
+    ] });
+    let first = |kind: &str| {
+        if kind == "playstats.reviews" {
+            Ok(old.clone())
+        } else {
+            Err("The key is not valid.")
+        }
+    };
+    let (ran, ()) = tokio::join!(w.h.run_schedules(), answers(&w, 2, first));
+    assert!(ran.iter().any(|j| j == "analytics.stores"), "{ran:?}");
+    let (_, log) = w.get("/analytics/outside/stores/log").await;
+    let line = |store: &str| {
+        log["pulls"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["store"] == store)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(
+        (&line("Google Play")["read"], &line("Google Play")["new"]),
+        (&json!(2), &json!(1))
+    );
+    assert_eq!(line("App Store")["error"], "The key is not valid.");
+
+    // Google Play no longer tells that review; its stars still count, without its words.
+    let now = json!({ "reviews": [{ "rating": 5, "author": "Ravi", "text": "Better", "at": at(1), "reply": "Thanks" }] });
+    let later = |kind: &str| {
+        Ok(if kind == "playstats.reviews" {
+            now.clone()
+        } else {
+            json!({ "reviews": [] })
+        })
+    };
+    let (page, ()) = tokio::join!(
+        w.get("/analytics/outside/stores?days=7&fresh=true"),
+        answers(&w, 2, later)
+    );
+    let (s, v) = page;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(
+        (tile(&v, "store-rating"), tile(&v, "store-reviews")),
+        (json!(3.5), json!(2.0))
+    );
+    assert_eq!(v["reviews"].as_array().unwrap().len(), 1);
+    let stars = w.h.records.db.collection::<Document>("_store_stars");
+    let kept = stars
+        .find_one(doc! { "rating": 2.0 })
+        .await
+        .unwrap()
+        .unwrap()
+        .to_string();
+    assert!(!kept.contains("Asha") && !kept.contains("Slow"), "{kept}");
+    let gina = w.globex().await;
+    let (_, other) = w
+        .as_globex(&gina, Method::GET, "/analytics/outside/stores/log", None)
+        .await;
+    assert_eq!(other["pulls"], json!([]));
     w.h.drop().await;
 }

@@ -35,6 +35,14 @@ const under = (max: number) => text.max(max, `Keep it under ${max} characters`);
 const email = rules.email().required('Email is required');
 const flag = y.boolean().default(false);
 
+export const groupSchema = y.object({
+  name: must('Give it a name', 80, 'Keep it under 80 characters'),
+  description: under(500),
+  papers: y.array().of(y.string().required()).required().min(1, 'Choose at least one paper').max(30, 'Keep at most 30 papers in a group'),
+});
+
+export const handSchema = y.object({ name: must('Name is required', 160, 'Keep it under 160 characters'), email, designation: under(160), message: under(1000) });
+
 export const newDocumentSchema = y.object({
   title: must('Document name is required', 200, 'Document name is too long'),
   documentType: text.required('Document type is required'),
@@ -96,10 +104,13 @@ export const policySchema = y.object({
   revision: text,
   status: text.required('Pick a status'),
   requiresAcceptance: flag,
+  audience: text,
+  classification: text,
   sortOrder: y.number().default(0),
   effectiveDate: rules.day(),
   nextReview: rules.day(),
   owner: text,
+  ownerEmail: text.email('Enter a valid email address'),
   url: rules.url(),
   content: y.string().default('').when('category', {
     is: 'consent',
@@ -108,6 +119,7 @@ export const policySchema = y.object({
       return length >= 20 || createError({ message: length ? 'Consent text must be at least 20 characters' : 'Consent text is required' });
     }),
   }),
+  smallFix: flag,
   notify: flag,
   notifySummary: under(1000),
 });
@@ -250,6 +262,7 @@ export const askSchema = (policy: boolean) => y.object({
   everyone: flag,
   message: text.max(1000, 'Keep the message under 1000 characters'),
   expiresInDays: rules.whole(1, 365, 'Enter 1 to 365 days').notRequired(),
+  readOnly: flag,
 });
 
 /** Addresses typed in one box. */

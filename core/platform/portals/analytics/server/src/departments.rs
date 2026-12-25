@@ -1,11 +1,14 @@
-//! The department dashboards: payments, payouts, support, people, staff targets, legal, website forms, and links and
-//! coupons. Their numbers come from what those portals told about single records (facts.rs). Analytics knows nothing
+//! The department dashboards: payments, payouts, support, people, staff targets, legal, website forms, links and
+//! coupons, tests, social accounts, errors, safety and stored files. Their numbers come from what those portals told about single records (facts.rs). Analytics knows nothing
 //! from before it listened: until then a figure is empty, and it is compared only with a period it heard all of.
 
 use crate::business::{Board, Breakdown, Line, Slice, Table, Tile, Trend};
 use crate::facts::{self, Fact};
-use crate::period::{Window, day_key, series_from_days};
-use crate::{dept_buyers, dept_money, dept_people, dept_reach, dept_tests, installs, link_clicks};
+use crate::period::{Window, bucket_of_day, day_key, series_from_days};
+use crate::{
+    dept_buyers, dept_files, dept_money, dept_people, dept_quality, dept_reach, dept_social,
+    dept_tech, dept_tests, installs, link_clicks,
+};
 use mongodb::Database;
 use std::collections::{BTreeMap, HashMap};
 
@@ -29,7 +32,7 @@ const fn of(
     }
 }
 
-pub const DEPARTMENTS: [Department; 14] = [
+pub const DEPARTMENTS: [Department; 19] = [
     of("payments", &["finance"], &[facts::PAYMENTS, facts::RETRIES]),
     of(
         "payouts",
@@ -65,6 +68,19 @@ pub const DEPARTMENTS: [Department; 14] = [
         &[facts::LINKS, facts::COUPONS, facts::ORDERS],
     ),
     of(dept_tests::AREA, &["tests"], &[facts::MANUAL_RUNS]),
+    of(dept_quality::RUNS, &["tests"], &[facts::TEST_RUNS]),
+    of(
+        dept_social::AREA,
+        &["marketing"],
+        &[facts::ACCOUNTS, facts::POSTS],
+    ),
+    of(dept_tech::ERRORS, &["tech"], &[facts::ERRORS]),
+    of(
+        dept_tech::SAFETY,
+        &["tech"],
+        &[facts::LOGIN_CHECKS, facts::DELETIONS],
+    ),
+    of(dept_files::AREA, &["uploads"], &[facts::FILES]),
 ];
 
 pub fn department(area: &str) -> Option<&'static Department> {
@@ -122,6 +138,11 @@ pub async fn load(
         "legal" => dept_people::legal(db, org, w).await?,
         "forms" => dept_people::forms(db, org, w).await?,
         dept_tests::AREA => dept_tests::manual(db, org, w).await?,
+        dept_quality::RUNS => dept_quality::runs(db, org, w).await?,
+        dept_social::AREA => dept_social::social(db, org, w).await?,
+        dept_tech::ERRORS => dept_tech::errors(db, org, w).await?,
+        dept_tech::SAFETY => dept_tech::safety(db, org, w).await?,
+        dept_files::AREA => dept_files::files(db, org, w).await?,
         installs::AREA => return installs::board(db, org, w).await.map(Some),
         _ => return Ok(None),
     };
@@ -232,6 +253,60 @@ pub fn trend(key: &str, title: &str, format: &'static str, series: Vec<Line>, w:
         buckets: w.buckets.clone(),
         series,
     }
+}
+
+/// One line of figures that last until the next is told, like followers or a coverage.
+pub struct Course {
+    buckets: Vec<String>,
+    line: Line,
+}
+
+impl Course {
+    pub fn titled(self, key: &str, title: &str, format: &'static str) -> Trend {
+        Trend {
+            key: key.into(),
+            title: title.into(),
+            format,
+            buckets: self.buckets,
+            series: vec![self.line],
+        }
+    }
+}
+
+/// What was known at the end of each bucket: `told` names a part, when it was told and its value, and `all` makes one
+/// figure of the last values of every part. Buckets before the first telling are left out: they would read as zero.
+/// None when nothing was told by the end of the period.
+pub fn carried(
+    key: &str,
+    label: &str,
+    told: impl IntoIterator<Item = (String, i64, f64)>,
+    w: &Window,
+    all: impl Fn(&[f64]) -> Option<f64>,
+) -> Option<Course> {
+    let mut told: Vec<(String, i64, f64)> = told.into_iter().filter(|t| t.1 < w.to).collect();
+    told.sort_by_key(|t| t.1);
+    let mut told = told.into_iter().peekable();
+    let mut last: BTreeMap<String, f64> = BTreeMap::new();
+    let (mut buckets, mut values) = (Vec::new(), Vec::new());
+    for bucket in &w.buckets {
+        let by_then = |t: &(String, i64, f64)| {
+            bucket_of_day(&day_key(t.1, w.offset), w.granularity) <= *bucket
+        };
+        while let Some((part, _, n)) = told.next_if(by_then) {
+            last.insert(part, n);
+        }
+        let known: Vec<f64> = last.values().copied().collect();
+        if let Some(n) = (!known.is_empty()).then(|| all(&known)).flatten() {
+            buckets.push(bucket.clone());
+            values.push(n);
+        }
+    }
+    let line = Line {
+        key: key.into(),
+        label: label.into(),
+        values,
+    };
+    (!buckets.is_empty()).then_some(Course { buckets, line })
 }
 
 pub fn parts(key: &str, title: &str, format: &'static str, slices: Vec<Slice>) -> Breakdown {

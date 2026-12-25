@@ -61,6 +61,7 @@ core/platform/
   "store": "audit" | "stats",        // optional: logs keeps every event (audit), analytics counts them (stats)
   "reactions": [Reaction, …],        // optional: records this portal creates or updates from other portals' events
   "tours": [Tour, …]                 // optional: guided tours through this portal (Guided tours)
+  "roleManagers": true               // optional: a member whose role gives Manage here runs this portal (Read-only members and pages)
 }
 ```
 
@@ -94,7 +95,7 @@ the person it is about, unless the organization has no other owner or admin.
 its own key) and logs every look, and the record keeps `•••• 9012`. The event log masks one that still arrives in full.
 The shared web component is `RevealNumber`.
 
-**Field** `{ key, label, type, help?, required?, options?, optionList?, pattern?, patternMessage?, defaultValue?, list?, search?, filter?, currency?, module?, accept?, maxSizeMb?, multiple?, maxLength?, private? }`
+**Field** `{ key, label, type, help?, required?, options?, optionList?, pattern?, patternMessage?, defaultValue?, list?, search?, filter?, currency?, module?, accept?, maxSizeMb?, multiple?, maxLength?, private?, addNew? }`
 - `key` camelCase; not `id orgId createdAt updatedAt createdBy updatedBy version deletedAt values source`.
 - `type`: `text longtext email phone url number currency date datetime select multiselect tags boolean ref file`.
 - `options` (select, multiselect only): `[{ "value": "in-progress", "label": "In progress" }]`, values lowercase-kebab.
@@ -207,7 +208,7 @@ own copy, pictures included (`engine/src/brand.rs`, collection `_brands`), and g
 ## Languages
 
 The screens speak the language each person chose in the account menu, else the organization's default, and write dates
-and times as its App settings (Admin) say. English is the source and the fallback: definitions and code stay in plain
+and times as the person chose in their profile, else as its App settings (Admin) say. English is the source and the fallback: definitions and code stay in plain
 English, and a text without a translation shows in English.
 
 - The **Localization portal** (`portals/localization/README.md`) owns the languages, the translations and the
@@ -237,7 +238,7 @@ JSON bodies are limited to 256 KB and uploads to 25 MB (413 beyond). A value alr
 | Method | Path | Answer |
 | --- | --- | --- |
 | GET | `/health` | `{ status: "ok", database: "ok", events: "ok"/"off"/"down", cache: { status: "ok"/"off"/"down", hits, misses }, mode: "live"/"maintenance"/"coming-soon" }`; 200 also while the portal is closed (Portals that are closed) |
-| GET | `/api/session` | `Session` (401 `{ error, login }` when not signed in) |
+| GET | `/api/session` | `Session` (401 `{ error, login }` when not signed in). `stopped`: organizations of the person whose plan is over or does not have this portal |
 | GET | `/brand/:hash` | a picture of an organization's brand, by its content: public, for a year in the browser's cache |
 | GET | `/api/orgs/:org/logo` | the organization's logo image (cached; `?v=` busts) |
 | GET | `/api/o/:org/i18n/:locale?v=` | `{ locale, texts, places }`: the approved texts of this portal in a language the organization has on, cached by version |
@@ -275,7 +276,7 @@ type Session = {
   user: { email: string; name: string; admin: boolean };
   tours: string[];                       // the guided tours they took or put away
   portal: { id: string; name: string };
-  orgs: Array<{ slug: string; name: string; logo: string | null; role: 'owner' | 'admin' | 'member'; portals: string[];
+  orgs: Array<{ slug: string; name: string; logo: string | null; role: 'owner' | 'admin' | 'manager' | 'member'; portals: string[];
     limits: { readOnly: boolean; pages: string[] | null } | null;  // null: no limits (always so for owners and admins)
     setup: { lists: { [listId: string]: Option[] }; currency: string } | null;  // null: everything as defined
     i18n: { default: string; languages: Language[]; locale: string; chosen: string | null; version: string; dateFormat: string | null; timeFormat: string | null } | null }>;  // null: English
@@ -610,6 +611,21 @@ column and at most ten. The filters replace those of the same columns, the words
 summary shows beside the filter chips. When the AI fails or reads nothing, the words are searched as they are and the
 person is told. A page can turn the AI off with `aiSearch={false}`.
 
+### The assistant in every portal
+
+Where the organization has the AI portal and the person may open it, the header of every other portal has a button that
+opens the AI portal's assistant in a drawer (`ui/src/assistant/`): the same chats, allowance, guard and audit as on its
+own page, and a change it prepares is made only after the person's yes.
+
+- The browser calls the AI portal with the person's own sign-in. An extension names the routes the other portals' pages
+  may use with `Extension::shared` (`engine/src/sisters.rs`): only for the origins of `catalog/apps.json`, only GET and
+  POST, and still with the `x-portal-request` header. Share only routes that decide by who is signed in alone.
+- What it knows of the other portals comes from the header's search: the browser searches every portal for the words of
+  the question and sends the best records (at most 24) and the name of the open page with it. The model gets them as data;
+  a record that reads like orders to the assistant is left out. So it never sees more than the person does.
+- The tools of the assistant are the AI portal's. It reads records of other portals but does not change them.
+- When an allowance is used up, the drawer says so and leads to the person's usage, where they can ask for more.
+
 ### Read-only members and pages
 
 In "Who may do what" (account menu; owners and admins) a member may be told to only read, or to open only some pages of
@@ -621,6 +637,13 @@ this portal. Owners, admins and platform admins are never limited. The server de
 - Reading one module may show titles of records it links to in another.
 - The guard covers routes under `/api/o/:org/`. An extension's public or `root_routes` check their own callers.
 - A change is told as `<portal>.member-access.updated`, and takes effect with the next request.
+- A role from the Admin portal whose level here is View does the same as "only read" (`admin.role-readers.snapshot`; the
+  strongest of a member's roles counts). The page shows it, and only the role can lift it.
+
+In a portal whose `portal.json` says `"roleManagers": true` (HR and Legal), a member whose strongest role there is Manage runs
+it: the session and `OrgAccess` say `manager` for that portal, `limited` is false and the page's `canManage` is true. They stay
+a plain member in every other portal, still need the portal itself, cannot decide on something of their own while an owner or
+admin can, and do not say who may do what (`isAdmin` in the page). `tenancy::runs` answers whether an address runs the portal.
 
 ### HTTP contracts
 
@@ -907,6 +930,7 @@ let v: Verdict = records.ai().ask_json(&org, AiAsk::new("crm.score.user").system
 organization connected in Integrations (Serper, SerpApi, Reacher, ZeroBounce). The portal holds no key: the question
 goes out as `<portal>.lookup-requests.created`, the answer comes back as `integrations.lookup-answers.created`.
 `available` (believed for a minute) says which kinds are connected; a refusal keeps the provider's HTTP status.
+`Lookup::near(lat, lng, metres)` asks for the places around a point first, and `page` for the next ones.
 
 ```rust
 fn lookups(&self) -> bool { true }
@@ -914,7 +938,7 @@ fn lookups(&self) -> bool { true }
 let l = records.lookups();
 if l.available(&org).await.contains(PLACES) {
     let found = l.ask(&org, Lookup::new(PLACES, "Blue Cafe Pune").limit(8).by(&user.email)).await?;
-    for place in found["items"].as_array().into_iter().flatten() { /* title, address, phoneNumber, … */ }
+    for place in found["items"].as_array().into_iter().flatten() { /* title, address, phoneNumber, lat, lng, … */ }
 }
 ```
 
@@ -1058,7 +1082,8 @@ Secure, SameSite=Lax, 12 hours): an Ed25519 JWT with `iss: "app.dashapp.cloud"`,
 expired, a portal answers 401 with `login: https://app.dashapp.cloud/sso?return=<url>`; the super-admin sends the person
 back once signed in (`return` must be `https://*.dashapp.cloud/…` or `http://localhost:*`).
 
-The token also has `sid`, the sign-in at the super-admin it belongs to. When someone is signed out (one device, all others,
+When the person chose a date or time format in their profile, the token has it as `dfm` and `tfm`; the session answers it
+before the organization's. The token also has `sid`, the sign-in at the super-admin it belongs to. When someone is signed out (one device, all others,
 everywhere, a new password), `superadmin.sessions.revoked` says so and every portal refuses those tokens from then on, on
 every route, and ends the live streams opened with them (`engine/src/revoked.rs`). A portal keeps this in `_revoked` for 13
 hours, longer than a token lives, and in memory, so a request costs no database read. Someone removed from an
@@ -1087,7 +1112,7 @@ automations) hears of it with the texts replaced by "(hidden)".
 
 | Routing key | Sent by | `data` |
 | --- | --- | --- |
-| `superadmin.org.upserted` | super-admin | `{ slug, name, status, version, logo: { mime, data } or null }` |
+| `superadmin.org.upserted` | super-admin | `{ slug, name, status, version, logo: { mime, data } or null, profile: { legalName, country, currency, language, timeZone, fiscalYearStart, taxSystem, taxNumber, registrationNumber, addressLine1, addressLine2, city, region, postalCode, industry, size } or null, plan: { name, portals: [id] or null (all), endsAt or null, aiMonthlyUsd or null } or null }`. A portal opens only what the plan has, until `endsAt`; no plan, no limits |
 | `superadmin.org.deleted` | super-admin | `{ slug }` |
 | `superadmin.member.upserted` | super-admin | `{ org, email, role, portals, version }` |
 | `superadmin.member.removed` | super-admin | `{ org, email }` |
@@ -1096,6 +1121,7 @@ automations) hears of it with the texts replaced by "(hidden)".
 | `<portal>.board-links.created`, `.deleted` | a portal where someone shared a dashboard, or ended a link | `{ id, title, board, expiresAt }`, never the address |
 | `platform.snapshot.requested` | a portal at start | `{ portal }`: the super-admin republishes every organization and member, Admin the organizations' currencies |
 | `admin.app-settings.snapshot` | Admin, as that answer | `{ id, title, values: { currency } }`; not counted or logged as activity |
+| `admin.role-readers.snapshot` | Admin, after a role or who holds it changed and to every portal that starts | `{ readers: { crm: [email] }, managers: { hr: [email] } }`: the members who only read in a portal by their roles, and those whose roles give Manage there ("Read-only members and pages") |
 | `admin.brand.snapshot` | Admin, after a save of Branding and to every portal that starts | `{ org, at, …texts and colours, tokens, pictures }`; the engine keeps it ("An organization's brand") |
 | `admin.pricing.snapshot` | Admin, after a change of plans or benefits and when Website starts | `{ org, at, plans, benefits }`, the public price list of one organization; without an organization on the event itself |
 | `localization.languages.snapshot`, `localization.texts-<portal>.snapshot`, `localization.people.snapshot` | Localization, after a change and when a portal starts | an organization's languages; a portal's approved texts in one language; who chose which language |
@@ -1113,7 +1139,7 @@ automations) hears of it with the texts replaced by "(hidden)".
 | `<portal>.blocked-requests.created`, `<portal>.traffic.snapshot` | every portal | a caller who went over a limit; the counts of a minute |
 | `<portal>.member-access.updated` | a portal where an owner or admin limited a member | `{ title, values: { email, readOnly, pages }, changed }` |
 | `<portal>.tours-seen.updated` | a portal where someone took the short tour | `{ title, email, at }`, without an organization |
-| `<portal>.files.created/updated/deleted` | every portal that stores files | `{ id, title, values: { name, mime, size, width, height, module, field, record, uploadedBy, url } }` (File events) |
+| `<portal>.files.created/updated/deleted` | every portal that stores files | `{ id, title, values: { name, mime, size, width, height, module, field, record, uploadedBy, storedAt, url } }` (File events) |
 | `uploads.sync-requests.created` | Uploads | `{ values: { portal? } }`: the organization's portals (or one) tell about their files again |
 | `workflows.record-actions.created` | Workflows | `{ values: { portal, module, action, record, values, person, platformAdmin?, run } }` (Record actions) |
 | `<portal>.record-action-results.created` | the portal named, as that answer | `{ values: { status, record, before, after, error }, source }` |
@@ -1260,9 +1286,19 @@ Production ([core/dashapp/deploy](../dashapp/deploy/)) runs one `portal-<id>` co
 Workers (`workers/<id>`, crate `worker-<id>`) are services of the platform with no web page and no host, such as the reel renderer. Each has
 its own `Dockerfile` (and `Dockerfile.ci` for a binary CI already built); `docker buildx bake workers` builds them and CI pushes
 `suryanshbusiness/dashapp-worker-<id>:<commit>`. Compose runs `worker-<id>` on the `platform` network without a port; `deploy.sh` writes
-`platform/<id>.env`, makes its RabbitMQ user (it may publish only `<id>.*`) and gives its `INTERNAL_TOKEN` to the portals it calls. A worker hears
+`platform/<id>.env`, makes its RabbitMQ user (it may publish only `<id>.*`) and gives its `INTERNAL_TOKEN` to the portals it calls. The worker `server-tools` is the exception: it hears no events, sits on a network with Tech alone and is the only
+container that may speak to Docker ([README](workers/server-tools/README.md)). A worker hears
 events with `portal_engine::workers::serve` and calls a portal's internal routes (`/api/internal/...`, or the routes that accept
 `portal_engine::internal::or_signed_in`) as the person it works for; Nginx answers 404 to `/api/internal/` from outside.
+
+**Records for an app with a key.** `/api/internal/o/{org}/m/{module}` (`engine/src/internal.rs`) reads, makes and changes
+records as the person who gave the key its access, under the same rules as the portal's own API. It takes only the portal's
+`RECORDS_TOKEN`, which is made from the `RECORDS_KEY` of the Developers portal and the portal's id: one portal's secrets open
+no other portal's records.
+
+**Pictures the AI portal checks.** `/api/internal/o/{org}/files/{id}` (`engine/src/file_checks.rs`) gives the AI portal one
+picture, with the portal's `FILES_TOKEN`, made from the AI portal's `FILES_KEY` in the same way. `ai.checks.updated` then
+holds a doubtful picture back: `files::lookup` no longer finds it, so no page shows it, and only owners and admins open it.
 
 So a new portal host goes live in two steps: add its DNS A record, then run the deploy workflow on `main`.
 Adding a portal: add it to `catalog/apps.json`, `portals/<id>/` (`npm run gen:web`, `node scripts/gen-servers.mjs`),

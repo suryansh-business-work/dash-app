@@ -18,6 +18,8 @@ export type Monitoring = {
   payments: { total: number; captured: number; capturedAmount: number; failed: number; refunded: number; successRate: number | null };
   blocked: { enforced: number; monitored: number; topRules: Named[] };
   events: { total: number; bySource: Named[] };
+  /** What other portals told, counted, with the days before. */
+  happened: Array<Named & { before: number }>;
   alerts: Array<{ id: string; name: string; watch: string; pattern: string; severity: string; matched: number; raised: number }>;
   /** The same figures of the days before. */
   before: { logs: number; deliveredRate: number | null; messages: number; capturedAmount: number; paymentRate: number | null; blocked: number; events: number };

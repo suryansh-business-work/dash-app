@@ -78,10 +78,14 @@ mod tests_reach;
 mod tests_social_campaigns;
 #[cfg(test)]
 mod tests_team;
+#[cfg(test)]
+mod tests_winback;
 mod util;
 mod wa_buttons;
 mod website;
 mod whatsapp;
+mod winback;
+mod workload;
 
 use common::{
     CLICKS, MEMBERS, POPUP_SEEN, PREFERENCE_EVENTS, REDEMPTIONS, RUNS, SNAPSHOTS, STAGE_MOVES,
@@ -111,7 +115,7 @@ pub struct Marketing {
 
 pub async fn ensure_indexes(db: &mongodb::Database) -> Result<(), mongodb::error::Error> {
     let index = |keys: Document| IndexModel::builder().keys(keys).build();
-    let plan: [(&str, Vec<Document>); 37] = [
+    let plan: [(&str, Vec<Document>); 39] = [
         (
             CLICKS,
             vec![
@@ -238,6 +242,8 @@ pub async fn ensure_indexes(db: &mongodb::Database) -> Result<(), mongodb::error
                 doc! { "orgId": 1, "data.next": 1 },
             ],
         ),
+        (winback::HEARD, vec![doc! { "orgId": 1 }]),
+        (winback::NOTES, vec![doc! { "orgId": 1, "at": -1 }]),
         (whatsapp::MIRROR, vec![doc! { "orgId": 1, "kind": 1 }]),
         (website::CAMPAIGNS, vec![doc! { "orgId": 1, "at": -1 }]),
         (
@@ -266,8 +272,8 @@ pub async fn ensure_indexes(db: &mongodb::Database) -> Result<(), mongodb::error
             .create_indexes(keys.into_iter().map(index))
             .await?;
     }
-    // Who saw a website campaign or a pop-up, and what a question to AI took, is forgotten at the day written in
-    // the document.
+    // Who saw a website campaign or a pop-up, when a customer was seen, and what a question to AI took, is forgotten
+    // at the day written in the document.
     let ttl = mongodb::options::IndexOptions::builder()
         .expire_after(Duration::ZERO)
         .build();
@@ -275,7 +281,13 @@ pub async fn ensure_indexes(db: &mongodb::Database) -> Result<(), mongodb::error
         .keys(doc! { "expireAt": 1 })
         .options(ttl)
         .build();
-    for people in [website::PEOPLE, popups::PEOPLE, POPUP_SEEN, spend::CALLS] {
+    for people in [
+        website::PEOPLE,
+        popups::PEOPLE,
+        POPUP_SEEN,
+        spend::CALLS,
+        winback::HEARD,
+    ] {
         db.collection::<Document>(people)
             .create_index(gone.clone())
             .await?;
@@ -372,6 +384,7 @@ impl Extension for Marketing {
         bindings.extend(contests::bindings());
         bindings.extend(reels::bindings());
         bindings.extend(media::drive::bindings());
+        bindings.extend(winback::bindings());
         bindings
     }
 
@@ -440,6 +453,8 @@ impl Extension for Marketing {
         tools.extend(funnel::tools());
         tools.extend(runs::tools());
         tools.extend(spend::tools());
+        tools.extend(winback::tools());
+        tools.extend(workload::tools());
         tools
     }
 
@@ -540,6 +555,9 @@ impl Extension for Marketing {
             if social::on_event(records, ev).await.map_err(|e| e.message)? {
                 return Ok(());
             }
+            winback::on_event(records, ev)
+                .await
+                .map_err(|e| e.message)?;
             contacts::link(records, ev).await.map_err(|e| e.message)?;
             if ev.kind.starts_with("integrations.") {
                 return whatsapp::on_event(records, ev).await.map_err(|e| e.message);
@@ -602,6 +620,8 @@ impl Extension for Marketing {
             .merge(found::router())
             .merge(funnel::router())
             .merge(runs::router())
+            .merge(winback::router())
+            .merge(workload::router())
     }
 
     fn public_routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {

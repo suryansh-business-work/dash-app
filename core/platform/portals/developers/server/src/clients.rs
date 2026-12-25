@@ -92,6 +92,7 @@ pub async fn create(
         scopes: Some(crate::common::words(&client.values, "scopes")),
         expires_on: body.expires_on.clone(),
         notes: None,
+        records: crate::records::Access::new(),
     };
     match issue::create(records, org, &key, actor).await {
         Ok((key, secret)) => Ok((client, key, secret)),

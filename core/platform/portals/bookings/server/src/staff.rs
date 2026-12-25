@@ -9,7 +9,7 @@ use crate::hours::{self, COMMON, Hours};
 use crate::series::{self, Rule};
 use crate::setup::{Settings, Setup};
 use crate::slots::{self, Crew};
-use crate::{asks, door, outcome, public};
+use crate::{asks, door, lengths, meetings, outcome, public};
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
@@ -36,6 +36,7 @@ pub fn router() -> Router<AppState> {
         .route(&at("hours/{owner}"), get(hours_page).put(save_hours))
         .route(&at("services/{id}/crew"), get(crew_page).put(save_crew))
         .route(&at("services/{id}/slots"), get(slots_page))
+        .route(&at("services/{id}/lengths"), get(lengths_page))
         .route(&at("book"), post(book))
         .route(&at("quote"), post(quote))
         .route(&at("bookings/{id}"), get(one).put(edit))
@@ -49,6 +50,13 @@ pub fn router() -> Router<AppState> {
         .route(&at("series/{id}/stop"), post(stop_series))
         .route(&at("waitlist/{id}/leave"), post(unwait))
         .route(&at("check-in"), post(check_in))
+        .route(&at("meetings"), get(meeting_list))
+        .route(&at("meetings/{id}"), get(meeting))
+        .route(&at("meetings/{id}/actions/{index}"), post(meeting_tick))
+        .route(
+            &at("bookings/{id}/meetings"),
+            get(booking_meetings).post(send_note_taker),
+        )
 }
 
 /// Who asks, and whether they run the organization.
@@ -92,29 +100,43 @@ pub fn boss(is: bool, what: &str) -> ApiResult<()> {
 pub fn row(setup: &Setup, b: &Rec) -> Value {
     let v = &b.v;
     json!({
-        "id": b.id, "number": v.s("number"), "kind": v.s("kind"), "what": v.s("what"), "name": v.s("name"), "guests": v.n("guests"),
+        "id": b.id, "number": v.s("number"), "kind": v.s("kind"), "what": v.s("what"), "ticketType": v.s("ticketType"), "name": v.s("name"), "guests": v.n("guests"),
         "startsAt": v.s("startsAt"), "endsAt": v.s("endsAt"), "timeZone": v.s("timeZone"), "status": v.s("status"),
         "attended": v.n("attended"), "payment": v.s("payment"), "resource": v.s("resource"),
         "with": setup.resources.get(v.s("resource")).map(|r| r.v.s("name")), "refundDue": amount(v.cents("refundDue")),
     })
 }
 
-/// The money people paid for each of these events and still have there: what goes back if it is called off.
-async fn held_by_event(cx: Cx<'_>, list: &[Rec]) -> ApiResult<HashMap<String, i64>> {
-    let ids: Vec<&str> = list.iter().map(|e| e.id.as_str()).collect();
-    let live = doc! { "values.event": { "$in": ids }, "values.status": { "$in": ["pending", "confirmed"] } };
-    let mut held = HashMap::new();
-    for b in cx.find(MODULE, live, doc! {}).await? {
-        *held.entry(b.v.s("event").to_owned()).or_default() +=
-            b.v.cents("paid") - b.v.cents("refunded");
-    }
-    Ok(held)
+/// The money of the bookings of an event that still count.
+#[derive(Clone, Copy, Default)]
+struct Sums {
+    /// Paid and still here: what goes back if it is called off.
+    held: i64,
+    /// What they pay all together, now or later.
+    worth: i64,
 }
 
-/// An event with too few people: how many are missing and how much money would go back.
-fn at_risk(mut card: Value, e: &Rec, held: &HashMap<String, i64>) -> Value {
+async fn sums_by_event(cx: Cx<'_>, list: &[Rec]) -> ApiResult<HashMap<String, Sums>> {
+    let ids: Vec<&str> = list.iter().map(|e| e.id.as_str()).collect();
+    let live = doc! { "values.event": { "$in": ids }, "values.status": { "$in": ["pending", "confirmed"] } };
+    let mut sums: HashMap<String, Sums> = HashMap::new();
+    for b in cx.find(MODULE, live, doc! {}).await? {
+        let of = sums.entry(b.v.s("event").to_owned()).or_default();
+        of.held += b.v.cents("paid") - b.v.cents("refunded");
+        of.worth += b.v.cents("price");
+    }
+    Ok(sums)
+}
+
+/// An event with too few people: how many are missing, how much money would go back, and how much of its costs the
+/// bookings do not pay for.
+fn at_risk(mut card: Value, e: &Rec, sums: &HashMap<String, Sums>) -> Value {
+    let of = sums.get(&e.id).copied().unwrap_or_default();
+    let cost = e.v.cents("cost");
     card["missing"] = json!((e.v.n("minGuests") - e.v.n("booked")).max(0));
-    card["held"] = amount(held.get(&e.id).copied().unwrap_or(0));
+    card["held"] = amount(of.held);
+    card["cost"] = amount(cost);
+    card["shortfall"] = amount((cost - of.worth).max(0));
     card
 }
 
@@ -142,7 +164,7 @@ pub async fn today(cx: Cx<'_>, setup: &Setup) -> ApiResult<Value> {
         "$expr": { "$lt": ["$values.booked", "$values.minGuests"] },
     };
     let risk = cx.find(events::MODULE, soon, by_start()).await?;
-    let held = held_by_event(cx, &risk).await?;
+    let sums = sums_by_event(cx, &risk).await?;
     let week = slots::load(cx, setup, &day, &add_days(&day, 6)).await?;
     let since = |days: i64| doc! { "values.startsAt": { "$gte": iso(from - days * DAY), "$lt": iso(until - DAY) }, "values.status": { "$in": ["confirmed", "completed"] } };
     let last = cx.find(MODULE, since(7), doc! {}).await?;
@@ -160,8 +182,8 @@ pub async fn today(cx: Cx<'_>, setup: &Setup) -> ApiResult<Value> {
     Ok(json!({
         "day": day, "timeZone": zone.name, "page": setup.settings.page,
         "visits": rows(&visits), "events": events.iter().map(event).collect::<Vec<_>>(), "pending": rows(&pending), "refunds": rows(&refunds),
-        "refundsDue": amount(due), "atRisk": risk.iter().map(|e| at_risk(event(e), e, &held)).collect::<Vec<_>>(),
-        "heldAtRisk": amount(held.values().sum()),
+        "refundsDue": amount(due), "atRisk": risk.iter().map(|e| at_risk(event(e), e, &sums)).collect::<Vec<_>>(),
+        "heldAtRisk": amount(sums.values().map(|s| s.held).sum()),
         "lastWeek": last.len(), "weekBefore": before,
         "load": week.iter().map(|(id, used, open)| json!({ "id": id, "name": setup.resources[id].v.s("name"), "used": used, "open": open })).collect::<Vec<_>>(),
     }))
@@ -342,6 +364,7 @@ struct Free {
     days: i64,
     guests: i64,
     with: String,
+    minutes: i64,
 }
 
 async fn slots_page(
@@ -353,9 +376,26 @@ async fn slots_page(
     let d = desk(&st, &h, &org).await?;
     let cx = d.cx(&st, &org);
     let setup = Setup::load(cx).await?;
-    public::free(cx, &setup, &id, &q.from, q.days, q.guests, &q.with)
-        .await
-        .map(Json)
+    let asked = public::Days {
+        service: id,
+        from: q.from,
+        days: q.days,
+        guests: q.guests,
+        with: q.with,
+        minutes: q.minutes,
+    };
+    public::free(cx, &setup, &asked).await.map(Json)
+}
+
+/// The lengths visitors of a service choose from; none when it has a fixed one.
+async fn lengths_page(
+    State(st): State<AppState>,
+    Path((org, id)): Path<(String, String)>,
+    h: HeaderMap,
+) -> Answer {
+    let d = desk(&st, &h, &org).await?;
+    let service = d.cx(&st, &org).get("services", &id).await?;
+    Ok(Json(json!({ "lengths": lengths::all(&service.v) })))
 }
 
 /// A booking the team makes for somebody.
@@ -366,8 +406,12 @@ pub struct NewBooking {
     pub service: String,
     /// When it starts: 2027-03-28T17:30:00Z, as free times are listed.
     pub start: String,
+    /// How long in minutes, for a service whose visitors choose; leave it out for its usual length.
+    pub minutes: i64,
     /// Id of the event.
     pub event: String,
+    /// Id of the ticket type, for an event that has some (get_event lists them).
+    pub ticket_type: String,
     /// How many people.
     pub guests: i64,
     /// Names of the people after the first.
@@ -389,7 +433,9 @@ impl NewBooking {
         Ask {
             service: self.service,
             start: ms_of(&self.start).unwrap_or(0),
+            minutes: self.minutes,
             event: self.event,
+            ticket: self.ticket_type,
             guests: self.guests.max(1),
             names: self.names,
             name: self.name,
@@ -404,6 +450,7 @@ impl NewBooking {
             overlap: self.overlap_ok,
             team: true,
             offer: String::new(),
+            partner: None,
         }
     }
 }
@@ -469,9 +516,9 @@ pub async fn full(cx: Cx<'_>, setup: &Setup, b: &Booking) -> ApiResult<Value> {
     };
     Ok(json!({
         "record": b.rec.view(), "guests": guests, "answers": d.answers, "policy": { "name": d.policy.name, "lines": d.policy.lines() },
-        "crew": names, "place": setup.place(v.s("place")).map(|p| p.v.s("name")), "rule": d.rule, "waitPay": d.wait_pay, "waitTeam": d.wait_team,
-        "owed": amount(b.owed()), "kept": amount(b.kept()), "back": amount(back), "accepted": d.accepted, "log": d.log, "payments": pays,
-        "talk": door::talk(cx, &b.rec.id).await?, "link": b.link(), "ask": d.ask.json(), "outcome": outcome::json(outcome::of(cx, &b.rec.id).await?.as_ref()),
+        "crew": names, "place": setup.place(v.s("place")).map(|p| p.v.s("name")), "rule": d.rule, "fee": amount(d.fee), "waitPay": d.wait_pay, "waitTeam": d.wait_team,
+        "owed": amount(b.owed()), "kept": amount(b.kept()), "flying": amount(b.flying()), "back": amount(back), "accepted": d.accepted, "log": d.log, "payments": pays,
+        "partner": d.partner.as_ref().map(|p| &p.name), "talk": door::talk(cx, &b.rec.id).await?, "link": b.link(), "ask": d.ask.json(), "outcome": outcome::json(outcome::of(cx, &b.rec.id).await?.as_ref()),
     }))
 }
 
@@ -521,6 +568,8 @@ pub struct Step {
     pub start: String,
     pub with: String,
     pub event: String,
+    /// Id of the ticket type at that event; empty for the same one.
+    pub ticket_type: String,
     pub amount: f64,
     pub method: String,
     pub reference: String,
@@ -549,6 +598,7 @@ pub async fn act(cx: Cx<'_>, is_boss: bool, id: &str, step: &str, s: &Step) -> A
             method: s.method.clone(),
             reference: s.reference.clone(),
             note: s.note.clone(),
+            online: false,
         })
     };
     match step {
@@ -574,6 +624,8 @@ pub async fn act(cx: Cx<'_>, is_boss: bool, id: &str, step: &str, s: &Step) -> A
                 start: start.unwrap_or(0),
                 with: s.with.clone(),
                 event: s.event.clone(),
+                ticket: s.ticket_type.clone(),
+                overlap: false,
             };
             bookings::move_to(cx, &setup, id, &to, By::Team).await
         }
@@ -643,11 +695,11 @@ pub async fn event_full(cx: Cx<'_>, setup: &Setup, e: &Rec) -> ApiResult<Value> 
         })
         .sum();
     Ok(json!({
-        "record": e.view(), "plan": detail.plan, "place": setup.place(e.v.s("place")).map(|p| p.v.s("name")),
+        "record": e.view(), "plan": detail.plan, "sold": detail.sold, "place": setup.place(e.v.s("place")).map(|p| p.v.s("name")),
         "leader": setup.resources.get(e.v.s("leader")).map(|r| r.v.s("name")), "room": setup.resources.get(e.v.s("room")).map(|r| r.v.s("name")),
-        "bookings": list, "worth": amount(money),
-        "waitlist": waiting.iter().map(|w| json!({ "id": w.id, "name": w.v.s("name"), "email": w.v.s("email"), "guests": w.v.n("guests"), "status": w.v.s("status"), "offeredUntil": w.v.s("offeredUntil") })).collect::<Vec<_>>(),
-        "page": crate::notices::page(cx.org, &format!("/e/{}", e.id)),
+        "said": detail.said, "bookings": list, "worth": amount(money),
+        "waitlist": waiting.iter().map(|w| json!({ "id": w.id, "name": w.v.s("name"), "email": w.v.s("email"), "guests": w.v.n("guests"), "ticketType": w.v.s("ticketType"), "status": w.v.s("status"), "offeredUntil": w.v.s("offeredUntil") })).collect::<Vec<_>>(),
+        "page": crate::notices::page(cx.org, &format!("/e/{}", events::address(e))),
     }))
 }
 
@@ -700,7 +752,7 @@ async fn edit_event(
     event_full(cx, &setup, &e).await.map(Json)
 }
 
-/// One step of an event: `publish`, `cancel`, `complete` or `copy`.
+/// One step of an event: `publish`, `close-booking`, `open-booking`, `cancel`, `complete`, `copy` or `say`.
 pub async fn event_act(
     cx: Cx<'_>,
     is_boss: bool,
@@ -711,12 +763,15 @@ pub async fn event_act(
     let setup = Setup::load(cx).await?;
     match step {
         "publish" => events::publish(cx, &setup, id).await,
+        "close-booking" => events::close(cx, &setup, id, true).await,
+        "open-booking" => events::close(cx, &setup, id, false).await,
         "cancel" => {
             boss(is_boss, "call an event off")?;
             events::cancel(cx, &setup, id, By::Team, &s.reason, &s.note).await
         }
         "complete" => events::complete(cx, id).await,
         "copy" => events::copy(cx, &setup, id, &s.start).await,
+        "say" => events::say(cx, &setup, id, &s.text).await,
         _ => Err(ApiError::not_found("No such step.")),
     }
 }
@@ -844,4 +899,62 @@ async fn check_in(
     door::check_in(cx, &Setup::load(cx).await?, &t.code, &t.event)
         .await
         .map(Json)
+}
+
+async fn meeting_list(State(st): State<AppState>, Path(org): Path<String>, h: HeaderMap) -> Answer {
+    let d = desk(&st, &h, &org).await?;
+    meetings::list(d.cx(&st, &org), None).await.map(Json)
+}
+
+async fn meeting(
+    State(st): State<AppState>,
+    Path((org, id)): Path<(String, String)>,
+    h: HeaderMap,
+) -> Answer {
+    let d = desk(&st, &h, &org).await?;
+    meetings::page(d.cx(&st, &org), &id).await.map(Json)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Tick {
+    /// What the action item says.
+    text: String,
+    done: bool,
+}
+
+async fn meeting_tick(
+    State(st): State<AppState>,
+    Path((org, id, index)): Path<(String, String, usize)>,
+    h: HeaderMap,
+    Json(t): Json<Tick>,
+) -> Answer {
+    let d = desk(&st, &h, &org).await?;
+    meetings::tick(d.cx(&st, &org), &id, index, &t.text, t.done)
+        .await
+        .map(Json)
+}
+
+async fn booking_meetings(
+    State(st): State<AppState>,
+    Path((org, id)): Path<(String, String)>,
+    h: HeaderMap,
+) -> Answer {
+    let d = desk(&st, &h, &org).await?;
+    let cx = d.cx(&st, &org);
+    let b = Booking::of(cx, &id).await?;
+    meetings::list(cx, Some(&b)).await.map(Json)
+}
+
+async fn send_note_taker(
+    State(st): State<AppState>,
+    Path((org, id)): Path<(String, String)>,
+    h: HeaderMap,
+    Json(how): Json<meetings::Send>,
+) -> Answer {
+    let d = desk(&st, &h, &org).await?;
+    let cx = d.cx(&st, &org);
+    let b = Booking::of(cx, &id).await?;
+    meetings::send(cx, &b, &how).await?;
+    meetings::list(cx, Some(&b)).await.map(Json)
 }

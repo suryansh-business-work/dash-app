@@ -4,7 +4,10 @@
 use super::comms::{self, NewLog};
 use super::tab_tests::{Lead, ORG, World, world};
 use axum::http::{Method, StatusCode};
+use mongodb::bson::doc;
+use portal_engine::events::Envelope;
 use serde_json::{Value, json};
+use std::time::Duration;
 
 const RECORDING: &str = "https://files.example/calls/1.mp3";
 
@@ -23,6 +26,15 @@ async fn call(w: &World, lead: &str) -> String {
         .as_str()
         .unwrap()
         .to_owned()
+}
+
+/// What Integrations tells once the carrier has the recording of the call `c1`.
+async fn carrier_has_it(w: &World) {
+    let values = json!({ "status": "completed", "recordingUrl": RECORDING });
+    let data = json!({ "id": "d1", "source": "crm.calls:c1", "values": values });
+    let kind = "integrations.deliveries.updated";
+    let ev = Envelope::new(kind, "integrations", ORG, "integrations@events", 0, data);
+    w.h.send(ev).await;
 }
 
 async fn put_recording(w: &World, log: &str, url: &str) -> (StatusCode, Value) {
@@ -190,5 +202,32 @@ async fn an_assistant_saves_the_link_and_asks_for_the_text() {
         .is_err(),
         "a reason is needed"
     );
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn a_transcript_that_waits_is_read_when_the_carrier_has_the_recording() {
+    let w = world(false).await;
+    let lead = w.lead(json!({})).await;
+    let log = call(&w, &lead).await;
+    let logs =
+        w.h.records
+            .db
+            .collection::<mongodb::bson::Document>(comms::COMMS);
+    let set = doc! { "$set": { "record": "c1" } };
+    logs.update_one(doc! { "_id": &log }, set).await.unwrap();
+    assert_eq!(ask(&w, &log).await["transcriptStatus"], "PENDING");
+    carrier_has_it(&w).await;
+    let mut now = json!(null);
+    for _ in 0..50 {
+        now = comms::get(&w.h.records, ORG, &log).await.unwrap();
+        if now["transcriptStatus"] != "PENDING" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(now["recordingUrl"], RECORDING);
+    // Nothing is connected here that could read it, and the log says so.
+    assert_eq!(now["transcriptStatus"], "FAILED", "{now}");
     w.h.drop().await;
 }

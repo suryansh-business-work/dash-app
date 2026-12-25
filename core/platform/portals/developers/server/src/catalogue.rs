@@ -3,6 +3,7 @@
 //! and the data model come from what the portals say they are made of.
 
 use crate::common::short;
+use crate::records::Act;
 use portal_engine::definitions::{Book, ModuleInfo};
 use serde_json::{Value, json};
 
@@ -44,8 +45,24 @@ pub const SCOPES: [(&str, &str, &str); 4] = [
     ),
 ];
 
+/// What a key may do with the records of a portal, chosen portal by portal next to its scopes.
+const RECORDS_READ: &str = "records:read";
+const RECORDS_WRITE: &str = "records:write";
+pub const RECORD_SCOPES: [(&str, &str, &str); 2] = [
+    (
+        RECORDS_READ,
+        "Read",
+        "List and read the records of a portal. Chosen for each portal.",
+    ),
+    (
+        RECORDS_WRITE,
+        "Read and change",
+        "Also make and change records there. Nothing can be deleted.",
+    ),
+];
+
 /// Every error the key API answers with.
-pub const ERRORS: [(u16, &str, &str); 11] = [
+pub const ERRORS: [(u16, &str, &str); 13] = [
     (
         400,
         "bad_request",
@@ -66,6 +83,11 @@ pub const ERRORS: [(u16, &str, &str); 11] = [
         403,
         "insufficient_scope",
         "The key, or its client, does not have the scope this call needs.",
+    ),
+    (
+        403,
+        "not_allowed",
+        "The portal does not allow this with its records: the module is closed to apps, or the person the key works for may not do it.",
     ),
     (404, "not_found", "There is nothing at this address."),
     (
@@ -93,6 +115,11 @@ pub const ERRORS: [(u16, &str, &str); 11] = [
         "internal",
         "Something went wrong here. Try again later.",
     ),
+    (
+        503,
+        "unavailable",
+        "The portal of the records cannot answer now. Try again in a minute.",
+    ),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -111,6 +138,7 @@ pub enum Run {
     TestWebhook,
     Deliveries,
     RetryDelivery,
+    Records(Act),
 }
 
 /// Where a parameter goes: path, query or body.
@@ -138,9 +166,9 @@ pub struct Endpoint {
 }
 
 impl Endpoint {
-    /// Changes nothing, so a test may run it at any time.
+    /// Changes nothing, so a test may run it at any time. Records need a key that was allowed them; a test has none.
     pub fn safe(&self) -> bool {
-        self.method == "GET"
+        self.method == "GET" && !matches!(self.run, Run::Records(_))
     }
 
     pub fn full_path(&self) -> String {
@@ -182,6 +210,23 @@ const fn body(
         example,
     }
 }
+
+const PORTAL: Param = Param {
+    name: "portal",
+    place: "path",
+    required: true,
+    about: "The id of a portal.",
+    example: "crm",
+};
+const MODULE: Param = Param {
+    name: "module",
+    place: "path",
+    required: true,
+    about: "The id of a module of that portal.",
+    example: "deals",
+};
+
+const RECORD: &str = r#"{ "id": "77aa…", "values": { "name": "New office", "stage": "won" }, "version": 4, "createdAt": "2026-12-19T09:30:00Z", "updatedAt": "2026-12-20T08:00:00Z" }"#;
 
 const HOOK: &str = r#"{
   "id": "4f1c…", "name": "Order sync", "url": "https://api.example.com/hooks", "events": ["crm.deals.*"],
@@ -237,14 +282,88 @@ pub const ENDPOINTS: &[Endpoint] = &[
         title: "Modules and fields of a portal",
         about: "Every module with its fields and their types: what the values of an event look like. Private fields are left out, and never sent.",
         scope: Some("read"),
-        params: &[Param {
-            name: "portal",
-            place: "path",
-            required: true,
-            about: "The id of a portal.",
-            example: "crm",
-        }],
+        params: &[PORTAL],
         sample: r#"{ "portal": "crm", "items": [{ "id": "deals", "name": "Deals", "titleField": "title", "fields": [{ "key": "title", "label": "Title", "type": "text" }] }] }"#,
+    },
+    Endpoint {
+        run: Run::Records(Act::List),
+        id: "list-records",
+        group: "Records with a key",
+        method: "GET",
+        path: "/records/{portal}/{module}",
+        title: "List records",
+        about: "Records of a module, page by page. The key must be allowed to read this portal. It sees what the person who allowed it sees there, without private fields. Add f.stage=won to the address for only those with that value, in a field that can be filtered. Deleted records are left out.",
+        scope: Some(RECORDS_READ),
+        params: &[
+            PORTAL,
+            MODULE,
+            query("q", "Words to search for."),
+            query("page", "From 1."),
+            query("pageSize", "10, 25, 50 or 100; 25 when left out."),
+            query("sort", "A field, createdAt or updatedAt."),
+            query("dir", "asc or desc."),
+        ],
+        sample: r#"{
+  "items": [{ "id": "77aa…", "values": { "name": "New office", "stage": "new" }, "version": 3, "createdAt": "2026-12-19T09:30:00Z", "updatedAt": "2026-12-20T08:00:00Z" }],
+  "total": 1, "page": 1, "pageSize": 25
+}"#,
+    },
+    Endpoint {
+        run: Run::Records(Act::Read),
+        id: "read-record",
+        group: "Records with a key",
+        method: "GET",
+        path: "/records/{portal}/{module}/{id}",
+        title: "Read a record",
+        about: "One record with its version, which a change needs.",
+        scope: Some(RECORDS_READ),
+        params: &[PORTAL, MODULE, path("id", "The id of the record.")],
+        sample: RECORD,
+    },
+    Endpoint {
+        run: Run::Records(Act::Create),
+        id: "create-record",
+        group: "Records with a key",
+        method: "POST",
+        path: "/records/{portal}/{module}",
+        title: "Make a record",
+        about: "The portal checks it as it checks its own form, and it counts as made by the person who allowed the key. With a reference, sending it again makes no second record: the answer is the one that is there, with \"repeated\": true. Send the next try after the last one was answered.",
+        scope: Some(RECORDS_WRITE),
+        params: &[
+            PORTAL,
+            MODULE,
+            body(
+                "values",
+                true,
+                "The fields of the module, as a JSON object.",
+                r#"{ "name": "New office", "company": "Acme", "value": 120000 }"#,
+            ),
+            body("reference", false, "Your own id of it.", "order-1042"),
+        ],
+        sample: r#"{ "id": "77aa…", "values": { "name": "New office", "stage": "new" }, "version": 1, "createdAt": "2026-12-19T09:30:00Z", "updatedAt": "2026-12-19T09:30:00Z", "repeated": false }"#,
+    },
+    Endpoint {
+        run: Run::Records(Act::Update),
+        id: "update-record",
+        group: "Records with a key",
+        method: "POST",
+        path: "/records/{portal}/{module}/{id}",
+        title: "Change a record",
+        about: "Send only the fields that change; null empties one. When somebody changed the record since you read it, the answer is 409: read it again.",
+        scope: Some(RECORDS_WRITE),
+        params: &[
+            PORTAL,
+            MODULE,
+            path("id", "The id of the record."),
+            body(
+                "values",
+                true,
+                "The fields that change, as a JSON object.",
+                r#"{ "stage": "won" }"#,
+            ),
+            body("version", true, "The version you read.", "3"),
+        ],
+        sample: RECORD,
     },
     Endpoint {
         run: Run::EventTypes,
@@ -475,10 +594,18 @@ pub fn by_id(id: &str) -> Option<&'static Endpoint> {
     ENDPOINTS.iter().find(|e| e.id == id)
 }
 
+fn listed(scopes: &[(&str, &str, &str)]) -> Value {
+    let one = |(id, label, about): &(&str, &str, &str)| json!({ "id": id, "label": label, "about": about });
+    json!(scopes.iter().map(one).collect::<Vec<_>>())
+}
+
 /// The scopes as the docs and forms show them.
 pub fn scopes() -> Value {
-    let one = |(id, label, about): &(&str, &str, &str)| json!({ "id": id, "label": label, "about": about });
-    json!(SCOPES.iter().map(one).collect::<Vec<_>>())
+    listed(&SCOPES)
+}
+
+pub fn record_scopes() -> Value {
+    listed(&RECORD_SCOPES)
 }
 
 pub fn errors() -> Value {
@@ -492,6 +619,7 @@ pub fn index() -> Value {
     json!({
         "name": "DashApp API", "version": "v1",
         "endpoints": ENDPOINTS.iter().map(one).collect::<Vec<_>>(), "errors": errors(), "scopes": scopes(),
+        "recordScopes": record_scopes(),
     })
 }
 
@@ -519,6 +647,11 @@ fn open(portal: &str, module: &ModuleInfo) -> bool {
     portal != "developers" && !module.admin_only
 }
 
+/// A module of a portal that others may know of.
+pub fn open_module<'a>(book: &'a Book, portal: &str, module: &str) -> Option<&'a ModuleInfo> {
+    book.module(portal, module).filter(|m| open(portal, m))
+}
+
 /// The module an event name (`crm.deals.created`) belongs to, when that event may leave its portal.
 pub fn event_module<'a>(book: &'a Book, kind: &str) -> Option<&'a ModuleInfo> {
     let parts: Vec<&str> = kind.split('.').collect();
@@ -526,7 +659,7 @@ pub fn event_module<'a>(book: &'a Book, kind: &str) -> Option<&'a ModuleInfo> {
         return None;
     };
     ACTIONS.iter().find(|(a, _)| *a == action)?;
-    book.module(portal, module).filter(|m| open(portal, m))
+    open_module(book, portal, module)
 }
 
 /// Portals with their modules and the events of each.
@@ -649,7 +782,11 @@ mod tests {
         let mut ids = HashSet::new();
         for (i, e) in ENDPOINTS.iter().enumerate() {
             assert!(ids.insert(e.id), "{} twice", e.id);
-            let given = e.path.replace("{portal}", "crm").replace("{id}", "abc");
+            let given = e
+                .path
+                .replace("{portal}", "crm")
+                .replace("{module}", "deals")
+                .replace("{id}", "abc");
             match route(e.method, &given) {
                 Route::To(found, parts) => {
                     assert_eq!(found, i, "{}", e.id);
@@ -660,7 +797,8 @@ mod tests {
             }
             assert!(serde_json::from_str::<Value>(e.sample).is_ok(), "{}", e.id);
             if let Some(s) = e.scope {
-                assert!(SCOPES.iter().any(|(id, ..)| *id == s), "{}", e.id);
+                let mut all = SCOPES.iter().chain(&RECORD_SCOPES);
+                assert!(all.any(|(id, ..)| *id == s), "{}", e.id);
             }
         }
         assert_eq!(route("PUT", "/whoami"), Route::WrongMethod);

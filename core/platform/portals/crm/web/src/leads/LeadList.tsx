@@ -32,10 +32,15 @@ import { deleteLead, leadsPath, listLeads, metaPath, startLocate, startRescore, 
 import { FileImport, FillWithAi, useImportFields } from './import/ImportPage.tsx';
 import { distanceText } from './model.ts';
 import { useEmailStatusStore } from './useEmailStatusStore.ts';
+import { knownLabel } from './detail/KnownPeople.tsx';
 import { NearbyChip, NearbyDialog, resultText, type NearSearch } from './Nearby.tsx';
 
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 export const LOW_QUALITY = 50;
+/** What the filter on "Member or customer" offers. */
+const KNOWN_OPTIONS = [
+  { value: 'member', label: 'Member' }, { value: 'customer', label: 'Customer' }, { value: 'team', label: 'Team member' }, { value: 'none', label: 'Not known' },
+];
 
 /** High red, Medium amber, Low grey. */
 export function PriorityChip({ value, label }: Readonly<{ value: string; label: string }>) {
@@ -175,6 +180,10 @@ export function LeadList({ title, onOpen, onEdit, onNew }: Readonly<{ title: str
         const s = stageList.find((x) => x.key === r.values.pipelineStage);
         return s ? <StageChip name={s.name} tone={s.tone} /> : str(r.values.pipelineStage);
       },
+    },
+    {
+      field: 'known', header: 'Member or customer', type: 'enum', options: KNOWN_OPTIONS, value: (r) => r.knownPerson?.kind ?? 'none',
+      render: (r) => (r.knownPerson ? <StatusChip label={knownLabel(r.knownPerson)} tone="good" /> : ''),
     },
     { field: 'priority', header: 'Priority', type: 'enum', options: optionsOf('priority'), value: (r) => str(r.values.priority), render: (r) => <PriorityChip value={str(r.values.priority)} label={labelOf(optionsOf('priority'), str(r.values.priority))} /> },
     { field: 'category', header: 'Category', type: 'enum', options: categoryOptions, hidden: true, value: (r) => str(r.values.category) },

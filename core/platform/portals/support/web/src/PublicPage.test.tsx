@@ -155,6 +155,34 @@ describe('The help page', () => {
     expect(api.to(`POST ${BASE}/questions`)[0]?.body).toEqual({ question: 'Do you open on Sunday?', email: 'asha@example.com', website: '' });
   });
 
+  it('asks a sum when Settings say so, and a new one after a try that failed', async () => {
+    const POST = `POST ${BASE}/questions`;
+    const SUM = `GET ${BASE}/sum`;
+    const api = mockApi({
+      [`GET ${BASE}`]: { ...info, sum: true }, [`GET ${BASE}/faqs`]: faqs, [SUM]: { status: 500, body: { error: 'No sum now' } },
+      [POST]: { status: 422, body: { error: 'Check the highlighted fields.', fields: { sumAnswer: 'That is not the sum. Try the new one.' } } },
+    });
+    show();
+    await tab('Ask a question');
+    expect(await screen.findByText('No sum now')).toBeInTheDocument();
+    api.set(SUM, { id: 'one', question: 'How much is 3 plus 4?' });
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    fireEvent.change(await screen.findByLabelText('How much is 3 plus 4?'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Your question'), { target: { value: 'Do you open on Sunday?' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Send question' }));
+    expect(await screen.findByText('Answer the sum')).toBeInTheDocument();
+    api.set(SUM, { id: 'two', question: 'How much is 2 plus 2?' });
+    fireEvent.change(screen.getByLabelText('How much is 3 plus 4?'), { target: { value: '8' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Send question' }));
+    expect(await screen.findByLabelText('How much is 2 plus 2?')).toHaveValue('');
+    expect(screen.getByText('That is not the sum. Try the new one.')).toBeInTheDocument();
+    api.set(POST, { message: 'We will answer by email.' });
+    fireEvent.change(screen.getByLabelText('How much is 2 plus 2?'), { target: { value: '4' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Send question' }));
+    expect(await screen.findByText('We will answer by email.')).toBeInTheDocument();
+    expect(api.to(POST).map((c) => c.body)).toEqual([expect.objectContaining({ sum: 'one', sumAnswer: '8' }), expect.objectContaining({ sum: 'two', sumAnswer: '4' })]);
+  });
+
   it('takes a problem with the questions from Settings, and shows what is refused', async () => {
     const POST = `POST ${BASE}/problems`;
     const api = mockApi({ [`GET ${BASE}`]: info, [`GET ${BASE}/faqs`]: faqs, [POST]: { status: 422, body: { error: 'Check the highlighted fields.', fields: { email: 'Use your own email' } } } });

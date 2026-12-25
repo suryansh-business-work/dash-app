@@ -8,6 +8,7 @@ use crate::in_tx;
 use crate::money;
 use crate::orders::Address;
 use crate::own::{Find, rows, whole};
+use crate::passwords;
 use crate::settings::Settings;
 use crate::tx::{self, Save, Stored, Tx, checked, same_version};
 use crate::util::{Values, bad_field, clean, conflict, day_in, from_now, int, opt, s};
@@ -69,6 +70,9 @@ pub struct Detail {
     pub addresses: Vec<Saved>,
     /// What friends type in to say who sent them.
     pub code: Option<String>,
+    /// Their id in the Customers portal, once they signed in to the shop's app.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
@@ -162,6 +166,7 @@ pub async fn delete(records: &Records, org: &str, id: &str, actor: &Actor) -> Ap
             return Err(conflict("This customer still has store credit."));
         }
         bags::forget(tx, id).await?;
+        passwords::forget(tx, id).await?;
         tx.delete(MODULE, &c).await
     })
 }
@@ -524,6 +529,17 @@ pub fn worth(points: i64, balance: i64, items: i64, settings: &Settings) -> ApiR
     Ok(value)
 }
 
+/// The most points of `balance` that can pay for items costing `items`; none when they are too few for the shop.
+pub fn most_points(balance: i64, items: i64, settings: &Settings) -> i64 {
+    let l = &settings.loyalty;
+    if !l.on {
+        return 0;
+    }
+    let fits = money::mul_div(items, l.max_percent, 100) / l.point_value.max(1);
+    let most = balance.min(fits);
+    if most < l.min_points.max(1) { 0 } else { most }
+}
+
 /// The customer whose points are used, or the problem of nobody being chosen.
 pub fn needed(c: Option<&Stored>) -> ApiResult<&Stored> {
     c.ok_or_else(|| bad_field("points", "Choose the customer whose points are used."))
@@ -550,6 +566,12 @@ mod tests {
         assert!(refused(worth(10, 100, 100_000, &settings)).contains("at least 50"));
         assert!(refused(worth(101, 100, 100_000, &settings)).contains("has 100"));
         assert!(refused(worth(60, 100, 10_000, &settings)).contains("At most 50"));
+        assert_eq!(most_points(100, 100_000, &settings), 100);
+        assert_eq!(most_points(100, 10_000, &settings), 50);
+        assert_eq!(most_points(100, 9_000, &settings), 0);
+        assert_eq!(most_points(49, 100_000, &settings), 0);
+        settings.loyalty.on = false;
+        assert_eq!(most_points(100, 100_000, &settings), 0);
         assert!(needed(None).is_err());
     }
 }

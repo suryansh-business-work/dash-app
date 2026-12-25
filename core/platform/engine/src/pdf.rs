@@ -7,7 +7,11 @@
 
 use crate::error::{ApiError, ApiResult};
 use axum::http::StatusCode;
+use flate2::Compression;
+use flate2::read::ZlibDecoder;
+use flate2::write::ZlibEncoder;
 use std::fmt::Write;
+use std::io::{Read, Write as _};
 
 const PAGE: (f64, f64) = (595.0, 842.0);
 const MARGIN: f64 = 62.0;
@@ -33,8 +37,13 @@ const BOLD: [u16; 95] = [
     278, 833, 556, 500, 556, 556, 444, 389, 333, 556, 500, 722, 500, 500, 444, 394, 220, 394, 520,
 ];
 
-/// A picture: its bytes (a colour JPEG, see [`colour_jpeg`]), width and height.
+/// A picture: its bytes (a colour JPEG, or the packed colours that [`picture`] makes of a PNG), width and height.
 pub type Image = (Vec<u8>, u32, u32);
+
+/// How every JPEG starts.
+const JPEG: [u8; 3] = [0xFF, 0xD8, 0xFF];
+/// The most pixels of a PNG that is unpacked for a paper.
+const PIXELS_MAX: usize = 4_000_000;
 
 /// What was printed, or the first letter that cannot be.
 pub type Printed<T = ()> = Result<T, char>;
@@ -49,6 +58,11 @@ pub fn or_print<T>(printed: Printed<T>, what: &str) -> ApiResult<T> {
             ),
         )
     })
+}
+
+/// The first letter of `text` that no paper can print; `None` when all of it can be.
+pub fn unprintable(text: &str) -> Option<char> {
+    text.lines().find_map(|l| encode(l).err())
 }
 
 /// A stretch of text in one weight.
@@ -528,8 +542,13 @@ fn write(pages: &[String], images: &[Image]) -> Vec<u8> {
     let mut shown = String::new();
     for (i, (bytes, wide, high)) in images.iter().enumerate() {
         let _ = write!(shown, "/I{} {} 0 R ", i + 1, 5 + i);
+        let filter = if bytes.starts_with(&JPEG) {
+            "DCTDecode"
+        } else {
+            "FlateDecode"
+        };
         let dict = format!(
-            "/Type /XObject /Subtype /Image /Width {wide} /Height {high} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode"
+            "/Type /XObject /Subtype /Image /Width {wide} /Height {high} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /{filter}"
         );
         f.stream(&dict, bytes);
     }
@@ -549,7 +568,7 @@ fn write(pages: &[String], images: &[Image]) -> Vec<u8> {
 
 /// A JPEG the PDF can show as it is, in three colours: its width and height.
 pub fn colour_jpeg(bytes: &[u8]) -> Option<(u32, u32)> {
-    if !bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+    if !bytes.starts_with(&JPEG) {
         return None;
     }
     let size = crate::files::dimensions(bytes)?;
@@ -557,6 +576,125 @@ pub fn colour_jpeg(bytes: &[u8]) -> Option<(u32, u32)> {
     let [h, w] = [size.1, size.0].map(|n| u16::try_from(n).unwrap_or_default().to_be_bytes());
     let frame = [8, h[0], h[1], w[0], w[1], 3];
     bytes.windows(6).any(|x| x == frame).then_some(size)
+}
+
+/// A stored picture (an organization's logo) as a paper shows it: a colour JPEG as it is, a PNG on white. `None` for
+/// every other kind, which a paper goes without.
+pub fn picture(bytes: &[u8]) -> Option<Image> {
+    if let Some((w, h)) = colour_jpeg(bytes) {
+        return Some((bytes.to_vec(), w, h));
+    }
+    png(bytes)
+}
+
+/// The parts of a PNG with this name, joined.
+fn chunks(bytes: &[u8], name: &[u8; 4]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut rest = bytes.get(8..).unwrap_or_default();
+    while let Some(head) = rest.get(..8) {
+        let long = u32::from_be_bytes([head[0], head[1], head[2], head[3]]);
+        let long = usize::try_from(long).unwrap_or(usize::MAX);
+        let Some(body) = long.checked_add(8).and_then(|end| rest.get(8..end)) else {
+            break;
+        };
+        if &head[4..] == name {
+            out.extend(body);
+        }
+        rest = rest.get(long + 12..).unwrap_or_default();
+    }
+    out
+}
+
+/// What a byte of a PNG row was before it was stored as a difference: left, above, above left.
+fn undo(kind: u8, a: u8, b: u8, c: u8) -> u8 {
+    match kind {
+        1 => a,
+        2 => b,
+        3 => u8::midpoint(a, b),
+        4 => {
+            let near = |x: u8| (i16::from(a) + i16::from(b) - i16::from(c) - i16::from(x)).abs();
+            if near(a) <= near(b) && near(a) <= near(c) {
+                a
+            } else if near(b) <= near(c) {
+                b
+            } else {
+                c
+            }
+        }
+        _ => 0,
+    }
+}
+
+/// A PNG of 8 bits a colour, not interlaced, as packed colours on white.
+fn png(bytes: &[u8]) -> Option<Image> {
+    if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return None;
+    }
+    let (wide, high) = crate::files::dimensions(bytes)?;
+    let head = chunks(bytes, b"IHDR");
+    let [8, colour, _, _, 0] = head.get(8..13)? else {
+        return None;
+    };
+    // Bytes for each pixel: grey, colour, from the palette, grey and colour with how solid it is.
+    let deep = match colour {
+        0 | 3 => 1,
+        2 => 3,
+        4 => 2,
+        6 => 4,
+        _ => return None,
+    };
+    let (w, h) = (usize::try_from(wide).ok()?, usize::try_from(high).ok()?);
+    if w == 0 || h == 0 || w.checked_mul(h)? > PIXELS_MAX {
+        return None;
+    }
+    let row = w * deep;
+    let size = (row + 1) * h;
+    let mut raw = Vec::new();
+    let packed = chunks(bytes, b"IDAT");
+    ZlibDecoder::new(packed.as_slice())
+        .take(u64::try_from(size).ok()?)
+        .read_to_end(&mut raw)
+        .ok()?;
+    if raw.len() < size {
+        return None;
+    }
+    let (palette, clear) = (chunks(bytes, b"PLTE"), chunks(bytes, b"tRNS"));
+    let on_white = |c: u8, solid: u8| {
+        let (c, solid) = (u16::from(c), u16::from(solid));
+        u8::try_from((c * solid + 255 * (255 - solid)) / 255).unwrap_or(255)
+    };
+    let mut colours = Vec::with_capacity(w * h * 3);
+    let mut above = vec![0_u8; row];
+    for line in raw.chunks_exact(row + 1) {
+        let mut now = line[1..].to_vec();
+        for i in 0..row {
+            let (a, c) = if i < deep {
+                (0, 0)
+            } else {
+                (now[i - deep], above[i - deep])
+            };
+            now[i] = now[i].wrapping_add(undo(line[0], a, above[i], c));
+        }
+        for p in now.chunks_exact(deep) {
+            let (rgb, solid) = match (colour, p) {
+                (3, [n]) => {
+                    let n = usize::from(*n);
+                    let c = palette.get(n * 3..n * 3 + 3)?;
+                    ([c[0], c[1], c[2]], clear.get(n).copied().unwrap_or(255))
+                }
+                (_, [g]) => ([*g; 3], 255),
+                (_, [g, solid]) => ([*g; 3], *solid),
+                (_, [r, g, b]) => ([*r, *g, *b], 255),
+                (_, [r, g, b, solid]) => ([*r, *g, *b], *solid),
+                _ => return None,
+            };
+            colours.extend(rgb.map(|c| on_white(c, solid)));
+        }
+        above = now;
+    }
+    let mut out = ZlibEncoder::new(Vec::new(), Compression::default());
+    out.write_all(&colours).ok()?;
+    Some((out.finish().ok()?, wide, high))
 }
 
 #[cfg(test)]
@@ -718,5 +856,83 @@ mod tests {
         let pdf = p.finish("", "").unwrap();
         assert!(has(&pdf, "/DCTDecode") && has(&pdf, "/I1 Do"));
         check_table(&pdf);
+    }
+
+    /// A PNG of these rows (each with its filter byte first), 2 pixels wide.
+    fn made_png(colour: u8, rows: &[&[u8]], more: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
+        let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+        let mut chunk = |name: &[u8; 4], body: &[u8]| {
+            out.extend(u32::try_from(body.len()).unwrap().to_be_bytes());
+            out.extend(name);
+            out.extend(body);
+            out.extend([0; 4]);
+        };
+        let high = u8::try_from(rows.len()).unwrap();
+        chunk(b"IHDR", &[0, 0, 0, 2, 0, 0, 0, high, 8, colour, 0, 0, 0]);
+        for (name, body) in more {
+            chunk(name, body);
+        }
+        let mut z = ZlibEncoder::new(Vec::new(), Compression::default());
+        z.write_all(&rows.concat()).unwrap();
+        chunk(b"IDAT", &z.finish().unwrap());
+        chunk(b"IEND", &[]);
+        out
+    }
+
+    fn colours(image: &Image) -> Vec<u8> {
+        let mut out = Vec::new();
+        ZlibDecoder::new(image.0.as_slice())
+            .read_to_end(&mut out)
+            .unwrap();
+        out
+    }
+
+    #[test]
+    fn a_png_logo_is_shown_on_white() {
+        // Every way a row is stored, in full colour: each row says the same two pixels.
+        let rows: [&[u8]; 5] = [
+            &[0, 10, 20, 30, 40, 50, 60],
+            &[1, 10, 20, 30, 30, 30, 30],
+            &[2, 0, 0, 0, 0, 0, 0],
+            &[3, 5, 10, 15, 15, 15, 15],
+            &[4, 0, 0, 0, 0, 0, 0],
+        ];
+        let got = picture(&made_png(2, &rows, &[])).unwrap();
+        assert_eq!((got.1, got.2), (2, 5));
+        assert_eq!(colours(&got), [10, 20, 30, 40, 50, 60].repeat(5));
+        let see_through = made_png(6, &[&[0, 9, 9, 9, 0, 9, 9, 9, 255]], &[]);
+        let white = [255, 255, 255, 9, 9, 9];
+        assert_eq!(colours(&picture(&see_through).unwrap()), white);
+        let grey = made_png(4, &[&[0, 9, 0, 9, 255]], &[]);
+        assert_eq!(colours(&picture(&grey).unwrap()), white);
+        assert_eq!(
+            colours(&picture(&made_png(0, &[&[0, 1, 2]], &[])).unwrap()),
+            [1, 1, 1, 2, 2, 2]
+        );
+        let palette: [(&[u8; 4], &[u8]); 2] = [(b"PLTE", &[1, 1, 1, 9, 9, 9]), (b"tRNS", &[0])];
+        let from_list = made_png(3, &[&[0, 0, 1]], &palette);
+        assert_eq!(colours(&picture(&from_list).unwrap()), white);
+
+        let mut pdf = Pdf::new();
+        pdf.image(&got);
+        assert!(has(&pdf.finish("", "").unwrap(), "/Filter /FlateDecode"));
+    }
+
+    #[test]
+    fn a_broken_or_other_picture_is_left_out() {
+        assert!(picture(b"RIFF0000WEBPVP8 ").is_none());
+        assert!(picture(b"\x89PNG\r\n\x1a\n").is_none());
+        // Shorter than its size says, a colour outside the list, an unknown kind.
+        assert!(picture(&made_png(2, &[&[0, 1]], &[])).is_none());
+        assert!(picture(&made_png(3, &[&[0, 0, 7]], &[(b"PLTE", &[1, 1, 1])])).is_none());
+        assert!(picture(&made_png(5, &[&[0, 1, 2]], &[])).is_none());
+        let mut huge = made_png(2, &[&[0, 1, 2, 3, 4, 5, 6]], &[]);
+        huge[16..20].copy_from_slice(&[0, 255, 0, 0]);
+        assert!(picture(&huge).is_none());
+        let mut cut = made_png(2, &[&[0, 1, 2, 3, 4, 5, 6]], &[]);
+        cut.truncate(50);
+        assert!(picture(&cut).is_none());
+        assert_eq!(unprintable("12 Park Road\nPune – 411001"), None);
+        assert_eq!(unprintable("12 Park Road\nपुणे"), Some('प'));
     }
 }

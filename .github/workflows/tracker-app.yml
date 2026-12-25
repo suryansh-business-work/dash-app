@@ -1,12 +1,14 @@
 name: tracker app
 # The desktop app of the Time Tracker (core/tracker-app).
 # A change is checked on Linux: lint, types, all tests with complete coverage, known problems in its packages.
-# By hand, with a version: the installers for Windows, macOS and Linux as files of the run, each with its sha256.
-# Nothing is published and no secret is used, so the installers are not signed; core/tracker-app/README.md says how they
-# get signed and how a release reaches the portal's download page.
+# A push to main, or a run by hand: the installers for Windows, macOS and Linux, each with its sha256, as files of the run and
+# on the server: tracker.dashapp.cloud/downloads shows the newest on its own and installed apps are offered it (the same
+# restricted key as the deploy, `publish-installers` of core/dashapp/deploy/ci-deploy.sh). Without a version, the version of
+# package.json (its first two numbers) gets the number of this run as its last. The installers are not signed;
+# core/tracker-app/README.md says how they get signed.
 on:
   push:
-    branches: [staging]
+    branches: [staging, main]
     paths: &paths
       - core/tracker-app/**
       - .github/workflows/tracker-app.yml
@@ -15,9 +17,15 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Version of the installers, like 1.2.0
-        required: true
+        description: Version of the installers, like 1.2.0. Empty - the first two numbers of package.json and the number of this run.
+        required: false
+        default: ''
         type: string
+      publish:
+        description: Put the installers on the downloads page of the Time Tracker
+        required: false
+        default: true
+        type: boolean
 permissions:
   contents: read
 concurrency:
@@ -50,10 +58,29 @@ jobs:
       - run: npm run coverage
       - run: npm audit --audit-level=high
 
+  version:
+    name: Version of the installers
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.pick.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: pick
+        env:
+          ASKED: ${{ inputs.version }}
+          RUN: ${{ github.run_number }}
+        run: |
+          version="${ASKED:-$(node -p 'require("./package.json").version.split(".").slice(0, 2).join(".")').$RUN}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::A version looks like 1.2.0"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Version $version" >> "$GITHUB_STEP_SUMMARY"
+
   build:
     name: Installers for ${{ matrix.system }}
-    if: github.event_name == 'workflow_dispatch'
-    needs: check
+    needs: [check, version]
     strategy:
       fail-fast: false
       matrix:
@@ -64,7 +91,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     env:
-      VERSION: ${{ inputs.version }}
+      VERSION: ${{ needs.version.outputs.version }}
       # No certificate is searched for in the machine's key chain.
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
@@ -99,7 +126,7 @@ jobs:
             }' "${files[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
-          name: time-tracker-${{ inputs.version }}-${{ matrix.system }}
+          name: time-tracker-${{ needs.version.outputs.version }}-${{ matrix.system }}
           path: |
             core/tracker-app/release/*.exe
             core/tracker-app/release/*.dmg
@@ -109,3 +136,52 @@ jobs:
           if-no-files-found: error
           retention-days: 30
           compression-level: 0
+
+  publish:
+    name: Put the installers on the downloads page
+    if: ${{ !cancelled() && needs.build.result != 'skipped' && (github.event_name == 'push' || inputs.publish) }}
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: https://tracker.dashapp.cloud/downloads
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: time-tracker-${{ needs.version.outputs.version }}-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/installers
+      - name: Pack what the server takes
+        working-directory: ${{ runner.temp }}/installers
+        env:
+          SHA: ${{ github.sha }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          shopt -s nullglob
+          files=(DashApp-Time-Tracker-"$VERSION"-*)
+          [ "${#files[@]}" -gt 0 ] || { echo "::error::No installer for $VERSION"; exit 1; }
+          printf 'Built from %s.\n%s\n' "${SHA:0:7}" "$(printf '%s' "$MESSAGE" | head -n 1)" > notes.txt
+          tar -cf "$RUNNER_TEMP/installers.tar" "${files[@]}" notes.txt
+          ls -l "$RUNNER_TEMP/installers.tar"
+      - name: Upload over the restricted key
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          for try in 1 2 3 4; do
+            timeout 15 bash -c '</dev/tcp/$DEPLOY_HOST/22' 2>/dev/null && break
+            [ "$try" -lt 4 ] || { echo "::error::No connection to the server from this runner. Run the workflow again."; exit 1; }
+            sleep 10
+          done
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ServerAliveInterval=30 \
+            "root@$DEPLOY_HOST" "publish-installers $VERSION" < "$RUNNER_TEMP/installers.tar"
+          rm -f ~/.ssh/deploy_key
+          echo "https://tracker.dashapp.cloud/downloads shows $VERSION." >> "$GITHUB_STEP_SUMMARY"

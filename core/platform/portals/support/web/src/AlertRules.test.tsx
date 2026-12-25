@@ -63,6 +63,7 @@ describe('Alert rules', () => {
     await userEvent.click(await screen.findByRole('option', { name: 'Email' }));
     expect(dialog.getByLabelText('Email address')).toHaveValue('');
     fireEvent.change(dialog.getByLabelText('Email address'), { target: { value: 'team@acme.com' } });
+    fireEvent.change(dialog.getByLabelText('Own words (optional)'), { target: { value: 'Look: {{title}}' } });
     await userEvent.click(dialog.getByLabelText('On'));
     await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
     expect(await dialog.findByText('Use a channel like #support')).toBeInTheDocument();
@@ -70,7 +71,7 @@ describe('Alert rules', () => {
     api.set(LIST, rows([rule]));
     await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('New tickets')).toBeInTheDocument();
-    expect(api.to(ADD).at(-1)?.body).toEqual({ values: { name: 'Urgent by email', event: expect.any(String), channel: 'email', destination: 'team@acme.com', destinationName: '', active: false } });
+    expect(api.to(ADD).at(-1)?.body).toEqual({ values: { name: 'Urgent by email', event: expect.any(String), channel: 'email', destination: 'team@acme.com', destinationName: '', message: 'Look: {{title}}', active: false } });
   });
 
   it('lets an admin choose the Slack channel from the workspace', async () => {

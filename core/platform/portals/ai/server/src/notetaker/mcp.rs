@@ -4,6 +4,7 @@
 
 use super::actions::{Linked, ScheduleInput, TranscriptInput};
 use super::notes::{ActionItem, Notes};
+use super::speakers::RenameInput;
 use super::store;
 use crate::desk::Desk;
 use crate::mcp::args;
@@ -24,6 +25,8 @@ args!(ListArgs {
     q: Option<String>,
     /// 0 for the first page of 25.
     page: Option<u64>,
+    /// mine (meetings you own) or shared (meetings others shared with you). Leave out for every meeting you may see.
+    scope: Option<String>,
 });
 
 args!(TranscriptArgs {
@@ -96,6 +99,20 @@ args!(AddTranscriptArgs {
     text: String,
 });
 
+args!(ShareArgs {
+    id: String,
+    /// The email addresses of the colleagues who may read the meeting, instead of those now. An empty list stops sharing.
+    emails: Vec<String>,
+});
+
+args!(RenameArgs {
+    id: String,
+    /// The name now on the transcript, as get_meeting_speakers shows it.
+    from: String,
+    /// The new name. A name that is already on the transcript joins the two speakers.
+    to: String,
+});
+
 args!(SettingsArgs {
     enabled: Option<bool>,
     bot_name: Option<String>,
@@ -113,6 +130,10 @@ args!(SettingsArgs {
     transcript_retention_days: Option<u32>,
     /// People who may read every meeting.
     viewer_emails: Option<Vec<String>>,
+    /// Whether people may share their meetings with colleagues.
+    allow_sharing: Option<bool>,
+    /// Whether the note taker joins the meetings of the calendars connected in Integrations. Turning it on says that everyone in them is told about the recording.
+    calendar_join: Option<bool>,
 });
 
 args!(NoArgs {});
@@ -197,6 +218,8 @@ fn settings_input(a: SettingsArgs) -> Map<String, Value> {
         a.transcript_retention_days.map(Value::from),
     );
     put("viewerEmails", a.viewer_emails.map(Value::from));
+    put("allowSharing", a.allow_sharing.map(Value::from));
+    put("calendarJoin", a.calendar_join.map(Value::from));
     m
 }
 
@@ -215,7 +238,7 @@ fn member_tools() -> Vec<McpTool> {
             "list_meetings",
             "The meetings of the Note Taker the signed-in person may see, one tab at a time (upcoming, live, completed, failed), 25 a page, with how many each tab holds.",
             |c: ToolCall, a: ListArgs| async move {
-                let q = query([("bucket", a.tab), ("q", a.q), ("page", a.page.map(|p| p.to_string()))]);
+                let q = query([("bucket", a.tab), ("q", a.q), ("page", a.page.map(|p| p.to_string())), ("scope", a.scope)]);
                 Desk::of(&c).list_meetings(&q).await
             },
         ),
@@ -243,6 +266,16 @@ fn member_tools() -> Vec<McpTool> {
             |c: ToolCall, a: IdArgs| async move { Desk::of(&c).with_id(a.id).read_activity().await },
         ),
         McpTool::read(
+            "get_meeting_sharing",
+            "Who a meeting is shared with (shown to its owner and to admins) and whether sharing is switched on.",
+            |c: ToolCall, a: IdArgs| async move { Desk::of(&c).with_id(a.id).read_sharing().await },
+        ),
+        McpTool::read(
+            "get_meeting_speakers",
+            "Who spoke in a meeting: each name on the transcript with its lines, words and seconds, and what nobody named.",
+            |c: ToolCall, a: IdArgs| async move { Desk::of(&c).with_id(a.id).read_speakers().await },
+        ),
+        McpTool::read(
             "export_meeting_notes",
             "The notes of a meeting as a Markdown or text file (fileName, mime, content), with the transcript when asked.",
             |c: ToolCall, a: ExportArgs| async move {
@@ -253,6 +286,18 @@ fn member_tools() -> Vec<McpTool> {
             "schedule_meeting",
             "Books the note taker for a Google Meet meeting (consent must be true: everyone is told it is recorded), or makes notes from a transcript that is already written. Starting now or later.",
             |c: ToolCall, a: ScheduleArgs| async move { Desk::of(&c).schedule_meeting(&schedule_input(a)).await },
+        ),
+        McpTool::write(
+            "share_meeting",
+            "Lets the colleagues named read a meeting, its notes and transcript (they change nothing). Replaces the list; only the owner of the meeting and admins may do this.",
+            |c: ToolCall, a: ShareArgs| async move { Desk::of(&c).with_id(a.id).share_meeting(&a.emails).await },
+        ),
+        McpTool::write(
+            "rename_meeting_speaker",
+            "Gives a speaker another name on every line of the transcript of a finished meeting. Notes written before keep the old name until they are written again.",
+            |c: ToolCall, a: RenameArgs| async move {
+                Desk::of(&c).with_id(a.id).rename_speaker(&RenameInput { from: a.from, to: a.to }).await
+            },
         ),
         McpTool::write(
             "join_meeting_now",
@@ -330,6 +375,16 @@ fn settings_tools() -> Vec<McpTool> {
                     .save_notetaker_settings(&settings_input(a))
                     .await
             },
+        ),
+        McpTool::read(
+            "get_notetaker_calendars",
+            "The connected calendars whose meetings the note taker joins: whose meetings each holds, how many the next day has, and what is wrong with one that cannot be read.",
+            |c: ToolCall, _: NoArgs| async move { Desk::of(&c).calendars().await },
+        ),
+        McpTool::write(
+            "read_notetaker_calendars",
+            "Reads the connected calendars now instead of within five minutes, and books, moves or cancels the note taker's meetings by them.",
+            |c: ToolCall, _: NoArgs| async move { Desk::of(&c).read_calendars().await },
         ),
     ]
 }

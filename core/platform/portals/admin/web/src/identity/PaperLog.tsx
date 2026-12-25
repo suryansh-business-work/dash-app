@@ -1,50 +1,47 @@
 /** Every step of the checks, and who opened a number or a file. */
-import { formatDateTime, ScrollBox, useApi, useDebounced, usePortal } from '@dashapp/platform-ui';
+import { DataTable, msg, request, t, usePortal, type ColumnFilter, type DataColumn, type FetchRows } from '@dashapp/platform-ui';
 import MenuItem from '@mui/material/MenuItem';
-import Pagination from '@mui/material/Pagination';
-import Stack from '@mui/material/Stack';
-import Table from '@mui/material/Table';
-import TableBody from '@mui/material/TableBody';
-import TableCell from '@mui/material/TableCell';
-import TableHead from '@mui/material/TableHead';
-import TableRow from '@mui/material/TableRow';
 import TextField from '@mui/material/TextField';
-import { useState } from 'react';
-import { Empty, Loading, Problem, text } from '../common.tsx';
-import { logPath, type Lines } from './api.ts';
+import { useCallback, useMemo, useState } from 'react';
+import { text } from '../common.tsx';
+import { logPath, type Line, type Lines } from './api.ts';
 import { WHAT } from './words.tsx';
+
+const HEADS = { by: msg('Who'), label: msg('Document'), person: msg('Of'), text: msg('Text') };
 
 export function PaperLog() {
   const { org } = usePortal();
-  const [look, setLook] = useState({ q: '', what: '', days: '30', page: 1 });
-  const q = useDebounced(look.q, 300);
-  const { data, error, reload } = useApi<Lines>(logPath(org.slug, { ...look, q, page: String(look.page) }));
-  const set = (key: 'q' | 'what' | 'days') => text((v) => setLook((now) => ({ ...now, [key]: v, page: 1 })));
+  const [days, setDays] = useState('30');
+  const within = useMemo<ColumnFilter[]>(() => [{ field: 'days', op: 'eq', value: days }], [days]);
+  const columns = useMemo<DataColumn<Line>[]>(() => {
+    // The server sorts by the time and filters by what happened.
+    const plain = (field: keyof typeof HEADS): DataColumn<Line> => ({ field, header: t(HEADS[field]), sortable: false, filterable: false, render: (l) => l[field] || '—' });
+    return [
+      { field: 'at', header: t('When'), type: 'datetime', sortable: false, filterable: false },
+      plain('by'),
+      { field: 'what', header: t('What'), type: 'enum', options: Object.entries(WHAT).map(([value, label]) => ({ value, label })), sortable: false },
+      plain('label'), plain('person'), plain('text'),
+    ];
+  }, []);
+  const fetchRows = useCallback<FetchRows<Line>>(async (query, signal) => {
+    const { items, total } = await request<Lines>(logPath(org.slug, query), { signal });
+    return { rows: items, total };
+  }, [org.slug]);
   return (
-    <Stack spacing={2}>
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-        <TextField label="Search by address" value={look.q} onChange={set('q')} type="search" sx={{ flexGrow: 1 }} />
-        <TextField select label="What happened" value={look.what} onChange={set('what')} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }} sx={{ minWidth: 220 }}>
-          <MenuItem value="">Everything</MenuItem>
-          {Object.entries(WHAT).map(([value, label]) => <MenuItem key={value} value={value}>{label}</MenuItem>)}
+    <DataTable<Line>
+      tableId="admin-identity-log"
+      ariaLabel={t('Log')}
+      columns={columns}
+      fetchRows={fetchRows}
+      getRowId={(l) => l.id}
+      externalFilters={within}
+      searchPlaceholder={t('Search by address')}
+      emptyText={t('Nothing happened in these days.')}
+      toolbarActions={(
+        <TextField select label={t('Days')} value={days} onChange={text(setDays)} size="small" sx={{ minWidth: 140 }}>
+          {['1', '7', '30', '90', '365'].map((d) => <MenuItem key={d} value={d}>{d === '1' ? t('Last day') : t('Last {{days}} days', { days: d })}</MenuItem>)}
         </TextField>
-        <TextField select label="Days" value={look.days} onChange={set('days')} sx={{ minWidth: 140 }}>
-          {['1', '7', '30', '90', '365'].map((d) => <MenuItem key={d} value={d}>{d === '1' ? 'Last day' : `Last ${d} days`}</MenuItem>)}
-        </TextField>
-      </Stack>
-      {error ? <Problem error={error} retry={reload} /> : !data ? <Loading /> : data.items.length === 0 ? <Empty>Nothing happened in these days.</Empty> : (
-        <ScrollBox label="Log">
-          <Table aria-label="Log" size="small">
-            <TableHead><TableRow>{['When', 'Who', 'What', 'Document', 'Of', 'Text'].map((h) => <TableCell key={h}>{h}</TableCell>)}</TableRow></TableHead>
-            <TableBody>
-              {data.items.map((l) => (
-                <TableRow key={l.id}>{[formatDateTime(l.at), l.by, WHAT[l.what], l.label, l.person, l.text].map((cell, i) => <TableCell key={i} sx={{ overflowWrap: 'anywhere' }}>{cell || '—'}</TableCell>)}</TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </ScrollBox>
       )}
-      {data && data.total > data.pageSize && <Pagination count={Math.ceil(data.total / data.pageSize)} page={look.page} onChange={(_, page) => setLook((now) => ({ ...now, page }))} />}
-    </Stack>
+    />
   );
 }

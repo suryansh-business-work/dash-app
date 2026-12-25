@@ -34,6 +34,7 @@ const AREAS: &[(&str, &[&str])] = &[
             "payroll",
             "salaries",
             "rentals",
+            "rental-items",
         ],
     ),
     (

@@ -67,7 +67,7 @@ function Calls({ catalogue }: Readonly<{ catalogue: Catalogue }>) {
           <Say><b>Signed in.</b> The calls of a portal carry the sign-in cookie instead, and answer on the address of each portal. Writes need the header <code>x-portal-request: 1</code>.</Say>
           <Say><b>Correlation id.</b> Every answer has an <code>x-correlation-id</code> header. Search the request logs for it to find the call.</Say>
           <Stack spacing={0.5}>
-            {catalogue.scopes.map((s) => (
+            {[...catalogue.scopes, ...catalogue.recordScopes].map((s) => (
               <Stack key={s.id} direction="row" sx={{ gap: 1, alignItems: 'center', flexWrap: 'wrap' }}><Chip size="small" label={s.id} /><Say>{s.about}</Say></Stack>
             ))}
           </Stack>
@@ -246,7 +246,7 @@ function Events({ catalogue }: Readonly<{ catalogue: Catalogue }>) {
 function Model({ catalogue }: Readonly<{ catalogue: Catalogue }>) {
   return (
     <Stack spacing={2}>
-      <Say>What is in the <code>values</code> of an event, by portal and module. Private fields are never sent, so they are not listed.</Say>
+      <Say>What is in the <code>values</code> of an event or a record, by portal and module. Private fields are never sent, so they are not listed.</Say>
       <ByPortal portals={catalogue.model}>
         {(m) => <Lines label={`Fields of ${m.name}`} head={['Field', 'Name', 'Type', 'Values']} rows={m.fields.map((f) => [f.key, f.label, f.type, (f.options ?? []).join(', ')])} />}
       </ByPortal>

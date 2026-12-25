@@ -21,6 +21,7 @@ const figures = {
   payments: { total: 3, captured: 2, capturedAmount: 1500, failed: 1, refunded: 0, successRate: 0.6667 },
   blocked: { enforced: 5, monitored: 2, topRules: [{ name: 'login-burst', count: 5 }] },
   events: { total: 9, bySource: [{ name: 'crm', count: 6 }] },
+  happened: [{ name: 'Policies accepted', count: 14, before: 3 }],
   alerts: [
     { id: 'a1', name: 'Payment failures', watch: 'events', pattern: 'finance.#', severity: 'critical', matched: 2, raised: 1 },
     { id: 'a0', name: 'Crashes', watch: 'logs', pattern: '', severity: 'critical', matched: 4, raised: 3 },
@@ -46,6 +47,7 @@ describe('Monitoring', () => {
     expect(screen.getByText('5 refused, 2 only watched')).toBeInTheDocument();
     expect(screen.getByRole('table', { name: 'Blocking rules' })).toHaveTextContent('login-burst');
     expect(screen.getByRole('table', { name: 'Events by portal' })).toHaveTextContent('crm');
+    expect(screen.getByRole('table', { name: 'What happened' })).toHaveTextContent('Policies accepted143');
     expect(screen.getByRole('table', { name: 'Alert rules' })).toHaveTextContent('finance.#');
     expect(screen.getByRole('table', { name: 'Alert rules' })).toHaveTextContent('Logs of the apps');
     expect(api.to(`GET ${PATH}`)[0]?.query.get('days')).toBe('7');

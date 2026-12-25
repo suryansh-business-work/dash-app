@@ -1,7 +1,7 @@
 //! Sign-in, speech, stock media, tax numbers and Google Drive, against a local mock of each provider.
 
 use crate::health_tests::{ORG, OWNER, STRANGER, by, company};
-use crate::inbound_tests::{harness, sent};
+use crate::inbound_tests::{harness, outside, sent};
 use crate::lookups::{Fault, run};
 use crate::mock_tests::{Reply, Seen, conn, mock, ok, tested};
 use crate::routes_tests::add;
@@ -460,6 +460,245 @@ async fn a_tax_number_is_checked() {
     }
 }
 
+/// An Aadhaar number nobody has, with a right check digit.
+const AADHAAR: &str = "234567890124";
+
+fn sandbox() -> Conn {
+    let keys = json!({ "api_key": "k-123", "api_secret": "s-123" });
+    conn("sandbox", json!({}), keys)
+}
+
+fn signed_in() -> (&'static str, Reply) {
+    let token = json!({ "data": { "access_token": "jwt" } });
+    ("/authenticate", ok(token))
+}
+
+#[tokio::test]
+async fn a_pan_is_compared_with_the_name_and_the_birth_date() {
+    let who = json!({ "number": PAN, "name": "Asha Rao", "dateOfBirth": "1990-12-31" }).to_string();
+    let checks = |v: &Value| json!([v["valid"], v["nameMatches"], v["birthDateMatches"]]);
+    // The register's own words, compared here.
+    let full = json!({ "full_name": "RAO ASHA", "dob": "1990-12-30" });
+    let known = ok(json!({ "success": true, "data": full }));
+    let path = "/api/v1/pan/pan-comprehensive";
+    let (found, _) = ask(&keyed("surepass"), vec![(path, known)], "kyc-pan", &who).await;
+    assert_eq!(checks(&found.unwrap()), json!([true, true, false]));
+    // The provider's yes and no.
+    let lite = ok(json!({ "pan_status": "E", "name_match": "Y", "dob_match": "N" }));
+    let path = "/verification/pan-lite";
+    let (found, seen) = ask(&keyed("cashfree"), vec![(path, lite)], "kyc-pan", &who).await;
+    assert_eq!(checks(&found.unwrap()), json!([true, true, false]));
+    assert_eq!(seen[0].json()["dob"], "1990-12-31");
+    let sure =
+        json!({ "status": "valid", "name_as_per_pan_match": true, "date_of_birth_match": true });
+    let replies = vec![
+        signed_in(),
+        ("/kyc/pan/verify", ok(json!({ "data": sure }))),
+    ];
+    let (found, seen) = ask(&sandbox(), replies, "kyc-pan", &who).await;
+    assert_eq!(checks(&found.unwrap()), json!([true, true, true]));
+    assert_eq!(seen[1].json()["date_of_birth"], "31/12/1990");
+    assert_eq!(seen[1].header("authorization"), "jwt");
+
+    // Only what was given is compared, and Sandbox needs both.
+    let named = json!({ "number": PAN, "name": "Asha Rao" }).to_string();
+    let part =
+        ok(json!({ "valid": true, "registered_name": "ASHA R", "name_match_result": "NO_MATCH" }));
+    let path = "/verification/pan";
+    let (found, _) = ask(&keyed("cashfree"), vec![(path, part)], "kyc-pan", &named).await;
+    assert_eq!(checks(&found.unwrap()), json!([true, false, null]));
+    let (no, seen) = ask(&sandbox(), vec![], "kyc-pan", &named).await;
+    assert!(no.is_err() && seen.is_empty());
+    let odd = json!({ "number": PAN, "dateOfBirth": "31.12.1990" }).to_string();
+    let (no, _) = ask(&keyed("surepass"), vec![], "kyc-pan", &odd).await;
+    assert!(no.unwrap_err().message.contains("1990-12-31"));
+}
+
+#[tokio::test]
+async fn sandbox_reads_the_gst_register() {
+    let row =
+        json!({ "gstin": GSTIN, "lgnm": "RAO LLP", "tradeNam": "Blue Cafe", "sts": "Active" });
+    let path = "/gst/compliance/public/gstin/search";
+    let replies = vec![signed_in(), (path, ok(json!({ "data": { "data": row } })))];
+    let (found, _) = ask(&sandbox(), replies, "kyc-gstin", GSTIN).await;
+    assert_eq!(
+        found.unwrap(),
+        json!({ "valid": true, "name": "RAO LLP", "tradeName": "Blue Cafe", "state": "Active", "reason": null })
+    );
+    let wrong = (200, json!({ "message": "Unauthorized" }), vec![]);
+    let (no, _) = ask(
+        &sandbox(),
+        vec![("/authenticate", wrong)],
+        "kyc-gstin",
+        GSTIN,
+    )
+    .await;
+    assert_eq!(no.unwrap_err().http, Some(401));
+}
+
+#[tokio::test]
+async fn an_aadhaar_is_proven_with_a_code() {
+    let person = json!({ "reference": "r1", "code": "123456", "name": "Asha Rao", "dateOfBirth": "1990-12-31" });
+    let place = json!({ "house": "12", "street": "MG Road", "vtc": "Pune", "state": "MH", "pincode": "411001" });
+    let surepass = json!({ "success": true, "data": { "full_name": "Asha Rao", "dob": "1990-12-31", "gender": "F", "address": place } });
+    let cashfree = json!({ "status": "VALID", "name": "Asha Rao", "dob": "31-12-1990", "gender": "F",
+        "address": "12, MG Road, Pune, MH, 411001", "photo_link": "secret" });
+    let sandboxed = json!({ "data": { "status": "VALID", "name": "Asha Rao", "date_of_birth": "31-12-1990", "gender": "F",
+        "full_address": "12, MG Road, Pune, MH, 411001", "photo": "secret" } });
+    for (c, before, sent, reference, checked, answer) in [
+        (
+            keyed("surepass"),
+            vec![],
+            "/api/v1/aadhaar-v2/generate-otp",
+            json!({ "success": true, "data": { "client_id": "r1", "otp_sent": true } }),
+            "/api/v1/aadhaar-v2/submit-otp",
+            surepass,
+        ),
+        (
+            keyed("cashfree"),
+            vec![],
+            "/verification/offline-aadhaar/otp",
+            json!({ "status": "SUCCESS", "message": "OTP sent successfully", "ref_id": "r1" }),
+            "/verification/offline-aadhaar/verify",
+            cashfree,
+        ),
+        (
+            sandbox(),
+            vec![signed_in()],
+            "/kyc/aadhaar/okyc/otp",
+            json!({ "data": { "reference_id": "r1", "message": "OTP sent successfully" } }),
+            "/kyc/aadhaar/okyc/otp/verify",
+            sandboxed,
+        ),
+    ] {
+        let name = c.provider.id.clone();
+        let mut replies = before.clone();
+        replies.push((sent, ok(reference)));
+        let spaced = "2345 6789 0124";
+        let (got, _) = ask(&c, replies, "kyc-aadhaar-otp", spaced).await;
+        assert_eq!(got.unwrap(), json!({ "reference": "r1" }), "{name}");
+        let mut replies = before.clone();
+        replies.push((checked, ok(answer)));
+        let (got, _) = ask(&c, replies, "kyc-aadhaar", &person.to_string()).await;
+        assert_eq!(
+            got.unwrap(),
+            json!({ "valid": true, "name": "Asha Rao", "birthDate": "1990-12-31", "gender": "female",
+                "address": "12, MG Road, Pune, MH, 411001", "reason": null, "nameMatches": true, "birthDateMatches": true }),
+            "{name}"
+        );
+        // A wrong code is an answer.
+        let wrong = (422, json!({ "message": "Invalid OTP" }), vec![]);
+        let mut replies = before;
+        replies.push((checked, wrong));
+        let (got, _) = ask(&c, replies, "kyc-aadhaar", &person.to_string()).await;
+        assert_eq!(got.unwrap()["valid"], false, "{name}");
+    }
+
+    let gone =
+        json!({ "data": { "reference_id": 7, "message": format!("Invalid Aadhaar {AADHAAR}") } });
+    let replies = vec![signed_in(), ("/kyc/aadhaar/okyc/otp", ok(gone))];
+    let (no, _) = ask(&sandbox(), replies, "kyc-aadhaar-otp", AADHAAR).await;
+    assert!(!no.unwrap_err().message.contains(AADHAAR));
+    let later =
+        json!({ "data": { "message": "Request under process, please try after 30 seconds" } });
+    let replies = vec![signed_in(), ("/kyc/aadhaar/okyc/otp/verify", ok(later))];
+    let (found, _) = ask(&sandbox(), replies, "kyc-aadhaar", &person.to_string()).await;
+    assert!(
+        found.unwrap()["reason"]
+            .as_str()
+            .unwrap()
+            .contains("30 seconds")
+    );
+    for (kind, bad) in [
+        ("kyc-aadhaar-otp", "234567890123"),
+        ("kyc-aadhaar", r#"{"reference":"r1","code":"12"}"#),
+        ("kyc-aadhaar", "123456"),
+    ] {
+        let (no, seen) = ask(&keyed("surepass"), vec![], kind, bad).await;
+        assert!(no.is_err() && seen.is_empty(), "{bad}");
+    }
+}
+
+#[tokio::test]
+async fn truecaller_says_who_agreed_on_the_phone() {
+    crate::voice::init("https://integrations.dashapp.cloud/", b"k");
+    let profile = json!({ "userId": "tc-1", "phoneNumbers": [919_876_543_210_u64], "name": { "first": "Asha", "last": "Rao" },
+        "onlineIdentities": { "email": "asha@example.com" } });
+    let (ctx, seen) = mock(vec![("/v1/default", ok(profile))]).await;
+    let h = harness(ctx).await;
+    let keys = json!({ "client_id": "app-key", "app_name": "Blue Cafe" });
+    let id = add(&h, "truecaller-login", "Truecaller", keys).await;
+    let buttons = asked(&h, "t0", "sign-in-options", "all").await;
+    assert_eq!(
+        buttons["data"]["items"],
+        json!([{ "provider": "truecaller", "clientId": "app-key", "name": "Blue Cafe" }])
+    );
+    let url = crate::voice::truecaller_url(&id).unwrap();
+    let path = url
+        .strip_prefix("https://integrations.dashapp.cloud")
+        .unwrap();
+    let request = "0123456789abcdef";
+    let who = json!({ "requestId": request }).to_string();
+    let tell = async |path: &str, body: Value| {
+        outside(&h, Method::POST, path, &body.to_string(), None)
+            .await
+            .0
+    };
+    let status = |v: &Value| v["data"]["status"].clone();
+    assert_eq!(
+        status(&asked(&h, "t1", "sign-in-truecaller", &who).await),
+        "waiting"
+    );
+    let begun = json!({ "requestId": request, "status": "flow_invoked" });
+    assert_eq!(tell(path, begun.clone()).await, StatusCode::OK);
+    assert_eq!(
+        status(&asked(&h, "t2", "sign-in-truecaller", &who).await),
+        "started"
+    );
+    // A token for a profile that lies elsewhere is not read.
+    let done = |at: &str| json!({ "requestId": request, "accessToken": "at-1", "endpoint": at });
+    assert_eq!(
+        tell(path, done("https://evil.example/v1/default")).await,
+        StatusCode::OK
+    );
+    assert_eq!(
+        status(&asked(&h, "t3", "sign-in-truecaller", &who).await),
+        "started"
+    );
+    let good = done("https://profile4.truecaller.com/v1/default");
+    assert_eq!(tell(path, good).await, StatusCode::OK);
+    // Posts overtake each other.
+    assert_eq!(tell(path, begun).await, StatusCode::OK);
+    let found = asked(&h, "t4", "sign-in-truecaller", &who).await;
+    assert_eq!(
+        found["data"],
+        json!({ "status": "done", "provider": "truecaller", "id": "tc-1", "phone": "+919876543210", "name": "Asha Rao",
+            "email": "asha@example.com", "emailVerified": false })
+    );
+    let auth = seen.lock().unwrap().last().unwrap().auth.clone();
+    assert_eq!(auth, "Bearer at-1");
+    assert_eq!(
+        status(&asked(&h, "t5", "sign-in-truecaller", &who).await),
+        "waiting",
+        "once only"
+    );
+
+    let other = "fedcba9876543210";
+    let no = json!({ "requestId": other, "status": "user_rejected" });
+    assert_eq!(tell(path, no).await, StatusCode::OK);
+    let who = json!({ "requestId": other }).to_string();
+    assert_eq!(
+        status(&asked(&h, "t6", "sign-in-truecaller", &who).await),
+        "rejected"
+    );
+    let forged = format!("/api/truecaller/{id}/nope");
+    let any = json!({ "requestId": other, "status": "flow_invoked" });
+    assert_eq!(tell(&forged, any).await, StatusCode::NOT_FOUND);
+    let short = asked(&h, "t7", "sign-in-truecaller", r#"{"requestId":"1"}"#).await;
+    assert_eq!(short["status"], "failed");
+    h.drop().await;
+}
+
 #[tokio::test]
 async fn each_key_is_tested_without_paying() {
     let refused = || (401, json!({ "message": "Bad key" }), vec![]);
@@ -476,6 +715,7 @@ async fn each_key_is_tested_without_paying() {
         ("jamendo", "/v3.0/tracks/", songs),
         ("surepass", "/api/v1/pan/pan", missing()),
         ("cashfree", "/verification/pan", missing()),
+        ("sandbox", "/authenticate", signed_in().1),
     ] {
         let c = keyed(provider);
         let (config, secrets) = (json!(c.config), json!(c.secrets));
@@ -610,7 +850,14 @@ async fn a_portal_asks_through_lookups() {
     let known = asked(&h, "l1", "status", "").await;
     assert_eq!(
         known["data"]["kinds"],
-        json!(["sign-in-google", "stock-photos", "kyc-pan", "kyc-gstin"])
+        json!([
+            "sign-in-google",
+            "stock-photos",
+            "kyc-pan",
+            "kyc-gstin",
+            "kyc-aadhaar-otp",
+            "kyc-aadhaar"
+        ])
     );
     let buttons = asked(&h, "l2", "sign-in-options", "all").await;
     assert_eq!(

@@ -395,6 +395,188 @@
       ]
     },
     {
+      "id": "companies",
+      "name": "Companies",
+      "singular": "Company",
+      "description": "The businesses you sell to and work with: their contacts, deals, tax and billing details in one place.",
+      "titleField": "name",
+      "boardField": "status",
+      "defaultSort": {
+        "field": "name",
+        "dir": "asc"
+      },
+      "fields": [
+        {
+          "key": "name",
+          "label": "Company",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "required": true,
+          "defaultValue": "prospect",
+          "list": true,
+          "filter": true,
+          "options": [
+            {
+              "value": "prospect",
+              "label": "Prospect"
+            },
+            {
+              "value": "client",
+              "label": "Client"
+            },
+            {
+              "value": "partner",
+              "label": "Partner"
+            },
+            {
+              "value": "former",
+              "label": "Former client"
+            }
+          ],
+          "help": "A won deal makes the company a client."
+        },
+        {
+          "key": "industry",
+          "label": "Industry",
+          "type": "text",
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "size",
+          "label": "Employees",
+          "type": "select",
+          "filter": true,
+          "options": [
+            {
+              "value": "1-10",
+              "label": "1-10"
+            },
+            {
+              "value": "11-50",
+              "label": "11-50"
+            },
+            {
+              "value": "51-200",
+              "label": "51-200"
+            },
+            {
+              "value": "201-1000",
+              "label": "201-1000"
+            },
+            {
+              "value": "over-1000",
+              "label": "More than 1000"
+            }
+          ]
+        },
+        {
+          "key": "website",
+          "label": "Website",
+          "type": "url"
+        },
+        {
+          "key": "email",
+          "label": "Email",
+          "type": "email",
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "phone",
+          "label": "Phone",
+          "type": "phone",
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "moreEmails",
+          "label": "More emails",
+          "type": "tags"
+        },
+        {
+          "key": "morePhones",
+          "label": "More phones",
+          "type": "tags"
+        },
+        {
+          "key": "city",
+          "label": "City",
+          "type": "text",
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "state",
+          "label": "State",
+          "type": "text",
+          "help": "Decides CGST and SGST or IGST on an invoice in India."
+        },
+        {
+          "key": "country",
+          "label": "Country",
+          "type": "text"
+        },
+        {
+          "key": "currency",
+          "label": "Currency",
+          "type": "text",
+          "pattern": "^[A-Z]{3}$",
+          "patternMessage": "Three capital letters, e.g. INR.",
+          "help": "What you bill them in."
+        },
+        {
+          "key": "taxId",
+          "label": "Tax ID",
+          "type": "text",
+          "search": true,
+          "help": "GSTIN, VAT number, EIN or ABN."
+        },
+        {
+          "key": "billingAddress",
+          "label": "Billing address",
+          "type": "longtext"
+        },
+        {
+          "key": "revenue",
+          "label": "Yearly revenue",
+          "type": "currency",
+          "currency": "INR"
+        },
+        {
+          "key": "owner",
+          "label": "Owner",
+          "type": "email",
+          "list": true,
+          "search": true,
+          "help": "The colleague who looks after them."
+        },
+        {
+          "key": "lead",
+          "label": "From lead",
+          "type": "ref",
+          "module": "leads"
+        },
+        {
+          "key": "tags",
+          "label": "Tags",
+          "type": "tags"
+        },
+        {
+          "key": "notes",
+          "label": "Notes",
+          "type": "longtext"
+        }
+      ]
+    },
+    {
       "id": "deals",
       "name": "Deals",
       "singular": "Deal",
@@ -415,17 +597,32 @@
           "search": true
         },
         {
-          "key": "company",
+          "key": "account",
           "label": "Company",
+          "type": "ref",
+          "module": "companies",
+          "filter": true,
+          "addNew": true
+        },
+        {
+          "key": "company",
+          "label": "Billing name",
           "type": "text",
-          "required": true,
           "list": true,
           "search": true,
-          "help": "Billing name; Finance and Legal use it when the deal is won."
+          "help": "Empty: the company's own name. Finance and Legal use it when the deal is won."
+        },
+        {
+          "key": "person",
+          "label": "Contact",
+          "type": "ref",
+          "module": "contacts",
+          "filter": true,
+          "addNew": true
         },
         {
           "key": "contact",
-          "label": "Contact",
+          "label": "Contact name",
           "type": "text",
           "search": true
         },
@@ -472,7 +669,7 @@
           "key": "probability",
           "label": "Probability %",
           "type": "number",
-          "help": "Chance of winning, 0â100."
+          "help": "Chance of winning, 0 to 100."
         },
         {
           "key": "expectedClose",
@@ -495,9 +692,129 @@
           "optionList": "deal-lost-reasons"
         },
         {
+          "key": "lead",
+          "label": "From lead",
+          "type": "ref",
+          "module": "leads"
+        },
+        {
           "key": "notes",
           "label": "Notes",
           "type": "longtext"
+        }
+      ]
+    },
+    {
+      "id": "activities",
+      "name": "Activities",
+      "singular": "Activity",
+      "description": "Notes, tasks, calls and meetings on your companies, contacts and deals.",
+      "titleField": "title",
+      "boardField": "status",
+      "defaultSort": {
+        "field": "dueAt",
+        "dir": "desc"
+      },
+      "fields": [
+        {
+          "key": "title",
+          "label": "Title",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "kind",
+          "label": "Kind",
+          "type": "select",
+          "required": true,
+          "defaultValue": "task",
+          "list": true,
+          "filter": true,
+          "options": [
+            {
+              "value": "note",
+              "label": "Note"
+            },
+            {
+              "value": "task",
+              "label": "Task"
+            },
+            {
+              "value": "call",
+              "label": "Call"
+            },
+            {
+              "value": "meeting",
+              "label": "Meeting"
+            }
+          ]
+        },
+        {
+          "key": "dueAt",
+          "label": "When",
+          "type": "datetime",
+          "list": true,
+          "help": "When a task is due, or when the call or meeting is. Empty for a call or meeting: it just took place."
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "required": true,
+          "defaultValue": "open",
+          "list": true,
+          "filter": true,
+          "options": [
+            {
+              "value": "open",
+              "label": "Open"
+            },
+            {
+              "value": "done",
+              "label": "Done"
+            }
+          ]
+        },
+        {
+          "key": "assignedTo",
+          "label": "Owner",
+          "type": "email",
+          "list": true,
+          "search": true,
+          "help": "Gets an email when a task, call or meeting is due."
+        },
+        {
+          "key": "account",
+          "label": "Company",
+          "type": "ref",
+          "module": "companies",
+          "list": true,
+          "filter": true,
+          "addNew": true
+        },
+        {
+          "key": "person",
+          "label": "Contact",
+          "type": "ref",
+          "module": "contacts",
+          "list": true,
+          "filter": true,
+          "addNew": true
+        },
+        {
+          "key": "deal",
+          "label": "Deal",
+          "type": "ref",
+          "module": "deals",
+          "filter": true
+        },
+        {
+          "key": "notes",
+          "label": "Notes",
+          "type": "longtext",
+          "search": true
         }
       ]
     },
@@ -526,8 +843,17 @@
           "search": true
         },
         {
-          "key": "company",
+          "key": "account",
           "label": "Company",
+          "type": "ref",
+          "module": "companies",
+          "filter": true,
+          "addNew": true
+        },
+        {
+          "key": "company",
+          "label": "Company name",
+          "help": "Empty: the name of the company above.",
           "type": "text",
           "list": true,
           "search": true
@@ -578,6 +904,12 @@
           "type": "tags"
         },
         {
+          "key": "lead",
+          "label": "From lead",
+          "type": "ref",
+          "module": "leads"
+        },
+        {
           "key": "notes",
           "label": "Notes",
           "type": "longtext"
@@ -624,6 +956,12 @@
           "label": "Call script",
           "type": "ref",
           "module": "call-scripts"
+        },
+        {
+          "key": "connection",
+          "label": "Call connection",
+          "type": "text",
+          "help": "The id of the call connection in Integrations. Empty: the default one."
         },
         {
           "key": "agentPhone",
@@ -1302,11 +1640,14 @@
           "label": "Attachments",
           "type": "file",
           "multiple": true,
-          "accept": [
-            "image/*"
-          ],
-          "maxSizeMb": 25
+          "maxSizeMb": 7
         },
+        { "key": "fileLinks", "label": "Addresses of the files", "type": "longtext", "help": "Where the mail service reads the attached files; they stop working after a week." },
+        { "key": "cc", "label": "Copy to (cc)", "type": "text" },
+        { "key": "answers", "label": "Answers the email", "type": "text", "help": "The email in the lead's log this one answers." },
+        { "key": "replyTo", "label": "Answers go to", "type": "email" },
+        { "key": "inReplyTo", "label": "Message it answers", "type": "text" },
+        { "key": "references", "label": "Messages before it", "type": "longtext" },
         { "key": "template", "label": "WhatsApp template", "type": "text", "help": "The approved template a WhatsApp chat message uses." },
         { "key": "templateLanguage", "label": "Template language", "type": "text", "pattern": "^[a-z]{2,3}([_-][A-Za-z]{2,4})?$", "patternMessage": "A language code, for example en or en_US." },
         { "key": "variables", "label": "Template values", "type": "longtext", "help": "The values of the template's placeholders, as a JSON list." },
@@ -2233,6 +2574,12 @@
       "group": "Leads"
     },
     {
+      "id": "notetaker",
+      "label": "Note Taker",
+      "kind": "custom",
+      "group": "Leads"
+    },
+    {
       "id": "quality-settings",
       "label": "Lead quality score",
       "kind": "custom",
@@ -2311,22 +2658,36 @@
     },
     {
       "id": "import",
-      "label": "Import leads",
+      "label": "Import",
       "kind": "custom",
       "group": "Tools"
     },
     {
+      "id": "companies",
+      "label": "Companies",
+      "kind": "custom",
+      "module": "companies",
+      "group": "Sales"
+    },
+    {
       "id": "deals",
       "label": "Deals",
-      "kind": "module",
+      "kind": "custom",
       "module": "deals",
       "group": "Sales"
     },
     {
       "id": "contacts",
       "label": "Contacts",
-      "kind": "module",
+      "kind": "custom",
       "module": "contacts",
+      "group": "Sales"
+    },
+    {
+      "id": "activities",
+      "label": "Activities",
+      "kind": "module",
+      "module": "activities",
       "group": "Sales"
     },
     {
@@ -2536,6 +2897,18 @@
         "status": "$values.status",
         "error": "$values.error",
         "sentAt": "$values.sentAt"
+      }
+    },
+    {
+      "on": "salon.clients.created",
+      "action": "create",
+      "module": "contacts",
+      "set": {
+        "name": "$title",
+        "email": "$values.email",
+        "phone": "$values.phone",
+        "type": "customer",
+        "notes": "Salon client"
       }
     },
     {

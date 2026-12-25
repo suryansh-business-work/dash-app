@@ -7,6 +7,7 @@
 use crate::desk::{Desk, minor, now_ms, refuse, text, values};
 use crate::orders::{self, Online};
 use mongodb::bson::{DateTime, doc};
+use portal_engine::checkout::units;
 use portal_engine::error::ApiResult;
 use portal_engine::events::{Envelope, OUTBOX};
 use portal_engine::records::{Actor, Records};
@@ -17,20 +18,6 @@ pub const PAYMENTS: &str = "integrations.payments.updated";
 const ASK: &str = "pos.payment-requests";
 /// A page stays open half an hour.
 const OPEN_MS: i64 = 30 * 60_000;
-
-/// An amount in the smallest unit the gateway counts, from minor units (hundredths).
-pub fn units(cents: i64, currency: &str) -> Option<i64> {
-    let whole = ["JPY", "KRW", "VND", "CLP", "XAF", "XOF", "UGX"];
-    let thousandths = ["BHD", "KWD", "OMR", "JOD", "TND"];
-    let c = currency.to_ascii_uppercase();
-    if whole.contains(&c.as_str()) {
-        (cents % 100 == 0).then_some(cents / 100)
-    } else if thousandths.contains(&c.as_str()) {
-        Some(cents * 10)
-    } else {
-        Some(cents)
-    }
-}
 
 /// Asks for a page to pay what is left of an order; `back` is where the guest returns (the table's page).
 pub async fn ask(d: &Desk<'_>, id: &str, back: &str) -> ApiResult<Value> {
@@ -159,22 +146,4 @@ pub async fn heard(records: &Records, ev: &Envelope) -> Result<(), String> {
         .map_err(|e| e.message)?;
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn counts_in_the_gateways_units() {
-        assert_eq!(
-            (
-                units(1050, "inr"),
-                units(1000, "JPY"),
-                units(1050, "JPY"),
-                units(1050, "KWD")
-            ),
-            (Some(1050), Some(10), None, Some(10500))
-        );
-    }
 }

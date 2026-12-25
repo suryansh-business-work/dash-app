@@ -19,7 +19,9 @@ export const templateSchema = whatsappTemplateSchema.shape({ subject });
 export const editorSchema = y.object({
   subject, body: rules.text(LONG_MAX).required('Write the email body'), footerNote: rules.text(500), fragment: rules.textOrNull(), active: y.boolean().defined(),
   // The JSON of its blocks; empty when the body is written in HTML.
-  design: y.string().defined(), samples: y.mixed<Record<string, string>>().defined(),
+  design: y.string().defined(),
+  // Its MJML; empty when it is not written in it.
+  mjml: y.string().defined().max(20_000, 'The MJML is too long').test('some', 'Write the MJML', (v) => v === '' || v.trim() !== ''), samples: y.mixed<Record<string, string>>().defined(),
 });
 
 export const testSchema = y.object({ to: oneEmail('Enter one valid email address to send the test to') });

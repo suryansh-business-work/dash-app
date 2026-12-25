@@ -47,7 +47,7 @@ function AddDialog({ apps, onClose }: Readonly<{ apps: Mailbox[]; onClose: () =>
 
 type Work = 'connect' | 'read' | 'stop' | 'disconnect';
 
-function One({ mailbox: m, manager, support, onChanged }: Readonly<{ mailbox: Mailbox; manager: boolean; support: string; onChanged: () => void }>) {
+function One({ mailbox: m, manager, support, integrations, onChanged }: Readonly<{ mailbox: Mailbox; manager: boolean; support: string; integrations: string; onChanged: () => void }>) {
   const { org } = usePortal();
   const confirm = useConfirm();
   const [busy, setBusy] = useState<Work | ''>('');
@@ -85,6 +85,8 @@ function One({ mailbox: m, manager, support, onChanged }: Readonly<{ mailbox: Ma
     });
   };
   const signedIn = m.state === 'connected' || m.state === 'error';
+  // A mailbox read over IMAP has a password, not a sign-in page.
+  const password = m.kind === 'smtp';
   const reads = m.state === 'connected' && m.reads;
   const button = (what: Work, text: string, act: () => Promise<void>, color?: 'error') => (
     <Button variant={color ? 'text' : 'outlined'} color={color} disabled={busy !== ''} onClick={() => void act()} aria-label={`${text}: ${m.name}`}>{text}</Button>
@@ -105,10 +107,11 @@ function One({ mailbox: m, manager, support, onChanged }: Readonly<{ mailbox: Ma
         {problem && <Alert severity="error">{problem}</Alert>}
         {manager && m.state !== 'off' && (
           <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap' }}>
-            {button('connect', m.state === 'disconnected' ? 'Connect' : m.state === 'connected' && !m.reads ? 'Read its emails' : 'Connect again', connect)}
+            {password && <Button variant="outlined" href={integrations}>Settings in Integrations</Button>}
+            {!password && button('connect', m.state === 'disconnected' ? 'Connect' : m.state === 'connected' && !m.reads ? 'Read its emails' : 'Connect again', connect)}
             {reads && button('read', 'Read now', read)}
             {reads && button('stop', 'Stop reading', stop)}
-            {(signedIn || m.added) && button('disconnect', signedIn ? 'Disconnect' : 'Remove', disconnect, 'error')}
+            {!password && (signedIn || m.added) && button('disconnect', signedIn ? 'Disconnect' : 'Remove', disconnect, 'error')}
           </Stack>
         )}
       </Stack>
@@ -136,12 +139,13 @@ export function Mailboxes({ title }: Readonly<{ title: string }>) {
   const [outcome, close] = useOutcome();
   const [adding, setAdding] = useState(false);
   const manager = canManage(session, org);
+  const apps = data?.items.filter((m) => m.kind !== 'smtp') ?? [];
   const came = outcome && 'connected' in outcome ? data?.items.find((m) => m.id === outcome.connected) : undefined;
   return (
     <Stack spacing={2}>
       <SectionHeader
         title={title} description="Inboxes that are read for new emails. Each email goes to Support once, which opens a ticket and answers."
-        actions={manager && data && data.items.length > 0 && <Button variant="contained" onClick={() => setAdding(true)}>Connect another mailbox</Button>}
+        actions={manager && apps.length > 0 && <Button variant="contained" onClick={() => setAdding(true)}>Connect another mailbox</Button>}
       />
       {!manager && <Alert severity="info">Only owners and admins of the organization can connect mailboxes.</Alert>}
       {outcome && 'error' in outcome && <Alert severity="error" onClose={close}>The mailbox was not connected. {outcome.error}</Alert>}
@@ -149,11 +153,11 @@ export function Mailboxes({ title }: Readonly<{ title: string }>) {
       {error && <Problem error={error} retry={reload} />}
       {!data && !error && <Loading />}
       {data?.items.length === 0 && (
-        <Empty>No mailbox yet. The first one needs the organization's own Google or Microsoft app: an owner or admin enters it once under <Link href={data.integrations}>Integrations, Connections</Link>, and connects mailboxes here afterwards.</Empty>
+        <Empty>No mailbox yet. The first one needs the organization's own Google or Microsoft app: an owner or admin enters it once under <Link href={data.integrations}>Integrations, Connections</Link>, and connects mailboxes here afterwards. Any other mailbox is read over IMAP: add an SMTP connection there with its IMAP host.</Empty>
       )}
       {data && (
         <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 360px), 1fr))', gap: 2, alignItems: 'start' }}>
-          {data.items.map((m) => <One key={m.id} mailbox={m} manager={manager} support={data.support} onChanged={reload} />)}
+          {data.items.map((m) => <One key={m.id} mailbox={m} manager={manager} support={data.support} integrations={data.integrations} onChanged={reload} />)}
           {data.waiting.map((r) => (
             <Card key={r.address} title={r.address} action={<StatusChip label="Not connected" tone="warn" />}>
               <Stack spacing={1.5}>
@@ -164,7 +168,7 @@ export function Mailboxes({ title }: Readonly<{ title: string }>) {
           ))}
         </Box>
       )}
-      {adding && <AddDialog apps={data!.items} onClose={() => setAdding(false)} />}
+      {adding && <AddDialog apps={apps} onClose={() => setAdding(false)} />}
     </Stack>
   );
 }
