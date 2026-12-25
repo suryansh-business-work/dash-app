@@ -1,7 +1,7 @@
 /** Every page of every portal, from its `portal.json`: it loads without an error and passes the accessibility audit. */
-import type { Locator } from '@playwright/test';
 import { audit, INNER_VIEWS, readable, type Finding } from '../src/audit.ts';
 import { expect, sectionUrl, settled, test, viewer, type Signed, type Stack } from '../src/fixtures.ts';
+import { openGroups } from '../src/forms.ts';
 import { definitionOf, portalIds, type Module, type Section } from '../src/portals.ts';
 
 async function openSection(stack: Stack, signed: Signed, section: Section) {
@@ -12,14 +12,6 @@ async function openSection(stack: Stack, signed: Signed, section: Section) {
   await expect(heading).toHaveCount(1);
   expect(await signed.page.title()).toContain(section.kind === 'overview' ? stack.definition.name : section.label);
   await settled(signed);
-}
-
-/** The optional fields of an open form wait in closed groups: open them all, so that they are looked at too. */
-async function openGroups(dialog: Locator): Promise<number> {
-  const closed = dialog.locator('.MuiAccordionSummary-root[aria-expanded="false"]');
-  let opened = 0;
-  for (; await closed.count(); opened++) await closed.first().click();
-  return opened;
 }
 
 /** A generic module page: the form for a new record, and the first record. */

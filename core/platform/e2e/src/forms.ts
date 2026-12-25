@@ -2,6 +2,14 @@
 import { expect, type Locator } from '@playwright/test';
 import type { Definition, Field, Module, Section } from './portals.ts';
 
+/** The optional fields of an open form wait in closed groups: open them all. Says how many there were. */
+export async function openGroups(dialog: Locator): Promise<number> {
+  const closed = dialog.locator('.MuiAccordionSummary-root[aria-expanded="false"]');
+  let opened = 0;
+  for (; await closed.count(); opened++) await closed.first().click();
+  return opened;
+}
+
 /** A field's input in an open record form; optional fields say so in their label. */
 export const input = (form: Locator, field: Field): Locator =>
   form.getByLabel(new RegExp(`^${field.label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}( \\(optional\\))?\\s*\\*?$`)).first();
