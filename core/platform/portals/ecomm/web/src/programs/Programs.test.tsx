@@ -103,7 +103,7 @@ describe('gift cards', () => {
     expect(await within(box).findByText('Not in the past.')).toBeInTheDocument();
     expect(api.to(POST)[0]!.body).toMatchObject({ card: { amount: '250', quantity: 2, design: null, sendOn: null }, method: '', reference: '' });
     api.set(POST, { cards: [] });
-    click('Delivery and design', box);
+    expect(within(box).getByRole('button', { name: /^Delivery and design\s*Has errors/ })).toHaveAttribute('aria-expanded', 'true');
     await pick(/^Design/, 'cake', 'Cake', box);
     type(/^Send it on/, '2026-12-24', box);
     click('Payment', box);
