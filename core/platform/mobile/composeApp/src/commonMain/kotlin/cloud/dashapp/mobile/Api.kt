@@ -198,7 +198,7 @@ class Api(
     private val store: SecureStore,
     private val onUnauthorized: () -> Unit,
     private val endpoints: Endpoints = Endpoints(brand.kind),
-    private val language: String = "",
+    val language: String = "",
     private val camera: suspend () -> ByteArray? = { null },
 ) : SduiClient,
     CustomerAuth {
@@ -327,12 +327,12 @@ class Api(
         return SduiJson.decodeFromJsonElement(reply.body)
     }
 
-    /** Customer: asks for a 6-digit code on their phone. */
+    /** Customer: asks for a 6-digit code on their phone, or by an email they confirmed. */
     override suspend fun sendCode(
         org: String,
         phone: String,
     ): CallResult {
-        val reply = send("POST", "${endpoints.customer(org)}/code", buildJsonObject { put("phone", phone) }, null)
+        val reply = send("POST", "${endpoints.customer(org)}/code", buildJsonObject { put(contact(phone), phone) }, null)
         return if (reply.ok) CallResult.Done("") else problem(reply)
     }
 
@@ -342,16 +342,20 @@ class Api(
         phone: String,
         code: String,
         name: String,
+        referral: String,
     ): CallResult {
         val body =
             buildJsonObject {
-                put("phone", phone)
+                put(contact(phone), phone)
                 put("code", code)
                 if (name.isNotEmpty()) put("name", name)
+                if (referral.isNotEmpty()) put("referral", referral)
                 put("app", appName)
             }
         return keyOf(send("POST", "${endpoints.customer(org)}/verify", body, null))
     }
+
+    private fun contact(typed: String) = if ('@' in typed) "email" else "phone"
 
     /** Which app the server is told somebody signs in with. */
     private val appName = if (brand.market) Market.APP else brand.name

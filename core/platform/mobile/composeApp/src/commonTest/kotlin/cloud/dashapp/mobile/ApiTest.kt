@@ -333,14 +333,16 @@ class ApiTest {
             assertEquals(CallResult.Done(""), api.sendCode("fresh", "x"))
 
             portal.on("POST /api/public/customers/fresh/verify", """{"session":"$KEY","until":"2027-01-01","customer":{"id":"c1"}}""")
-            assertEquals(CallResult.Done(KEY), api.verify("fresh", "x", "123456", ""))
+            assertEquals(CallResult.Done(KEY), api.verify("fresh", "x", "123456", "", ""))
             assertEquals("""{"phone":"x","code":"123456","app":"Fresh"}""", portal.bodyOf(3))
-            api.verify("fresh", "x", "123456", "Meera")
-            assertEquals("""{"phone":"x","code":"123456","name":"Meera","app":"Fresh"}""", portal.bodyOf(4))
+            api.verify("fresh", "x", "123456", "Meera", "RAVI5")
+            assertEquals("""{"phone":"x","code":"123456","name":"Meera","referral":"RAVI5","app":"Fresh"}""", portal.bodyOf(4))
+            api.sendCode("fresh", "meera@x.in")
+            assertEquals("""{"email":"meera@x.in"}""", portal.bodyOf(5))
             portal.on("POST /api/public/customers/fresh/verify", """{"error":"Invalid","fields":{"name":"Tell us your name."}}""", 422)
-            assertEquals(CallResult.Problem(422, "name", "Tell us your name."), api.verify("fresh", "x", "1", ""))
+            assertEquals(CallResult.Problem(422, "name", "Tell us your name."), api.verify("fresh", "x", "1", "", ""))
             portal.on("POST /api/public/customers/fresh/verify", """{"customer":{}}""")
-            assertEquals(CallResult.Problem(200, "", "Sign-in failed. Try again."), api.verify("fresh", "x", "1", ""))
+            assertEquals(CallResult.Problem(200, "", "Sign-in failed. Try again."), api.verify("fresh", "x", "1", "", ""))
 
             val before = portal.seen.size
             api.logout("fresh")

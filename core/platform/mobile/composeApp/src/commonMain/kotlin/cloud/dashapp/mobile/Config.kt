@@ -5,7 +5,11 @@ data class Tab(
     val route: String,
     val label: String,
     val glyph: String,
-)
+    /** The label for a phone set to Hindi, in the apps whose screens are in Hindi too. */
+    val hindi: String = "",
+) {
+    fun label(language: String): String = if (hindi.isNotEmpty() && language.startsWith("hi")) hindi else label
+}
 
 /**
  * What an app is for. The same code makes all of them; the build says which one it is ([Brand]). Every page is a screen
@@ -77,7 +81,7 @@ enum class Kind(
         "fleet",
         true,
         "Your jobs, the cash you carry and your earnings.",
-        listOf(TODAY, Tab("jobs", "Jobs", "➜"), Tab("earnings", "Earnings", "₹")),
+        listOf(TODAY.copy(hindi = "आज"), Tab("jobs", "Jobs", "➜", "काम"), Tab("earnings", "Earnings", "₹", "कमाई")),
     ),
     RealEstate(
         "realestate",

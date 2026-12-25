@@ -44,6 +44,44 @@ class RidingTest {
         }
 
     @Test
+    fun aPictureWaitsTooAndTheStepNamesTheFileItBecame() =
+        runTest {
+            val files = "/api/o/fresh/files?module=stops&field=photo"
+            portal.offline = true
+            val kept = outbox.upload(files, "photo.jpg", byteArrayOf(1, 2))
+            assertTrue(kept.ok)
+            val step = buildJsonObject { put("photo", kept.body!!) }
+            outbox.request("POST", DONE, step)
+            assertEquals(2, outbox.size)
+            portal.offline = false
+            portal.on("POST $files", """{"id":"f1","name":"photo.jpg"}""", 201)
+            portal.on("POST $DONE", "{}")
+            outbox.flush()
+            assertEquals(0, outbox.size)
+            val sent = """{"photo":{"id":"f1","name":"photo.jpg"}}"""
+            assertEquals(sent, portal.bodyOf(portal.seen.lastIndex))
+            // The picture arrived while the step was still on the screen.
+            assertEquals(200, outbox.request("POST", DONE, step).status)
+            assertEquals(sent, portal.bodyOf(portal.seen.lastIndex))
+            // With a connection it goes at once; one the server refuses is not named by a mark.
+            assertEquals(201, outbox.upload(files, "photo.jpg", byteArrayOf(1)).status)
+            portal.offline = true
+            val refused = outbox.upload(files, "photo.jpg", byteArrayOf(3))
+            outbox.request("POST", DONE, buildJsonObject { put("photo", refused.body!!) })
+            portal.offline = false
+            portal.on("POST $files", """{"error":"Too big."}""", 413)
+            outbox.flush()
+            assertEquals("""{"photo":null}""", portal.bodyOf(portal.seen.lastIndex))
+        }
+
+    @Test
+    fun theTabsAreInTheRidersLanguage() {
+        assertEquals(listOf("आज", "काम", "कमाई"), Kind.Rider.tabs.map { it.label("hi-IN") })
+        assertEquals(listOf("Today", "Jobs", "Earnings"), Kind.Rider.tabs.map { it.label("en-IN") })
+        assertEquals("Today", Kind.Salon.tabs.first().let { Tab("home", "Today", it.glyph).label("hi-IN") })
+    }
+
+    @Test
     fun otherWorkIsNeverKept() =
         runTest {
             portal.on("POST /api/o/fresh/fleet/ride/duty", "{}")
