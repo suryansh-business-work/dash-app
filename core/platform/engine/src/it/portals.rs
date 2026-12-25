@@ -200,6 +200,8 @@ fn text_value(f: &Field, n: usize) -> String {
         format!("{}-{:02}", 2000 + n / 12, 1 + n % 12),
         // The number of a known security hole.
         format!("CVE-2026-{:04}", 1000 + n),
+        // The SHA-256 fingerprint of an Android signing certificate.
+        format!("{}{:02X}", "AB:".repeat(31), n % 256),
     ];
     typed
         .into_iter()

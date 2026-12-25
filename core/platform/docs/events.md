@@ -259,6 +259,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `bookings.series.*` | Repeating events |  |
 | `bookings.bookings.*` | Bookings | Admin, CRM, Marketing, Communications, Support, Client, Salon, Customers |
 | `bookings.outcomes.*` | Results | CRM, Support |
+| `bookings.ratings.*` | Ratings |  |
 | `bookings.waitlist.*` | Waiting list |  |
 | `bookings.interests.*` | Interested people |  |
 | `bookings.coupons.*` | Coupons |  |

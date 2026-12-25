@@ -36,12 +36,8 @@ pub fn router() -> Router<AppState> {
         .route(&at("/wait/{id}/leave"), post(leave))
         .route(&at("/follow"), post(follow))
         .route(&at("/bookings/{id}"), get(one))
-        .route(&at("/bookings/{id}/cancel"), post(cancel))
-        .route(&at("/bookings/{id}/move"), post(move_mine))
         .route(&at("/bookings/{id}/pay"), post(pay))
-        .route(&at("/bookings/{id}/upi"), post(paid_by_upi))
-        .route(&at("/bookings/{id}/rate"), post(rate))
-        .route(&at("/bookings/{id}/invites"), post(invite))
+        .route(&at("/bookings/{id}/{step}"), post(change))
         .route(&at("/bookings/{id}/tickets.pdf"), get(tickets))
         .route(&at("/bookings/{id}/calendar.ics"), get(calendar))
 }
@@ -416,24 +412,51 @@ struct Change {
     invites: String,
 }
 
-async fn cancel(
+/// One thing the customer does with a booking of theirs; answers the booking as it is then.
+async fn change(
     State(st): State<AppState>,
-    Path((org, id)): Path<(String, String)>,
+    Path((org, id, step)): Path<(String, String, String)>,
     h: HeaderMap,
     Json(c): Json<Change>,
 ) -> Answer {
     let who = visitor();
     let (cx, setup) = enter(&st, &h, &org, &who, WRITE).await?;
     let me = signed_in(&st, &h, &org).await?;
-    mine(cx, &me, &id).await?;
+    let b = mine(cx, &me, &id).await?;
+    let b = match step.as_str() {
+        "cancel" => cancel(cx, &setup, &id, &c).await?,
+        "move" => move_mine(cx, &setup, &me, &b, c).await?,
+        "upi" => upi::claim(cx, &setup, &id, &c.reference).await?,
+        "rate" => {
+            ratings::rate(cx, &b, number("stars", &c.stars, 0)?, &c.comment).await?;
+            b
+        }
+        "invites" => invite(cx, &setup, &b, c.invites).await?,
+        _ => return Err(ApiError::not_found("No such step.")),
+    };
+    told(cx, &setup, &b).await
+}
+
+async fn cancel(cx: Cx<'_>, setup: &Setup, id: &str, c: &Change) -> ApiResult<Booking> {
     let off = Off {
         by: By::Visitor,
         reason: &c.reason,
         note: &c.note,
         back: None,
     };
-    let b = bookings::cancel(cx, &setup, &id, off).await?;
-    told(cx, &setup, &b).await
+    bookings::cancel(cx, setup, id, off).await
+}
+
+/// Changes who gets the invite.
+async fn invite(cx: Cx<'_>, setup: &Setup, b: &Booking, emails: String) -> ApiResult<Booking> {
+    if !b.live() {
+        return Err(taken("This booking is over or cancelled."));
+    }
+    let e = bookings::Edit {
+        invites: Some(vec![emails]),
+        ..bookings::Edit::default()
+    };
+    bookings::edit(cx, setup, &b.rec.id, &e).await
 }
 
 /// Asks for a page to pay on; the screen shows what came of it.
@@ -452,66 +475,13 @@ async fn pay(
     ))
 }
 
-/// They paid by UPI and give the reference of their bank.
-async fn paid_by_upi(
-    State(st): State<AppState>,
-    Path((org, id)): Path<(String, String)>,
-    h: HeaderMap,
-    Json(c): Json<Change>,
-) -> Answer {
-    let who = visitor();
-    let (cx, setup) = enter(&st, &h, &org, &who, WRITE).await?;
-    let me = signed_in(&st, &h, &org).await?;
-    mine(cx, &me, &id).await?;
-    let b = upi::claim(cx, &setup, &id, &c.reference).await?;
-    told(cx, &setup, &b).await
-}
-
-async fn rate(
-    State(st): State<AppState>,
-    Path((org, id)): Path<(String, String)>,
-    h: HeaderMap,
-    Json(c): Json<Change>,
-) -> Answer {
-    let who = visitor();
-    let (cx, setup) = enter(&st, &h, &org, &who, WRITE).await?;
-    let me = signed_in(&st, &h, &org).await?;
-    let b = mine(cx, &me, &id).await?;
-    ratings::rate(cx, &b, number("stars", &c.stars, 0)?, &c.comment).await?;
-    told(cx, &setup, &b).await
-}
-
-/// Changes who gets the invite.
-async fn invite(
-    State(st): State<AppState>,
-    Path((org, id)): Path<(String, String)>,
-    h: HeaderMap,
-    Json(c): Json<Change>,
-) -> Answer {
-    let who = visitor();
-    let (cx, setup) = enter(&st, &h, &org, &who, WRITE).await?;
-    let me = signed_in(&st, &h, &org).await?;
-    if !mine(cx, &me, &id).await?.live() {
-        return Err(taken("This booking is over or cancelled."));
-    }
-    let e = bookings::Edit {
-        invites: Some(vec![c.invites]),
-        ..bookings::Edit::default()
-    };
-    let b = bookings::edit(cx, &setup, &id, &e).await?;
-    told(cx, &setup, &b).await
-}
-
 async fn move_mine(
-    State(st): State<AppState>,
-    Path((org, id)): Path<(String, String)>,
-    h: HeaderMap,
-    Json(c): Json<Change>,
-) -> Answer {
-    let who = visitor();
-    let (cx, setup) = enter(&st, &h, &org, &who, WRITE).await?;
-    let me = signed_in(&st, &h, &org).await?;
-    let b = mine(cx, &me, &id).await?;
+    cx: Cx<'_>,
+    setup: &Setup,
+    me: &Customer,
+    b: &Booking,
+    c: Change,
+) -> ApiResult<Booking> {
     let v = &b.rec.v;
     let (start, end) = if c.event.is_empty() {
         let start = ms_of(&c.start).ok_or_else(|| bad("start", "Choose a time."))?;
@@ -520,7 +490,7 @@ async fn move_mine(
         let to = on_page(cx, events::MODULE, &c.event).await?;
         (to.v.at("startsAt"), to.v.at("endsAt"))
     };
-    if let Some(other) = clash(&all(cx, &me).await?, start, end, &id) {
+    if let Some(other) = clash(&all(cx, me).await?, start, end, &b.rec.id) {
         let what = other.rec.v.s("what");
         return Err(taken(format!("You have {what} booked at that time.")));
     }
@@ -531,8 +501,7 @@ async fn move_mine(
         ticket: c.ticket_type,
         overlap: true,
     };
-    let b = bookings::move_to(cx, &setup, &id, &to, By::Visitor).await?;
-    told(cx, &setup, &b).await
+    bookings::move_to(cx, setup, &b.rec.id, &to, By::Visitor).await
 }
 
 async fn tickets(
