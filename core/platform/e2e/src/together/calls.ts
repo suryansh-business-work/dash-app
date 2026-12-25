@@ -303,6 +303,7 @@ export const recordTools = (module: string, id: string): readonly Call[] => [
   ['get_record', { module, id }],
   ['update_record', { module, id, values: {}, expected_version: 1 }],
   ['delete_record', { module, id, expected_version: 1 }],
+  ['restore_record', { module, id }],
 ];
 export const ENGINE_TOOLS: readonly Call[] = [
   ['get_job_status', { id: '{job}' }], ['retry_job', { id: '{job}' }], ['cancel_job', { id: '{job}' }],

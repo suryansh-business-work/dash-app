@@ -648,6 +648,9 @@ async fn assistants_share_read_and_stop_surveys() {
     let stop = sure(json!({ "org": "acme", "reason": "Over", "survey": id }));
     let v = mcp.call("crm_stop_survey", stop).await.unwrap();
     assert_eq!(v["share"]["state"], "closed");
+    let gone = sure(json!({ "org": "acme", "reason": "Old", "survey": id }));
+    mcp.call("crm_delete_survey", gone.clone()).await.unwrap();
+    assert!(mcp.call("crm_delete_survey", gone).await.is_err());
     w.h.drop().await;
 }
 

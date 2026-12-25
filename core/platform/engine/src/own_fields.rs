@@ -461,6 +461,54 @@ pub(crate) fn keep(module: &Module, input: &mut Map<String, Value>, current: &Ma
     }
 }
 
+// MCP tools
+
+#[derive(serde::Deserialize, crate::mcp::schemars::JsonSchema)]
+#[schemars(crate = "crate::mcp::schemars")]
+#[serde(deny_unknown_fields)]
+struct NoArgs {}
+
+#[derive(serde::Deserialize, crate::mcp::schemars::JsonSchema)]
+#[schemars(crate = "crate::mcp::schemars")]
+#[serde(deny_unknown_fields)]
+struct SaveArgs {
+    /// Module id (see get_own_fields).
+    module: String,
+    /// The version from get_own_fields.
+    version: i64,
+    /// Every field of the module in order: {key (leave out for a new one), label, type, help, options, radio,
+    /// multiple, list, hidden}. A field left out is removed.
+    fields: Vec<Map<String, Value>>,
+}
+
+/// For portals where an organization may add fields of its own.
+pub(crate) fn mcp_tools() -> Vec<crate::mcp::McpTool> {
+    use crate::mcp::{McpTool, ToolCall};
+    vec![
+        McpTool::read(
+            "get_own_fields",
+            "The fields this organization added to lists, per module, with each one's key, type, options, how many records use it and the version.",
+            |call: ToolCall, _: NoArgs| async move {
+                Ok(json!({ "items": all(&call.state.records, &call.org).await? }))
+            },
+        ),
+        McpTool::write(
+            "save_own_fields",
+            "Set the fields this organization adds to one module. Read get_own_fields first and send all of them: removing one erases its values. Ask the user first.",
+            |call: ToolCall, a: SaveArgs| async move {
+                let fields = a
+                    .fields
+                    .into_iter()
+                    .map(|f| serde_json::from_value::<FieldInput>(Value::Object(f)))
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|e| ApiError::bad_request(format!("Check the fields: {e}")))?;
+                save(&call.state.records, &call.org, &a.module, &fields, a.version, &call.actor).await
+            },
+        )
+        .confirmed(),
+    ]
+}
+
 // HTTP routes
 
 pub(crate) fn routes() -> Router<AppState> {

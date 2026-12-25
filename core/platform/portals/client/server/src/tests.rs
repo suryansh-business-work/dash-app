@@ -749,3 +749,143 @@ async fn invoices_are_paid_online_with_razorpay_and_booked_once() {
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
     w.h.drop().await;
 }
+
+/// The arguments of a write tool: the organization, a reason, the user's yes and the tool's own.
+fn tool_args(mut more: Value) -> Value {
+    more["org"] = json!(ORG);
+    more["reason"] = json!("A test");
+    more
+}
+
+fn sure(more: Value) -> Value {
+    let mut v = tool_args(more);
+    v["confirm"] = json!(true);
+    v
+}
+
+#[tokio::test]
+async fn the_tools_do_what_the_pages_do() {
+    let w = world().await;
+    let mut mcp = w.h.mcp().await;
+    let project = mcp
+        .call(
+            "create_client_project",
+            tool_args(json!({ "name": "Site", "startDate": "2027-01-01" })),
+        )
+        .await
+        .unwrap();
+    let pid = project["id"].as_str().unwrap().to_owned();
+    mcp.call(
+        "update_client_project",
+        tool_args(json!({ "id": pid, "status": "in-progress", "progress": 10 })),
+    )
+    .await
+    .unwrap();
+    let m = mcp
+        .call(
+            "add_milestone",
+            tool_args(json!({ "id": pid, "title": "Design" })),
+        )
+        .await
+        .unwrap();
+    mcp.call(
+        "set_milestone_status",
+        tool_args(json!({ "id": m["id"], "status": "done" })),
+    )
+    .await
+    .unwrap();
+    mcp.call(
+        "post_project_update",
+        sure(json!({ "id": pid, "title": "Week 1", "body": "Done." })),
+    )
+    .await
+    .unwrap();
+
+    let ticket = mcp
+        .call(
+            "open_ticket",
+            tool_args(json!({ "subject": "Logo", "body": "Bigger?", "project": pid })),
+        )
+        .await
+        .unwrap();
+    let tid = ticket["id"].as_str().unwrap().to_owned();
+    mcp.call(
+        "reply_to_ticket",
+        tool_args(json!({ "id": tid, "body": "Yes." })),
+    )
+    .await
+    .unwrap();
+    let chat = mcp
+        .call("ticket_conversation", json!({ "org": ORG, "id": tid }))
+        .await
+        .unwrap();
+    assert_eq!(chat["messages"].as_array().unwrap().len(), 2);
+    mcp.call(
+        "set_ticket_status",
+        tool_args(json!({ "id": tid, "status": "resolved" })),
+    )
+    .await
+    .unwrap();
+
+    let new = json!({ "title": "Sprint", "amount": 1000.0, "dueDate": "2027-02-01" });
+    assert!(
+        mcp.call("create_client_invoice", tool_args(new.clone()))
+            .await
+            .is_err(),
+        "asks first"
+    );
+    let invoice = mcp
+        .call("create_client_invoice", sure(new.clone()))
+        .await
+        .unwrap();
+    let iid = invoice["id"].as_str().unwrap().to_owned();
+    assert!(
+        mcp.call("invoice_payment_link", tool_args(json!({ "id": iid })))
+            .await
+            .is_err(),
+        "online payment is not set up"
+    );
+    let paid = mcp
+        .call(
+            "report_payment",
+            sure(json!({ "id": iid, "reference": "UTR-1", "paidOn": "2027-01-02" })),
+        )
+        .await
+        .unwrap();
+    let decided = mcp
+        .call(
+            "decide_reported_payment",
+            sure(json!({ "id": paid["id"], "decision": "confirm" })),
+        )
+        .await
+        .unwrap();
+    assert_eq!(decided["invoiceStatus"], "paid");
+    let second = mcp.call("create_client_invoice", sure(new)).await.unwrap();
+    mcp.call("cancel_client_invoice", sure(json!({ "id": second["id"] })))
+        .await
+        .unwrap();
+    let figures = mcp
+        .call("sales_and_marketing_results", json!({ "org": ORG }))
+        .await
+        .unwrap();
+    assert!(figures["sales"].is_array() && figures["wonByMonth"].is_array());
+
+    // The organization's owner opens tickets; projects stay with the DashApp team.
+    let mut owner = w.h.mcp_as(ORG, "olga@acme.com", true).await;
+    owner
+        .call(
+            "open_ticket",
+            json!({ "subject": "Hi", "body": "There", "reason": "A test" }),
+        )
+        .await
+        .unwrap();
+    let no = owner
+        .call(
+            "create_client_project",
+            json!({ "name": "Mine", "reason": "A test" }),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(no, "Only the DashApp team can do this.");
+    w.h.drop().await;
+}

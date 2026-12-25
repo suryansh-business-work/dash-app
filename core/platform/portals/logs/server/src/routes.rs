@@ -21,6 +21,7 @@ use portal_engine::auth::User;
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::http::{AppState, limited};
 use portal_engine::records::Actor;
+use portal_engine::records::Records;
 use serde_json::{Value, json};
 
 type Answer = ApiResult<Json<Value>>;
@@ -263,27 +264,35 @@ async fn import_logs(
     Json(file): Json<Value>,
 ) -> Answer {
     let user = manager(&state, &headers, &org).await?;
+    take_in(&state.records, &org, &user.email, &file)
+        .await
+        .map(Json)
+}
+
+/// Adds the logs of an exported file; one that is here already is skipped.
+pub(crate) async fn take_in(
+    records: &Records,
+    org: &str,
+    by: &str,
+    file: &Value,
+) -> ApiResult<Value> {
     let logs =
-        import::parse(&file).map_err(|m| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, m))?;
-    let actor = Actor::person(&user.email);
+        import::parse(file).map_err(|m| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, m))?;
+    let actor = Actor::person(by);
     let (mut created, mut skipped) = (0_u64, 0_u64);
     for values in logs {
         if let Some(id) = values.get("logId").and_then(Value::as_str) {
-            let known = state
-                .records
+            let known = records
                 .coll(LOGS)
-                .count_documents(doc! { "orgId": &org, "values.logId": id })
+                .count_documents(doc! { "orgId": org, "values.logId": id })
                 .await?;
             if known > 0 {
                 skipped += 1;
                 continue;
             }
         }
-        state
-            .records
-            .create(&org, LOGS, &values, None, &actor)
-            .await?;
+        records.create(org, LOGS, &values, None, &actor).await?;
         created += 1;
     }
-    Ok(Json(json!({ "created": created, "skipped": skipped })))
+    Ok(json!({ "created": created, "skipped": skipped }))
 }

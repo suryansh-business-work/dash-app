@@ -313,3 +313,33 @@ async fn extension_tool_errors_are_answered_like_the_engines() {
     assert_eq!(res["result"]["isError"], true, "{res}");
     h.drop().await;
 }
+
+#[tokio::test]
+async fn a_deleted_record_is_restored() {
+    let h = harness().await;
+    let mut mcp = h.mcp().await;
+    let why = "A test";
+    let made = mcp
+        .call("create_record", json!({ "org": "demo", "module": "deals", "values": { "name": "Alpha" }, "reason": why }))
+        .await
+        .unwrap();
+    let id = made["id"].as_str().unwrap();
+    mcp.call("delete_record", json!({ "org": "demo", "module": "deals", "id": id, "expected_version": made["version"], "reason": why }))
+        .await
+        .unwrap();
+    let back = mcp
+        .call(
+            "restore_record",
+            json!({ "org": "demo", "module": "deals", "id": id, "reason": why }),
+        )
+        .await
+        .unwrap();
+    assert!(back["deletedAt"].is_null(), "{back}");
+    assert_eq!(h.get("/api/o/demo/m/deals").await.1["total"], 1);
+    let gone = json!({ "org": "demo", "module": "deals", "id": "000000000000000000000000", "reason": why });
+    assert_eq!(
+        mcp.call("restore_record", gone).await.unwrap_err(),
+        "No such record."
+    );
+    h.drop().await;
+}

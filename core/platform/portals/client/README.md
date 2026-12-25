@@ -36,6 +36,10 @@ milestones and updates, confirm payments, plus the raw records under "Team recor
   computes the figures from these copies.
 - Every module is `"writes": "extension"`: the generic records API and MCP can read but not write them.
 
+**AI tools.** Besides the engine's generic record tools, `server/src/mcp.rs` gives an AI app what the pages do:
+tickets and their chat, projects, milestones and updates, invoices, reported payments, the Razorpay link and the sales
+and marketing figures. They run the same functions as the pages, so the table below holds for them too.
+
 ## Who may do what
 
 | | Member | Owner or admin | DashApp team |

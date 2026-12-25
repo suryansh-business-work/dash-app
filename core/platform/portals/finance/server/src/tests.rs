@@ -1022,3 +1022,16 @@ async fn finance_people_do_not_decide_their_own_money_when_someone_else_can() {
     }
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn an_approved_failed_payment_is_refunded_over_mcp() {
+    let w = world().await;
+    let id = w.seed("failed-payments", json!({ "customer": "Kiran", "amount": 499, "verification": "captured", "mode": "refundable", "status": "approved" })).await;
+    let mut mcp = w.h.mcp().await;
+    let done = mcp
+        .call("refund_failed_payment", json!({ "org": "acme", "reason": "Captured twice", "confirm": true, "id": id, "reference": "RF-1", "note": "Sent back" }))
+        .await
+        .unwrap();
+    assert_eq!(done["record"]["values"]["status"], "refunded");
+    w.h.drop().await;
+}

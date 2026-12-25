@@ -1011,3 +1011,34 @@ async fn crm_leads_become_contacts_and_stage_moves_feed_the_funnel() {
     assert_eq!(i["insights"][0]["key"], "connectAccount");
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn an_ai_app_enrolls_contacts_after_a_preview() {
+    let w = world().await;
+    let asha = w
+        .seed(
+            "contacts",
+            json!({ "name": "Asha", "email": "asha@example.com", "city": "Pune", "stage": "new" }),
+        )
+        .await;
+    let steps = json!([{ "kind": "task", "body": "Say hi" }]).to_string();
+    let seq = w.seed("sequences", json!({ "name": "Welcome", "steps": steps, "dailyLimit": 10, "quietStart": 21, "quietEnd": 9, "utcOffsetMinutes": 330, "stopOnReply": true, "active": true })).await;
+    let mut mcp = w.h.mcp().await;
+    let ask = json!({ "org": ORG, "sequence_id": seq, "contacts": [asha] });
+    mcp.call("preview_sequence_enrollment", ask.clone())
+        .await
+        .unwrap();
+    assert!(
+        w.h.records
+            .all(ORG, "enrollments", &Map::new())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let mut go = ask;
+    go["reason"] = json!("New leads");
+    go["confirm"] = json!(true);
+    let done = mcp.call("enroll_in_sequence", go).await.unwrap();
+    assert_eq!(done["enrolled"], 1);
+    w.h.drop().await;
+}

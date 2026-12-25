@@ -284,6 +284,11 @@ async fn photos_terms_and_who_may_do_what() {
         .await;
     assert!(e["fields"]["files"].is_string(), "{e}");
 
+    let by_ai = w.rental(1, json!({})).await;
+    let mut mcp = w.h.mcp().await;
+    let yes = json!({ "org": "acme", "reason": "Asked for them", "confirm": true, "id": by_ai });
+    mcp.call("send_rental_terms", yes).await.unwrap();
+
     let terms = format!("/rentals/{id}/terms");
     w.post(&terms, json!({})).await;
     let body = w.messages("rental-renter").await[0]["body"].to_string();

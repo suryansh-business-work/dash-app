@@ -201,6 +201,33 @@ async fn a_lead_becomes_a_contact_a_company_and_a_deal() {
 }
 
 #[tokio::test]
+async fn an_ai_app_converts_a_lead() {
+    let c = Crew::new(false, false).await;
+    let lead = c
+        .create(
+            json!({ "name": "Red Cafe", "company": "Red Ltd", "leadType": "business",
+            "contacts": [{ "name": "Ira", "phone": "+91 98765 43211", "email": "ira@red.in" }] }),
+            json!({}),
+        )
+        .await;
+    let mut mcp = c.h.mcp().await;
+    let seen = mcp
+        .call(
+            "crm_preview_lead_conversion",
+            json!({ "org": "acme", "id": lead }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(seen["converted"], false);
+    let made = mcp
+        .call("crm_convert_lead", json!({ "org": "acme", "reason": "They signed", "id": lead, "company": "Red Ltd", "contact": "Ira", "withDeal": true }))
+        .await
+        .unwrap();
+    assert!(made["company"]["id"].is_string() && made["deal"]["id"].is_string());
+    c.h.drop().await;
+}
+
+#[tokio::test]
 async fn a_page_shows_everything_that_happened() {
     let c = Crew::new(false, false).await;
     let lead = c

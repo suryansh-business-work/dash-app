@@ -301,3 +301,22 @@ async fn broken_fields_are_refused_with_a_reason() {
     );
     h.drop().await;
 }
+
+#[tokio::test]
+async fn an_ai_app_reads_and_saves_own_fields() {
+    let (h, _) = harness().await;
+    let mut mcp = h.mcp().await;
+    let ask = json!({ "org": "acme", "reason": "Track contracts", "confirm": true, "module": "contacts",
+        "version": 0, "fields": [{ "label": "Contract no.", "type": "text" }] });
+    let saved = mcp.call("save_own_fields", ask.clone()).await.unwrap();
+    assert_eq!(saved["fields"][0]["key"], "ownContractNo");
+    let got = mcp
+        .call("get_own_fields", json!({ "org": "acme" }))
+        .await
+        .unwrap();
+    assert!(got["items"].to_string().contains("ownContractNo"), "{got}");
+    let mut wrong = ask;
+    wrong["fields"] = json!([{ "nope": 1 }]);
+    assert!(mcp.call("save_own_fields", wrong).await.is_err());
+    h.drop().await;
+}
