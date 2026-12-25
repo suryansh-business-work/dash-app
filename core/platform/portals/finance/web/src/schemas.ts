@@ -146,10 +146,12 @@ export const refundStepSchema = (needed: boolean) => y.object({ reference: rules
 export const salaryStepSchema = (needs?: 'reference' | 'note') =>
   y.object({ reference: needs === 'reference' ? words('Enter the bank reference.', 200) : rules.text(200), note: needs === 'note' ? words('Say why, in at least 3 characters.', 500, 3) : rules.text(500) });
 
-/** The employee reads why a claim is rejected. */
-export const claimReviewSchema = y.object({
+/** A claim of `claimed`: less may be approved, with a word on why. */
+export const claimReviewSchema = (claimed: number) => y.object({
   decision: choice('approved', 'rejected'),
-  note: rules.text(1000).when('decision', ([decision], s) => (decision === 'rejected' ? s.required('Say why: the employee reads this.') : s)),
+  approvedAmount: y.number().when('decision', ([decision]) => (decision === 'approved' ? amount(0.01, 'Enter an amount greater than 0.').max(claimed, 'Cannot be more than was claimed.') : gone)),
+  note: rules.text(1000).when(['decision', 'approvedAmount'], ([decision, part], s) => (
+    decision === 'rejected' ? s.required('Say why: the employee reads this.') : part < claimed ? s.required('Say why it is less: the employee reads this.') : s)),
 });
 export const claimPaySchema = y.object({ paidOn: day('Pick the day it was paid.'), reference: rules.text(200) });
 
@@ -219,10 +221,12 @@ export const invoiceSchema = y.object({
     unitPrice: amount(0, 'Enter a price of 0 or more.'),
     discountPct: pct(100),
     tax: rules.text(100),
+    hsn: y.string().trim().default('').matches(/^(\d{4,8})?$/, 'A code has 4 to 8 digits.'),
   })).min(1, 'Add at least one line.').required(),
   taxInclusive: y.boolean().required(),
   terms: rules.text(4000),
   notes: rules.text(4000),
+  placeOfSupply: rules.text(2),
 });
 export const issueSchema = y.object({ issueDate: day('Pick a day.'), send: y.boolean().required(), message: rules.text(2000) });
 export const sendInvoiceSchema = y.object({ to: rules.email().required("Enter the customer's email address."), message: rules.text(2000) });
@@ -232,6 +236,20 @@ export const takePaymentSchema = y.object({
 export const matchSchema = y.object({ payment: y.string().required('Choose a payment.'), amount: amount(0.01, 'Enter an amount greater than 0.') });
 
 /** An expense with `refunded` already received back. */
+/** An invoice that repeats: what it says and when it comes. */
+export const planSchema = invoiceSchema.shape({
+  every: choice('weekly', 'monthly', 'quarterly', 'yearly'),
+  startDate: day('Pick the first day.'),
+  endDate: rules.day().when('startDate', ([start], s) => (start ? s.test('order', 'The last day is before the first one.', (end) => !end || end >= start) : s)),
+});
+const worth = 'Enter a rate greater than 0.';
+export const rateSchema = y.object({
+  currency: y.string().trim().uppercase().required('Write the three letters of the currency.').matches(/^[A-Z]{3}$/, 'Write the three letters of the currency.'),
+  day: day('Pick the day the rate starts.'),
+  rate: y.number().typeError(worth).required(worth).min(0.000001, worth).max(1_000_000, 'At most 1,000,000.'),
+});
+export const billPaidSchema = y.object({ paidOn: day('Pick the day it was paid.') });
+
 export const ledgerSchema = (refunded: number) =>
   y.object({
     description: words('Say what it was for.', 1000),
@@ -246,6 +264,8 @@ export const ledgerSchema = (refunded: number) =>
     relatedTo: rules.text(200).when('relatedType', ([type], s) => (type ? s.required('Say which one it was spent on.') : s)),
     relatedRecord: rules.text(),
     paidBy: rules.text(200),
+    costCentre: rules.text(),
+    dueDate: rules.day(),
     compensationMethod: rules.text(),
     compensatedAmount: rules.money().typeError('Enter an amount of 0 or more.').default(0).when('amount', ([whole], s) => (whole > 0 ? s.max(whole, 'Cannot be more than the expense.') : s)),
     compensationDate: rules.day(),

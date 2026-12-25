@@ -20,7 +20,8 @@ use portal_engine::records::{Actor, RecordView, Records};
 use serde_json::{Map, Value, json};
 
 /// What other portals say about money customers paid.
-pub const EVENTS: [&str; 12] = [
+pub const EVENTS: [&str; 13] = [
+    "bookings.payments.created",
     "client.invoices.created",
     "client.invoices.updated",
     "client.payments.created",
@@ -39,6 +40,59 @@ const ABOUT: &str = "_intake_about";
 /// Who wrote a payment that came by event.
 pub const BY: &str = "finance@events";
 pub const SHOP: &str = "Shop";
+
+/// A portal that takes money for its orders and writes its own money log.
+struct Till {
+    portal: &'static str,
+    /// The gateway its payments carry here.
+    name: &'static str,
+    prefix: &'static str,
+    /// The field with the number of what was paid, and what people call it.
+    number: &'static str,
+    noun: &'static str,
+    /// The kind of refund (an option of `refunds.kind`).
+    kind: &'static str,
+}
+
+const SHOP_TILL: Till = Till {
+    portal: "ecomm",
+    name: SHOP,
+    prefix: "SHOP",
+    number: "orderNumber",
+    noun: "order",
+    kind: "order",
+};
+const BOOKINGS_TILL: Till = Till {
+    portal: "bookings",
+    name: "Bookings",
+    prefix: "BOOK",
+    number: "bookingNumber",
+    noun: "booking",
+    kind: "cancellation",
+};
+
+impl Till {
+    fn of(portal: &str) -> &'static Self {
+        if portal == BOOKINGS_TILL.portal {
+            &BOOKINGS_TILL
+        } else {
+            &SHOP_TILL
+        }
+    }
+
+    /// What the log of a refund says.
+    fn said(&self) -> &'static str {
+        if self.portal == BOOKINGS_TILL.portal {
+            "refunded by the booking desk"
+        } else {
+            "refunded in the shop"
+        }
+    }
+
+    fn source(&self, id: &str) -> String {
+        format!("{}.payments:{id}", self.portal)
+    }
+}
 const ONLINE: &str = "Razorpay";
 
 pub async fn take(records: &Records, ev: &Envelope) -> ApiResult<()> {
@@ -57,10 +111,14 @@ pub async fn take(records: &Records, ev: &Envelope) -> ApiResult<()> {
         "ecomm.returns.created" | "ecomm.returns.updated" => {
             orders::remember(records, ev, id, v).await
         }
-        "ecomm.payments.created" if text(v, "kind").as_deref() == Some("refund") => {
-            shop_refund(records, ev, id, v).await
+        "ecomm.payments.created" | "bookings.payments.created" => {
+            let till = Till::of(&ev.source);
+            if text(v, "kind").as_deref() == Some("refund") {
+                till_refund(records, till, ev, id, v).await
+            } else {
+                till_payment(records, till, ev, id, v).await
+            }
         }
-        "ecomm.payments.created" => shop_payment(records, ev, id, v).await,
         "dine.payments.created" | "pos.sales.created" => at_the_table(records, ev, id, v).await,
         "ecomm.vendor-payouts.created" => seller_payout(records, ev, id, v).await,
         _ => {
@@ -244,6 +302,13 @@ async fn client(
     put(records, org, &format!("client.payments:{id}"), values).await
 }
 
+fn capital(s: &str) -> String {
+    let mut c = s.chars();
+    c.next()
+        .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
+        .unwrap_or_default()
+}
+
 /// A payment method of another portal as one of Finance's own.
 pub fn known_method(given: &str) -> &'static str {
     match given {
@@ -257,27 +322,34 @@ pub fn known_method(given: &str) -> &'static str {
     }
 }
 
-async fn shop_payment(
+/// Money a shop or the booking desk took.
+async fn till_payment(
     records: &Records,
+    till: &Till,
     ev: &Envelope,
     id: &str,
     v: &Map<String, Value>,
 ) -> ApiResult<()> {
     let org = &ev.org_id;
-    let order = text(v, "orderNumber").unwrap_or_default();
-    let about = about_of(records, org, "ecomm", &linked(v, "order")).await?;
-    let email = about.get_str("email").ok().filter(|e| !e.is_empty());
+    let order = text(v, till.number).unwrap_or_default();
+    let about = about_of(records, org, till.portal, &linked(v, "order")).await?;
+    let told = text(v, "email");
+    let email = about
+        .get_str("email")
+        .ok()
+        .or(told.as_deref())
+        .filter(|e| !e.is_empty());
     let values = obj(json!({
-        "reference": numbered("SHOP", id),
+        "reference": numbered(till.prefix, id),
         "customer": text(v, "customerName").unwrap_or_else(|| "Customer".into()),
         "customerEmail": email,
-        "description": format!("Order {order}").trim(),
+        "description": capital(&format!("{} {order}", till.noun)).trim(),
         "method": known_method(&text(v, "method").unwrap_or_default()),
-        "gateway": SHOP, "gatewayOrderId": order, "bankReference": text(v, "reference"),
+        "gateway": till.name, "gatewayOrderId": order, "bankReference": text(v, "reference"),
         "total": major(minor(number(v, "amount"))),
         "status": "success", "paidAt": ev.occurred_at, "notes": text(v, "note"),
     }));
-    put(records, org, &format!("ecomm.payments:{id}"), values).await
+    put(records, org, &till.source(id), values).await
 }
 
 /// A payout the shop owes one of its sellers: a payout record waiting for review, once however often it is told. The
@@ -320,6 +392,7 @@ fn number_of(v: &Map<String, Value>, key: &str) -> f64 {
 /// left of it. One the gateway finished already is only tied to the shop's. Their amounts are off the payments already.
 async fn finish_asked(
     records: &Records,
+    till: &Till,
     ev: &Envelope,
     (id, mut left): (&str, i64),
     v: &Map<String, Value>,
@@ -327,7 +400,7 @@ async fn finish_asked(
 ) -> ApiResult<i64> {
     let org = &ev.org_id;
     let reference = text(v, "reference");
-    let mut mine = orders::refunds_of(records, org, order).await?;
+    let mut mine = orders::refunds_of(records, org, till.name, order).await?;
     mine.retain(|r| {
         let done = status_of(r) == "refunded"
             && text(&r.values, "shopRefund").is_none()
@@ -351,23 +424,24 @@ async fn finish_asked(
             "status": "refunded", "refundedAt": ev.occurred_at, "error": null, "shopRefund": id,
             "gatewayRefundId": text(v, "reference").or_else(|| text(&r.values, "gatewayRefundId")),
             "attempts": number(&r.values, "attempts").max(1.0),
-            "log": crate::routes::log_line(&r, &ev.actor, "refunded in the shop", ""),
+            "log": crate::routes::log_line(&r, &ev.actor, till.said(), ""),
         }));
         save(records, org, "refunds", &r, set, BY).await?;
     }
     Ok(left)
 }
 
-/// Money the shop gave back: a finished refund here, taken off the order's payments, the latest first.
-async fn shop_refund(
+/// Money the shop or the booking desk gave back: a finished refund here, taken off the order's payments, the latest first.
+async fn till_refund(
     records: &Records,
+    till: &Till,
     ev: &Envelope,
     id: &str,
     v: &Map<String, Value>,
 ) -> ApiResult<()> {
     let org = &ev.org_id;
-    let source = format!("ecomm.payments:{id}");
-    let order = text(v, "orderNumber").unwrap_or_default();
+    let source = till.source(id);
+    let order = text(v, till.number).unwrap_or_default();
     hold(records, org, MONEY_LOCK, async {
         let taken = obj(json!({ "shopRefund": id }));
         if records
@@ -385,11 +459,11 @@ async fn shop_refund(
             .map(|r| minor(number(&r.values, "amount")))
             .sum();
         let left = minor(number(v, "amount")) - done;
-        let amount = finish_asked(records, ev, (id, left), v, &order).await?;
+        let amount = finish_asked(records, till, ev, (id, left), v, &order).await?;
         if amount <= 0 {
             return Ok(());
         }
-        let mine = obj(json!({ "gateway": SHOP, "gatewayOrderId": order }));
+        let mine = obj(json!({ "gateway": till.name, "gatewayOrderId": order }));
         let mut paid: Vec<RecordView> = records
             .all(org, "payments", &mine)
             .await?
@@ -398,7 +472,7 @@ async fn shop_refund(
             .collect();
         paid.reverse();
         let first = paid.first();
-        let note = text(v, "note").unwrap_or_else(|| format!("Refund of order {order}"));
+        let note = text(v, "note").unwrap_or_else(|| format!("Refund of {} {order}", till.noun));
         let mode = match known_method(&text(v, "method").unwrap_or_default()) {
             "cash" => "cash",
             "bank-transfer" => "bank-transfer",
@@ -406,15 +480,15 @@ async fn shop_refund(
             _ => "to-source",
         };
         let values = obj(json!({
-            "reference": numbered("SHOP", id), "shopRefund": id,
+            "reference": numbered(till.prefix, id), "shopRefund": id,
             "payment": first.map(|p| p.id.clone()),
             "paymentReference": first.and_then(|p| text(&p.values, "reference")),
             "customer": text(v, "customerName"),
             "customerEmail": first.and_then(|p| text(&p.values, "customerEmail")),
-            "kind": "order", "amount": major(amount), "mode": mode, "status": "refunded", "attempts": 1,
+            "kind": till.kind, "amount": major(amount), "mode": mode, "status": "refunded", "attempts": 1,
             "orderTotal": first.map(|p| number(&p.values, "total")),
             "reason": note, "gatewayRefundId": text(v, "reference"), "initiatedBy": ev.actor, "refundedAt": ev.occurred_at,
-            "log": json!([{ "at": ev.occurred_at, "by": ev.actor, "action": "refunded in the shop", "note": null }]).to_string(),
+            "log": json!([{ "at": ev.occurred_at, "by": ev.actor, "action": till.said(), "note": null }]).to_string(),
         }));
         records
             .create(

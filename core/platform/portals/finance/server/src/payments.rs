@@ -346,7 +346,14 @@ pub async fn detail(records: &Records, org: &str, id: &str) -> ApiResult<Value> 
         story.push(step(&m.created_at, "email", what, &m.created_by, None));
     }
     story.sort_by(|a, b| a["at"].as_str().cmp(&b["at"].as_str()));
+    let order = match text(v, "gatewayOrderId")
+        .filter(|_| text(v, "gateway").as_deref() == Some(crate::intake::SHOP))
+    {
+        Some(n) => crate::orders::numbered(records, org, &n).await?,
+        None => None,
+    };
     Ok(json!({
+        "order": order.as_ref().map(crate::orders::shown),
         "record": r, "free": crate::billing::major(free_of(&r, &matches)), "invoices": on, "refunds": refunds,
         "cases": cases, "story": story, "progress": crate::steps::of(records, org, &r).await?,
         "asked": crate::gateway::asked(records, org, id).await?,

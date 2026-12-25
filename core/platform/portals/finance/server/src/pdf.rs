@@ -325,6 +325,7 @@ pub fn paper(p: &Paper) -> ApiResult<Vec<u8>> {
         (false, labelled("Date", &p.issue_date)),
         (false, labelled("Due", &p.due_date)),
         (false, labelled("Reference", &p.reference)),
+        (false, labelled("Place of supply", &p.place_of_supply)),
         (true, void.to_owned()),
     ] {
         if !line.is_empty() {
@@ -407,6 +408,11 @@ fn lines(d: &mut Pdf, p: &Paper) {
             l.description.clone()
         } else {
             format!("{} ({})", l.description, l.unit)
+        };
+        let name = if l.hsn.is_empty() {
+            name
+        } else {
+            format!("{name}, HSN/SAC {}", l.hsn)
         };
         let rows = wrap(&name, 9.5, 205.0);
         if d.room(rows.iter().map(|_| 12.5).sum::<f32>() + 8.0) {

@@ -22,6 +22,7 @@ export const KINDS: Array<{ kind: string; title: string }> = [
   { kind: 'payment-method', title: 'Payment methods' },
   { kind: 'compensation-method', title: 'Ways of paying people back' },
   { kind: 'related-type', title: 'Spend relates to' },
+  { kind: 'cost-centre', title: 'Cost centres' },
 ];
 
 export function ExpenseSettings({ title }: Readonly<{ title: string }>) {

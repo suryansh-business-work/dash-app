@@ -15,12 +15,15 @@
 //! | `finance.payee-wallets.snapshot` | One payee: what is available and the accounts money went to or was asked for |
 //! | `client.withdrawal-requests.created` | A payee asks for money; heard from the Client portal alone |
 //! | `finance.withdrawal-requests.updated` | What became of that request, now and at each later step |
+//!
+//! The accounts and the payout cycle a payee sets up themselves are in `payee_accounts.rs`.
 
 use crate::accounts::{self, Account};
 use crate::bank;
 use crate::billing::{major, minor};
 use crate::locks::{hold, is_duplicate};
 use crate::orders::word;
+use crate::payee_accounts;
 use crate::payees::{self, key_of};
 use crate::routes::{obj, opt_text, settings_of, status_of};
 use crate::rules::{self, number, text};
@@ -71,7 +74,7 @@ pub fn moves(module: &str, r: &RecordView) -> i64 {
 }
 
 /// A payee's records in a module, whatever the case their address was typed in.
-async fn of_payee(
+pub async fn of_payee(
     records: &Records,
     org: &str,
     module: &str,
@@ -130,6 +133,7 @@ async fn accounts_of(
     records: &Records,
     sealer: &Sealer,
     org: &str,
+    email: &str,
     withdrawals: &[RecordView],
 ) -> ApiResult<Vec<Known>> {
     let ids: Vec<&str> = withdrawals.iter().map(|r| r.id.as_str()).collect();
@@ -167,6 +171,32 @@ async fn accounts_of(
             all.push((known, failed.unwrap_or(false)));
         }
     }
+    // Those the payee added themselves, once they are checked.
+    for (id, account) in payee_accounts::verified(records, sealer, org, email).await? {
+        let same = |k: &Known| {
+            let (a, b) = (&k.account, &account);
+            (&a.number, &a.ifsc, &a.upi) == (&b.number, &b.ifsc, &b.upi)
+        };
+        if let Some((known, wrong)) = all.iter_mut().find(|(k, _)| same(k)) {
+            known.verified = true;
+            *wrong = false;
+            continue;
+        }
+        let before = match withdrawals.last() {
+            Some(r) => Some(r.clone()),
+            None => of_payee(records, org, "payouts", email).await?.pop(),
+        };
+        let values = before.map(|r| r.values).unwrap_or_default();
+        let kind = Some(payees::kind_of(&values)).filter(|k| !k.is_empty());
+        let known = Known {
+            id,
+            verified: true,
+            payee: text(&values, "payee").unwrap_or_else(|| account.holder.clone()),
+            kind: kind.unwrap_or_else(|| "partner".into()),
+            account,
+        };
+        all.push((known, false));
+    }
     let right = all.into_iter().filter(|(_, wrong)| !wrong);
     Ok(right.map(|(known, _)| known).collect())
 }
@@ -193,14 +223,14 @@ async fn wallet_of(
     Ok(Wallet {
         available: (into + out).max(0),
         waiting: withdrawals.iter().filter(waits).count(),
-        accounts: accounts_of(records, sealer, org, &withdrawals).await?,
+        accounts: accounts_of(records, sealer, org, email, &withdrawals).await?,
     })
 }
 
 // ---- Events out ----
 
 /// Queues an event. One with the same id that still waits there stands for it.
-async fn send(records: &Records, ev: &Envelope) -> ApiResult<()> {
+pub async fn send(records: &Records, ev: &Envelope) -> ApiResult<()> {
     if !records.events {
         return Ok(());
     }
@@ -225,11 +255,15 @@ pub async fn tell(records: &Records, sealer: &Sealer, org: &str, email: &str) ->
         let w = wallet_of(records, sealer, org, &email).await?;
         let settings = settings_of(records, org).await?;
         let kind = w.accounts.first().map_or("partner", |a| a.kind.as_str());
-        let values = json!({
+        let paid = payee_accounts::cycle_of(records, org, &email, kind).await?;
+        let mut values = json!({
             "email": email, "available": major(w.available), "currency": records.currency(org),
             "minimum": rules::minimum_for(&settings, kind),
             "accounts": w.accounts.iter().map(Known::told).collect::<Vec<_>>(),
         });
+        for key in ["cycle", "day", "nextPayout"] {
+            values[key] = paid[key].clone();
+        }
         let data =
             json!({ "id": email, "title": email, "org": org, "values": values, "changed": [] });
         send(
@@ -285,6 +319,7 @@ pub async fn on_own(records: &Records, sealer: &Sealer, ev: &Envelope) -> ApiRes
         }
         _ => return Ok(()),
     }
+    payee_accounts::warn_changed(records, sealer, ev).await?;
     let email = ev.data["values"]["payeeEmail"].as_str();
     tell(records, sealer, org, email.unwrap_or_default()).await?;
     let request = ev.data["source"]
@@ -437,7 +472,7 @@ pub async fn take(records: &Records, sealer: &Sealer, ev: &Envelope) -> ApiResul
         if let Some(made) = records.find_by_source(org, "withdrawals", &source).await? {
             let kept = vault::number(&records.db, sealer, org, "withdrawals", &made.id).await?;
             let all = of_payee(records, org, "withdrawals", &email).await?;
-            let known = accounts_of(records, sealer, org, &all).await?;
+            let known = accounts_of(records, sealer, org, &email, &all).await?;
             // The server stopped between the record and its sealed account number.
             if let Some(to) = known.iter().find(|a| kept.is_none() && a.id == account) {
                 let number = to.account.number.as_str();

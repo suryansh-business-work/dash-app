@@ -732,6 +732,13 @@ async fn an_assistant_does_the_same_steps_under_the_same_rules() {
     let done = json!({ "id": r["refund"]["id"], "outcome": "refunded", "reference": "GW7" });
     mcp.call("update_refund", go(done)).await.unwrap();
     for (tool, what) in [
+        ("exchange_rates", json!({})),
+        ("receivables", json!({})),
+        ("bills_to_pay", json!({})),
+        ("recurring_invoices", json!({})),
+        ("payee_accounts", json!({})),
+        ("company_money", json!({})),
+        ("budget_report", json!({})),
         ("invoice_detail", one.clone()),
         ("payments_for_invoice", one.clone()),
         ("payment_detail", paid),

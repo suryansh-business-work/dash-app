@@ -39,7 +39,7 @@ export const settingsSchema = y.object({
   businessName: rules.text(200), address: rules.text(600), supportEmail: rules.email(), supportPhone: rules.text(40), payInstructions: rules.text(2000),
   invoicePrefix: y.string().trim().required(PREFIX).matches(/^[A-Za-z0-9-]{1,12}$/, PREFIX),
   yearStartMonth: rules.whole(0, 12), numberDigits: rules.whole(3, 8, 'Choose 3 to 8 digits.'), paymentTermsDays: rules.whole(0, 365, 'Enter 0 to 365 days.'),
-  taxInclusive: onOff(), roundTotal: onOff(), remindersOn: onOff(), notifyPayees: onOff(),
+  taxInclusive: onOff(), roundTotal: onOff(), remindersOn: onOff(), notifyPayees: onOff(), payOnline: onOff(),
   reminderDays: rules.text(60).test('days', 'Write whole days with commas between, like -3, 1, 7.', (s) => list(s).every((d) => /^-?\d{1,3}$/.test(d)))
     .when('remindersOn', ([on], s) => (on ? s.required('Say on which days to remind.') : s)),
   taxRates: y.array(y.object({ id: rules.text(), name: words('Name the rate (up to 60 characters).', 60), pct: pct(100), parts: rules.text(300).test('parts', PARTS, (s) => list(s).every((p) => /^.+\s\d+(\.\d+)?$/.test(p))) })).max(30).required(),
@@ -98,6 +98,7 @@ function SettingsPage({ answer, reload }: Readonly<{ answer: DocSettingsAnswer; 
           <FormText name="supportEmail" label="Email for questions" {...locked} />
           <FormText name="supportPhone" label="Phone for questions" {...locked} />
           <FormText name="payInstructions" label="How to pay" hint="Shown on every invoice: the account or link to pay to." multiline minRows={3} {...locked} />
+          <FormSwitch name="payOnline" label="Ask the payment gateway for a page to pay each invoice on" {...locked} />
         </>)}
         {card('Numbers', <>
           <FormText name="invoicePrefix" label="Invoice prefix" hint={`The first number in a series looks like ${answer.nextNumber}.`} {...locked} />

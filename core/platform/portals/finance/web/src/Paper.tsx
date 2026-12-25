@@ -25,7 +25,7 @@ function Who({ label, party }: Readonly<{ label: string; party: PaperData['from'
 export function PaperView({ paper: p, logo }: Readonly<{ paper: PaperData; logo?: string | null }>) {
   // The document's own currency: a customer opens it without an organization around it.
   const money = (n: number) => formatMoney(n, p.currency);
-  const facts = [['Issued', p.issueDate && formatDate(p.issueDate)], ['Due', p.dueDate && formatDate(p.dueDate)], ['Reference', p.reference]].filter(([, v]) => v);
+  const facts = [['Issued', p.issueDate && formatDate(p.issueDate)], ['Due', p.dueDate && formatDate(p.dueDate)], ['Reference', p.reference], ['Place of supply', p.placeOfSupply]].filter(([, v]) => v);
   const sums: Array<[string, string]> = [
     ['Subtotal', money(p.subtotal)],
     ...(p.discount ? [['Discount', `−${money(p.discount)}`] as [string, string]] : []),
@@ -56,7 +56,7 @@ export function PaperView({ paper: p, logo }: Readonly<{ paper: PaperData; logo?
           <TableBody>
             {p.lines.map((l, i) => (
               <TableRow key={i}>
-                <TableCell>{l.description}{l.discountPct ? <Typography variant="caption" component="div" color="text.secondary">{l.discountPct}% off</Typography> : null}</TableCell>
+                <TableCell>{l.description}{l.discountPct ? <Typography variant="caption" component="div" color="text.secondary">{l.discountPct}% off</Typography> : null}{l.hsn && <Typography variant="caption" component="div" color="text.secondary">HSN/SAC {l.hsn}</Typography>}</TableCell>
                 <TableCell align="right">{[l.quantity, l.unit].filter(Boolean).join(' ')}</TableCell>
                 <TableCell align="right">{money(l.unitPrice)}</TableCell>
                 <TableCell align="right">{money(l.amount)}</TableCell>

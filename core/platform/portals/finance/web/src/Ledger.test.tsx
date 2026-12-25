@@ -13,6 +13,7 @@ const options: Options = {
   'payment-method': [opt('payment-method', 'UPI', 'UPI')],
   'compensation-method': [opt('compensation-method', 'BANK_TRANSFER', 'Bank transfer')],
   'related-type': [opt('related-type', 'CLIENT', 'Client')],
+  'cost-centre': [opt('cost-centre', 'OPS', 'Operations')],
 };
 const refunds = JSON.stringify([{ id: 'x1', date: '2026-12-03', amount: 250, note: 'Part back', at: '' }]);
 const bill = { id: 'f1', name: 'cab.pdf', mime: 'application/pdf', size: 900 };
@@ -79,6 +80,20 @@ describe('Ledger', () => {
     expect(panel.getByText('Customer in the CRM')).toBeInTheDocument();
   });
 
+  it('shows when a supplier is paid', async () => {
+    const bill1 = { ...entry, values: { ...entry.values, costCentre: 'OPS', dueDate: '2026-12-20', billStatus: 'unpaid' } };
+    const bill2 = { ...entry, id: 'l2', values: { ...bill1.values, description: 'Paper', billPaidOn: '2026-12-19' } };
+    mockApi(routes({ [`GET ${L}`]: pageOf([bill1, bill2]) }));
+    page();
+    const first = within(await open());
+    expect(first.getByText('Operations')).toBeInTheDocument();
+    expect(first.getByText('Pay the supplier by')).toBeInTheDocument();
+    expect(first.queryByText(/, paid on /)).not.toBeInTheDocument();
+    await userEvent.click(first.getByRole('button', { name: 'Close' }));
+    await gone('Cab to client');
+    expect(within(await open('Paper')).getByText(/, paid on /)).toBeInTheDocument();
+  });
+
   it('narrows the list by every filter and clears them', async () => {
     const api = mockApi(routes());
     page();
@@ -97,8 +112,9 @@ describe('Ledger', () => {
     await waitFor(() => expect(last()).not.toHaveProperty('relatedTo'));
     await choose('Which one', 'Kiln Co');
     await choose('Paid by', 'Asha');
+    await choose('Cost centre', 'Operations');
     await userEvent.click(screen.getByLabelText('Only without a bill'));
-    await waitFor(() => expect(last()).toMatchObject({ relatedType: 'CLIENT', relatedTo: 'Kiln Co', paidBy: 'Asha', missingBill: 'yes' }));
+    await waitFor(() => expect(last()).toMatchObject({ relatedType: 'CLIENT', relatedTo: 'Kiln Co', paidBy: 'Asha', costCentre: 'OPS', missingBill: 'yes' }));
     await userEvent.click(screen.getByLabelText('Only without a bill'));
     await waitFor(() => expect(last()).not.toHaveProperty('missingBill'));
     const paidBy = screen.getByRole('combobox', { name: 'Paid by' });

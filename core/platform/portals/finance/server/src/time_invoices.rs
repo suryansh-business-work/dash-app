@@ -3,11 +3,12 @@
 //! number and went to nobody: people check it, choose the tax and issue it.
 
 use crate::billing::{LineInput, major, minor};
+use crate::fx;
 use crate::intake::BY;
 use crate::invoices::{self, InvoiceInput};
 use crate::locks::hold;
 use crate::routes::{every, obj};
-use crate::rules::{is_day, number, text};
+use crate::rules::{is_day, number, text, today};
 use mongodb::bson::doc;
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::events::Envelope;
@@ -95,11 +96,21 @@ pub async fn take(records: &Records, ev: &Envelope) -> ApiResult<()> {
         let mut line = line(v, amount);
         let mut notes = String::new();
         if !theirs.eq_ignore_ascii_case(&ours) {
-            // An amount of another currency is never taken for one of ours.
-            line.quantity = 1.0;
-            line.unit_price = 0.0;
-            line.unit = String::new();
-            notes = format!("The time came to {amount:.2} {theirs}. Enter the price in {ours}.");
+            // An amount of another currency is never taken for one of ours: it takes a rate somebody wrote down.
+            let ours_now = fx::convert(records, org, &theirs, amount, &today()).await?;
+            if let Some((worth, rate, day)) = ours_now.filter(|(n, _, _)| (0.01..=MOST).contains(n))
+            {
+                line = self::line(v, worth);
+                notes = format!(
+                    "The time came to {amount:.2} {theirs}, at {rate} {ours} each (rate of {day})."
+                );
+            } else {
+                line.quantity = 1.0;
+                line.unit_price = 0.0;
+                line.unit = String::new();
+                notes =
+                    format!("The time came to {amount:.2} {theirs}. Enter the price in {ours}.");
+            }
         }
         let before = known(records, org, customer).await?;
         let kept = |k: &str| text(&before, k).unwrap_or_default();

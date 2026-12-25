@@ -63,6 +63,30 @@ describe('Expenses', () => {
     expect(api.to(`POST ${FIN}/expenses/e1/review`)[0]?.body).toEqual({ decision: 'rejected', note: 'No receipt' });
   });
 
+  it('approves a part of a claim with a word on why, and shows both amounts', async () => {
+    const part = { ...approved, values: { ...approved.values, approvedAmount: 500 } };
+    const none = record({ description: 'No amount', status: 'submitted', date: '2026-12-02' }, { id: 'e4' });
+    const api = mockApi(routes({ [`GET ${M('expenses')}`]: byStatus({ submitted: [submitted, none], approved: [part] }), [`POST ${FIN}/expenses/e1/review`]: { record: submitted } }));
+    page();
+    expect(await screen.findByText('₹500.00 of ₹800.00')).toBeInTheDocument();
+    const review = await screen.findAllByRole('button', { name: 'Review' });
+    await userEvent.click(review[1]!);
+    expect(within(screen.getByRole('dialog')).getByLabelText('Amount to pay back')).toHaveValue('0');
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await userEvent.click(review[0]!);
+    const dialog = screen.getByRole('dialog');
+    const pays = within(dialog).getByLabelText('Amount to pay back');
+    await userEvent.clear(pays);
+    await userEvent.type(pays, '1000');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Approve' }));
+    expect(await within(dialog).findByText('Say why it is less: the employee reads this.')).toBeInTheDocument();
+    await userEvent.type(within(dialog).getByLabelText('Note to the employee'), 'No alcohol');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(api.to(`POST ${FIN}/expenses/e1/review`)[0]?.body).toEqual({ decision: 'approved', approvedAmount: 1000, note: 'No alcohol' });
+  }, 20_000);
+
   it('records the payment of an approved claim', async () => {
     const api = mockApi(routes({ [`POST ${FIN}/expenses/e2/paid`]: { record: approved } }));
     page();
@@ -96,7 +120,7 @@ describe('Expenses', () => {
     await userEvent.click(within(review).getByRole('button', { name: 'Review' }));
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Approve' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(api.to(`POST ${FIN}/expenses/e3/review`)[0]?.body).toEqual({ decision: 'approved', note: '' });
+    expect(api.to(`POST ${FIN}/expenses/e3/review`)[0]?.body).toEqual({ decision: 'approved', approvedAmount: 300, note: '' });
 
     await userEvent.click(screen.getByRole('button', { name: 'Mark paid' }));
     const dialog = screen.getByRole('dialog');

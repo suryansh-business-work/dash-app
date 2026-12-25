@@ -3,8 +3,9 @@
 
 use crate::gateway::{self, KEY_VAR, Keys, ToSend};
 use crate::intake::BY;
+use crate::routes::obj;
 use crate::rules::today;
-use crate::tests::{ORG, World, world};
+use crate::tests::{ORG, World, world, world_of};
 use axum::http::{Method, StatusCode};
 use futures::TryStreamExt;
 use mongodb::bson::{Bson, DateTime, Document, doc};
@@ -153,6 +154,10 @@ impl World {
     async fn status(&self, module: &str, id: &str) -> String {
         let v = self.values(module, id).await;
         v["status"].as_str().unwrap().to_owned()
+    }
+
+    async fn round_of_invoices(&self) {
+        crate::pay_pages::sweep(&self.h.records, ORG).await.unwrap();
     }
 
     async fn round(&self) {
@@ -1371,5 +1376,122 @@ async fn reconciling_and_order_refunds_look_at_a_period() {
         json!({ "key": first, "note": "Cash" }),
     )
     .await;
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn an_issued_invoice_gets_a_page_to_pay_on() {
+    let w = world_of(true).await;
+    let settings = w.read("/doc-settings").await;
+    let mut on = settings["settings"].clone();
+    on["payOnline"] = json!(true);
+    let body = json!({ "settings": on, "version": settings["version"] });
+    let (s, v) = w.put("/doc-settings", body).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let bill = |url: &str| {
+        json!({ "customer": "Asha Stores", "customerEmail": "asha@stores.com", "paymentUrl": url,
+            "lines": [{ "description": "Work", "quantity": 1, "unitPrice": 1000 }] })
+    };
+    let issued = async |url: &str| {
+        let v = w.post("/invoices", bill(url)).await;
+        let id = v["record"]["id"].as_str().unwrap().to_owned();
+        w.post(&format!("/invoices/{id}/issue"), json!({})).await;
+        id
+    };
+    let moved = async |id: &str| {
+        for _ in 0..2 {
+            let v = Value::Object(w.values("invoices", id).await);
+            w.event("finance.invoices.updated", id, v, &["status"])
+                .await;
+        }
+    };
+    // A link somebody typed stays.
+    let own = issued("https://pay.example/1").await;
+    moved(&own).await;
+    assert!(w.asked().await.is_empty());
+
+    let id = issued("").await;
+    moved(&id).await;
+    let asked = w.asked().await;
+    assert_eq!(asked.len(), 1, "asked once");
+    let first = obj(asked[0].data["values"].clone());
+    assert_eq!(
+        (&first["kind"], &first["amount"]),
+        (&json!("checkout"), &json!(100_000))
+    );
+    assert_eq!(
+        first["reference"],
+        w.values("invoices", &id).await["number"]
+    );
+    let page = json!({ "status": "open", "url": "https://rzp.io/i/1" });
+    w.answer("checkouts.updated", &first, page).await;
+    assert_eq!(
+        w.values("invoices", &id).await["paymentUrl"],
+        "https://rzp.io/i/1"
+    );
+    w.round_of_invoices().await;
+    assert_eq!(w.asked().await.len(), 1, "the page is right as it is");
+
+    // A part is paid by bank: the page asks for the rest.
+    let part =
+        json!({ "requestId": "p1", "amount": 400, "method": "bank-transfer", "paidOn": today() });
+    w.post(&format!("/invoices/{id}/payments"), part).await;
+    moved(&id).await;
+    let asked = w.asked().await;
+    assert_eq!(asked.len(), 3);
+    assert_eq!(asked[1].data["values"]["kind"], "checkout-end");
+    let second = obj(asked[2].data["values"].clone());
+    assert_eq!(second["amount"], 60_000);
+    assert_eq!(w.values("invoices", &id).await["paymentUrl"], Value::Null);
+    // The old page answers late: nothing comes back.
+    let late = json!({ "status": "open", "url": "https://rzp.io/i/1" });
+    w.answer("checkouts.updated", &first, late).await;
+    assert_eq!(w.values("invoices", &id).await["paymentUrl"], Value::Null);
+    let page = json!({ "status": "open", "url": "https://rzp.io/i/2" });
+    w.answer("checkouts.updated", &second, page).await;
+
+    // Paid on the page, told twice: one payment, and the page is over.
+    for _ in 0..2 {
+        w.says(pay(
+            "captured",
+            json!({ "reference": second["reference"], "amount": 60_000 }),
+        ))
+        .await;
+    }
+    assert_eq!(w.status("invoices", &id).await, "paid");
+    assert_eq!(w.rows("payments").await.len(), 2);
+    moved(&id).await;
+    assert_eq!(w.values("invoices", &id).await["paymentUrl"], Value::Null);
+    assert_eq!(w.asked().await.len(), 4);
+
+    // A page that could not be opened is asked for again the next day, not at once.
+    let id = issued("").await;
+    moved(&id).await;
+    let third = obj(w.asked().await[4].data["values"].clone());
+    w.answer(
+        "checkouts.updated",
+        &third,
+        json!({ "status": "failed", "error": "Not connected" }),
+    )
+    .await;
+    w.round_of_invoices().await;
+    assert_eq!(w.asked().await.len(), 5);
+    w.update(
+        "_invoice_pages",
+        doc! { "status": "failed" },
+        doc! { "restUntil": 1_i64 },
+    )
+    .await;
+    w.round_of_invoices().await;
+    let last = obj(w.asked().await[5].data["values"].clone());
+    w.answer(
+        "checkouts.updated",
+        &last,
+        json!({ "status": "open", "url": "https://rzp.io/i/3" }),
+    )
+    .await;
+    w.answer("checkouts.updated", &last, json!({ "status": "expired" }))
+        .await;
+    assert_eq!(w.values("invoices", &id).await["paymentUrl"], Value::Null);
     w.h.drop().await;
 }

@@ -3,7 +3,7 @@
  * says why), then records the payment. The decision goes back to the employee's claim. Cards say what waits and what
  * was paid this month; a claim opens with everything on it.
  */
-import { dates, DetailDrawer, formatDate, formatDateTime, formatMoney, FormDate, FormDialog, FormSelect, FormText, KeyValues, SectionHeader, Stat, useApi, usePortal, useSchemaForm, type PortalRecord } from '@dashapp/platform-ui';
+import { dates, DetailDrawer, formatDate, formatDateTime, formatMoney, FormDate, FormDialog, FormMoney, FormSelect, FormText, KeyValues, SectionHeader, Stat, useApi, usePortal, useSchemaForm, type PortalRecord } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Link from '@mui/material/Link';
@@ -14,13 +14,19 @@ import { Log, Problem, Queue, ReadOnlyNote, Status, useManager, type Column } fr
 import { DECISIONS } from './Dialogs.tsx';
 import { claimPaySchema, claimReviewSchema } from './schemas.ts';
 
+/** What is paid back: what was approved, and what was claimed when that is more. */
+function amountOf(claim: PortalRecord): string {
+  const [claimed, approved] = [num(claim.values.amount), num(claim.values.approvedAmount)];
+  return approved === null || approved === claimed ? formatMoney(claimed) : `${formatMoney(approved)} of ${formatMoney(claimed)}`;
+}
+
 const COLUMNS: Column[] = [
   { label: 'Date', value: (r) => formatDate(str(r.values.date)) },
   { label: 'Employee', value: (r) => str(r.values.submittedBy) || '—' },
   { label: 'What for', value: (r) => str(r.values.description) },
   { label: 'Category', value: (r) => str(r.values.category) },
   { label: 'Receipt', value: (r) => (str(r.values.receipt) ? <Link href={str(r.values.receipt)} target="_blank" rel="noreferrer">Open</Link> : 'Missing') },
-  { label: 'Amount', value: (r) => formatMoney(num(r.values.amount)), align: 'right' },
+  { label: 'Amount', value: (r) => amountOf(r), align: 'right' },
 ];
 
 export function Expenses({ title }: Readonly<{ title: string }>) {
@@ -79,7 +85,7 @@ function ClaimDrawer({ claim, onClose }: Readonly<{ claim: PortalRecord; onClose
   return (
     <DetailDrawer open onClose={onClose} title={str(v.description)} subtitle={str(v.submittedBy)} actions={<Status value={v.status} />}>
       <KeyValues items={[
-        ['Amount', formatMoney(num(v.amount))], ['Spent on', formatDate(str(v.date))], ['Category', str(v.category)], ['Vendor', str(v.vendor)],
+        ['Amount', amountOf(claim)], ['Spent on', formatDate(str(v.date))], ['Category', str(v.category)], ['Vendor', str(v.vendor)],
         ['Receipt', str(v.receipt) && <Link href={str(v.receipt)} target="_blank" rel="noreferrer">Open the receipt</Link>], ['Sent', formatDateTime(claim.createdAt)],
         ['Manager’s answer', str(v.managerDecision) && `${str(v.managerBy)} ${str(v.managerDecision)} it${str(v.managerNote) ? `: ${str(v.managerNote)}` : ''}`],
         ['Reviewed by', str(v.reviewedBy)], ['Reviewed', str(v.reviewedAt) && formatDateTime(str(v.reviewedAt))], ['Note to the employee', str(v.reviewNote)],
@@ -94,12 +100,13 @@ export function ClaimDialog({ kind, ...props }: StepProps & Readonly<{ kind: 're
 }
 
 type StepProps = Readonly<{ claim: PortalRecord; onClose: () => void; onDone: () => void }>;
-const about = (claim: PortalRecord) => `${str(claim.values.description)} · ${formatMoney(num(claim.values.amount))}`;
+const about = (claim: PortalRecord) => `${str(claim.values.description)} · ${amountOf(claim)}`;
 
 function ReviewDialog({ claim, onClose, onDone }: StepProps) {
   const { org } = usePortal();
-  const form = useSchemaForm(claimReviewSchema, {
-    defaultValues: { decision: 'approved', note: '' },
+  const claimed = num(claim.values.amount) ?? 0;
+  const form = useSchemaForm(claimReviewSchema(claimed), {
+    defaultValues: { decision: 'approved', approvedAmount: String(claimed), note: '' },
     onSubmit: async (values) => {
       await reviewExpense(org.slug, claim.id, values);
       onDone();
@@ -109,6 +116,7 @@ function ReviewDialog({ claim, onClose, onDone }: StepProps) {
   return (
     <FormDialog form={form} title="Review expense claim" description={about(claim)} submitLabel={approve ? 'Approve' : 'Reject'} danger={!approve} onClose={onClose}>
       <FormSelect name="decision" label="Decision" options={DECISIONS} />
+      {approve && <FormMoney name="approvedAmount" label="Amount to pay back" hint="Less than was claimed needs a note." />}
       <FormText name="note" label="Note to the employee" multiline minRows={2} />
     </FormDialog>
   );

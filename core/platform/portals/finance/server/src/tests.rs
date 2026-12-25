@@ -20,6 +20,7 @@ fn test_finance() -> Finance {
     Finance {
         sealer: Sealer::from_base64(DEV_KEY, crate::bank::KEY_VAR).unwrap(),
         transit: Some(Sealer::from_base64(DEV_KEY, crate::gateway::KEY_VAR).unwrap()),
+        payee: Some(Sealer::from_base64(DEV_KEY, crate::payee_accounts::KEY_VAR).unwrap()),
     }
 }
 
@@ -696,6 +697,50 @@ async fn the_startup_dashboard_reads_payments_and_spend() {
         )
         .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
+async fn less_than_was_claimed_can_be_approved_with_a_reason() {
+    let w = world().await;
+    let id = w.seed("expenses", json!({ "description": "Dinner", "amount": 1200.5, "category": "meals", "date": "2026-12-01", "submittedBy": "asha@acme.com", "status": "submitted" })).await;
+    let url = format!("/finance/expenses/{id}/review");
+    for (body, field) in [
+        (
+            json!({ "decision": "approved", "approvedAmount": 1200.51, "note": "x" }),
+            "approvedAmount",
+        ),
+        (
+            json!({ "decision": "approved", "approvedAmount": 0, "note": "x" }),
+            "approvedAmount",
+        ),
+        (
+            json!({ "decision": "approved", "approvedAmount": 1000.1 }),
+            "note",
+        ),
+    ] {
+        let (s, bad) = w.call(&w.priya, Method::POST, &url, Some(body)).await;
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(bad["fields"][field].is_string(), "{bad}");
+    }
+    let part = json!({ "decision": "approved", "approvedAmount": 1000.1, "note": "No alcohol" });
+    let (s, ok) = w.call(&w.priya, Method::POST, &url, Some(part)).await;
+    assert_eq!(s, StatusCode::OK, "{ok}");
+    let v = &ok["record"]["values"];
+    assert_eq!(
+        (&v["amount"], &v["approvedAmount"]),
+        (&json!(1200.5), &json!(1000.1))
+    );
+    let note = v["reviewNote"].as_str().unwrap();
+    assert!(
+        note.starts_with("Approved ") && note.ends_with(". No alcohol"),
+        "{note}"
+    );
+    // What is left to pay is the approved part.
+    let (_, sums) = w
+        .call(&w.priya, Method::GET, "/finance/expenses/summary", None)
+        .await;
+    assert_eq!(sums["approved"]["total"], 1000.1);
+    w.h.drop().await;
 }
 
 #[tokio::test]

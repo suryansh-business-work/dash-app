@@ -3,20 +3,25 @@
 //! the user's yes (`confirm`). Full account numbers are never given or taken here.
 
 use crate::access::{self, Access};
+use crate::bills::{self, BillPaid};
+use crate::books;
+use crate::fx::{self, Rate};
 use crate::gateway::{self, Keys, Question, Rules, ToSend};
 use crate::history::{self, HistoryQuery};
 use crate::invoices::{self, InvoiceInput, PaidInput};
 use crate::ledger::{self, LedgerQuery};
 use crate::metrics::{self, OwnMetric};
 use crate::orders::{self, Days, OrderRefund};
+use crate::payee_accounts;
 use crate::payees::{self, AccountCheck, Cycle};
 use crate::payments::{self, LogQuery, PlanQuery, RefundRequest, RefundStep};
 use crate::reconcile::{self, Explain};
+use crate::recurring::{self, Plan, RunNow};
 use crate::releases::{self, ApproveAll, NewRelease};
 use crate::rental_desk::{self, Thing};
 use crate::rentals::{self, Again, Close, NewRental, PaidWith};
 use crate::report::{self, MailReport};
-use crate::routes::{self, Decision, Paid, Release, Scenario, Settle, one, view};
+use crate::routes::{self, ClaimReview, Decision, Paid, Release, Scenario, Settle, one, view};
 use crate::rules::{LedgerInput, ReleaseReview, TransferInput, WithdrawalDecision, today};
 use crate::salaries::{self, RunPaid, SalaryStep};
 use crate::steps::{self, Outcome, Retry, Verified};
@@ -175,6 +180,7 @@ pub fn all(keys: &Keys) -> Vec<McpTool> {
     let mut out = reads();
     out.extend(desk_reads());
     out.extend(desk_writes());
+    out.extend(book_tools());
     out.extend(spend_tools());
     out.extend(invoice_tools());
     out.extend(money_tools(&keys.sealer));
@@ -432,6 +438,78 @@ macro_rules! change {
     };
 }
 
+/// The company's books: money owed both ways, budgets, bills and invoices that come again.
+fn book_tools() -> Vec<McpTool> {
+    vec![
+        look!(
+            "receivables",
+            "What customers still owe on issued invoices, by how late it is, by customer and by invoice.",
+            books::receivables,
+            day
+        ),
+        look!(
+            "bills_to_pay",
+            "Suppliers' bills: ledger expenses with a day to pay by, the earliest first, and those paid lately.",
+            bills::list,
+            day
+        ),
+        look!(
+            "recurring_invoices",
+            "Invoices that come again: what they say, how often, the next day and why one could not be made.",
+            recurring::list
+        ),
+        look!(
+            "payee_accounts",
+            "Bank accounts payees sent themselves, the ones to check first. Numbers are masked.",
+            payee_accounts::list
+        ),
+        look!("exchange_rates", "What other currencies are worth in the organization's own, from which day.", fx::list),
+        change!("save_exchange_rate", Rate, fx::save, "Writes down what one unit of a currency is worth in the organization's own from a day on; without a rate it deletes the one of that day.").confirmed(),
+        McpTool::read(
+            "company_money",
+            "What the company billed, received and spent between two days, by month and by cost, and what is left.",
+            |c: ToolCall, d: Days| async move { books::company(&c.state.records, &c.org, &d).await },
+        ),
+        McpTool::read(
+            "budget_report",
+            "Budget against spend of each cost centre in a month.",
+            |c: ToolCall, m: books::Month| async move {
+                books::budget_report(&c.state.records, &c.org, &m).await
+            },
+        ),
+        decision!(
+            "mark_bill_paid",
+            BillPaid,
+            bills::paid,
+            "Writes down that a supplier's bill was paid at the bank (paidOn), or takes that back (undo). It pays nothing."
+        ),
+        change!(
+            "create_recurring_invoice",
+            Plan,
+            recurring::create,
+            "Makes a draft invoice again every week, month, quarter or year. {month} in a line becomes the month. Drafts are issued by a person."
+        ),
+        decision!(
+            "change_recurring_invoice",
+            Plan,
+            recurring::edit,
+            "Changes an invoice that comes again. Give every field: one left out goes back to empty. Drafts already made stay."
+        ),
+        decision!(
+            "set_recurring_invoice",
+            recurring::State,
+            recurring::set_state,
+            "Pauses an invoice that comes again, goes on with it or ends it (status: paused, active or ended)."
+        ),
+        decision!(
+            "run_recurring_invoice",
+            RunNow,
+            recurring::run_now,
+            "Makes the next draft of an invoice that comes again now (next: the day recurring_invoices names)."
+        ),
+    ]
+}
+
 fn desk_writes() -> Vec<McpTool> {
     vec![
         decision!("refund_order", OrderRefund, orders::start, "Asks for the refund of one line of order_refunds (`id` is the line's key)."),
@@ -668,8 +746,20 @@ fn gateway_tools(keys: &Keys) -> Vec<McpTool> {
 }
 
 fn money_tools(sealer: &Sealer) -> Vec<McpTool> {
-    let sealer = sealer.clone();
+    let (sealer, vault) = (sealer.clone(), sealer.clone());
     vec![
+        McpTool::write(
+            "check_payee_account",
+            "Writes down the check of an account a payee sent: the name the bank holds and whether it is theirs. Only a verified one can be paid to.",
+            move |c: ToolCall, a: With<AccountCheck>| {
+                let vault = vault.clone();
+                async move {
+                    let by = &c.actor.email;
+                    payee_accounts::check(&c.state.records, &vault, &c.org, by, &a.id, &a.what).await
+                }
+            },
+        )
+        .confirmed(),
         decision!("refund_payment", RefundRequest, refund, "Asks for a refund on a payment (`id` is the payment's)."),
         decision!("update_refund", RefundStep, refund_step, "Says what happened to a refund: processing, refunded, failed or dropped."),
         McpTool::write(
@@ -684,7 +774,7 @@ fn money_tools(sealer: &Sealer) -> Vec<McpTool> {
         )
         .confirmed(),
         decision!("review_failed_payment", Decision, routes::do_failed_review, "Approves or rejects a customer's failed-payment case (decision: approved or rejected)."),
-        decision!("review_expense_claim", Decision, routes::do_expense_review, "Approves or rejects an employee's expense claim (decision: approved or rejected)."),
+        decision!("review_expense_claim", ClaimReview, routes::do_expense_review, "Approves or rejects an employee's expense claim (decision: approved or rejected). approvedAmount clears less than was claimed; the note then says why."),
         decision!("pay_expense_claim", Paid, routes::do_expense_paid, "Marks an approved expense claim paid (paidOn, reference)."),
         decision!("review_payout", ReleaseReview, routes::do_release_review, "Approves or rejects a payment release (status: approved or rejected; approvalType: full or partial)."),
         decision!("settle_payout", Settle, routes::do_release_paid, "Marks an approved payment release paid (with its bank reference) or failed (outcome: failed), or a failed one to pay again (outcome: retry). With outcome wallet an approved or failed one goes to the payee's wallet, from where they withdraw it."),

@@ -47,11 +47,11 @@ export const paper = (over: Partial<PaperData> = {}): PaperData => ({
 export const docAnswer: DocSettingsAnswer = {
   settings: {
     businessName: '', address: '', supportEmail: '', supportPhone: '', invoicePrefix: 'INV', yearStartMonth: 4, numberDigits: 4, paymentTermsDays: 15, taxInclusive: false, roundTotal: false,
-    taxRates: [{ id: 'r1', name: 'GST 18', pct: 18, parts: [{ name: 'CGST', pct: 9 }, { name: 'SGST', pct: 9 }] }], payInstructions: '', remindersOn: false, reminderDays: [-3, 7], notifyPayees: true,
+    taxRates: [{ id: 'r1', name: 'GST 18', pct: 18, parts: [{ name: 'CGST', pct: 9 }, { name: 'SGST', pct: 9 }] }], payInstructions: '', remindersOn: false, reminderDays: [-3, 7], notifyPayees: true, payOnline: false,
     templates: { receipt: { heading: 'RECEIPT', terms: '', footer: '', note: '' } },
   },
   version: 3, kinds: [{ id: 'invoice', label: 'Invoice', heading: 'TAX INVOICE' }, { id: 'receipt', label: 'Payment receipt', heading: 'RECEIPT' }],
-  rates: [{ id: 'r1', name: 'GST 18', pct: 18, parts: [] }], business: 'Acme Corp', taxLabel: 'GST number', nextNumber: 'INV/2627/0001',
+  rates: [{ id: 'r1', name: 'GST 18', pct: 18, parts: [] }], business: 'Acme Corp', taxLabel: 'GST number', nextNumber: 'INV/2627/0001', gstStates: [],
 };
 export const pdfResponse = () => new Response(new Blob(['%PDF-1.4']), { status: 200, headers: { 'content-type': 'application/pdf' } });
 

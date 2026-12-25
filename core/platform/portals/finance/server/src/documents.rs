@@ -56,6 +56,8 @@ pub struct DocSettings {
     pub round_total: bool,
     pub tax_rates: Vec<TaxRate>,
     pub pay_instructions: String,
+    /// Each issued invoice gets a page at the payment gateway.
+    pub pay_online: bool,
     pub reminders_on: bool,
     /// Days from the due date (below 0 is before it).
     pub reminder_days: Vec<i64>,
@@ -78,6 +80,7 @@ impl Default for DocSettings {
             round_total: false,
             tax_rates: Vec::new(),
             pay_instructions: String::new(),
+            pay_online: false,
             reminders_on: false,
             reminder_days: vec![-3, 1, 7, 15],
             notify_payees: true,
@@ -346,6 +349,8 @@ pub struct Paper {
     pub issue_date: String,
     pub due_date: String,
     pub reference: String,
+    /// The state the supply is made in, for a GST invoice.
+    pub place_of_supply: String,
     pub currency: String,
     pub from: Party,
     pub to: Party,
@@ -456,6 +461,7 @@ pub fn invoice_paper(r: &RecordView, desk: &Desk) -> Paper {
         issue_date: t("issueDate"),
         due_date: t("dueDate"),
         reference: t("reference"),
+        place_of_supply: crate::gst::state_label(&t("placeOfSupply")),
         currency: issuer.currency,
         to: Party {
             name: t("customer"),

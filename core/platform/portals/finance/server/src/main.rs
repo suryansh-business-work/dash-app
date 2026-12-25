@@ -10,10 +10,15 @@ mod alerts;
 mod api;
 mod bank;
 mod billing;
+mod bills;
+mod books;
+mod claims;
 mod dashboard;
 mod documents;
+mod fx;
 mod gateway;
 mod gateway_news;
+mod gst;
 mod history;
 mod intake;
 mod invoices;
@@ -25,11 +30,14 @@ mod money_api;
 mod month;
 mod notices;
 mod orders;
+mod pay_pages;
+mod payee_accounts;
 mod payees;
 mod payments;
 mod pdf;
 mod proof;
 mod reconcile;
+mod recurring;
 mod releases;
 mod rental_desk;
 mod rentals;
@@ -46,11 +54,15 @@ mod tests;
 #[cfg(test)]
 mod tests_billing;
 #[cfg(test)]
+mod tests_books;
+#[cfg(test)]
 mod tests_desk;
 #[cfg(test)]
 mod tests_gateway;
 #[cfg(test)]
 mod tests_money;
+#[cfg(test)]
+mod tests_payees;
 #[cfg(test)]
 mod tests_rental_desk;
 #[cfg(test)]
@@ -87,6 +99,8 @@ use std::time::Duration;
 pub struct Finance {
     pub sealer: Sealer,
     pub transit: Option<Sealer>,
+    /// Opens the account numbers payees send from the Client portal (`payee_accounts.rs`).
+    pub payee: Option<Sealer>,
 }
 
 impl Finance {
@@ -138,6 +152,8 @@ impl Extension for Finance {
     /// HR's salary lines (`salaries.rs`), time of the Tracker to invoice (`time_invoices.rs`), and what payees ask for
     /// from their wallets in the Client portal (`wallets.rs`), and the records of other portals an expense is linked to
     /// or the Startup dashboard counts (`told.rs`).
+    /// What payees and payers send from the Client portal (`payee_accounts.rs`, `claims.rs`) is bound here once that portal
+    /// sends it: see "From payees and payers" in the README.
     fn bindings(&self) -> Vec<String> {
         history::bindings()
             .chain(
@@ -224,6 +240,12 @@ impl Extension for Finance {
                     if let Err(e) = invoices::sweep(&records, &org).await {
                         tracing::warn!(org, error = %e.message, "invoice round failed");
                     }
+                    if let Err(e) = recurring::sweep(&records, &org, &rules::today()).await {
+                        tracing::warn!(org, error = %e.message, "recurring invoice round failed");
+                    }
+                    if let Err(e) = pay_pages::sweep(&records, &org).await {
+                        tracing::warn!(org, error = %e.message, "invoice page round failed");
+                    }
                     if let Err(e) = alerts::stuck_refunds(&records, &org).await {
                         tracing::warn!(org, error = %e.message, "refund round failed");
                     }
@@ -269,6 +291,18 @@ impl Extension for Finance {
                         .await
                         .map_err(|e| e.message);
                 }
+                payee_accounts::ADDED => {
+                    let key = self.payee.as_ref();
+                    return payee_accounts::take(records, &self.sealer, key, ev)
+                        .await
+                        .map_err(|e| e.message);
+                }
+                payee_accounts::CYCLE => {
+                    return payee_accounts::take_cycle(records, &self.sealer, ev)
+                        .await
+                        .map_err(|e| e.message);
+                }
+                claims::EVENT => return claims::take(records, ev).await.map_err(|e| e.message),
                 portal_engine::asks::HEARD => return slack::LINE.heard(records, ev).await,
                 _ => {}
             }
@@ -293,6 +327,9 @@ impl Extension for Finance {
             history::keep(records, ev).await.map_err(|e| e.message)?;
             steps::keep(records, ev).await.map_err(|e| e.message)?;
             salaries::on_run(records, ev).await.map_err(|e| e.message)?;
+            pay_pages::on_own(records, ev)
+                .await
+                .map_err(|e| e.message)?;
             rentals::on_refund(records, ev)
                 .await
                 .map_err(|e| e.message)?;
@@ -327,14 +364,29 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    // A key that is there must be a right one; without it payouts go by hand.
-    let transit = match Sealer::from_env(gateway::KEY_VAR) {
-        Ok(s) => Some(s),
-        Err(e) if std::env::var(gateway::KEY_VAR).is_ok_and(|v| !v.is_empty()) => {
+    // Without these two, payouts go by hand and payees ask the team to add their account.
+    let (transit, payee) = match (
+        optional(gateway::KEY_VAR),
+        optional(payee_accounts::KEY_VAR),
+    ) {
+        (Ok(t), Ok(p)) => (t, p),
+        (Err(e), _) | (_, Err(e)) => {
             eprintln!("{e}");
             return ExitCode::FAILURE;
         }
-        Err(_) => None,
     };
-    portal_engine::run_with(DEFINITION, Some(Arc::new(Finance { sealer, transit })))
+    let finance = Finance {
+        sealer,
+        transit,
+        payee,
+    };
+    portal_engine::run_with(DEFINITION, Some(Arc::new(finance)))
+}
+
+/// A key that may be left out. One that is there must be a right one.
+fn optional(var: &str) -> Result<Option<Sealer>, String> {
+    match std::env::var(var) {
+        Ok(v) if !v.is_empty() => Sealer::from_env(var).map(Some),
+        _ => Ok(None),
+    }
 }

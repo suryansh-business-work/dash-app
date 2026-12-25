@@ -402,6 +402,56 @@ async fn tracked_time_makes_one_draft_invoice() {
     let d = made().await.remove(0);
     assert_eq!(d.values["amount"], 0.0);
     assert!(d.values["notes"].as_str().unwrap().contains("1250.00 USD"));
+    // With a rate somebody wrote down it is, at the one of its day.
+    let put = async |body: Value| {
+        w.call(&w.priya, Method::PUT, "/finance/rates", Some(body))
+            .await
+    };
+    for (body, field) in [
+        (
+            json!({ "currency": "dollar", "day": "2026-01-01", "rate": 80 }),
+            "currency",
+        ),
+        (
+            json!({ "currency": "inr", "day": "2026-01-01", "rate": 80 }),
+            "currency",
+        ),
+        (
+            json!({ "currency": "EUR", "day": "soon", "rate": 80 }),
+            "day",
+        ),
+        (
+            json!({ "currency": "EUR", "day": "2026-01-01", "rate": 0 }),
+            "rate",
+        ),
+    ] {
+        let (_, v) = put(body).await;
+        assert!(v["fields"][field].is_string(), "{v}");
+    }
+    for (day, rate) in [
+        ("2020-01-01", 70.0),
+        ("2020-06-01", 83.5),
+        ("2999-01-01", 1.0),
+    ] {
+        let (_, v) = put(json!({ "currency": "eur", "day": day, "rate": rate })).await;
+        assert_eq!(v["own"], "INR", "{v}");
+    }
+    let old = json!({ "currency": "EUR", "day": "2020-01-01" });
+    let (s, v) = put(old.clone()).await;
+    assert!(s.is_success());
+    assert_eq!(v["rates"].as_array().unwrap().len(), 2);
+    assert_eq!(put(old.clone()).await.0, StatusCode::NOT_FOUND);
+    let (s, _) = w
+        .call(&w.dev, Method::PUT, "/finance/rates", Some(old))
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    w.h.send(asked(ORG, "q6", json!({ "currency": "EUR" })))
+        .await;
+    let all = made().await;
+    let d = all.iter().find(|d| d.values["amount"] != 0.0).unwrap();
+    assert_eq!(d.values["amount"], 104_375.0);
+    let notes = d.values["notes"].as_str().unwrap();
+    assert!(notes.contains("at 83.5 INR each (rate of 2020-06-01)"));
     for (id, more) in [
         ("q3", json!({ "client": " " })),
         ("q4", json!({ "amount": 0 })),
@@ -409,9 +459,9 @@ async fn tracked_time_makes_one_draft_invoice() {
     ] {
         w.h.send(asked(ORG, id, more)).await;
     }
-    assert_eq!(made().await.len(), 1);
+    assert_eq!(made().await.len(), 2);
     // The other organization's request is the other organization's draft.
     w.h.send(asked("other", "q1", json!({}))).await;
-    assert_eq!(made().await.len(), 1);
+    assert_eq!(made().await.len(), 2);
     w.h.drop().await;
 }

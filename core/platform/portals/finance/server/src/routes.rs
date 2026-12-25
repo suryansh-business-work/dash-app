@@ -4,6 +4,7 @@
 use crate::Finance;
 use crate::accounts::{self, Account};
 use crate::bank;
+use crate::billing::{major, minor};
 use crate::dashboard;
 use crate::ledger::LedgerQuery;
 use crate::money::{self, ProfitInputs, round2};
@@ -533,43 +534,16 @@ pub(crate) fn day_of(v: &Map<String, Value>, key: &str) -> Option<String> {
         .filter(|d| rules::is_day(d))
 }
 
-/// Everything the business spent, by day: ledger expenses less refunds, approved claims and released payroll.
+/// Everything the business spent, by day (`books::costs`).
 pub(crate) async fn spends(records: &Records, org: &str) -> ApiResult<Vec<Spend>> {
-    let mut all: Vec<Spend> = every(records, org, "ledger")
+    Ok(crate::books::costs(records, org)
         .await?
-        .iter()
-        .filter_map(|r| {
-            Some(Spend {
-                day: day_of(&r.values, "date")?,
-                amount: number(&r.values, "amount") - number(&r.values, "refundTotal"),
-            })
+        .into_iter()
+        .map(|c| Spend {
+            day: c.day,
+            amount: major(c.amount),
         })
-        .collect();
-    all.extend(
-        every(records, org, "expenses")
-            .await?
-            .iter()
-            .filter(|r| matches!(status_of(r).as_str(), "approved" | "paid"))
-            .filter_map(|r| {
-                Some(Spend {
-                    day: day_of(&r.values, "date")?,
-                    amount: number(&r.values, "amount"),
-                })
-            }),
-    );
-    all.extend(
-        every(records, org, "payroll")
-            .await?
-            .iter()
-            .filter(|r| matches!(status_of(r).as_str(), "released" | "completed"))
-            .filter_map(|r| {
-                Some(Spend {
-                    day: day_of(&r.values, "payOn")?,
-                    amount: number(&r.values, "gross") + number(&r.values, "employer"),
-                })
-            }),
-    );
-    Ok(all)
+        .collect())
 }
 
 async fn startup_dashboard(
@@ -738,6 +712,7 @@ pub(crate) async fn do_ledger_create(
 ) -> ApiResult<Value> {
     let mut values = rules::check_ledger(input, &[]).map_err(ApiError::invalid)?;
     crate::told::link(records, org, &mut values, &input.related_record, None).await?;
+    crate::bills::ready(records, org, &mut values, None).await?;
     let saved = records
         .create(org, "ledger", &values, None, &Actor::person(email))
         .await?;
@@ -771,12 +746,24 @@ async fn ledger_update(
     let was = text(&current.values, "relatedRecord");
     let record = &body.input.related_record;
     crate::told::link(&state.records, &org, &mut values, record, was.as_deref()).await?;
+    crate::bills::ready(&state.records, &org, &mut values, Some(&current)).await?;
     let saved = save(&state.records, &org, "ledger", &current, values, &email).await?;
     Ok(Json(json!({ "record": view(&saved) })))
 }
 
 fn ledger_rejected(r: &RecordView) -> bool {
     text(&r.values, "compensationStatus").as_deref() == Some("rejected")
+}
+
+/// The figures of an expense with these refunds. Nothing of a supplier's bill is paid back to a person.
+fn with_refunds(r: &RecordView, refunds: &[LedgerRefund]) -> Map<String, Value> {
+    let v = &r.values;
+    let paid_back = number(v, "compensatedAmount");
+    let mut set = rules::ledger_money(number(v, "amount"), paid_back, ledger_rejected(r), refunds);
+    if text(v, "dueDate").is_some() {
+        set.insert("pendingCompensation".into(), json!(0.0));
+    }
+    set
 }
 
 async fn ledger_refund(
@@ -797,12 +784,7 @@ async fn ledger_refund(
         note: input.note.trim().into(),
         at: rules::now_rfc3339(),
     });
-    let set = rules::ledger_money(
-        amount,
-        number(&current.values, "compensatedAmount"),
-        ledger_rejected(&current),
-        &refunds,
-    );
+    let set = with_refunds(&current, &refunds);
     let saved = save(&state.records, &org, "ledger", &current, set, &email).await?;
     Ok(Json(json!({ "record": view(&saved) })))
 }
@@ -820,12 +802,7 @@ async fn ledger_refund_remove(
     if refunds.len() == before {
         return Err(ApiError::not_found("That refund is not on this expense."));
     }
-    let set = rules::ledger_money(
-        number(&current.values, "amount"),
-        number(&current.values, "compensatedAmount"),
-        ledger_rejected(&current),
-        &refunds,
-    );
+    let set = with_refunds(&current, &refunds);
     let saved = save(&state.records, &org, "ledger", &current, set, &email).await?;
     Ok(Json(json!({ "record": view(&saved) })))
 }
@@ -843,7 +820,7 @@ async fn expense_review(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path((org, id)): Path<(String, String)>,
-    Json(d): Json<Decision>,
+    Json(d): Json<ClaimReview>,
 ) -> ApiResult<Json<Value>> {
     let email = manager(&state, &headers, &org).await?;
     do_expense_review(&state.records, &org, &email, &id, &d)
@@ -851,12 +828,33 @@ async fn expense_review(
         .map(Json)
 }
 
+/// What Finance decided about a claim.
+#[derive(Debug, Clone, JsonSchema, Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub(crate) struct ClaimReview {
+    /// approved or rejected.
+    pub decision: String,
+    /// Needed for a rejection and for less than was claimed; the employee reads it.
+    pub note: String,
+    /// What is paid back, when that is less than was claimed.
+    pub approved_amount: Option<f64>,
+}
+
+/// What a claim costs the company: what was approved, or what was claimed when nobody said less.
+pub(crate) fn claim_cost(v: &Map<String, Value>) -> f64 {
+    if v.get("approvedAmount").is_some_and(Value::is_number) {
+        number(v, "approvedAmount")
+    } else {
+        number(v, "amount")
+    }
+}
+
 pub(crate) async fn do_expense_review(
     records: &Records,
     org: &str,
     email: &str,
     id: &str,
-    d: &Decision,
+    d: &ClaimReview,
 ) -> ApiResult<Value> {
     let current = one(records, org, "expenses", id).await?;
     if status_of(&current) != "submitted" {
@@ -876,9 +874,30 @@ pub(crate) async fn do_expense_review(
     } else if d.note.trim().chars().count() > 1000 {
         return Err(one_error("note", "At most 1000 characters."));
     }
-    let set = obj(
-        json!({ "status": d.decision, "reviewNote": opt_text(&d.note), "reviewedBy": email, "reviewedAt": rules::now_rfc3339() }),
-    );
+    let approved = d.decision == "approved";
+    let claimed = minor(number(&current.values, "amount"));
+    let cleared = d.approved_amount.map_or(claimed, minor);
+    let part = approved && cleared != claimed;
+    if approved && (cleared <= 0 || cleared > claimed) {
+        let most = format!("Enter an amount up to {:.2}.", major(claimed));
+        return Err(one_error("approvedAmount", &most));
+    }
+    if part && d.note.trim().is_empty() {
+        let why = "Say why it is less: the employee reads this.";
+        return Err(one_error("note", why));
+    }
+    // The claim in the Employee portal has one amount and this note, so the note says both.
+    let note = if part {
+        let cash = |m: i64| portal_engine::money::money(major(m), &records.currency(org));
+        let said = d.note.trim();
+        format!("Approved {} of {}. {said}", cash(cleared), cash(claimed))
+    } else {
+        d.note.trim().to_owned()
+    };
+    let set = obj(json!({
+        "status": d.decision, "reviewNote": opt_text(&note), "reviewedBy": email, "reviewedAt": rules::now_rfc3339(),
+        "approvedAmount": approved.then(|| major(cleared)),
+    }));
     let saved = save(records, org, "expenses", &current, set, email).await?;
     Ok(json!({ "record": view(&saved) }))
 }
@@ -950,7 +969,7 @@ pub(crate) async fn claims_summary(records: &Records, org: &str, today: &str) ->
         let some: Vec<i64> = claims
             .iter()
             .filter(|r| pick(r))
-            .map(|r| crate::billing::minor(number(&r.values, "amount")))
+            .map(|r| crate::billing::minor(claim_cost(&r.values)))
             .collect();
         json!({ "count": some.len(), "total": crate::billing::major(some.iter().sum()) })
     };

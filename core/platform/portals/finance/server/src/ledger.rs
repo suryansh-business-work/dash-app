@@ -32,6 +32,10 @@ pub struct LedgerQuery {
     pub related_to: String,
     /// Who paid, exactly as written.
     pub paid_by: String,
+    /// A cost centre key.
+    pub cost_centre: String,
+    /// Bills of suppliers: unpaid or paid.
+    pub bill: String,
     /// yes for only the expenses without a bill.
     pub missing_bill: String,
     /// First day, `YYYY-MM-DD`.
@@ -65,6 +69,8 @@ fn filter_of(org: &str, q: &LedgerQuery, days: bool) -> Document {
         ("category", option_key(&q.category)),
         ("paymentMethod", option_key(&q.payment_method)),
         ("relatedType", option_key(&q.related_type)),
+        ("costCentre", option_key(&q.cost_centre)),
+        ("billStatus", q.bill.trim().to_owned()),
         ("compensationStatus", q.status.trim().to_owned()),
         ("relatedTo", q.related_to.trim().to_owned()),
         ("paidBy", q.paid_by.trim().to_owned()),
@@ -219,6 +225,7 @@ fn field_of(kind: &str) -> Option<&'static str> {
         "payment-method" => "paymentMethod",
         "compensation-method" => "compensationMethod",
         "related-type" => "relatedType",
+        "cost-centre" => "costCentre",
         _ => return None,
     })
 }
@@ -242,6 +249,7 @@ pub async fn with_usage(records: &Records, org: &str, mut options: Value) -> Api
             "payment-method",
             "compensation-method",
             "related-type",
+            "cost-centre",
         ] {
             if let Some(key) = field_of(kind).and_then(|f| text(&r.values, f)) {
                 *counts.entry((kind.to_owned(), key)).or_default() += 1;

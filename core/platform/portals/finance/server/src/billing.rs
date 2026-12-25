@@ -45,6 +45,8 @@ pub struct LineInput {
     pub discount_pct: f64,
     /// The id of a tax rate; empty for no tax.
     pub tax: String,
+    /// The HSN or SAC code of what is sold (India), 4 to 8 digits.
+    pub hsn: String,
 }
 
 /// A line as kept on the document: with the tax rate it had that day and what it comes to.
@@ -62,6 +64,7 @@ pub struct Line {
     pub tax_parts: Vec<TaxPart>,
     /// After the discount; with the tax inside when the document's prices include tax.
     pub amount: f64,
+    pub hsn: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, Default)]
@@ -159,6 +162,12 @@ pub fn price(
         if !(0.0..=100.0).contains(&l.discount_pct) || !decimals(l.discount_pct, 3) {
             bad("discountPct", "Enter a percentage from 0 to 100.");
         }
+        let hsn = l.hsn.trim();
+        if !hsn.is_empty()
+            && !((4..=8).contains(&hsn.len()) && hsn.bytes().all(|b| b.is_ascii_digit()))
+        {
+            bad("hsn", "An HSN or SAC code is 4 to 8 digits.");
+        }
         let id = l.tax.trim();
         let rate = rates.iter().find(|r| r.id == id).cloned().or_else(|| {
             kept.iter().find(|k| k.tax == id).map(|k| TaxRate {
@@ -183,6 +192,7 @@ pub fn price(
             tax_pct: rate.pct,
             tax_parts: rate.parts,
             amount: 0.0,
+            hsn: hsn.to_owned(),
         });
     }
     if !e.is_empty() {
@@ -358,6 +368,7 @@ mod tests {
             unit_price,
             discount_pct,
             tax: tax.into(),
+            hsn: String::new(),
         }
     }
 

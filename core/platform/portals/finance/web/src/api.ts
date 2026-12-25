@@ -55,7 +55,7 @@ export type LedgerDashboard = {
 const withWords = (path: string, words: Record<string, string>) => withQuery(path, new URLSearchParams(Object.entries(words).filter(([, v]) => v !== '')).toString());
 
 /** What the ledger and its dashboard can be narrowed to; an empty word does not filter. */
-export type LedgerFilter = { category: string; paymentMethod: string; status: string; relatedType: string; relatedTo: string; paidBy: string; missingBill: string; from: string; to: string };
+export type LedgerFilter = { category: string; paymentMethod: string; status: string; relatedType: string; relatedTo: string; paidBy: string; costCentre: string; missingBill: string; from: string; to: string };
 export type LedgerPage = { items: PortalRecord[]; total: number; page: number; pageSize: number; sums: { amount: number; refunded: number; net: number; pending: number } };
 /** The names the ledger already uses, most used first. */
 export type LedgerNames = { related: Array<{ type: string; name: string; count: number; net: number }>; vendors: string[]; people: string[] };
