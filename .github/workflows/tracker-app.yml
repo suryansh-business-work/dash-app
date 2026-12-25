@@ -154,6 +154,8 @@ jobs:
       # Some runners get no connection to the server at all. Then another one uploads, as in dashapp-deploy.yml.
       - id: reach
         name: Can this runner reach the server
+        # Nothing is checked out here, so the workflow's own directory is not there.
+        working-directory: ${{ runner.temp }}
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           LAST: ${{ github.job == 'publish-again' }}
