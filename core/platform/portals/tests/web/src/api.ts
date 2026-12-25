@@ -70,6 +70,7 @@ export type CodeAnswer = { newest: CodeReport[]; history: CodeReport[]; branches
 
 export type Front = {
   days: number; runs: { passed: number; failed: number }; openBugs: Record<string, number>; failed: Brief[]; crashed: number; screens: ScreenRow[];
+  lateCases: number;
   manual: { open: number; items: Array<{ id: string; name: string; dueDate: string; total: number; left: number; failed: number; projectName: string | null }> };
   code: CodeReport[];
 };
@@ -88,6 +89,17 @@ export type BugPage = {
   environments: BugPlace[];
   lastDevice: string;
   statusChanges: Array<{ at: string; by: string; from: string | null; to: string | null }>;
+};
+
+/** A link that shows a bug to somebody without an account. */
+export type BugShare = { id: string; status: string; createdBy: string; createdAt: string; expiresAt: string | null };
+/** What such a link shows. */
+export type SharedBug = {
+  org: { name: string };
+  page: {
+    title: string; project: string | null; status: string; statusLabel: string; severity: string; severityLabel: string; environment: string; build: string; dueDate: string;
+    description: string; steps: string[]; occurrences: number; createdAt: string; updatedAt: string;
+  };
 };
 
 export type CaseChanges = { items: Array<{ id: string; what: string; by: string; at: string; changes: Array<{ field: string; from: string | null; to: string }> }> };
@@ -128,7 +140,7 @@ export type CasePage = {
   history: Array<{ id: string; run: RefLink | null; status: string; note: string; by: string; at: string }>;
   bugs: BugLink[];
   automated: { status: string; at: string; message: string } | null;
-  comments: Array<{ id: string; body: string; by: string; at: string | null }>;
+  comments: Array<{ id: string; body: string; by: string; at: string | null; editedAt: string | null }>;
 };
 
 export type StepMark = { action: string; expected: string; status: string; note: string };

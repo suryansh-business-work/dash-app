@@ -23,6 +23,8 @@ export const assignSchema = y.object({ assignee: text() });
 export const deleteCaseSchema = y.object({ reason: y.string().trim().min(3, 'Say why in a few words.').max(500, 'Use at most 500 characters.').required('Say why in a few words.') });
 export const commentSchema = y.object({ body: text(2000).required('Write the comment first.') });
 
+export const shareSchema = y.object({ expiresInDays: y.number().nullable().default(null) });
+
 const NAME = 'Say what it is for, in at most 80 characters.';
 export const tokenSchema = y.object({ name: y.string().trim().max(80, NAME).required(NAME), expiresInDays: y.number().nullable().default(null) });
 

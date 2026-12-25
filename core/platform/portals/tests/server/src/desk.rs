@@ -7,6 +7,7 @@ use crate::{bugs, runs};
 use futures::TryStreamExt;
 use mongodb::Collection;
 use mongodb::bson::{Bson, DateTime, Document, doc};
+use mongodb::options::ReturnDocument;
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::extension::{Draft, WriteKind};
 use portal_engine::records::{RecordView, Records};
@@ -70,6 +71,7 @@ fn comment(d: &Document) -> Value {
         "body": d.get_str("body").unwrap_or_default(),
         "by": d.get_str("by").unwrap_or_default(),
         "at": d.get_datetime("at").ok().map(|t| iso(*t)),
+        "editedAt": d.get_datetime("editedAt").ok().map(|t| iso(*t)),
     })
 }
 
@@ -134,6 +136,15 @@ pub struct NewComment {
     pub body: String,
 }
 
+/// The words of a comment, checked.
+fn said(body: &str) -> ApiResult<&str> {
+    let body = body.trim();
+    if body.is_empty() || body.chars().count() > 2000 {
+        return Err(field("body", "Write a comment of at most 2000 characters."));
+    }
+    Ok(body)
+}
+
 pub async fn add_comment(
     records: &Records,
     org: &str,
@@ -142,10 +153,7 @@ pub async fn add_comment(
     body: &str,
 ) -> ApiResult<Value> {
     live(records, org, "cases", id).await?;
-    let body = body.trim();
-    if body.is_empty() || body.chars().count() > 2000 {
-        return Err(field("body", "Write a comment of at most 2000 characters."));
-    }
+    let body = said(body)?;
     if comments(records)
         .count_documents(doc! { "orgId": org, "caseId": id })
         .await?
@@ -159,6 +167,37 @@ pub async fn add_comment(
     "body": body, "by": &who.email, "at": DateTime::now() };
     comments(records).insert_one(&row).await?;
     Ok(comment(&row))
+}
+
+/// Changes what a comment says. Nobody puts words in somebody else's mouth, so only its writer may; the page says that
+/// it was edited. `at` is the case and the comment.
+pub async fn edit_comment(
+    records: &Records,
+    org: &str,
+    who: &Who,
+    at: (&str, &str),
+    body: &str,
+) -> ApiResult<Value> {
+    live(records, org, "cases", at.0).await?;
+    let body = said(body)?;
+    let key = doc! { "_id": at.1, "orgId": org, "caseId": at.0 };
+    let gone = || ApiError::not_found("This comment is gone.");
+    let row = comments(records)
+        .find_one(key.clone())
+        .await?
+        .ok_or_else(gone)?;
+    if row.get_str("by") != Ok(who.email.as_str()) {
+        return Err(ApiError::forbidden("Only its writer can change a comment."));
+    }
+    if row.get_str("body") == Ok(body) {
+        return Ok(comment(&row));
+    }
+    let set = doc! { "$set": { "body": body, "editedAt": DateTime::now() } };
+    let new = comments(records)
+        .find_one_and_update(key, set)
+        .return_document(ReturnDocument::After)
+        .await?;
+    new.as_ref().map(comment).ok_or_else(gone)
 }
 
 pub async fn remove_comment(

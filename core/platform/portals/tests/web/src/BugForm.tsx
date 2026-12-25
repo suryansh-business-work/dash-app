@@ -5,7 +5,7 @@ import {
 import { toForm } from './CaseDialog.tsx';
 
 /** Owned by the portal: shown on the bug's page, never typed. */
-const OURS = ['found', 'testRun', 'testName', 'testKey', 'occurrences', 'people', 'lastSeenAt'];
+const OURS = ['found', 'testRun', 'testName', 'testKey', 'occurrences', 'people', 'lastSeenAt', 'ticket', 'ticketLink', 'ticketState', 'ticketAt'];
 
 export function BugForm({ record, start = {}, onSaved, onClose }: Readonly<{
   record?: PortalRecord; start?: Record<string, unknown>; onSaved: (saved: PortalRecord) => void; onClose: () => void;

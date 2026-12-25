@@ -1323,6 +1323,19 @@ async fn a_case_keeps_its_rules_and_shows_its_story() {
         .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
     let at = format!("/cases/{case}/comments/{}", said["id"].as_str().unwrap());
+    // Its writer may change it; anybody else, an owner too, may not.
+    let new = json!({ "body": "Needs two cards." });
+    let (s, v) = w.call(&w.member, Method::PUT, &at, new.clone()).await;
+    assert_eq!((s, &v["body"]), (StatusCode::OK, &new["body"]));
+    assert!(said["editedAt"].is_null() && v["editedAt"].is_string());
+    let (s, same) = w.call(&w.member, Method::PUT, &at, new.clone()).await;
+    assert_eq!((s, &same["editedAt"]), (StatusCode::OK, &v["editedAt"]));
+    let (s, _) = w.call(&w.owner, Method::PUT, &at, new.clone()).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let (s, _) = w
+        .call(&w.member, Method::PUT, &at, json!({ "body": "" }))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
     let (s, _) = w
         .call(
             &sso("mia@acme.com", false),
@@ -1335,6 +1348,8 @@ async fn a_case_keeps_its_rules_and_shows_its_story() {
     let (s, _) = w.call(&w.member, Method::DELETE, &at, json!(null)).await;
     assert_eq!(s, StatusCode::OK);
     let (s, _) = w.call(&w.member, Method::DELETE, &at, json!(null)).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, _) = w.call(&w.member, Method::PUT, &at, new).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
     // A retired case is left out of runs; deleting one asks nothing of the rules.
     let now = w.get(&format!("/m/cases/{case}")).await;

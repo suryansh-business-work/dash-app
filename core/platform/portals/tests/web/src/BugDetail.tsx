@@ -10,7 +10,8 @@ import TableRow from '@mui/material/TableRow';
 import { useEffect, useState } from 'react';
 import { numberOf, textOf, type BugPage } from './api.ts';
 import { BugForm } from './BugForm.tsx';
-import { Chip, filesOf, Gallery, Plain, Rows, SelectField, Severity, To, useAct, useLink, useUrl } from './common.tsx';
+import { Chip, Due, filesOf, Gallery, Plain, Rows, SelectField, Severity, To, useAct, useLink, useUrl } from './common.tsx';
+import { ShareBug } from './ShareBug.tsx';
 
 function Places({ page }: Readonly<{ page: BugPage }>) {
   if (page.environments.length === 0) return <Empty>No environment was noted for this bug.</Empty>;
@@ -57,6 +58,7 @@ export function BugDetail({ id }: Readonly<{ id: string }>) {
   const confirm = useConfirm();
   const { busy, act } = useAct();
   const [editing, setEditing] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const statuses = useChoices('bugs', 'status');
   const severities = useChoices('bugs', 'severity');
   const ticketStates = useChoices('bugs', 'ticketState');
@@ -113,6 +115,7 @@ export function BugDetail({ id }: Readonly<{ id: string }>) {
               <>
                 <SelectField label="Status" width={160} disabled={busy} options={statuses.options} value={t('status')} onChange={(status) => void setStatus(status)} />
                 {!t('ticket') && !settled && <Button variant="outlined" disabled={busy || (waiting && looks < LOOKS)} onClick={() => void makeTicket()}>Make a ticket</Button>}
+                <Button color="inherit" variant="outlined" onClick={() => setSharing(true)}>Share</Button>
                 <Button color="inherit" variant="outlined" onClick={() => setEditing(true)}>Edit</Button>
                 <Button color="error" variant="outlined" disabled={busy} onClick={() => void remove()}>Delete</Button>
               </>
@@ -124,11 +127,13 @@ export function BugDetail({ id }: Readonly<{ id: string }>) {
           { value: 'stack', label: 'Stack', content: data.stack ? <Box component="pre" aria-label="Stack of the error" sx={{ m: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: 13 }}>{data.stack}</Box> : <Empty>No stack was sent with this bug.</Empty> },
           { value: 'status', label: 'Status changes', count: data.statusChanges.length, content: <Changes page={data} /> },
           { value: 'about', label: 'What happens', content: t('description') ? <Plain>{t('description')}</Plain> : <Empty>No description.</Empty> },
+          { value: 'steps', label: 'Steps to see it', content: t('steps') ? <Plain>{t('steps')}</Plain> : <Empty>No steps yet. Edit the bug to add them.</Empty> },
         ]}
         side={
           <>
             <Card title="Details">
               <KeyValues columns={1} items={[
+                ['Due', t('dueDate') && <Due day={t('dueDate')} waits={['open', 'in-progress'].includes(t('status'))} />],
                 ['Times seen', String(numberOf(bug, 'occurrences') ?? 1)],
                 ['People affected', people === null || people === 0 ? null : String(people)],
                 ['Last device', data.lastDevice],
@@ -152,6 +157,7 @@ export function BugDetail({ id }: Readonly<{ id: string }>) {
           </>
         }
       />
+      {sharing && <ShareBug id={id} onClose={() => setSharing(false)} />}
       {editing && <BugForm record={bug} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); reload(); notifySuccess('Bug saved.'); }} />}
     </>
   );

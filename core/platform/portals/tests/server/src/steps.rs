@@ -24,6 +24,17 @@ pub struct Step {
     pub expected: String,
 }
 
+impl Step {
+    /// The step as one sentence, for a place without a column for what should happen.
+    pub fn said(&self) -> String {
+        match (self.action.as_str(), self.expected.as_str()) {
+            (action, "") => action.to_owned(),
+            ("", expected) => expected.to_owned(),
+            (action, expected) => format!("{action}: {expected}"),
+        }
+    }
+}
+
 fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }

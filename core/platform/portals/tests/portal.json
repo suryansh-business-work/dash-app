@@ -69,6 +69,17 @@
         { "value": "staging", "label": "Staging" },
         { "value": "production", "label": "Production" }
       ]
+    },
+    {
+      "id": "app-areas", "name": "Apps and areas",
+      "description": "The apps, portals or parts of them that test cases are about.",
+      "options": [
+        { "value": "website", "label": "Website" },
+        { "value": "android-app", "label": "Android app" },
+        { "value": "ios-app", "label": "iPhone app" },
+        { "value": "admin", "label": "Admin" },
+        { "value": "api", "label": "API" }
+      ]
     }
   ],
   "modules": [
@@ -122,6 +133,9 @@
         { "key": "caseType", "label": "Type", "type": "select", "optionList": "case-types", "list": true, "filter": true },
         { "key": "priority", "label": "Priority", "type": "select", "options": [{ "value": "low", "label": "Low" }, { "value": "medium", "label": "Medium" }, { "value": "high", "label": "High" }, { "value": "critical", "label": "Critical" }], "defaultValue": "medium", "required": true, "list": true, "filter": true },
         { "key": "stage", "label": "Stage", "type": "select", "optionList": "case-stages", "list": true, "filter": true },
+        { "key": "area", "label": "App or area", "type": "select", "optionList": "app-areas", "list": true, "filter": true },
+        { "key": "environment", "label": "Environment", "type": "select", "optionList": "environments", "filter": true },
+        { "key": "dueDate", "label": "Due", "type": "date", "list": true, "help": "A case past this day counts as late until the day is moved or taken away." },
         { "key": "preconditions", "label": "Before you start", "type": "longtext", "help": "What must be true before the first step." },
         { "key": "steps", "label": "Steps", "type": "longtext", "search": true, "help": "One step per line. Put what should happen after =>, for example: Press Pay => The receipt opens" },
         { "key": "assignee", "label": "Assignee", "type": "email", "list": true },
@@ -306,6 +320,8 @@
         { "key": "environment", "label": "Environment", "type": "select", "optionList": "environments", "filter": true },
         { "key": "build", "label": "Version", "type": "text", "search": true },
         { "key": "description", "label": "What happens", "type": "longtext", "search": true },
+        { "key": "steps", "label": "Steps to see it", "type": "longtext", "search": true, "help": "One step per line, from the start to where it goes wrong." },
+        { "key": "dueDate", "label": "Due", "type": "date", "list": true, "help": "The day it should be fixed." },
         { "key": "evidence", "label": "Files", "type": "file", "multiple": true },
         { "key": "link", "label": "Link", "type": "url" },
         { "key": "found", "label": "Found by", "type": "select", "options": [{ "value": "person", "label": "A person" }, { "value": "manual-run", "label": "A manual run" }, { "value": "automated", "label": "An automated test" }, { "value": "error", "label": "An error in an app" }], "defaultValue": "person", "list": true, "filter": true, "help": "Filled in by the portal." },

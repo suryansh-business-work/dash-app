@@ -43,7 +43,7 @@ export const codeReport = (over: Partial<CodeReport> = {}): CodeReport => ({
   bugs: 2, vulnerabilities: 1, hotspots: 0, smells: 40, duplicationPercent: 1.2, coveragePercent: 88, lines: 5000, debtMinutes: 4, issues: [], ...over,
 });
 export const front = (over: Partial<Front> = {}): Front => ({
-  days: 14, runs: { passed: 8, failed: 1 }, openBugs: { critical: 1, high: 2, low: 4 }, failed: [], crashed: 1, screens: [screenRow()], manual: { open: 0, items: [] }, code: [], ...over,
+  days: 14, runs: { passed: 8, failed: 1 }, openBugs: { critical: 1, high: 2, low: 4 }, failed: [], crashed: 1, lateCases: 0, screens: [screenRow()], manual: { open: 0, items: [] }, code: [], ...over,
 });
 
 export const choices = { mainBranch: 'main', branches: ['main', 'feature'], kinds: ['unit', 'e2e'] };
@@ -107,7 +107,7 @@ export const settings: SavedSettings = {
 
 export const caseRecord = record({
   title: 'Pay with a card', project: 'p1', suite: 's1', caseType: 'smoke', priority: 'high', stage: 'ready', preconditions: 'A cart with one item',
-  steps: 'Press Pay => The receipt opens\nClose it', assignee: 'ravi@acme.com', tags: ['checkout'], estimateMinutes: 5, reference: 'https://tickets.example.com/9',
+  steps: 'Press Pay => The receipt opens\nClose it', assignee: 'ravi@acme.com', tags: ['checkout'], dueDate: '2020-01-31', area: 'website', environment: 'staging', estimateMinutes: 5, reference: 'https://tickets.example.com/9',
   automatedBy: 'pays with a card', attachments: [{ id: 'f1', name: 'cart.png', mime: 'image/png', size: 10 }], retired: true,
 }, { id: 'c1', version: 4, refs: { project: { id: 'p1', title: 'Shop', deleted: false }, suite: { id: 's1', title: 'Checkout', deleted: false } } });
 export const casePage = (over: Partial<CasePage> = {}): CasePage => ({
@@ -120,8 +120,8 @@ export const casePage = (over: Partial<CasePage> = {}): CasePage => ({
   ],
   bugs: [bug], automated: { status: 'passed', at: '2026-12-10T10:00:00Z', message: '' },
   comments: [
-    { id: 'n1', body: 'Try with a saved card too', by: 'asha@acme.com', at: '2026-12-10T10:00:00Z' },
-    { id: 'n2', body: 'Agreed', by: 'ravi@acme.com', at: null },
+    { id: 'n1', body: 'Try with a saved card too', by: 'asha@acme.com', at: '2026-12-10T10:00:00Z', editedAt: null },
+    { id: 'n2', body: 'Agreed', by: 'ravi@acme.com', at: null, editedAt: '2026-12-11T10:00:00Z' },
   ],
   ...over,
 });

@@ -30,7 +30,7 @@ async function copy(text: string) {
   }
 }
 
-function Snippet({ label, text }: Readonly<{ label: string; text: string }>) {
+export function Snippet({ label, text }: Readonly<{ label: string; text: string }>) {
   return (
     <Stack spacing={0.5} sx={{ alignItems: 'flex-start' }}>
       <div style={{ width: '100%' }}><CodeBlock label={label} text={text} /></div>
