@@ -150,7 +150,7 @@ export function OwnFieldsCards() {
 
   return (
     <Stack spacing={1.5} sx={{ pt: 2 }}>
-      <SectionHeader title={t('Your own fields')} description={t('What {{org}} wants to keep that the forms do not ask for yet.', { org: org.name })} />
+      <SectionHeader level={2} title={t('Your own fields')} description={t('What {{org}} wants to keep that the forms do not ask for yet.', { org: org.name })} />
       {error && <Alert severity="error" action={<Button color="inherit" onClick={reload}>{t('Retry')}</Button>}>{error.message}</Alert>}
       {!data && !error && <Skeleton variant="rounded" height={80} />}
       {data?.items.map((item) => (

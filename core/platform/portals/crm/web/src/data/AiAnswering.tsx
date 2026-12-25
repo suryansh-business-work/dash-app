@@ -3,8 +3,9 @@
  * and what it says. Owners and admins choose; the calls it took land on the caller's lead with their words.
  */
 import {
-  Card, Form, FormRadio, FormSelect, FormSubmit, FormSwitch, FormText, Loading, notifySuccess, Problem, request, useApi, usePortal, useSchemaForm, y,
+  Card, Form, FormRadio, FormSelect, FormSubmit, FormSwitch, FormText, Loading, notifySuccess, Problem, request, SectionHeader, useApi, usePortal, useSchemaForm, y,
 } from '@dashapp/platform-ui';
+import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { crmPath } from '../api.ts';
 import { listCallPrompts } from './api.ts';
@@ -31,7 +32,7 @@ export const answeringSchema = y.object({
   newLeads: y.boolean().defined(),
 });
 
-export function AiAnswering(_props: Readonly<{ title: string }>) {
+export function AiAnswering({ title }: Readonly<{ title: string }>) {
   const { org } = usePortal();
   const answer = useApi<Answering>(answeringPath(org.slug));
   const [prompts, setPrompts] = useState<Array<{ value: string; label: string }>>([]);
@@ -56,23 +57,26 @@ export function AiAnswering(_props: Readonly<{ title: string }>) {
   if (!answer.data) return <Loading label="Loading how calls are answered" />;
 
   return (
-    <Card title="AI agent on incoming calls">
-      <Form form={form}>
-        <Typography variant="body2" color="text.secondary">
-          The agent of your AI voice agent connection takes calls to a calling connection with “Ring people” switched on in Integrations. What was said lands on the caller’s lead, with a summary. The provider charges each call, and callers are told that they talk with an AI.
-        </Typography>
-        {number && <Typography variant="body2">The agent also answers at {number}.</Typography>}
-        <FormRadio name="when" label="The AI agent answers" options={WHEN} disabled={!canManage} />
-        {on && (
-          <>
-            <FormText name="instructions" label="What it should do and know" multiline minRows={4} disabled={!canManage} hint="Such as opening hours, what you offer, and what to ask the caller." />
-            <FormSelect name="prompt" label="Call prompt" none="None" options={prompts} disabled={!canManage} />
-            <FormText name="firstMessage" label="First sentence" disabled={!canManage} hint="What a caller hears first. Empty: the agent greets them in its own words." />
-            <FormSwitch name="newLeads" label="Make a lead of callers the CRM does not know" disabled={!canManage} />
-          </>
-        )}
-        {canManage && <FormSubmit>Save</FormSubmit>}
-      </Form>
-    </Card>
+    <Stack spacing={2}>
+      <SectionHeader title={title} description="Let an AI agent take the calls nobody picks up, or all of them. What was said lands on the caller’s lead, with a summary." />
+      <Card title="AI agent on incoming calls">
+        <Form form={form}>
+          <Typography variant="body2" color="text.secondary">
+            The agent of your AI voice agent connection takes calls to a calling connection with “Ring people” switched on in Integrations. The provider charges each call, and callers are told that they talk with an AI.
+          </Typography>
+          {number && <Typography variant="body2">The agent also answers at {number}.</Typography>}
+          <FormRadio name="when" label="The AI agent answers" options={WHEN} disabled={!canManage} />
+          {on && (
+            <>
+              <FormText name="instructions" label="What it should do and know" multiline minRows={4} disabled={!canManage} hint="Such as opening hours, what you offer, and what to ask the caller." />
+              <FormSelect name="prompt" label="Call prompt" none="None" options={prompts} disabled={!canManage} />
+              <FormText name="firstMessage" label="First sentence" disabled={!canManage} hint="What a caller hears first. Empty: the agent greets them in its own words." />
+              <FormSwitch name="newLeads" label="Make a lead of callers the CRM does not know" disabled={!canManage} />
+            </>
+          )}
+          {canManage && <FormSubmit>Save</FormSubmit>}
+        </Form>
+      </Card>
+    </Stack>
   );
 }

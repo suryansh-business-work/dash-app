@@ -46,6 +46,9 @@ const KINDS: Record<Kind, [string, ReactNode]> = {
   paper: ['Papers to sign', <GavelOutlined key="i" fontSize="small" />],
 };
 
+/** A link stands alone on its line, so it is high enough for a finger. */
+const TAP = { display: 'inline-flex', alignItems: 'center', minHeight: 24 } as const;
+
 /** An email's body can be HTML: the words of it. */
 export const words = (html: string) => new DOMParser().parseFromString(html, 'text/html').body.textContent!.replace(/\s+/g, ' ').trim();
 
@@ -53,8 +56,8 @@ function Title({ line }: Readonly<{ line: Line }>) {
   const { org } = usePortal();
   if (!line.link) return <>{line.title}</>;
   return line.link.startsWith('/')
-    ? <Link component={RouterLink} to={`/o/${org.slug}${line.link}`}>{line.title}</Link>
-    : <Link href={line.link} target="_blank" rel="noopener noreferrer">{line.title}</Link>;
+    ? <Link component={RouterLink} to={`/o/${org.slug}${line.link}`} sx={TAP}>{line.title}</Link>
+    : <Link href={line.link} target="_blank" rel="noopener noreferrer" sx={TAP}>{line.title}</Link>;
 }
 
 export function Timeline({ lines, total }: Readonly<{ lines: Line[]; total: number }>) {
