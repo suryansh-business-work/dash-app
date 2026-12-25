@@ -22,6 +22,7 @@
     "No such notice.",
     "No such scenario.",
     "Not supported yet.",
+    "Nothing that turns speech into text is connected. Connect OpenAI, Deepgram or another one in Integrations.",
     "One of these messages cannot be switched off.",
     "Only a WhatsApp template needs approval.",
     "Only a draft can be started.",
@@ -46,11 +47,16 @@
     "That warm-up mailbox does not exist.",
     "The AI answer had no subject or body.",
     "The AI did not answer with a usable email. Try again, or say it differently.",
+    "The AI is busy.",
     "The model is down.",
     "The provider no longer has this template.",
     "The variables must be a JSON object of names and values.",
+    "There is a scenario for this already.",
     "There is no ready-made template of this name.",
+    "There is no speech in the recording.",
     "There is nothing like that to do.",
+    "This call has no recording.",
+    "This call no longer exists.",
     "This campaign has started. Copy it to change it.",
     "This campaign no longer exists.",
     "This channel is no longer in the list.",
@@ -64,6 +70,7 @@
     "This no longer exists.",
     "This template is your own, so there is no original to go back to.",
     "This template no longer exists.",
+    "This version is not kept any more.",
     "Use a moment like 2026-12-01T00:00:00Z."
   ]
 }

@@ -262,7 +262,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `bookings.bookings.*` | Bookings | Admin, CRM, Marketing, Communications, Support, Client, Salon, Customers |
 | `bookings.outcomes.*` | Results | CRM, Support |
 | `bookings.ratings.*` | Ratings |  |
-| `bookings.waitlist.*` | Waiting list |  |
+| `bookings.waitlist.*` | Waiting list | Communications |
 | `bookings.interests.*` | Interested people |  |
 | `bookings.coupons.*` | Coupons |  |
 | `bookings.payments.*` | Payments and refunds |  |
@@ -410,11 +410,21 @@ And each portal hears these through the engine, but not those it sends itself:
 | `finance.invoices.created`, `.updated` | Finance | Invoices | own code |
 | `support.tickets.created`, `.updated` | Support | Tickets | own code |
 | `support.callbacks.created` | Support | Callback requests | own code |
+| `ecomm.returns.updated` | Ecomm | Returns | own code |
+| `ecomm.customers.created`, `.updated` | Ecomm | Customers | own code |
+| `bookings.waitlist.updated` | Bookings | Waiting list | own code |
+| `finance.failed-payments.created`, `.updated` | Finance | Failed payments | own code |
+| `finance.refunds.created`, `.updated` | Finance | Refunds | own code |
+| `finance.payouts.updated` | Finance | Payment releases | own code |
+| `finance.withdrawals.updated` | Finance | Withdrawals | own code |
+| `finance.transfers.created`, `.updated` | Finance | Send money | own code |
+| `customers.customers.created`, `.updated`, `.deleted` | Customers | Customers | own code |
 | `support.mailboxes.created`, `.updated`, `.deleted`, `.restored` | Support | Mailboxes | own code |
 | `*.otp-requests.created` | Every portal | OTP requests | own code |
 | `integrations.otp-results.created` | Integrations | OTP results | own code |
 | `tests.safety-mode.created`, `.updated` | Tests | Safety mode | own code |
 | `communications.messages.created`, `.updated`, `.deleted` | Communications | Messages | own code |
+| `integrations.lookup-answers.created` | Integrations | Lookup answers | own code |
 | `integrations.ai-answers.created` | Integrations | AI answers | own code |
 
 ## Counter POS
@@ -524,7 +534,7 @@ And each portal hears these through the engine, but not those it sends itself:
 
 | Sends | What | Heard by |
 | --- | --- | --- |
-| `customers.customers.*` | Customers | CRM, Marketing, Finance |
+| `customers.customers.*` | Customers | CRM, Marketing, Communications, Finance |
 | `customers.activity.*` | Timeline |  |
 | `customers.points.*` | Points |  |
 | `customers.rewards.*` | Rewards |  |
@@ -630,8 +640,8 @@ And each portal hears these through the engine, but not those it sends itself:
 | `ecomm.stock-movements.*` | Stock movements |  |
 | `ecomm.orders.*` | Orders | Marketing, Communications, Finance, Support, Customers |
 | `ecomm.payments.*` | Payments and refunds | Finance |
-| `ecomm.returns.*` | Returns | Finance |
-| `ecomm.customers.*` | Customers | CRM, Finance, Customers |
+| `ecomm.returns.*` | Returns | Communications, Finance |
+| `ecomm.customers.*` | Customers | CRM, Communications, Finance, Customers |
 | `ecomm.reviews.*` | Reviews | Marketing, Customers |
 | `ecomm.loyalty-entries.*` | Points |  |
 | `ecomm.shipping-rates.*` | Shipping rates |  |
@@ -754,12 +764,12 @@ And each portal hears these through the engine, but not those it sends itself:
 | `finance.ledger.*` | Ledger | Finance |
 | `finance.expense-options.*` | Expense settings | Finance |
 | `finance.payments.*` | Payments | Admin, CRM, Marketing, Finance, Support |
-| `finance.failed-payments.*` | Failed payments | Finance |
-| `finance.refunds.*` | Refunds | CRM, Finance, Support |
-| `finance.payouts.*` | Payment releases | Finance, Client, Ecomm, Laundry, Salon |
+| `finance.failed-payments.*` | Failed payments | Communications, Finance |
+| `finance.refunds.*` | Refunds | CRM, Communications, Finance, Support |
+| `finance.payouts.*` | Payment releases | Communications, Finance, Client, Ecomm, Laundry, Salon |
 | `finance.partner-rates.*` | Partner commissions |  |
-| `finance.withdrawals.*` | Withdrawals | Finance, Client |
-| `finance.transfers.*` | Send money | Finance |
+| `finance.withdrawals.*` | Withdrawals | Communications, Finance, Client |
+| `finance.transfers.*` | Send money | Communications, Finance |
 | `finance.payroll.*` | Payroll | Finance, HR |
 | `finance.salaries.*` | Salaries | Finance, HR |
 | `finance.rental-items.*` | Things for rent | Finance |
@@ -940,7 +950,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `integrations.inbound-calls.updated` | Inbound calls | CRM |
 | `integrations.inbound-emails.created` | Inbound emails | AI, CRM, Support |
 | `integrations.inbound-messages.created` | Inbound messages | AI, CRM, Agents |
-| `integrations.lookup-answers.created` | Lookup answers | CRM, Marketing, Support, Bookings |
+| `integrations.lookup-answers.created` | Lookup answers | CRM, Marketing, Communications, Support, Bookings |
 | `integrations.numbers.*` | Numbers | AI, Agents |
 | `integrations.numbers.created` | Numbers | AI, Agents |
 | `integrations.numbers.deleted` | Numbers | AI, Agents |
