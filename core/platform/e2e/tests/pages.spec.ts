@@ -1,4 +1,5 @@
 /** Every page of every portal, from its `portal.json`: it loads without an error and passes the accessibility audit. */
+import type { Locator } from '@playwright/test';
 import { audit, INNER_VIEWS, readable, type Finding } from '../src/audit.ts';
 import { expect, sectionUrl, settled, test, viewer, type Signed, type Stack } from '../src/fixtures.ts';
 import { definitionOf, portalIds, type Module, type Section } from '../src/portals.ts';
@@ -13,6 +14,14 @@ async function openSection(stack: Stack, signed: Signed, section: Section) {
   await settled(signed);
 }
 
+/** The optional fields of an open form wait in closed groups: open them all, so that they are looked at too. */
+async function openGroups(dialog: Locator): Promise<number> {
+  const closed = dialog.locator('.MuiAccordionSummary-root[aria-expanded="false"]');
+  let opened = 0;
+  for (; await closed.count(); opened++) await closed.first().click();
+  return opened;
+}
+
 /** A generic module page: the form for a new record, and the first record. */
 async function moduleStates(signed: Signed, section: Section, module: Module): Promise<Finding[]> {
   const { page } = signed;
@@ -25,6 +34,7 @@ async function moduleStates(signed: Signed, section: Section, module: Module): P
     await create.click();
     await expect(dialog).toBeVisible();
     findings.push(...await audit(signed, `${section.id}: new`));
+    if (await openGroups(dialog)) findings.push(...await audit(signed, `${section.id}: new, all fields`, INNER_VIEWS));
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
   }
@@ -69,6 +79,7 @@ async function ownStates(stack: Stack, signed: Signed, section: Section): Promis
     await create.press('Enter');
     if (await opened(from)) {
       await look('new');
+      if (await openGroups(page.getByRole('dialog').first())) await look('new, all fields');
       await openSection(stack, signed, section);
     }
   }
