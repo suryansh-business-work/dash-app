@@ -7,6 +7,7 @@ use crate::Integrations;
 use crate::asks::shared;
 use crate::http::{Ctx, truncate};
 use crate::mailbox::{self, SETTING};
+use crate::mailbox_own;
 use crate::oauth::{self, Start};
 use crate::store::{self, Conn, Status};
 use crate::warmup;
@@ -26,8 +27,10 @@ const MOST: u64 = 50;
 /// What another mailbox takes along from the connection it is added like: the developer app.
 const APP: [&str; 2] = ["client_id", "tenant"];
 
-fn mine(org: &str) -> Document {
+/// The mailboxes of the organization; those of its people are [`mailbox_own`]'s.
+pub(crate) fn mine(org: &str) -> Document {
     let mut filter = shared(org);
+    filter.insert("owner", doc! { "$exists": false });
     // An SMTP connection is a mailbox only when it says where to read.
     let web = doc! { "provider": { "$in": [mailbox::PROVIDERS[0], mailbox::PROVIDERS[1]] } };
     let imap = doc! { "provider": mailbox::SMTP, "config.imap_host": { "$nin": ["", null] } };
@@ -56,7 +59,7 @@ async fn opened(
 }
 
 fn is_added(d: &Document) -> bool {
-    d.get_str("madeBy") == Ok(FROM)
+    d.get_str("madeBy") == Ok(FROM) || d.contains_key("owner")
 }
 
 fn is_busy(d: &Document) -> bool {
@@ -102,8 +105,11 @@ async fn accounts(ext: &Integrations, records: &Records, org: &str) -> Result<Va
         .sort(doc! { "createdAt": 1, "_id": 1 })
         .await;
     let all: Vec<Document> = found.map_err(text)?.try_collect().await.map_err(text)?;
-    let items: Vec<Value> = all.iter().filter_map(|d| account(ext, d).ok()).collect();
-    Ok(json!({ "items": items }))
+    Ok(json!({ "items": accounts_of(ext, &all) }))
+}
+
+pub(crate) fn accounts_of(ext: &Integrations, all: &[Document]) -> Vec<Value> {
+    all.iter().filter_map(|d| account(ext, d).ok()).collect()
 }
 
 /// Does the person want the permission for email warm-up too? Only a Gmail mailbox can have it.
@@ -117,8 +123,9 @@ fn wants_warmup(args: &Value, conn: &Conn) -> Result<bool, String> {
     Ok(true)
 }
 
-/// The address of the provider's sign-in page, asking for what reading the inbox needs, and for warm-up when asked.
-async fn sign_in(
+/// The address of the provider's sign-in page, asking for what reading the inbox needs, and for warm-up when asked. The
+/// mailbox of a person asks for sending only.
+pub(crate) async fn sign_in(
     ext: &Integrations,
     records: &Records,
     conn: &Conn,
@@ -126,7 +133,8 @@ async fn sign_in(
     warmup: bool,
 ) -> Result<String, String> {
     let mut asking = conn.clone();
-    if !mailbox::on(&asking) {
+    let own = conn.owned;
+    if !own && !mailbox::on(&asking) {
         asking.config.insert(SETTING.into(), json!("yes"));
     }
     if warmup {
@@ -135,7 +143,7 @@ async fn sign_in(
     let start = Start {
         by,
         redirect: &oauth::redirect_uri(&ext.origin),
-        from: FROM,
+        from: if own { mailbox_own::FROM } else { FROM },
         warmup,
     };
     oauth::begin(&ext.vault, &records.db, &asking, &start).await
@@ -156,25 +164,26 @@ async fn connect(
     Ok(json!({ "id": conn.id, "url": url }))
 }
 
-/// Another mailbox through the developer app of a connection there is.
-async fn add(
+/// Another mailbox through the developer app of a connection there is; of the person themselves when `own`.
+pub(crate) async fn add_like(
     ext: &Integrations,
     records: &Records,
     org: &str,
     args: &Value,
     by: &str,
-) -> Result<Value, String> {
+    own: bool,
+) -> Result<Conn, String> {
     let (source, like) = opened(ext, records, org, arg(args, "like")).await?;
     let name = arg(args, "name");
     if name.is_empty() || name.len() > 80 {
         return Err("Give the mailbox a name (up to 80 characters).".into());
     }
-    let warmup = wants_warmup(args, &like)?;
+    wants_warmup(args, &like)?;
     if like.cfg("client_id").is_empty() || like.secret("client_secret").is_empty() {
         return Err("That connection has no app of its own to sign in through.".into());
     }
     let coll = store::coll(&records.db);
-    if coll.count_documents(mine(org)).await.map_err(text)? >= MOST {
+    if !own && coll.count_documents(mine(org)).await.map_err(text)? >= MOST {
         return Err(format!("An organization has at most {MOST} mailboxes."));
     }
     let mut config = Map::new();
@@ -185,8 +194,8 @@ async fn add(
     }
     let mut secrets = Map::new();
     secrets.insert("client_secret".into(), json!(like.secret("client_secret")));
-    let portals: Vec<String> = source
-        .get_array("portals")
+    let shared = source.get_array("portals").ok().filter(|_| !own);
+    let portals: Vec<String> = shared
         .into_iter()
         .flatten()
         .filter_map(|v| v.as_str().map(str::to_owned))
@@ -202,9 +211,25 @@ async fn add(
         by,
     };
     let mut d = store::draft_doc(&ext.vault, &draft, &secrets)?;
-    d.insert("madeBy", FROM);
+    if own {
+        d.insert("slot", mailbox_own::SLOT);
+        d.insert("owner", by);
+    } else {
+        d.insert("madeBy", FROM);
+    }
     coll.insert_one(&d).await.map_err(text)?;
-    let conn = store::open(&ext.vault, &d)?;
+    store::open(&ext.vault, &d)
+}
+
+async fn add(
+    ext: &Integrations,
+    records: &Records,
+    org: &str,
+    args: &Value,
+    by: &str,
+) -> Result<Value, String> {
+    let conn = add_like(ext, records, org, args, by, false).await?;
+    let warmup = wants_warmup(args, &conn)?;
     let url = sign_in(ext, records, &conn, by, warmup).await?;
     Ok(json!({ "id": conn.id, "url": url }))
 }
@@ -234,9 +259,14 @@ async fn others(db: &Database, conn: &Conn) -> Result<Vec<Document>, String> {
 }
 
 /// Why a mailbox that was just signed in to is not connected: it is there already, and would be read twice.
-pub async fn twin(db: &Database, conn: &Conn) -> Option<String> {
+pub async fn twin(db: &Database, d: &Document, conn: &Conn) -> Option<String> {
     let all = others(db, conn).await.unwrap_or_default();
-    let name = all.first()?.get_str("name").unwrap_or_default();
+    // The same account may be the organization's and somebody's own.
+    let name = all
+        .iter()
+        .find(|o| o.get_str("owner").ok() == d.get_str("owner").ok())?
+        .get_str("name")
+        .unwrap_or_default();
     Some(format!(
         "{} is connected already, as \"{name}\".",
         conn.account("name")
@@ -370,6 +400,9 @@ pub async fn run(
     args: &Value,
 ) -> Result<Value, String> {
     let (org, by) = (ev.org_id.as_str(), ev.actor.as_str());
+    if let Some(work) = what.strip_prefix("own-") {
+        return mailbox_own::run(ext, records, ev, work, args).await;
+    }
     if let Some(work) = what.strip_prefix("warmup-") {
         return warmup::run(ext, records, org, work, args).await;
     }

@@ -1,6 +1,6 @@
 import { formatDateTime } from '@dashapp/platform-ui';
-import { jsonResponse, mockApi, record, renderPage } from '@dashapp/platform-ui/testing';
-import { screen, waitFor, within } from '@testing-library/react';
+import { jsonResponse, late, mockApi, record, renderPage } from '@dashapp/platform-ui/testing';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { draftVariables, EmailTemplates, usageLine } from './EmailTemplates.tsx';
@@ -70,7 +70,7 @@ describe('Email templates', () => {
 
     api.set(VERSIONS, { status: 500, body: { error: 'Try again later.' } });
     await userEvent.click(screen.getByRole('button', { name: 'Earlier versions' }));
-    api.set(VERSIONS, { items: [was, { ...was, version: 1, subject: 'Hi' }] });
+    api.set(VERSIONS, { items: [was, { ...was, version: 1, subject: 'Hi', body: '<p>Hi {{first}}</p>', variables: '' }] });
     await userEvent.click(await screen.findByRole('button', { name: /try again|retry/i }));
     api.set(`POST ${API}/email/render`, { status: 422, body: { error: 'The MJML could not be read.' } });
     await userEvent.click(await screen.findByText('Hi'));
@@ -79,6 +79,14 @@ describe('Email templates', () => {
     await userEvent.click(screen.getByText('Hello, {{first}}'));
     expect(await screen.findByTitle('Earlier version')).toHaveAttribute('srcdoc', expect.stringContaining('<p>Old Bina</p>'));
     expect(api.to(`POST ${API}/email/render`).at(-1)!.body).toMatchObject({ body: '<p>Old {{first}}</p>', vars: { first: 'Bina' }, fragment: null });
+    // Another one is chosen before the look of this one is here.
+    const slow = late(rendered);
+    api.set(`POST ${API}/email/render`, slow.route);
+    await userEvent.click(screen.getByText('Hi'));
+    api.set(`POST ${API}/email/render`, { ...rendered, html: '<p>Old Bina</p>' });
+    await userEvent.click(screen.getByText('Hello, {{first}}'));
+    await act(async () => slow.come());
+    expect(await screen.findByTitle('Earlier version')).toHaveAttribute('srcdoc', expect.stringContaining('<p>Old Bina</p>'));
     await userEvent.click(screen.getByRole('button', { name: 'Go on from this version' }));
     expect(await screen.findByText('Unsaved changes')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));

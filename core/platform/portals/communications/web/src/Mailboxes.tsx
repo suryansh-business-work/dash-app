@@ -12,10 +12,9 @@ import Button from '@mui/material/Button';
 import Link from '@mui/material/Link';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useState } from 'react';
 import { count, Empty, go, Loading, Problem } from './common.tsx';
-import { addMailbox, connectMailbox, disconnectMailbox, type Mailbox, type Mailboxes as All, mailboxesPath, readMailbox, type Rule, stopMailbox } from './mailboxApi.ts';
+import { addMailbox, connectMailbox, disconnectMailbox, type Mailbox, type Mailboxes as All, mailboxesPath, readMailbox, type Rule, stopMailbox, useOutcome } from './mailboxApi.ts';
 import { newMailboxSchema } from './schemas.ts';
 
 const OPENS: Record<Rule['opens'], string> = { support: 'A support ticket', problem: 'A reported problem' };
@@ -117,20 +116,6 @@ function One({ mailbox: m, manager, support, integrations, onChanged }: Readonly
       </Stack>
     </Card>
   );
-}
-
-/** What the sign-in page sent the browser back with. It stays until it is closed, as it is said nowhere else. */
-function useOutcome() {
-  const [params, setParams] = useSearchParams();
-  const [outcome, setOutcome] = useState<{ error: string } | { connected: string } | null>(null);
-  useEffect(() => {
-    const error = params.get('error');
-    const connected = params.get('connected');
-    if (!error && !connected) return;
-    setOutcome(error ? { error } : { connected: connected! });
-    setParams((now) => { now.delete('error'); now.delete('connected'); return now; }, { replace: true });
-  }, [params, setParams]);
-  return [outcome, () => setOutcome(null)] as const;
 }
 
 export function Mailboxes({ title }: Readonly<{ title: string }>) {

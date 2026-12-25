@@ -245,7 +245,7 @@ pub async fn sweep(ext: &Integrations, records: &Records) -> Result<(), String> 
     for _ in 0..BATCH {
         let taken = store::coll(&records.db)
             .find_one_and_update(
-                doc! { "active": { "$ne": false }, "status": { "$in": [Status::Connected.as_str(), Status::Error.as_str()] },
+                doc! { "active": { "$ne": false }, "owner": { "$exists": false }, "status": { "$in": [Status::Connected.as_str(), Status::Error.as_str()] },
                     "$and": [
                         { "$or": [{ "retest.nextAt": { "$exists": false } }, { "retest.nextAt": { "$lte": now } }] },
                         { "$or": [{ "lastTest.at": { "$lte": later(-DAY_MS) } },
@@ -338,7 +338,7 @@ fn ends(d: &Document, conn: &Conn) -> Option<i64> {
 /// What somebody should look at, worst first.
 pub async fn attention(ext: &Integrations, records: &Records, org: &str) -> ApiResult<Vec<Value>> {
     let docs: Vec<Document> = store::coll(&records.db)
-        .find(doc! { "org": org })
+        .find(store::all_of(org))
         .sort(doc! { "createdAt": 1, "_id": 1 })
         .await?
         .try_collect()

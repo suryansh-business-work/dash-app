@@ -117,6 +117,21 @@ describe('New message', () => {
     expect(api.to(CHECK)[1]!.body).not.toHaveProperty('connection');
   });
 
+  it('goes from the own mailbox of who writes', async () => {
+    const box = (id: string, state: string, usual: boolean) => ({ id, provider: 'Gmail', address: `${id}@gmail.com`, state, problem: '', connectedAt: null, usual });
+    const api = mockApi({ ...base, [`GET ${API}/my-mailboxes`]: { items: [box('old', 'connected', false), box('asha', 'connected', true)], apps: [], integrations: '' } });
+    open();
+    await userEvent.click(await screen.findByRole('combobox', { name: 'Send through' }));
+    expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['The default connection', 'My mailbox (asha@gmail.com)']);
+    await userEvent.click(screen.getByRole('option', { name: /^My mailbox/ }));
+    type('To', 'ravi@x.com');
+    type('Subject', 'Hi');
+    type('Text', 'Hi');
+    await check();
+    expect(await screen.findByText('Ready for 1 person')).toBeInTheDocument();
+    expect(api.to(CHECK)[0]!.body).toMatchObject({ connection: 'mine' });
+  });
+
   it('writes what is wrong under the fields, and any change asks for a new check', async () => {
     const errors = { to: 'Not usable: nobody', subject: 'No value for name', body: 'Fill in name', category: 'Choose a category from the list', fragment: 'Choose another', files: 'At most 7 MB' };
     const api = mockApi({ ...base, [CHECK]: checked({ ready: false, errors, people: 0, reach: 0 }) });

@@ -134,6 +134,7 @@ pub fn conn(provider: &str, config: Value, secrets: Value) -> Conn {
         org: "org1".into(),
         provider: providers::provider(provider).unwrap(),
         name: format!("Test {provider}"),
+        owned: false,
         config: obj(config),
         secrets: obj(secrets),
         account: Map::new(),

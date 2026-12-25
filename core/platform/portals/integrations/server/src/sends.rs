@@ -11,7 +11,9 @@ use crate::dispatch::{self, MODULE, Plan, now_iso};
 use crate::http::{Call, may_retry};
 use crate::providers::Category;
 use crate::store::{self, Conn};
-use crate::{attachments, calls, codes, inbound, push, receipts, templates, webhooks, whatsapp};
+use crate::{
+    attachments, calls, codes, inbound, mailbox_own, push, receipts, templates, webhooks, whatsapp,
+};
 use futures::StreamExt;
 use mongodb::bson::{self, Bson, DateTime, Document, doc};
 use mongodb::options::ReturnDocument;
@@ -328,7 +330,13 @@ async fn run(ext: &Integrations, records: &Records, job: &Job) -> Result<(), Str
             .and_then(Value::as_str)
             .unwrap_or_default()
             .trim();
-        let doc = if named.is_empty() || !["messages", "calls"].contains(&job.module.as_str()) {
+        let own = job.values.get("sendAs").and_then(Value::as_str);
+        let own = own
+            .map(str::trim)
+            .filter(|o| !o.is_empty() && p.channel == "email");
+        let doc = if let Some(person) = own {
+            mailbox_own::pick(&records.db, &job.org, person).await?
+        } else if named.is_empty() || !["messages", "calls"].contains(&job.module.as_str()) {
             dispatch::pick(records, &job.org, &job.portal, &requester, p.slot).await?
         } else {
             dispatch::pick_named(records, &job.org, &job.portal, &requester, p.slot, named).await?

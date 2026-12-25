@@ -288,6 +288,11 @@ only for who started it, with PKCE; the browser goes back to Communications when
 after the consent. `add` makes a connection through the developer app of another one and refuses an account that is there already.
 Disconnecting gives Google's access back, deletes the tokens, and deletes a connection that was added from Communications.
 
+A member's own mailbox (`mailbox_own.rs`, `mailbox.own-accounts`, `-add`, `-connect`, `-usual`, `-test`, `-disconnect`) is a
+connection in the slot `personal` with an `owner`. It asks for sending only. No list, health check, default or grant of this portal
+shows or uses it; an email with `sendAs` goes through the usual mailbox of that person and fails with the reason when they have none.
+Admin's `member.removed` disconnects the mailboxes of who left, `member.email-changed` keeps them.
+
 Gmail's permission to read is a restricted one: Google wants the app verified before people outside its test users can agree.
 
 ## Email warm-up (`warmup.rs`)

@@ -70,6 +70,9 @@ mod lookups;
 #[cfg(test)]
 mod lookups_tests;
 mod mailbox;
+mod mailbox_own;
+#[cfg(test)]
+mod mailbox_own_tests;
 #[cfg(test)]
 mod mailbox_tests;
 mod mailbox_work;
@@ -264,6 +267,9 @@ impl Extension for Integrations {
         Box::pin(async move {
             if ev.kind == inbound::SNAPSHOT {
                 return inbound::on_snapshot(self, records, ev).await;
+            }
+            if mailbox_own::is_about_people(ev) {
+                return mailbox_own::heard(self, records, ev).await;
             }
             if ev.kind == requests::ANSWER {
                 return requests::answer(records, ev).await;

@@ -1,4 +1,4 @@
-import { mockApi, renderPage, sessionAs } from '@dashapp/platform-ui/testing';
+import { late, mockApi, renderPage, sessionAs } from '@dashapp/platform-ui/testing';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
@@ -212,12 +212,21 @@ describe('WhatsApp scenarios', () => {
     await userEvent.type(dialog().getByLabelText('Picture above the texts'), 'https://acme.com/a.png');
     const waits = { ...paid, id: 's3', event: 'invoice-paid', waiting: { status: 'rejected', note: 'Too short' } };
     const now = { items: [shipped, waits], happenings, picture: 'https://acme.com/a.png' };
-    api.set(PICTURE, now);
+    api.set(PICTURE, { ...now, items: [shipped] });
+    // Nothing goes, so it stays open.
+    const slow = late({ status: 503, body: { error: 'Not now' } });
+    api.set(READY, slow.route);
+    await userEvent.click(dialog().getByRole('checkbox', { name: 'Invoices: An invoice is paid' }));
+    await press('Send for approval');
+    expect(await dialog().findByRole('status')).toHaveTextContent('Sending 1 of 1: A refund was paid');
+    slow.come();
+    expect(await dialog().findByText('A refund was paid: Not now')).toBeInTheDocument();
+    await userEvent.click(dialog().getByRole('checkbox', { name: 'All of them' }));
     api.set(READY, (r: { body: unknown }) => ((r.body as { event: string }).event === 'refund-paid' ? { status: 400, body: { error: 'The name is taken' } } : now));
     await press('Send for approval');
     expect(await dialog().findByText('A refund was paid: The name is taken')).toBeInTheDocument();
     expect(api.to(PICTURE)[0]!.body).toEqual({ picture: 'https://acme.com/a.png' });
-    expect(api.to(READY).map((r) => r.body)).toEqual([{ event: 'refund-paid', connection: 'main' }, { event: 'invoice-paid', connection: 'main' }]);
+    expect(api.to(READY).slice(1).map((r) => r.body)).toEqual([{ event: 'refund-paid', connection: 'main' }, { event: 'invoice-paid', connection: 'main' }]);
     expect(dialog().queryByRole('checkbox', { name: 'Invoices: An invoice is paid' })).not.toBeInTheDocument();
     api.set(READY, { ...now, items: [...now.items, { ...waits, id: 's4', event: 'refund-paid', waiting: { status: 'draft', note: '' } }] });
     await press('Send for approval');
@@ -226,6 +235,18 @@ describe('WhatsApp scenarios', () => {
     expect(screen.getByText(/did not approve its text: Too short\. Change it/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Ready-made' }));
     expect(await dialog().findByText('Everything has its scenario already.')).toBeInTheDocument();
+  });
+
+  it('offers the picture of the ready-made ones for a template with a picture', async () => {
+    const api = open([]);
+    api.set(LIST, { items: [], happenings, picture: 'https://acme.com/a.png' });
+    renderPage(<WhatsappScenarios title="Again" />, { definition, session: boss });
+    await waitFor(() => expect(screen.getAllByText('No scenarios yet.')).toHaveLength(2));
+    const add = screen.getAllByRole('button', { name: 'New scenario' })[1]!;
+    await waitFor(() => expect(add).toBeEnabled());
+    await userEvent.click(add);
+    await choose(/Approved template/, 'photo_news (en)');
+    expect(dialog().getByText('Empty shows the picture of the ready-made scenarios.')).toBeInTheDocument();
   });
 
   it('says when nothing can send the ready-made texts', async () => {

@@ -21,6 +21,7 @@ with status `queued`, Integrations sends it through the organization's connectio
 | Email | Email logs | custom (`email-logs`) | Every email by status, with its steps, how long it took to go out, what a failure means and what to do, its HTML and values; failed, skipped and cancelled ones can be queued again, and those that did not go out yet cancelled, one or many. |
 | Email | Mail preferences | custom (`mail-preferences`) | Opt-outs by category and source, one person's preferences today, a change recorded by hand, the change log. |
 | Email | Mail automation | custom (`mailboxes`) | The inboxes that are read for new emails: connected or not, when last read, the last error, and what Support does with their mails. Owners and admins connect one by signing in at Google or Microsoft, add another, read one now, stop reading and disconnect. |
+| Email | My mailboxes | custom (`my-mailboxes`) | Every member connects their own Gmail or Microsoft mailbox to send emails from, tests it, chooses the one that is used and disconnects it. |
 | Email | Warm-up | custom (`warmup`) | A pool of up to 100 mailboxes (a connected Gmail mailbox, or an email sender that only sends) that send each other short, different, AI-written mails and answer some of them, a little more each day, so mail providers learn to trust them. Tabs: a dashboard (health, statuses, where mail landed, a chart per day, sending domains), the mailboxes (switch on or off, own daily limit, reply rate and languages, **Run now**, remove), the log (search, kind, status and where it landed), the sending domains (SPF, DKIM, DMARC, MX and three blocklists, score out of 100, what to fix, check again) and the plan. Owners and admins only. |
 | WhatsApp | WhatsApp dashboard | custom (`whatsapp-dashboard`) | The same dashboard for WhatsApp alone. |
 | WhatsApp | WhatsApp templates | custom (`whatsapp-templates`) | Header, message, footer and buttons with samples, seen as a phone shows them in light and dark; a test to one number. **Send for approval** hands one to WhatsApp through a connection, and the template follows what WhatsApp decides, with the reason of a refusal. |
@@ -131,6 +132,14 @@ A mailbox connected here goes with it; one connected in Integrations keeps its a
 `support.mailboxes.created`, `.updated`, `.deleted` and `.restored` keep a copy of Support's rule for each address in the module
 `mailboxes` (`"writes": "extension"`: rules are changed in Support). A rule saved before this copy existed appears when Support
 saves it again.
+
+## My mailboxes (`own_mailboxes.rs`)
+
+Every member can connect up to five Gmail or Microsoft mailboxes of their own, through the organization's developer app, and send
+from them: **Send through, My mailbox** in New message, and in the email window of a lead in the CRM. One of them is the usual
+one, which is used. They are for sending only and nothing in them is read. The message carries the person in `sendAs`; only they
+can write, change or send it again, everybody else can only cancel it. Opt-outs and sending rules hold as for any email. Campaigns
+and typed texts of other channels cannot go this way. Who leaves the organization takes the mailboxes along.
 
 ## Email warm-up (`warmup/`)
 
@@ -297,6 +306,7 @@ Every route needs a member of the organization in this portal.
 | `GET warmup/logs?search=&kind=&status=&placement=&sort=&dir=&page=&pageSize=` | A page of the log (page sizes 10, 25, 50, 100; sort by sentAt, fromEmail, toEmail, kind, status or placement). |
 | `GET`, `PUT warmup/plan`, `POST warmup/plan/tag` | The plan; saving checks every limit by field (422); a new tag for new mail. |
 | `GET warmup/domains`, `POST warmup/domains/check` | The pool's domains with their kept check; `{ domain }` checks one now. |
+| `GET`, `POST my-mailboxes`, `POST my-mailboxes/{id}/{connect,usual,test,disconnect}` | The own mailboxes of who asks, and the apps to sign in through; `{ like }` adds one and, like connect, answers the sign-in page. |
 | `GET`, `POST mailboxes`, `POST mailboxes/{id}/{connect,read,stop,disconnect}` | The inboxes with Support's rules; owners and admins: `{ like, name }` adds one through the app of another and, like connect, answers the sign-in page. |
 
 The logs, dashboards, rules and ready-made templates (`desk.rs`):

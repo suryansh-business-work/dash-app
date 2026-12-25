@@ -45,6 +45,9 @@ mod otp;
 #[cfg(test)]
 mod otp_tests;
 mod outbox;
+mod own_mailboxes;
+#[cfg(test)]
+mod own_mailboxes_tests;
 mod phones;
 mod preferences;
 mod ready;
@@ -101,6 +104,7 @@ impl Extension for Communications {
             .merge(connected::router())
             .merge(versions::router())
             .merge(domains::router())
+            .merge(own_mailboxes::router())
             .merge(call_words::router())
             .merge(warmup::routes::router())
     }
@@ -172,6 +176,7 @@ impl Extension for Communications {
                     Ok(())
                 }
                 ("messages", WriteKind::Create | WriteKind::Update) => {
+                    own_mailboxes::guard(draft)?;
                     outbox::leave_out_foreign_parts(draft);
                     let was = draft.current.as_ref().map(|c| &c.values);
                     outbox::prepare(records, &draft.org, was, &mut draft.values).await

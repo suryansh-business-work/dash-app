@@ -209,7 +209,8 @@ pub async fn compose_options(state: &AppState, org: &str, id: &str) -> ApiResult
     Ok(json!({
         "templates": templates,
         "variables": vars,
-        "providers": [{ "id": "default", "name": "Default email connection", "isDefault": true }],
+        "providers": [{ "id": "default", "name": "Default email connection", "isDefault": true },
+            { "id": MINE, "name": "My own mailbox", "isDefault": false }],
         "to": contacts_of(&l.values).iter().map(|c| c.email.trim().to_owned()).filter(|e| !e.is_empty()).collect::<Vec<_>>(),
         "subject": format!("Regarding {}", text(&l.values, "name").unwrap_or_default()),
     }))
@@ -249,6 +250,9 @@ pub async fn render(
     }))
 }
 
+/// The choice of the sender's own mailbox.
+const MINE: &str = "mine";
+
 /// An email to one of the lead's contacts.
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 #[serde(default, rename_all = "camelCase")]
@@ -273,7 +277,8 @@ pub struct SendEmail {
     pub files: Vec<String>,
     /// The email in the lead's log this one answers: it goes in the same conversation.
     pub answers: Option<String>,
-    /// Which email connection sends it: an id of `email-senders`; empty or "default": the organization's default one.
+    /// What sends it: an id of `email-senders`, "mine" (the sender's own mailbox, connected in Communications under My
+    /// mailboxes), or empty or "default" for the organization's default connection.
     pub provider: Option<String>,
     /// The draft of `cold-emails` this is: it is marked sent.
     pub draft: Option<String>,
@@ -331,7 +336,8 @@ pub async fn send_email(
         None => None,
     };
     let picked = input.provider.as_deref().unwrap_or_default();
-    let sender = if picked.is_empty() || picked == "default" {
+    let own = picked == MINE;
+    let sender = if own || picked.is_empty() || picked == "default" {
         None
     } else {
         let all = senders(records, org, who).await;
@@ -429,6 +435,9 @@ pub async fn send_email(
     if let Some(s) = &sender {
         values.insert("connection".into(), s["id"].clone());
     }
+    if own {
+        values.insert("sendAs".into(), json!(by));
+    }
     if !cc.is_empty() {
         values.insert("cc".into(), json!(cc.join(", ")));
     }
@@ -472,7 +481,14 @@ pub async fn send_email(
             status: "QUEUED".into(),
             provider: sender
                 .and_then(|s| s["name"].as_str().map(str::to_owned))
-                .unwrap_or_else(|| "Default email connection".into()),
+                .unwrap_or_else(|| {
+                    if own {
+                        "Own mailbox"
+                    } else {
+                        "Default email connection"
+                    }
+                    .into()
+                }),
             record: Some(msg.id.clone()),
             by: by.to_owned(),
             cc: cc.join(", "),

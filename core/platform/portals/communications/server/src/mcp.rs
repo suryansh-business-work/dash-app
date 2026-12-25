@@ -3,8 +3,8 @@
 
 use crate::{
     call_words, campaigns, catalogue, compose, design, domains, inbound, library, logs, mailboxes,
-    notices, otp, outbox, preferences, ready, routes, rules, scenarios, slack, traffic, versions,
-    whatsapp,
+    notices, otp, outbox, own_mailboxes, preferences, ready, routes, rules, scenarios, slack,
+    traffic, versions, whatsapp,
 };
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::mcp::schemars::{self, JsonSchema};
@@ -61,9 +61,9 @@ struct AccountArgs {
 #[derive(Default, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 struct MailboxArgs {
-    /// The id of the mailbox, from list_inboxes.
+    /// The id of the mailbox, from list_inboxes or list_my_mailboxes.
     mailbox: String,
-    /// connect, read, stop or disconnect.
+    /// What to do with it, as the tool says.
     action: String,
 }
 
@@ -770,6 +770,24 @@ fn writes() -> Vec<McpTool> {
             "The inboxes that are read for new emails: whether each is connected, when it was last read, its last error, and what Support does with its mails. `waiting` are rules of Support whose address is not connected.",
             |call: ToolCall, _: NoArgs| async move {
                 mailboxes::list(&call.state.records, &call.org, &call.actor).await
+            },
+        ),
+        McpTool::read(
+            "list_my_mailboxes",
+            "The Gmail and Microsoft mailboxes the person you act for connected as their own, to send emails from (send_message with connection `mine`); the one marked usual is used. `apps` are the ways to sign in to another.",
+            |call: ToolCall, _: NoArgs| async move {
+                own_mailboxes::list(&call.state.records, &call.org, &call.actor).await
+            },
+        ),
+        McpTool::write(
+            "manage_my_mailbox",
+            "Does one thing with a mailbox of the person you act for. add (mailbox: the id of an app) and connect: answers the address of the provider's sign-in page, which they have to open and agree on themselves. usual: emails go from this one. test: sends an email to the mailbox itself. disconnect: ends the sign-in; ask before it.",
+            |call: ToolCall, a: MailboxArgs| async move {
+                let r = &call.state.records;
+                if a.action == "add" {
+                    return own_mailboxes::add(r, &call.org, &a.mailbox, &call.actor).await;
+                }
+                own_mailboxes::act(r, &call.org, &a.mailbox, &a.action, &call.actor).await
             },
         ),
         McpTool::write(

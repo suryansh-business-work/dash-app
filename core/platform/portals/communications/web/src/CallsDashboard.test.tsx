@@ -29,6 +29,15 @@ describe('Calls dashboard', () => {
     expect(api.to(`GET ${PATH}`).at(-1)?.query.get('days')).toBe('90');
   });
 
+  it('says when the choice about transcripts cannot be read', async () => {
+    const api = mockApi({ [`GET ${PATH}`]: stats, [`GET ${WORDS}`]: { status: 500, body: { error: 'Not now.' } } });
+    renderPage(<CallsDashboard title="Calls dashboard" />, { definition, session: member });
+    expect(await screen.findByText('Not now.')).toBeInTheDocument();
+    api.set(`GET ${WORDS}`, { automatic: true });
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('switch', { name: 'Write down every recorded call' })).toBeChecked();
+  });
+
   it('says when nothing was placed', async () => {
     mockApi({ [`GET ${PATH}`]: none });
     renderPage(<CallsDashboard title="Calls dashboard" />, { definition, session: member });

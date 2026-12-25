@@ -82,7 +82,7 @@ pub fn status(slot: &str, docs: &[&Document]) -> Map<String, Value> {
 
 async fn connections(db: &mongodb::Database, org: &str) -> ApiResult<Vec<Document>> {
     Ok(store::coll(db)
-        .find(doc! { "org": org })
+        .find(store::all_of(org))
         .sort(doc! { "createdAt": 1, "_id": 1 })
         .await?
         .try_collect()

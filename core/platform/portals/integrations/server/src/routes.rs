@@ -4,11 +4,11 @@ use crate::Integrations;
 use crate::adapters::{self, Options, Outbound};
 use crate::dispatch;
 use crate::inbound;
-use crate::mailbox_work;
 use crate::oauth;
 use crate::providers::{self, AuthKind, Category, SOURCE};
 use crate::store::{self, Conn, Status};
 use crate::{ai_catalogue, health, receipts, requests, sends, templates, transfer};
+use crate::{mailbox_own, mailbox_work};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Redirect, Response};
@@ -85,7 +85,7 @@ pub async fn manager_of(
     id: &str,
 ) -> ApiResult<(User, Document)> {
     let found = store::coll(&state.records.db)
-        .find_one(doc! { "_id": id, "org": org })
+        .find_one(doc! { "_id": id, "org": org, "owner": { "$exists": false } })
         .await?;
     let slot = found.as_ref().map(slot_of).unwrap_or_default();
     let (user, _) = crate::access::manager_of(state, headers, org, &slot).await?;
@@ -117,7 +117,7 @@ fn default_error(e: &mongodb::error::Error) -> ApiError {
 
 pub async fn find(state: &AppState, org: &str, id: &str) -> ApiResult<Document> {
     store::coll(&state.records.db)
-        .find_one(doc! { "_id": id, "org": org })
+        .find_one(doc! { "_id": id, "org": org, "owner": { "$exists": false } })
         .await?
         .ok_or_else(|| ApiError::not_found("No such connection."))
 }
@@ -193,7 +193,7 @@ async fn provider_list(State(state): State<AppState>, headers: HeaderMap) -> Api
 /// Every connection of the organization, oldest first.
 pub async fn views(state: &AppState, ext: &Integrations, org: &str) -> ApiResult<Vec<Value>> {
     let docs: Vec<Document> = store::coll(&state.records.db)
-        .find(doc! { "org": org })
+        .find(store::all_of(org))
         .sort(doc! { "createdAt": 1, "_id": 1 })
         .await?
         .try_collect()
@@ -870,11 +870,13 @@ async fn authorize(
 
 /// Where a sign-in ends: here, or in Communications when a person began it there.
 fn home(state: &AppState, pending: &Document) -> (String, &'static str) {
-    if pending.get_str("from") == Ok(mailbox_work::FROM) {
-        let there = portal_engine::config::portal_url(mailbox_work::FROM);
-        return (there, mailbox_work::PAGE);
-    }
-    (state.cfg.public_origin.clone(), "connections")
+    let page = match pending.get_str("from") {
+        Ok(mailbox_work::FROM) => mailbox_work::PAGE,
+        Ok(mailbox_own::FROM) => mailbox_own::PAGE,
+        _ => return (state.cfg.public_origin.clone(), "connections"),
+    };
+    let there = portal_engine::config::portal_url(mailbox_work::FROM);
+    (there, page)
 }
 
 fn back((origin, page): &(String, &'static str), org: &str, query: &[(&str, &str)]) -> Response {
@@ -952,8 +954,9 @@ async fn callback(
     let result = oauth::complete(&ext.ctx, &mut conn, code, &redirect_uri(&state), verifier).await;
     match result {
         Ok(()) => {
-            if pending.get_str("from") == Ok(mailbox_work::FROM)
-                && let Some(e) = mailbox_work::twin(&state.records.db, &conn).await
+            let from = pending.get_str("from").unwrap_or_default();
+            if [mailbox_work::FROM, mailbox_own::FROM].contains(&from)
+                && let Some(e) = mailbox_work::twin(&state.records.db, &d, &conn).await
             {
                 return back(&home, &org, &[("error", &e)]);
             }
@@ -966,6 +969,7 @@ async fn callback(
                     mailbox_work::signed_in(&d, &conn, &pending),
                 )
                 .await;
+            mailbox_own::signed_in(&state.records.db, &d).await;
             back(&home, &org, &[("connected", &id)])
         }
         Err(e) => {

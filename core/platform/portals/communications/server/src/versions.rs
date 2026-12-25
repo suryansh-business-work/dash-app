@@ -57,7 +57,7 @@ pub async fn keep_once(
     who: &str,
 ) -> ApiResult<()> {
     let changed = |k: &&str| text(&now.values, k) != text(new, k);
-    if text(&now.values, "channel") != "email" || !PARTS.iter().any(|k| changed(&k)) {
+    if text(&now.values, "channel") != "email" || !PARTS.iter().any(changed) {
         return Ok(());
     }
     let last = kept(records)

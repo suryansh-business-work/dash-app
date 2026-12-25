@@ -116,11 +116,13 @@ type Props = Readonly<{
   children?: ReactNode;
   /** It goes to people by name, so others can get a copy. */
   copies?: boolean;
+  /** The address of the own mailbox of who writes, when an email can go from it. */
+  mine?: string;
   /** What may stand in the texts and values, said under them. */
   hint?: string;
 }>;
 
-export function MessageFields({ form, sources, children, copies, hint = '' }: Props) {
+export function MessageFields({ form, sources, children, copies, mine, hint = '' }: Props) {
   const { definition } = usePortal();
   const [channel, start]: [Channel, string] = form.watch(['channel', 'start']);
   const { own, approved, ownPicked, approvedPicked, variables } = sources;
@@ -144,10 +146,13 @@ export function MessageFields({ form, sources, children, copies, hint = '' }: Pr
         {CHANNELS.map(([id, label]) => <ToggleButton key={id} value={id}>{label}</ToggleButton>)}
       </ToggleButtonGroup>
       {children}
-      {!approvedPicked && sources.choices.length > 1 && (
+      {!approvedPicked && (sources.choices.length > 1 || mine) && (
         <FormSelect
           size="small" name="connection" label="Send through" none="The default connection"
-          options={sources.choices.map((c) => ({ value: c.id, label: [c.name, c.provider !== c.name && c.provider, c.isDefault && 'default'].filter(Boolean).join(', ') }))}
+          options={[
+            ...(mine ? [{ value: 'mine', label: `My mailbox (${mine})` }] : []),
+            ...sources.choices.map((c) => ({ value: c.id, label: [c.name, c.provider !== c.name && c.provider, c.isDefault && 'default'].filter(Boolean).join(', ') })),
+          ]}
         />
       )}
       <FormField<string> name="start">

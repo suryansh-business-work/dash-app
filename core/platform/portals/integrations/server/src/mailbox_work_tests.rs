@@ -16,25 +16,25 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 const TOKEN: &str = "/token";
-const WHO: &str = "/v1/userinfo";
+pub const WHO: &str = "/v1/userinfo";
 const REVOKE: &str = "/revoke";
-const ME: &str = "dev@localhost";
+pub const ME: &str = "dev@localhost";
 
-struct Desk {
-    h: Harness,
+pub struct Desk {
+    pub h: Harness,
     ext: Arc<Integrations>,
-    seen: Arc<Mutex<Vec<Seen>>>,
-    replies: Replies,
+    pub seen: Arc<Mutex<Vec<Seen>>>,
+    pub replies: Replies,
     asked: AtomicU32,
 }
 
-fn who(address: &str) -> Reply {
+pub fn who(address: &str) -> Reply {
     ok(json!({ "sub": address, "email": address }))
 }
 
 impl Desk {
     /// Google that knows one account, and a connection with its app that nobody signed in to.
-    async fn new() -> (Self, String) {
+    pub async fn new() -> (Self, String) {
         let tokens =
             json!({ "access_token": "tok-a", "refresh_token": "tok-r", "expires_in": 3600 });
         let (ctx, seen, replies) = mock_live(vec![
@@ -59,7 +59,7 @@ impl Desk {
         )
     }
 
-    async fn ask_as(&self, org: &str, by: &str, what: &str, args: Value) -> Value {
+    pub async fn ask_as(&self, org: &str, by: &str, what: &str, args: Value) -> Value {
         let id = format!("m{}", self.asked.fetch_add(1, Ordering::Relaxed));
         let mut ev = please(&id, org, &format!("mailbox.{what}"), &args);
         ev.actor = by.into();
@@ -67,45 +67,45 @@ impl Desk {
         answered(&self.h, org, &id).await
     }
 
-    async fn ask(&self, what: &str, args: Value) -> Value {
+    pub async fn ask(&self, what: &str, args: Value) -> Value {
         let v = self.ask_as("demo", ME, what, args).await;
         assert_eq!(v["status"], "completed", "{v}");
         v["data"].clone()
     }
 
-    async fn refused(&self, what: &str, args: Value) -> String {
+    pub async fn refused(&self, what: &str, args: Value) -> String {
         let v = self.ask_as("demo", ME, what, args).await;
         assert_eq!(v["status"], "failed", "{v}");
         v["error"].as_str().unwrap().to_owned()
     }
 
-    async fn one(&self, id: &str) -> Value {
+    pub async fn one(&self, id: &str) -> Value {
         let all = self.ask("accounts", json!({})).await;
         let items = all["items"].as_array().unwrap();
         items.iter().find(|m| m["id"] == id).cloned().unwrap()
     }
 
     /// Signs in on the provider's page; where the browser ends.
-    async fn sign_in(&self, url: &Value) -> String {
+    pub async fn sign_in(&self, url: &Value) -> String {
         let state = query(url)["state"].clone();
         let (s, to) = come_back(&self.h, &format!("state={state}&code=c1")).await;
         assert!(s.is_redirection());
         to
     }
 
-    async fn kept(&self, id: &str) -> Option<Document> {
+    pub async fn kept(&self, id: &str) -> Option<Document> {
         let coll = store::coll(&self.h.records.db);
         coll.find_one(doc! { "_id": id }).await.unwrap()
     }
 
-    async fn set(&self, id: &str, set: Document) {
+    pub async fn set(&self, id: &str, set: Document) {
         store::coll(&self.h.records.db)
             .update_one(doc! { "_id": id }, doc! { "$set": set })
             .await
             .unwrap();
     }
 
-    fn revoked(&self) -> Vec<String> {
+    pub fn revoked(&self) -> Vec<String> {
         let seen = self.seen.lock().unwrap();
         let all = seen.iter().filter(|s| s.path == REVOKE);
         all.map(|s| s.body.clone()).collect()

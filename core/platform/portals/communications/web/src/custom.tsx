@@ -9,6 +9,7 @@ import { Fragments } from './Fragments.tsx';
 import { CallEvents, Calls, EmailLogs, OtpLogs, SlackLogs, WhatsappLogs } from './Logs.tsx';
 import { MailPreferences } from './MailPreferences.tsx';
 import { Mailboxes } from './Mailboxes.tsx';
+import { MyMailboxes } from './MyMailboxes.tsx';
 import { Notices } from './Notices.tsx';
 import { OtpAnalytics } from './OtpAnalytics.tsx';
 import { ProviderTemplates } from './ProviderTemplates.tsx';
@@ -33,6 +34,7 @@ export const custom: CustomSections = {
   'email-logs': EmailLogs,
   'mail-preferences': MailPreferences,
   mailboxes: Mailboxes,
+  'my-mailboxes': MyMailboxes,
   warmup: Warmup,
   'whatsapp-dashboard': WhatsappDashboard,
   'whatsapp-accounts': WhatsappAccounts,

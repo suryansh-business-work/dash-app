@@ -1668,6 +1668,7 @@
         },
         { "key": "fileLinks", "label": "Addresses of the files", "type": "longtext", "help": "Where the mail service reads the attached files; they stop working after a week." },
         { "key": "cc", "label": "Copy to (cc)", "type": "text" },
+        { "key": "sendAs", "label": "From the mailbox of", "type": "email", "help": "The person whose own mailbox it goes from. Only that person can write it." },
         { "key": "answers", "label": "Answers the email", "type": "text", "help": "The email in the lead's log this one answers." },
         { "key": "replyTo", "label": "Answers go to", "type": "email" },
         { "key": "inReplyTo", "label": "Message it answers", "type": "text" },
