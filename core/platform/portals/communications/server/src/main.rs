@@ -47,6 +47,7 @@ mod otp_tests;
 mod outbox;
 mod phones;
 mod preferences;
+mod ready;
 mod roster;
 mod routes;
 mod rules;
@@ -235,7 +236,7 @@ impl Extension for Communications {
                 if ev.kind == catalogue::DELETED {
                     catalogue::forget(records, ev).await
                 } else {
-                    Ok(())
+                    ready::heard(records, ev).await
                 }
             } else if mailboxes::EVENTS.contains(&ev.kind.as_str()) {
                 mailboxes::heard(records, ev).await

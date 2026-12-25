@@ -5,7 +5,7 @@
 
 use crate::compose::{self, Columns, Compose, Written};
 use crate::rules::{self, text};
-use crate::{outbox, phones, routes};
+use crate::{catalogue, outbox, phones, ready, routes};
 use mongodb::IndexModel;
 use mongodb::bson::{DateTime, Document, doc};
 use mongodb::error::{ErrorKind, WriteFailure};
@@ -122,12 +122,12 @@ enum Reach {
 
 /// Something that happens in another portal.
 #[derive(Debug)]
-struct Happening {
-    id: &'static str,
+pub struct Happening {
+    pub id: &'static str,
     /// `<portal>.<module>`
     of: &'static str,
     group: &'static str,
-    label: &'static str,
+    pub label: &'static str,
     when: When,
     reach: Reach,
     vars: &'static [Var],
@@ -275,7 +275,7 @@ const RETURNER: (Reach, &[Var]) = (Reach::Email("email"), RETURN);
 const CLAIMER: (Reach, &[Var]) = (Reach::Email("customerEmail"), FAILED);
 const PAYEE: (Reach, &[Var]) = (Reach::Email("payeeEmail"), WITHDRAWAL);
 
-const HAPPENINGS: [Happening; 34] = [
+pub static HAPPENINGS: [Happening; 34] = [
     on(
         "order-placed",
         SHOP,
@@ -516,7 +516,7 @@ const HAPPENINGS: [Happening; 34] = [
     ),
 ];
 
-fn find(id: &str) -> Option<&'static Happening> {
+pub fn find(id: &str) -> Option<&'static Happening> {
     HAPPENINGS.iter().find(|h| h.id == id)
 }
 
@@ -558,7 +558,8 @@ impl Happening {
         }
     }
 
-    fn samples(&self, currency: &str) -> Columns {
+    /// Its values by name, each with a sample.
+    pub fn samples(&self, currency: &str) -> Columns {
         let one = |v: &Var| (v.key.to_owned(), shown(v.how, v.sample, currency));
         self.vars.iter().map(one).collect()
     }
@@ -585,7 +586,7 @@ impl Happening {
             .collect();
         json!({
             "id": self.id, "group": self.group, "label": self.label, "vars": vars,
-            "byEmail": matches!(self.reach, Reach::Email(_)),
+            "ready": ready::shown(self, currency), "byEmail": matches!(self.reach, Reach::Email(_)),
         })
     }
 }
@@ -624,7 +625,7 @@ pub struct Scenario {
 }
 
 impl Scenario {
-    fn of(r: &RecordView) -> Self {
+    pub fn of(r: &RecordView) -> Self {
         let t = |k: &str| text(&r.values, k);
         Self {
             name: t("name"),
@@ -664,6 +665,12 @@ pub async fn ensure(records: &Records) -> Result<(), String> {
     Ok(())
 }
 
+/// Does the template show a picture above its text?
+async fn pictured(records: &Records, org: &str, template: &str) -> ApiResult<bool> {
+    let t = records.get(org, catalogue::MODULE, template).await?;
+    Ok(t.is_some_and(|t| text(&t.values, "header") == "image"))
+}
+
 /// The message of a scenario with what is known, and what keeps it from being sent.
 async fn write(
     records: &Records,
@@ -671,7 +678,11 @@ async fn write(
     s: &Scenario,
     known: &Columns,
 ) -> ApiResult<(Written, FieldErrors)> {
-    let mut w = compose::write(records, org, &s.message(), Some(known)).await?;
+    let mut message = s.message();
+    if message.media_url.trim().is_empty() && pictured(records, org, &s.template).await? {
+        message.media_url = ready::picture(records, org).await?;
+    }
+    let mut w = compose::write(records, org, &message, Some(known)).await?;
     let mut errors = FieldErrors::new();
     for (k, why) in std::mem::take(&mut w.errors) {
         let field = if k == "approved" {
@@ -758,6 +769,7 @@ pub async fn list(records: &Records, org: &str) -> ApiResult<Value> {
             ("id", json!(r.id)),
             ("version", json!(r.version)),
             ("templateName", json!(text(&r.values, "templateName"))),
+            ("waiting", ready::waiting(records, org, &r).await?),
             ("sent", json!(sent)),
             ("lastAt", json!(last)),
             ("updatedAt", json!(r.updated_at)),
@@ -770,7 +782,8 @@ pub async fn list(records: &Records, org: &str) -> ApiResult<Value> {
     items.sort_by_key(|v| v["name"].as_str().unwrap_or_default().to_lowercase());
     let currency = records.currency(org);
     let happenings: Vec<Value> = HAPPENINGS.iter().map(|h| h.json(&currency)).collect();
-    Ok(json!({ "items": items, "happenings": happenings }))
+    let picture = ready::picture(records, org).await?;
+    Ok(json!({ "items": items, "happenings": happenings, "picture": picture }))
 }
 
 /// Saves a scenario: a new one, or (`id`, with the version that was read) a changed one. One that is switched on has
@@ -803,7 +816,7 @@ pub async fn save(
         "vars": json!(s.vars).to_string(), "mediaUrl": s.media_url.trim(),
         "audience": if s.team() { "team" } else { "person" }, "numbers": s.numbers.trim(),
     });
-    let values = values.as_object().cloned().unwrap_or_default();
+    let mut values = values.as_object().cloned().unwrap_or_default();
     let Some((id, version)) = id else {
         if records.all(org, MODULE, &Map::new()).await?.len() >= MOST {
             return Err(routes::refuse("An organization has at most 100 scenarios."));
@@ -813,6 +826,12 @@ pub async fn save(
     };
     let now = get(records, org, id).await?;
     let version = version.unwrap_or(now.version);
+    // While no other template is chosen it still waits for its own.
+    if s.template.trim().is_empty() {
+        for k in ["waitsFor", "templateName"] {
+            values.insert(k.into(), json!(text(&now.values, k)));
+        }
+    }
     match records
         .update(org, MODULE, id, &values, version, actor)
         .await?

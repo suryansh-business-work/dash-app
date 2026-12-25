@@ -552,7 +552,7 @@ async fn ready_made_templates_install_reset_and_share_a_fragment() {
     assert_eq!(s, StatusCode::CREATED, "{r}");
     assert_eq!(r["added"], json!(["reminder"]), "what exists stays");
     let (_, r) = w.post("/library", json!({})).await;
-    assert_eq!(r["added"].as_array().unwrap().len(), 22);
+    assert_eq!(r["added"].as_array().unwrap().len(), 23);
     let (s, _) = w.post("/library", json!({ "names": ["nope"] })).await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
     let (_, page) = w.get("/m/templates?pageSize=100").await;

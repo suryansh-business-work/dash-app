@@ -47,10 +47,13 @@ export type ScenarioBody = {
   audience: string;
   numbers: string;
 };
-export type Scenario = ScenarioBody & { id: string; version: number; templateName: string; sent: number; lastAt: string | null; updatedAt: string; updatedBy: string | null };
-/** `byEmail`: it only says an email address, and the number is the one Customers has for it. */
-export type Happening = { id: string; group: string; label: string; byEmail?: boolean; vars: Array<{ key: string; label: string; sample: string }> };
-export type Scenarios = { items: Scenario[]; happenings: Happening[] };
+/** `waiting`: its ready-made template is not approved yet, and what WhatsApp said about it. */
+export type Scenario = ScenarioBody & {
+  waiting?: { status: string; note: string } | null;
+  id: string; version: number; templateName: string; sent: number; lastAt: string | null; updatedAt: string; updatedBy: string | null };
+/** `ready`: its ready-made text with sample values. `byEmail`: it only says an email address, and the number is the one Customers has for it. */
+export type Happening = { id: string; group: string; label: string; ready: string; byEmail?: boolean; vars: Array<{ key: string; label: string; sample: string }> };
+export type Scenarios = { items: Scenario[]; happenings: Happening[]; picture: string };
 export type ScenarioLook = { preview: ChatLook | null; errors: Record<string, string>; warnings: string[] };
 
 export const scenariosPath = (org: string) => `${at(org)}/scenarios`;
@@ -60,4 +63,7 @@ export const saveScenario = (org: string, scenario: ScenarioBody, was?: Scenario
   was
     ? request<Scenarios>(`${scenariosPath(org)}/${enc(was.id)}`, { method: 'PUT', body: { version: was.version, scenario } })
     : request<Scenarios>(scenariosPath(org), { method: 'POST', body: scenario });
+/** Sends the ready-made text of a happening for approval and makes its scenario. */
+export const setUpReady = (org: string, event: string, connection: string) => request<Scenarios>(`${scenariosPath(org)}/ready`, { method: 'POST', body: { event, connection } });
+export const saveScenarioPicture = (org: string, picture: string) => request<Scenarios>(`${scenariosPath(org)}/picture`, { method: 'PUT', body: { picture } });
 export const deleteScenario = (org: string, id: string) => request<Scenarios>(`${scenariosPath(org)}/${enc(id)}`, { method: 'DELETE' });

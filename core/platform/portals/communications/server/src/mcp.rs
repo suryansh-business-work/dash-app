@@ -3,7 +3,7 @@
 
 use crate::{
     call_words, campaigns, catalogue, compose, design, domains, inbound, library, logs, mailboxes,
-    notices, otp, outbox, preferences, routes, rules, scenarios, slack, traffic, versions,
+    notices, otp, outbox, preferences, ready, routes, rules, scenarios, slack, traffic, versions,
     whatsapp,
 };
 use portal_engine::error::{ApiError, ApiResult};
@@ -191,6 +191,15 @@ struct CampaignAct {
 struct VersionsArgs {
     /// The email template's id.
     template_id: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ReadyArgs {
+    /// The id of a happening, from list_whatsapp_scenarios.
+    event: String,
+    /// The id of the connection, from list_whatsapp_accounts.
+    connection: String,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -832,6 +841,14 @@ fn writes() -> Vec<McpTool> {
             |call: ToolCall, a: ScenarioArgs| async move {
                 let which = Some((a.id.as_str(), None)).filter(|(id, _)| !id.is_empty());
                 scenarios::save(&call.state.records, &call.org, which, &a.scenario, &call.actor).await
+            },
+        )
+        .confirmed(),
+        McpTool::write(
+            "set_up_ready_whatsapp_scenario",
+            "Sends the ready-made wording of a happening (ready in list_whatsapp_scenarios) to WhatsApp for approval and makes its scenario. Once it is approved the scenario switches itself on and real people get the message: show the user the wording and ask first.",
+            |call: ToolCall, a: ReadyArgs| async move {
+                ready::set_up(&call.state.records, &call.org, &a.event, &a.connection, &call.actor).await
             },
         )
         .confirmed(),

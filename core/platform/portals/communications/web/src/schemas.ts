@@ -110,13 +110,17 @@ const NUMBER = /^0*[1-9]\d{6,14}$/;
 const numbersOf = (v: string) => v.split(/[,;\n]+/).map((n) => n.trim()).filter(Boolean);
 
 /** What is switched on has to be complete; a draft may wait for its template. */
+const media = y.string().trim().default('').matches(/^(https:\/\/\S+)?$/i, 'Enter the https address of the file');
+
+export const readySchema = y.object({ connection: y.string().defined().required('Choose a WhatsApp connection'), picture: media });
+
 export const scenarioSchema = y.object({
   name: rules.text(120).required('Give it a name'),
   event: y.string().defined().required('Choose what starts it'),
   enabled: y.boolean().defined(),
   template: y.string().defined().when('enabled', { is: true, then: (s) => s.required('Choose an approved template') }),
   vars: y.mixed<Record<string, string>>().defined(),
-  mediaUrl: y.string().trim().default('').matches(/^(https:\/\/\S+)?$/i, 'Enter the https address of the file'),
+  mediaUrl: media,
   audience: y.string().defined(),
   numbers: y.string().trim().default('').when(['audience', 'enabled'], {
     is: (audience: string, enabled: boolean) => audience === 'team' && enabled,

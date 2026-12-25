@@ -25,7 +25,7 @@ with status `queued`, Integrations sends it through the organization's connectio
 | WhatsApp | WhatsApp dashboard | custom (`whatsapp-dashboard`) | The same dashboard for WhatsApp alone. |
 | WhatsApp | WhatsApp templates | custom (`whatsapp-templates`) | Header, message, footer and buttons with samples, seen as a phone shows them in light and dark; a test to one number. **Send for approval** hands one to WhatsApp through a connection, and the template follows what WhatsApp decides, with the reason of a refusal. |
 | WhatsApp | WhatsApp numbers | custom (`whatsapp-accounts`) | Each connection: the number, its quality, how many new people it may write to a day, the credit left and what is wrong with it. Owners and admins check one now, ask what became of messages without news, and read its templates again. |
-| WhatsApp | WhatsApp scenarios | custom (`whatsapp-scenarios`) | An approved template that goes out by itself when something happens in another portal, to the person it is about or to numbers of the team, with a preview, how many went out and a switch. |
+| WhatsApp | WhatsApp scenarios | custom (`whatsapp-scenarios`) | An approved template that goes out by itself when something happens in another portal, to the person it is about or to numbers of the team, with a preview, how many went out and a switch. **Ready-made** has a text for everything that can start one and sends the ticked ones for approval in one press. |
 | WhatsApp | Provider templates | custom (`whatsapp-approved`) | The templates as the provider has them, with the approval, the reason of a refusal and a preview; an approved one opens in New message. Owners and admins can delete one at the provider. |
 | WhatsApp | WhatsApp logs | custom (`whatsapp-logs`) | Every message with its steps and cost, seen as the person saw it. |
 | Slack | Slack workspace | custom (`slack`) | The workspace's channels, what the bot may not do there and how to let it, what was posted from here and what was said in Slack with its threads, and a composer that queues a post. Owners and admins create, rename, archive and invite. |
@@ -93,7 +93,7 @@ channel is not kept. What is said in a channel is read from Slack each time and 
 and admins, and never a conversation between people. Who posted a message from here may change or delete it in Slack, and
 owners and admins every message of the bot; a deleted one stays deleted in the log whatever is reported later.
 
-## WhatsApp numbers, approval and scenarios (`whatsapp.rs`, `scenarios.rs`)
+## WhatsApp numbers, approval and scenarios (`whatsapp.rs`, `scenarios.rs`, `ready.rs`)
 
 Only official providers are used. Integrations looks at the connections, hands templates in and deletes them (see Questions to
 a provider). Templates can be handed in through Meta, WAPI, Gupshup and AiSensy; those of WATI and Interakt are written in their
@@ -286,6 +286,8 @@ Every route needs a member of the organization in this portal.
 | `GET whatsapp/accounts`, `POST whatsapp/accounts/{id}/{look,reconcile,read-templates}` | The connections; owners and admins check one, ask what became of messages, read its templates. |
 | `POST whatsapp/templates/{id}/submit`, `DELETE whatsapp/catalogue/{id}` | Owners and admins: `{ connection }` sends a template for approval; deletes one at the provider. |
 | `GET`, `POST whatsapp/scenarios`, `PUT`, `DELETE whatsapp/scenarios/{id}`, `POST whatsapp/scenarios/preview` | The scenarios and what they can listen to; owners and admins change them; a preview saves nothing. |
+| `POST whatsapp/scenarios/ready` | Owners and admins: `{ event, connection }` writes the ready-made text of a happening as the template `ready_<event>`, sends it for approval and makes its scenario, which switches itself on once the template is approved. |
+| `PUT whatsapp/scenarios/picture` | Owners and admins: `{ picture }`, above the ready-made texts and in every scenario whose template shows a picture and that names none. |
 | `GET warmup/dashboard?days=` | Owners and admins: the pool by status, average health, the last 7 days and where mail landed, a chart per day (7, 14 or 30 days, in the plan's time zone), the domains and the plan. |
 | `GET`, `POST warmup/mailboxes`, `PUT`, `DELETE warmup/mailboxes/{id}` | The pool with each mailbox's numbers; `{ kind, connection }` adds one (422 under the field for an account Integrations does not offer or an address already in the pool as the other kind; an address already in it signs in again with the new connection; 422 when the pool is full); `{ maxPerDay, replyRate, languages }` sets its own limits (null or empty follows the plan); removing one deletes its log rows. |
 | `POST warmup/mailboxes/{id}/{enable,disable,run}` | Switches it on or off (422 when it must sign in again); **Run now** does one round for it at once, still within its day's quota (409 while a round runs). |
@@ -335,7 +337,7 @@ unsubscribe of mail apps (opened in a browser, it shows the page instead).
 
 Reads: `search_message_log`, `get_message_delivery`, `get_messaging_dashboard`, `get_email_deliverability`,
 `get_email_template_usage`, `preview_email`, `get_sending_rules`, `list_starter_templates`, `get_person_preferences`,
-`get_preference_summary`, `get_otp_analytics`, `get_call_statistics`, `write_down_call`, `test_call_routing`, `get_slack_summary`, `get_slack_workspace`,
+`get_preference_summary`, `get_otp_analytics`, `get_call_statistics`, `write_down_call`, `set_up_ready_whatsapp_scenario`, `test_call_routing`, `get_slack_summary`, `get_slack_workspace`,
 `read_slack_channel`, `check_message`, `list_whatsapp_accounts`, `list_whatsapp_scenarios`, `preview_whatsapp_scenario`, `list_inboxes`,
 `list_provider_templates`, `get_code_rules`, `get_notice_rules`, `preview_notice`, `list_campaigns`, `get_campaign`, `check_campaign`.
 

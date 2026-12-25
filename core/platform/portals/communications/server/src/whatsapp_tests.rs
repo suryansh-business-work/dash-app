@@ -637,6 +637,104 @@ async fn a_scenario_needs_a_number_and_there_are_at_most_a_hundred() {
 }
 
 #[tokio::test]
+async fn a_ready_made_scenario_switches_itself_on_once_it_is_approved() {
+    let (w, _, _) = world().await;
+    const AT: &str = "/whatsapp/scenarios/ready";
+    let picture = json!({ "picture": "https://acme.com/a.png" });
+    let to = "/whatsapp/scenarios/picture";
+    let (s, _) = w.call(Method::PUT, to, Some(picture.clone())).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let bad = json!({ "picture": "http://acme.com/a.png" });
+    let (s, _) = w.boss(Method::PUT, to, Some(bad)).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    let (_, v) = w.boss(Method::PUT, to, Some(picture)).await;
+    assert_eq!(v["picture"], "https://acme.com/a.png");
+    let words =
+        "Hello Asha, your order 1042 is on its way to you. Reply here if you have a question.";
+    let all = v["happenings"].as_array().unwrap();
+    let ready = all.iter().find(|h| h["id"] == "order-shipped").unwrap();
+    assert_eq!(ready["ready"], words);
+
+    let body = json!({ "event": "order-shipped", "connection": "c1" });
+    let (s, _) = w.post(AT, body.clone()).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    for wrong in [
+        json!({ "event": "order-shipped", "connection": "" }),
+        json!({ "event": "full-moon", "connection": "c1" }),
+    ] {
+        let (s, _) = w.boss(Method::POST, AT, Some(wrong)).await;
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    let send = || w.boss(Method::POST, AT, Some(body.clone()));
+    // Refused at first: nothing waits, and the same template is sent again.
+    let ((s, _), _) = tokio::join!(send(), reply(&w, ORG, Err("Try later")));
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let pending = json!({ "templateId": "T1", "status": "pending", "reason": "" });
+    let ((s, v), asked) = tokio::join!(send(), reply(&w, ORG, Ok(pending)));
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let args = &asked["args"];
+    assert_eq!(
+        (
+            &args["name"],
+            &args["header"],
+            &args["samples"],
+            &args["footer"]
+        ),
+        (
+            &json!("ready_order_shipped"),
+            &json!("image"),
+            &json!(["Asha", "1042"]),
+            &json!("Acme")
+        )
+    );
+    let one = &v["items"][0];
+    assert_eq!(
+        (&one["enabled"], &one["waiting"]["status"]),
+        (&json!(false), &json!("pending-approval"))
+    );
+    // Saved while it waits: it goes on waiting. Asked again: nothing is sent twice.
+    let named = json!({ "name": "On its way", "event": "order-shipped", "vars": one["vars"], "audience": "person" });
+    let path = format!("/whatsapp/scenarios/{}", id(one));
+    let change = json!({ "version": one["version"], "scenario": named });
+    let (s, _) = w.boss(Method::PUT, &path, Some(change)).await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, v) = send().await;
+    assert_eq!(
+        (s, v["items"].as_array().unwrap().len()),
+        (StatusCode::OK, 1)
+    );
+
+    let theirs = json!({ "header": "image", "body": args["body"] });
+    let theirs = at_provider("ready_order_shipped", "approved", theirs);
+    w.provider_says("created", "t1", theirs).await;
+    let (_, v) = w.get("/whatsapp/scenarios").await;
+    let one = &v["items"][0];
+    assert_eq!(
+        (&one["enabled"], &one["waiting"], &one["name"]),
+        (&json!(true), &Value::Null, &json!("On its way"))
+    );
+    w.happens(
+        "ecomm.orders.updated",
+        "o1",
+        json!(["status"]),
+        order(json!({})),
+    )
+    .await;
+    let sent = w.messages().await[0]["values"].clone();
+    assert_eq!(
+        (&sent["status"], &sent["body"], &sent["mediaUrl"]),
+        (
+            &json!("queued"),
+            &json!(words),
+            &json!("https://acme.com/a.png")
+        )
+    );
+    let (s, v) = send().await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    w.h.drop().await;
+}
+
+#[tokio::test]
 async fn agents_work_with_whatsapp_for_admins() {
     let (w, _, _) = world().await;
     let template = w.approved().await;
@@ -719,5 +817,12 @@ async fn agents_work_with_whatsapp_for_admins() {
         .await
         .unwrap();
     assert_eq!(v["items"], json!([]));
+    let ready = with(json!({ "event": "order-paid", "connection": "c1" }));
+    let pending = Ok(json!({ "status": "pending" }));
+    let (v, _) = tokio::join!(
+        mcp.call("set_up_ready_whatsapp_scenario", ready),
+        reply(&w, ORG, pending)
+    );
+    assert_eq!(v.unwrap()["items"][0]["name"], "An order is paid");
     w.h.drop().await;
 }

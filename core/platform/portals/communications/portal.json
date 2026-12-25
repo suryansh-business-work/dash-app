@@ -462,6 +462,7 @@
         { "key": "template", "label": "Template id", "type": "text" },
         { "key": "vars", "label": "Values", "type": "longtext", "help": "What goes into the template's variables, as JSON." },
         { "key": "mediaUrl", "label": "Header media", "type": "url" },
+        { "key": "waitsFor", "label": "Waits for", "type": "text", "private": true, "help": "The ready-made template it waits for, until WhatsApp approved it." },
         { "key": "numbers", "label": "Numbers", "type": "longtext", "help": "With the country code, separated by commas." }
       ]
     },

@@ -45,8 +45,7 @@ async fn a_person_asks_what_was_said() {
     );
     assert!(!s.is_success());
     assert_eq!(asked["query"], RECORDING);
-    let ((s, v), _) =
-        tokio::join!(w.post(&path, json!({})), w.h.ai_reply(ORG, Ok(ANSWER), 100));
+    let ((s, v), _) = tokio::join!(w.post(&path, json!({})), w.h.ai_reply(ORG, Ok(ANSWER), 100));
     assert_eq!(s, StatusCode::OK, "{v}");
     let v = w.call_values(&id).await;
     assert_eq!(v["summary"], "Asha wants the blue one on Friday.");
