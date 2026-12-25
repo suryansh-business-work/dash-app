@@ -1120,6 +1120,87 @@
         "paidAt": "$values.soldAt",
         "notes": "Counter POS bill"
       }
+    },
+    {
+      "on": "pos.refunds.created",
+      "when": [
+        {
+          "field": "kind",
+          "op": "eq",
+          "value": "void"
+        }
+      ],
+      "action": "create",
+      "module": "refunds",
+      "set": {
+        "reference": "$values.number",
+        "kind": "cancellation",
+        "amount": "$values.amount",
+        "mode": "manual",
+        "status": "refunded",
+        "reason": "$values.reason",
+        "initiatedBy": "$values.approvedBy",
+        "refundedAt": "$values.refundedAt"
+      }
+    },
+    {
+      "on": "pos.refunds.created",
+      "when": [
+        {
+          "field": "kind",
+          "op": "eq",
+          "value": "refund"
+        },
+        {
+          "field": "method",
+          "op": "eq",
+          "value": "cash"
+        }
+      ],
+      "action": "create",
+      "module": "refunds",
+      "set": {
+        "reference": "$values.number",
+        "kind": "order",
+        "amount": "$values.amount",
+        "mode": "cash",
+        "status": "refunded",
+        "reason": "$values.reason",
+        "initiatedBy": "$values.approvedBy",
+        "refundedAt": "$values.refundedAt"
+      }
+    },
+    {
+      "on": "pos.refunds.created",
+      "when": [
+        {
+          "field": "kind",
+          "op": "eq",
+          "value": "refund"
+        },
+        {
+          "field": "method",
+          "op": "ne",
+          "value": "cash"
+        },
+        {
+          "field": "method",
+          "op": "ne",
+          "value": "original"
+        }
+      ],
+      "action": "create",
+      "module": "refunds",
+      "set": {
+        "reference": "$values.number",
+        "kind": "order",
+        "amount": "$values.amount",
+        "mode": "manual",
+        "status": "refunded",
+        "reason": "$values.reason",
+        "initiatedBy": "$values.approvedBy",
+        "refundedAt": "$values.refundedAt"
+      }
     }
   ]
 }

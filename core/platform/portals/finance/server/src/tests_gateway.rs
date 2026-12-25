@@ -933,6 +933,34 @@ async fn one_payment_told_by_two_portals_is_one_payment() {
         .await;
     w.event("pos.sales.created", "ps2", cash_bill, &[]).await;
     assert_eq!(w.rows("payments").await.len(), 8);
+    // What the counter gave back itself is in the books; what goes back online the gateway tells.
+    for (id, kind, method) in [
+        ("r1", "refund", json!("cash")),
+        ("r2", "refund", json!("card")),
+        ("r3", "refund", json!("original")),
+        ("r4", "void", Value::Null),
+    ] {
+        let back = json!({ "number": id, "sale": "ps2", "kind": kind, "amount": 100, "method": method, "reason": "Wrong item", "refundedAt": "2026-12-02T10:00:00Z" });
+        w.event("pos.refunds.created", id, back, &[]).await;
+    }
+    let mut back: Vec<_> = w
+        .rows("refunds")
+        .await
+        .iter()
+        .filter(|r| r.values["amount"].as_f64() == Some(100.0))
+        .map(|r| {
+            format!(
+                "{} {} {}",
+                r.values["reference"], r.values["kind"], r.values["mode"]
+            )
+            .replace('"', "")
+        })
+        .collect();
+    back.sort();
+    assert_eq!(
+        back,
+        ["r1 order cash", "r2 order manual", "r4 cancellation manual"]
+    );
     w.h.drop().await;
 }
 

@@ -423,7 +423,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `pos.staff.*` | Staff |  |
 | `pos.shifts.*` | Shifts |  |
 | `pos.sales.*` | Sales | Finance, Customers |
-| `pos.refunds.*` | Refunds |  |
+| `pos.refunds.*` | Refunds | Finance |
 | `pos.refund-requests.*` | Refund requests |  |
 | `pos.holds.*` | Bills on hold |  |
 | `pos.devices.*` | Devices |  |
@@ -773,6 +773,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `salon.payments.created` | Salon | Payments | makes Payments |
 | `dine.payments.created` | Dine | Payments | makes Payments; own code |
 | `pos.sales.created` | Counter POS | Sales | makes Payments; own code |
+| `pos.refunds.created` | Counter POS | Refunds | makes Refunds |
 | `finance.payments.*` | Finance | Payments | own code |
 | `finance.refunds.*` | Finance | Refunds | own code |
 | `finance.failed-payments.*` | Finance | Failed payments | own code |
