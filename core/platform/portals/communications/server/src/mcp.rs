@@ -3,7 +3,7 @@
 
 use crate::{
     campaigns, catalogue, compose, design, inbound, library, logs, mailboxes, notices, otp, outbox,
-    preferences, routes, rules, scenarios, slack, traffic, whatsapp,
+    preferences, routes, rules, scenarios, slack, traffic, versions, whatsapp,
 };
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::mcp::schemars::{self, JsonSchema};
@@ -183,6 +183,21 @@ struct CampaignAct {
     campaign_id: String,
     /// start, pause, resume, cancel (for good), retry (sends its failed messages again) or copy (a new draft).
     action: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct VersionsArgs {
+    /// The email template's id.
+    template_id: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct VersionArgs {
+    /// The email template's id.
+    template_id: String,
+    version: i64,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -839,6 +854,21 @@ fn writes() -> Vec<McpTool> {
             |call: ToolCall, a: DesignArgs| async move {
                 let r = &call.state.records;
                 design::save(r, &call.org, &a.template_id, &a.design, &a.subject, &call.actor).await
+            },
+        ),
+        McpTool::read(
+            "list_email_template_versions",
+            "The earlier versions of an email template (at most 50), newest first: when each was saved, by whom, and its whole text.",
+            |call: ToolCall, a: VersionsArgs| async move {
+                versions::list(&call.state.records, &call.org, &a.template_id).await
+            },
+        ),
+        McpTool::write(
+            "restore_email_template_version",
+            "Puts an email template back to an earlier version (list_email_template_versions). What it says now is kept as a version. Show the user that version first.",
+            |call: ToolCall, a: VersionArgs| async move {
+                let r = &call.state.records;
+                versions::restore(r, &call.org, &a.template_id, a.version, &call.actor).await
             },
         ),
         McpTool::write(

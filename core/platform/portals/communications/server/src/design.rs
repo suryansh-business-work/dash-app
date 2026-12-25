@@ -4,10 +4,11 @@
 
 use crate::routes::{self, BODY_MAX, refuse};
 use crate::rules::{self, text};
+use crate::versions;
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::mail::escape;
 use portal_engine::mcp::schemars::{self, JsonSchema};
-use portal_engine::records::{Actor, Outcome, Records};
+use portal_engine::records::{Actor, Records};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -439,14 +440,7 @@ pub async fn save(
     }
     let known = serde_json::to_string(&known).map_err(|e| ApiError::internal(&e))?;
     values.insert("variables".into(), json!(known));
-    match records
-        .update(org, "templates", id, &values, now.version, actor)
-        .await?
-    {
-        Outcome::Done(r) => Ok(json!({ "template": r })),
-        Outcome::Conflict(r) => Err(ApiError::conflict(r.json())),
-        Outcome::NotFound => Err(ApiError::not_found("This template no longer exists.")),
-    }
+    versions::save(records, org, &now, &values, actor).await
 }
 
 #[cfg(test)]

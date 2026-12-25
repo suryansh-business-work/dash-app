@@ -4,7 +4,7 @@
 
 use crate::routes::{BODY_MAX, refuse, template};
 use crate::rules::Fragment;
-use crate::{outbox, rules};
+use crate::{outbox, rules, versions};
 use portal_engine::ai::{AiAsk, PromptDef};
 use portal_engine::config::portal_url;
 use portal_engine::error::{ApiError, ApiResult};
@@ -583,6 +583,7 @@ pub async fn reset_template(
         ));
     };
     let original = starter_values(s);
+    versions::keep(records, org, &t, &actor.email).await?;
     put_back(
         records,
         org,

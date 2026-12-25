@@ -57,6 +57,7 @@ mod slack_tests;
 #[cfg(test)]
 mod tests;
 mod traffic;
+mod versions;
 mod warmup;
 mod whatsapp;
 mod whatsapp_routes;
@@ -91,6 +92,7 @@ impl Extension for Communications {
     fn routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
         routes::router()
             .merge(connected::router())
+            .merge(versions::router())
             .merge(warmup::routes::router())
     }
 
@@ -103,6 +105,7 @@ impl Extension for Communications {
             asks::ensure(records).await?;
             scenarios::ensure(records).await?;
             phones::ensure(records).await?;
+            versions::ensure(records).await?;
             envelope::ensure_indexes(records).await?;
             roster::ensure_indexes(records).await?;
             secrets::ensure(records).await?;
@@ -172,7 +175,12 @@ impl Extension for Communications {
                 ("templates", WriteKind::Create | WriteKind::Update) => {
                     let was = draft.current.as_ref().map(|c| &c.values);
                     mjml::prepare(was, &mut draft.values)?;
-                    design::prepare(was, &mut draft.values)
+                    design::prepare(was, &mut draft.values)?;
+                    if let Some(now) = &draft.current {
+                        let who = draft.actor.as_str();
+                        versions::keep_once(records, &draft.org, now, &draft.values, who).await?;
+                    }
+                    Ok(())
                 }
                 ("fragments", WriteKind::Delete) => {
                     let id = draft.current.as_ref().map_or("", |c| c.id.as_str());
