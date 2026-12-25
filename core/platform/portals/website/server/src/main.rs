@@ -32,6 +32,7 @@ mod rules;
 mod seo;
 mod serve;
 mod settings;
+mod setups;
 mod store;
 #[cfg(test)]
 mod tests;

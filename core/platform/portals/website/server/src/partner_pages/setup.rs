@@ -4,9 +4,8 @@
 use super::refuse;
 use crate::gigs::partner::say;
 use crate::rules::{self, Errors, text};
+use crate::setups;
 use axum::http::StatusCode;
-use futures::TryStreamExt;
-use mongodb::bson::{Document, doc, from_document, to_document};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::records::{RecordView, Records};
 use portal_engine::values::is_email;
@@ -93,11 +92,7 @@ impl Setup {
 }
 
 pub async fn load(records: &Records, org: &str) -> ApiResult<Setup> {
-    let table = records.db.collection::<Setup>(SETUP);
-    Ok(table
-        .find_one(doc! { "_id": org })
-        .await?
-        .unwrap_or_default())
+    setups::load(records, SETUP, org).await
 }
 
 /// Saves what `set` names over the setup as it is. `version` (of the last read) refuses a save over someone else's.
@@ -125,19 +120,7 @@ pub async fn save(
         return Err(ApiError::invalid(errors));
     }
     next.version = before.version + 1;
-    let mut row = to_document(&next).map_err(|e| ApiError::internal(&e))?;
-    let table = records.db.collection::<Document>(SETUP);
-    let kept = if before.version == 0 {
-        row.insert("_id", org);
-        match table.insert_one(row).await {
-            Err(e) if e.to_string().contains("E11000") => false,
-            done => done.map(|_| true)?,
-        }
-    } else {
-        let mine = doc! { "_id": org, "version": before.version };
-        table.replace_one(mine, row).await?.matched_count == 1
-    };
-    if !kept {
+    if !setups::replace(records, SETUP, org, before.version, &next).await? {
         return Err(conflict());
     }
     tell(records, org, &next).await?;
@@ -158,11 +141,7 @@ async fn tell(records: &Records, org: &str, s: &Setup) -> ApiResult<()> {
 
 /// The setup of every organization again, for a Client portal that starts.
 pub async fn tell_all(records: &Records) -> ApiResult<()> {
-    let table = records.db.collection::<Document>(SETUP);
-    let all: Vec<Document> = table.find(doc! {}).await?.try_collect().await?;
-    for row in all {
-        let org = row.get_str("_id").unwrap_or_default().to_owned();
-        let s: Setup = from_document(row).map_err(|e| ApiError::internal(&e))?;
+    for (org, s) in setups::all::<Setup>(records, SETUP).await? {
         tell(records, &org, &s).await?;
     }
     Ok(())

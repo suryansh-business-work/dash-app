@@ -13,6 +13,7 @@ use crate::gigs::partner::say;
 use crate::mail::Letter;
 use crate::routes::{live, merge, portal_page};
 use crate::rules::text;
+use crate::setups;
 use crate::store;
 use mongodb::bson::doc;
 use portal_engine::error::{ApiError, ApiResult};
@@ -51,18 +52,8 @@ pub async fn hear(records: &Records, ev: &Envelope) -> ApiResult<()> {
     if !is_email(&asked.email) {
         return Ok(());
     }
-    let mut answer =
-        json!({ "email": asked.email, "request": asked.request, "action": asked.action });
-    match act(records, org, &asked).await {
-        Ok(()) => answer["ok"] = json!(true),
-        // Ours to mend: the event comes again.
-        Err(e) if e.status.is_server_error() => return Err(e),
-        Err(e) => {
-            answer["ok"] = json!(false);
-            answer["problem"] = json!(e.message);
-            answer["fields"] = e.extra.map_or(Value::Null, |(_, fields)| fields);
-        }
-    }
+    let answer = json!({ "email": asked.email, "request": asked.request, "action": asked.action });
+    let answer = setups::answered(answer, act(records, org, &asked).await)?;
     say(records, org, STATE, "Partner page request", answer).await
 }
 
