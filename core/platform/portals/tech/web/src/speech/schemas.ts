@@ -25,3 +25,9 @@ export const linesSchema = y.object({
     return at < 0 || this.createError({ path: `${this.path}[${at}].start`, message: 'Start after the line before starts' });
   }),
 });
+
+/** A score a manager puts in place of the AI's, with the reason. */
+export const correctionSchema = y.object({
+  score: y.number().typeError('Use a score from 0 to 100.').required('Use a score from 0 to 100.').integer('Use a score from 0 to 100.').min(0, 'Use a score from 0 to 100.').max(100, 'Use a score from 0 to 100.'),
+  why: y.string().trim().required('Say why this score is right.').max(600, 'Use at most 600 characters.'),
+});

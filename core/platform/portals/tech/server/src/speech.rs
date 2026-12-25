@@ -11,6 +11,7 @@ use crate::clock::now_ms;
 use crate::connect;
 use crate::desk::Answer;
 use crate::routes::{clash, field_error, member, refuse};
+use crate::speech_review;
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, header};
@@ -490,6 +491,15 @@ pub async fn cancel(records: &Records, org: &str, id: &str) -> ApiResult<Value> 
     Ok(j.full(j.finished_at))
 }
 
+/// The lines of a finished transcription.
+pub async fn finished(records: &Records, org: &str, id: &str) -> ApiResult<Vec<Line>> {
+    let j = get_job(records, org, id).await?;
+    if j.status != "completed" {
+        return Err(clash("This recording is not written down yet."));
+    }
+    Ok(j.lines)
+}
+
 /// Keeps the lines as a person changed them: in order, each with words, ending after it starts.
 pub async fn edit(records: &Records, org: &str, id: &str, lines: Vec<Line>) -> ApiResult<Value> {
     let mut j = get_job(records, org, id).await?;
@@ -536,6 +546,7 @@ pub async fn remove(records: &Records, org: &str, id: &str) -> ApiResult<Value> 
     blobs::remove(&records.db, org, &j.blob)
         .await
         .map_err(|e| bad(&e))?;
+    speech_review::remove(records, org, id).await?;
     jobs(&records.db)
         .delete_one(doc! { "_id": id, "org": org })
         .await

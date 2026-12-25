@@ -239,7 +239,10 @@ shows as failed ("It took too long"). An answer for a job stopped meanwhile is d
 Routes (members): `GET|POST speech/jobs` (`?status=`, `?session=`; the body of a POST is the file itself, with
 `?name=&language=&session=&part=`), `GET|DELETE speech/jobs/{id}`, `POST speech/jobs/{id}/retry`,
 `POST speech/jobs/{id}/cancel`, `PUT speech/jobs/{id}/lines`, `GET speech/jobs/{id}/media`,
-`GET speech/jobs/{id}/export/{txt|timestamped|srt|vtt|json}`. MCP: `list_transcriptions`, `get_transcription`,
+`GET speech/jobs/{id}/export/{txt|timestamped|srt|vtt|json}`. `GET|POST|PUT speech/jobs/{id}/review` (`speech_review.rs`): the pace, pauses, filler words and interruptions counted from the
+lines; a review by AI (summary, promises, objections, next steps, a score for each criterion with a quote that is really in
+the transcript); another score by an owner or admin, with the reason. MCP: `get_conversation_review`,
+`review_conversation`, `list_transcriptions`, `get_transcription`,
 `export_transcription`, `retry_transcription`, `cancel_transcription`, `edit_transcription`,
 `delete_transcription` (retry, edit and delete are confirmed first).
 

@@ -382,3 +382,105 @@ async fn recordings_are_written_down_edited_and_exported() {
     assert_ne!(s, StatusCode::OK);
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn a_conversation_is_reviewed_and_a_manager_corrects_the_score() {
+    let w = world_with(Tech::default(), true).await;
+    let sent = w.send_file("?name=Call", Some("audio/mpeg"), b"sound");
+    let ((s, j), _) = serve(&LINE, &w.h, ORG, sent, |_| Ok(heard())).await;
+    assert_eq!(s, StatusCode::OK, "{j}");
+    let id = j["id"].as_str().unwrap().to_owned();
+    let (done, _) = serve(&LINE, &w.h, ORG, w.done(&id), |_| Ok(heard())).await;
+    assert_eq!(done["status"], "completed", "{done}");
+    let path = format!("{JOBS}/{id}/review");
+    let ask = async |method: Method, body: Option<Value>, who: &str| {
+        w.h.call(method, &path, body, Some(who)).await
+    };
+    let (s, v) = ask(Method::GET, None, &w.dev).await;
+    assert_eq!((s, &v["review"]), (StatusCode::OK, &Value::Null), "{v}");
+    assert_eq!(v["canManage"], false);
+    assert_eq!(v["figures"]["speakers"].as_array().unwrap().len(), 2);
+    let fix = |score: Value, why: &str| {
+        Some(json!({ "criterion": "closing", "score": score, "why": why }))
+    };
+    let (s, _) = ask(Method::PUT, fix(json!(80), "It ended well"), &w.owner).await;
+    assert_eq!(s, StatusCode::CONFLICT);
+
+    let answer = json!({
+        "summary": "A greeting.", "commitments": ["", "Call back"], "objections": [], "next_steps": ["Write"],
+        "scores": [{ "criterion": "closing", "score": 40, "why": "Short", "quote": "Bye." }],
+    })
+    .to_string();
+    let ((s, v), _) = tokio::join!(
+        ask(Method::POST, None, &w.dev),
+        w.h.ai_reply(ORG, Ok(&answer), 60)
+    );
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let r = &v["review"];
+    assert_eq!(
+        (&r["overall"], &r["commitments"], &r["outdated"]),
+        (&json!(40.0), &json!(["Call back"]), &json!(false))
+    );
+    assert_eq!(r["scores"][0]["quote"], "Bye.");
+    assert!(r.get("org").is_none());
+
+    let (s, _) = ask(Method::PUT, fix(json!(80), "It ended well"), &w.dev).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    for (body, field) in [
+        (fix(json!(101), "x"), "score"),
+        (fix(json!(80), " "), "why"),
+        (
+            Some(json!({ "criterion": "charm", "score": 1 })),
+            "criterion",
+        ),
+    ] {
+        let (_, v) = ask(Method::PUT, body, &w.owner).await;
+        assert!(v["fields"][field].is_string(), "{field}: {v}");
+    }
+    let (_, v) = ask(Method::PUT, fix(json!(80), "It ended well"), &w.owner).await;
+    let s = &v["review"]["scores"][0];
+    assert_eq!(
+        (&v["review"]["overall"], &s["ai"], &s["corrected"]["by"]),
+        (&json!(80.0), &json!(40), &json!("olga@acme.com"))
+    );
+    let (_, v) = ask(Method::PUT, fix(Value::Null, ""), &w.owner).await;
+    assert_eq!(v["review"]["overall"], 40.0);
+
+    // Lines that change make the review an old one; an empty transcript has none; it goes with its recording.
+    let one = format!("{JOBS}/{id}");
+    let lines = json!({ "lines": [{ "start": 0, "end": 10, "text": "Yes" }] });
+    let edit = format!("{one}/lines");
+    w.h.call(Method::PUT, &edit, Some(lines), Some(&w.dev))
+        .await;
+    let mut mcp = w.h.mcp().await;
+    let args = json!({ "org": ORG, "id": id });
+    let v = mcp.call("get_conversation_review", args).await.unwrap();
+    assert_eq!(v["review"]["outdated"], true);
+    let again = json!({ "org": ORG, "id": id, "reason": "The lines changed.", "confirm": true });
+    let (v, _) = tokio::join!(
+        mcp.call("review_conversation", again),
+        w.h.ai_reply(ORG, Ok(&answer), 60)
+    );
+    let v = v.unwrap();
+    assert_eq!(
+        (&v["review"]["outdated"], &v["review"]["scores"][0]["quote"]),
+        (&json!(false), &json!(""))
+    );
+    let edit_to = json!({ "lines": [] });
+    w.h.call(Method::PUT, &edit, Some(edit_to), Some(&w.dev))
+        .await;
+    let (s, _) = ask(Method::POST, None, &w.dev).await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    w.h.call(Method::DELETE, &one, None, Some(&w.dev)).await;
+    let kept =
+        w.h.records
+            .db
+            .collection::<mongodb::bson::Document>(crate::speech_review::REVIEWS);
+    assert_eq!(
+        kept.count_documents(mongodb::bson::doc! {}).await.unwrap(),
+        0
+    );
+    let (s, _) = ask(Method::GET, None, &w.dev).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    w.h.drop().await;
+}

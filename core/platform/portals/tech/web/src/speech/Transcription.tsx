@@ -20,6 +20,7 @@ import { byteText, Loading, message, Problem, Rows, Stats } from '../common.tsx'
 import {
   cancelJob, clockText, deleteJob, FORMATS, jobPath, jobsPath, LANGUAGES, MAX_MB, retryJob, saveLines, sendRecording, type Job, type JobList, type JobStatus,
 } from './api.ts';
+import { Review } from './Review.tsx';
 import { linesSchema, recordingSchema } from './schemas.ts';
 
 /** How often a page looks again while the speech service is still writing. */
@@ -171,6 +172,7 @@ function JobView({ job, reload, onGone }: Readonly<{ job: Job; reload: () => voi
         ))}
         <Button color="error" onClick={() => void remove()}>Delete</Button>
       </Stack>
+      {job.status === 'completed' && <Review key={job.text} id={job.id} />}
       {job.status === 'completed' && <Lines job={job} reload={reload} />}
     </Stack>
   );

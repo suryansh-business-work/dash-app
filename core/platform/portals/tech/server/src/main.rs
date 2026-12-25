@@ -84,6 +84,7 @@ mod settings;
 mod signinlength;
 mod signins;
 mod speech;
+mod speech_review;
 #[cfg(test)]
 mod speech_tests;
 mod status;
@@ -188,7 +189,9 @@ impl Extension for Tech {
     }
 
     fn ai_prompts(&self) -> Vec<PromptDef> {
-        changelog::prompts()
+        let mut all = changelog::prompts();
+        all.extend(speech_review::prompts());
+        all
     }
 
     fn on_event<'a>(
@@ -344,6 +347,7 @@ impl Extension for Tech {
     fn mcp_tools(self: Arc<Self>) -> Vec<McpTool> {
         let mut all = mcp::tools(&self.net);
         all.extend(speech::tools());
+        all.extend(speech_review::tools());
         all.extend(meetings_api::tools());
         all.push(servertools::tool(&self.tools));
         all
@@ -391,6 +395,7 @@ impl Extension for Tech {
             .merge(reports::router())
             .merge(meetings_api::router())
             .merge(speech::router())
+            .merge(speech_review::router())
             .merge(it::router())
     }
 }
