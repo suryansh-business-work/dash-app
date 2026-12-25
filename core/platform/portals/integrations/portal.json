@@ -44,7 +44,7 @@
         { "key": "durationMs", "label": "Took (ms)", "type": "number" },
         { "key": "answer", "label": "Answer", "type": "longtext", "help": "What an AI model answered a test prompt. Answers to other portals are kept only by the portal that asked." },
         { "key": "error", "label": "Error", "type": "text", "help": "The provider's reason when it failed." },
-        { "key": "stoppedBy", "label": "Stopped by", "type": "select", "filter": true, "help": "An AI call that was not made: the feature is switched off, or a limit is used up, in the AI portal.", "options": [{ "value": "feature", "label": "Feature switched off" }, { "value": "limit", "label": "Limit used up" }] }
+        { "key": "stoppedBy", "label": "Stopped by", "type": "select", "filter": true, "help": "An AI call that was not made: the feature is switched off, or a limit is used up, in the AI portal, or the organization's DashApp plan has no AI spending left this month.", "options": [{ "value": "feature", "label": "Feature switched off" }, { "value": "limit", "label": "Limit used up" }, { "value": "plan", "label": "Plan used up" }] }
       ]
     },
     {

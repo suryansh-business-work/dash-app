@@ -35,15 +35,15 @@ function sendJson(res: ServerResponse, status: number, data: unknown): void {
 }
 
 /** Blocks DNS-rebinding and cross-site requests: only the portal's own pages (local, or the public origin) may call the API. */
-function assertTrustedRequest(req: IncomingMessage): void {
+function assertTrustedRequest(req: IncomingMessage, signed: boolean): void {
   if (!ALLOWED_HOSTS.has(req.headers.host ?? '')) throw new HttpError(403, 'Unknown host');
-  if (req.method === 'GET' || req.method === 'HEAD') return;
+  if (req.method === 'GET' || req.method === 'HEAD' || signed) return;
   if (req.headers['x-portal-request'] !== '1') throw new HttpError(403, 'Missing portal request header');
   const origin = req.headers.origin;
   if (origin && !ALLOWED_ORIGINS.has(origin)) throw new HttpError(403, 'Cross-site request blocked');
 }
 
-async function readBody(req: IncomingMessage): Promise<unknown> {
+async function readBody(req: IncomingMessage, signed: boolean): Promise<unknown> {
   if (req.method === 'GET' || req.method === 'HEAD') return undefined;
   const chunks: Buffer[] = [];
   let size = 0;
@@ -52,6 +52,7 @@ async function readBody(req: IncomingMessage): Promise<unknown> {
     if (size > MAX_BODY_BYTES) throw new HttpError(413, 'Request body is too large');
     chunks.push(chunk as Buffer);
   }
+  if (signed) return Buffer.concat(chunks);
   if (size === 0) return undefined;
   try {
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
@@ -104,7 +105,11 @@ async function ssoRedirect(req: IncomingMessage, res: ServerResponse, url: URL):
 async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const url = new URL(req.url ?? '/', `http://${HOST}:${PORT}`);
   try {
-    assertTrustedRequest(req);
+    const match = routes
+      .map((route) => ({ route, result: route.pattern.exec(url.pathname) }))
+      .find(({ route, result }) => result && route.method === req.method);
+    const signed = match?.route.signed === true;
+    assertTrustedRequest(req, signed);
     if (req.method === 'GET' && url.pathname === '/sso') {
       await ssoRedirect(req, res, url);
       return;
@@ -119,16 +124,13 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       serveStatic(res, url.pathname);
       return;
     }
-    const match = routes
-      .map((route) => ({ route, result: route.pattern.exec(url.pathname) }))
-      .find(({ route, result }) => result && route.method === req.method);
     if (!match?.result) throw new HttpError(404, 'Not found');
     if (!match.route.public) {
       const user = await requireUserDoc(req);
       if (!match.route.member) requirePlatformAdmin(user.email);
       if (!match.route.setup && (await setupNeeded(user))) throw new HttpError(403, 'Set up two-step sign-in first');
     }
-    const body = await readBody(req);
+    const body = await readBody(req, signed);
     const data = await match.route.handler({ req, res, url, params: match.result.slice(1), body });
     if (data !== HANDLED) sendJson(res, 200, data);
   } catch (error) {

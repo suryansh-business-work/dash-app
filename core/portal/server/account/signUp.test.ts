@@ -12,7 +12,7 @@ const WRONG = { error: 'code: The code is not right, or it was already used' };
 const TERMS = { minAge: 0, termsUrl: 'https://example.com/terms', privacyUrl: '', termsVersion: '1', deletionOn: false, deletionDays: 30 };
 
 test('a partner proves the address with a code before there is an account', async (t) => {
-  const mail = await startMailServer(t);
+  const mail = await startMailServer(t, 'New sign-in to your DashApp account');
   const portal = await startPortal(t, 'signup', { PORTAL_ALLOWED_EMAILS: ROOT, PORTAL_SMTP_URL: mail.url });
   if (!portal) return;
   const { call, db } = portal;

@@ -1,3 +1,4 @@
+import type { SubscriptionView } from '../../../server/platform/plans.ts';
 import { Avatar, Chip } from '@mui/material';
 import { toSlug } from '../../api.ts';
 import { initials } from '../UserAvatar.tsx';
@@ -18,7 +19,9 @@ export type Catalog = {
   groups: Array<{ id: string; name: string; summary: string }>;
   apps: CatalogApp[];
 };
-export type MyOrg = Org & { role: Role; portals: Array<{ id: string; name: string; url: string }> };
+/** The plan as everyone in the organization sees it; owners and admins open its page for more. */
+export type MyPlan = { name: string; status: SubscriptionView['status']; endsAt: number | null; ended: boolean };
+export type MyOrg = Org & { role: Role; portals: Array<{ id: string; name: string; url: string }>; plan: MyPlan | null };
 export type MyOrgs = { admin: boolean; partnerUrl: string | null; orgs: MyOrg[] };
 
 export const ROLES: Array<{ value: Role; label: string; hint: string }> = [

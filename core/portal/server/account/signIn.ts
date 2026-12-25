@@ -11,6 +11,7 @@ import {
 } from '../auth.ts';
 import { seenSoon } from '../platform/seen.ts';
 import { signToken, SSO_TTL_SECONDS } from '../platform/sso.ts';
+import { noteDevice } from './newDevice.ts';
 import { signInLength } from './signInLength.ts';
 import { isPlatformAdmin } from '../platform/tenants.ts';
 import { HttpError, parseInput } from '../validate.ts';
@@ -25,9 +26,14 @@ const settle = (doc: Pick<ChallengeDoc, 'eventId'>, outcome: LoginOutcome) => (d
 
 /** `POST /api/auth/signin`: the signed-in person, or `{ twoFactor }` when a code is needed first. */
 export async function signIn(req: IncomingMessage, res: ServerResponse, body: unknown): Promise<PublicUser | SecondStep> {
-  const user = await checkPassword(req, body);
+  return passed(req, res, await checkPassword(req, body));
+}
+
+/** What follows once somebody showed who they are, by the password or by Google: the second step, or the session. */
+export async function passed(req: IncomingMessage, res: ServerResponse, user: UserDoc): Promise<PublicUser | SecondStep> {
   const doc = await twoFactorOf(user._id);
   if (!isOn(doc)) {
+    await noteDevice(req, res, user);
     await recordLogin(req, user._id, 'success');
     await startSession(req, res, user);
     return toPublic(user);
@@ -78,6 +84,7 @@ export async function finishSignIn(req: IncomingMessage, res: ServerResponse, bo
   }
   // Of two requests with two right codes, one signs in.
   if (!(await close(challenge._id))) throw expired();
+  await noteDevice(req, res, user);
   await settle(challenge, 'success');
   await startSession(req, res, user);
   return toPublic(user);
@@ -122,6 +129,7 @@ export async function issueAppToken(req: IncomingMessage, body: unknown) {
   const token = signToken(ssoUser(user, id), now, ttl);
   if (!token) throw new HttpError(503, 'Sign-in for the app is not set up on this server yet');
   await newSession(req, user._id, ttl * 1000, { id, app: true });
+  await noteDevice(req, null, user);
   await recordLogin(req, user._id, 'success');
   seenSoon(user.email);
   return { token, expiresAt: now + ttl, user: { email: user.email, name: user.name, admin: isPlatformAdmin(user.email) } };

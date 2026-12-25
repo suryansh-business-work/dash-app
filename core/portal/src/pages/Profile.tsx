@@ -6,6 +6,7 @@ import { useAuth } from '../auth.tsx';
 import { CardGrid, Page } from '../components/Page.tsx';
 import { ContactCard } from '../components/profile/ContactCard.tsx';
 import { EmailForm } from '../components/profile/EmailForm.tsx';
+import { FormatsForm } from '../components/profile/FormatsForm.tsx';
 import { PasswordForm } from '../components/profile/PasswordForm.tsx';
 import { LoginHistory } from '../components/profile/LoginHistory.tsx';
 import { PersonalDetailsForm } from '../components/profile/PersonalDetailsForm.tsx';
@@ -41,6 +42,7 @@ export function ProfilePage() {
       {tab === 'details' && (
         <CardGrid from="lg" sx={{ alignItems: 'start' }}>
           <PersonalDetailsForm user={data.user} onSaved={onUserChanged} />
+          <FormatsForm user={data.user} onSaved={onUserChanged} />
           {data.codesByEmail ? <ContactCard user={data.user} onSaved={onUserChanged} /> : <EmailForm user={data.user} onSaved={onUserChanged} />}
         </CardGrid>
       )}

@@ -165,11 +165,14 @@ export type SessionApp = { id: string; name: string; group: string; summary: str
 /** Why a portal is closed: `mode` is `maintenance` or `coming-soon`; `message` may be ""; without `endsAt`, until somebody opens it. */
 export type Closed = { mode: string; message: string; endsAt: string | null };
 
+export type StoppedOrg = { slug: string; name: string; plan: string; ended: boolean; role: string };
 export type Session = {
   user: { email: string; name: string; admin: boolean };
   /** `closed`: platform admins see why the portal is closed for everybody else; the others are not let in. */
   portal: { id: string; name: string; closed?: Closed | null };
   orgs: SessionOrg[];
+  /** Organizations this person is in whose DashApp plan is over, or does not have this portal. */
+  stopped?: StoppedOrg[];
   apps: SessionApp[];
   superadmin: { name: string; url: string };
   website: string;

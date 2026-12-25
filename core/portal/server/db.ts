@@ -58,6 +58,8 @@ async function ensureCollections(db: Db): Promise<void> {
     db.collection('accountDeletionRuns').createIndexes([{ key: { at: 1 }, expireAfterSeconds: 365 * 24 * 60 * 60 }]),
     db.collection('accountConsents').createIndexes([{ key: { userId: 1, at: -1 } }]),
     db.collection('accountSecurityLog').createIndexes([{ key: { org: 1, at: -1 } }]),
+    // Devices an account was used on (server/account/newDevice.ts), so a new one can be told apart.
+    db.collection('accountDevices').createIndexes([{ key: { userId: 1 } }, { key: { expiresAt: 1 }, expireAfterSeconds: 0 }]),
     db.collection('avatars').createIndexes([{ key: { userId: 1 }, unique: true }]),
   ]);
 }
@@ -83,6 +85,9 @@ export function connectDb(): void {
       await db.collection('portalSettings').createIndexes([{ key: { appId: 1 } }]);
       // Organization portals (server/platform/tenants.ts).
       await db.collection('platformMembers').createIndexes([{ key: { email: 1 } }, { key: { org: 1, email: 1 }, unique: true }]);
+      await db.collection('platformOrgs').createIndexes([{ key: { 'subscription.plan': 1 }, sparse: true }]);
+      await db.collection('platformPayments').createIndexes([{ key: { org: 1, at: -1 } }]);
+      await db.collection('platformOrgHistory').createIndexes([{ key: { org: 1, at: -1 } }]);
       await db.collection('platformLoginPages').createIndexes([{ key: { slug: 1 }, unique: true, partialFilterExpression: { slug: { $type: 'string' } } }]);
       await db.collection('platformPortalLooks').createIndexes([{ key: { org: 1 } }]);
       // Access changes asked for in the Admin portal (server/platform/memberChanges.ts).

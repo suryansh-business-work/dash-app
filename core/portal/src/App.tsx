@@ -23,6 +23,7 @@ const SuperAdminsPage = lazy(() => import('./pages/SuperAdmins.tsx').then((m) =>
 const ProfilePage = lazy(() => import('./pages/Profile.tsx').then((m) => ({ default: m.ProfilePage })));
 const SignInPage = lazy(() => import('./pages/SignIn.tsx').then((m) => ({ default: m.SignInPage })));
 const SignUpPage = lazy(() => import('./pages/SignUp.tsx').then((m) => ({ default: m.SignUpPage })));
+const CompanySignUpPage = lazy(() => import('./pages/CompanySignUp.tsx').then((m) => ({ default: m.CompanySignUpPage })));
 const ForgotPasswordPage = lazy(() => import('./pages/ForgotPassword.tsx').then((m) => ({ default: m.ForgotPasswordPage })));
 const ResetPasswordPage = lazy(() => import('./pages/ResetPassword.tsx').then((m) => ({ default: m.ResetPasswordPage })));
 const OrganizationsPage = lazy(() => import('./pages/Organizations.tsx').then((m) => ({ default: m.OrganizationsPage })));
@@ -35,6 +36,10 @@ const OrgEntryPage = lazy(() => import('./pages/OrgLogin.tsx').then((m) => ({ de
 const AccountRulesPage = lazy(() => import('./pages/AccountRules.tsx').then((m) => ({ default: m.AccountRulesPage })));
 const AccountSetupPage = lazy(() => import('./pages/AccountSetup.tsx').then((m) => ({ default: m.AccountSetupPage })));
 const OrgSecurityPage = lazy(() => import('./pages/OrgSecurity.tsx').then((m) => ({ default: m.OrgSecurityPage })));
+const OrgProfilePage = lazy(() => import('./pages/OrgProfile.tsx').then((m) => ({ default: m.OrgProfilePage })));
+const GrowthPage = lazy(() => import('./pages/Growth.tsx').then((m) => ({ default: m.GrowthPage })));
+const PlansPage = lazy(() => import('./pages/Plans.tsx').then((m) => ({ default: m.PlansPage })));
+const OrgPlanPage = lazy(() => import('./pages/OrgPlan.tsx').then((m) => ({ default: m.OrgPlanPage })));
 const PortalLooksPage = lazy(() => import('./pages/PortalLooks.tsx').then((m) => ({ default: m.PortalLooksPage })));
 const AppsPage = lazy(() => import('./pages/Apps.tsx').then((m) => ({ default: m.AppsPage })));
 
@@ -127,6 +132,10 @@ function SignedInLayout({ mode, onToggleMode }: Readonly<{ mode: ThemeMode; onTo
                 <Route path="/organizations/:slug/login-page" element={<AdminOnly><LoginPageSetupPage back="/organizations" /></AdminOnly>} />
                 <Route path="/organizations/:slug/login-page/portals" element={<AdminOnly><PortalLooksPage back="/organizations" /></AdminOnly>} />
                 <Route path="/organizations/:slug/security" element={<AdminOnly><OrgSecurityPage back="/organizations" /></AdminOnly>} />
+                <Route path="/organizations/:slug/details" element={<AdminOnly><OrgProfilePage back="/organizations" /></AdminOnly>} />
+                <Route path="/organizations/:slug/plan" element={<AdminOnly><OrgPlanPage back="/organizations" /></AdminOnly>} />
+                <Route path="/growth" element={<AdminOnly><GrowthPage /></AdminOnly>} />
+                <Route path="/plans" element={<AdminOnly><PlansPage /></AdminOnly>} />
                 <Route path="/standards" element={<AdminOnly><StandardsPage /></AdminOnly>} />
                 <Route path="/create" element={<AdminOnly><CreateAppPage /></AdminOnly>} />
                 <Route path="/projects" element={<AdminOnly><ProjectsPage /></AdminOnly>} />
@@ -142,11 +151,14 @@ function SignedInLayout({ mode, onToggleMode }: Readonly<{ mode: ThemeMode; onTo
                 <Route path={`${MEMBER_HOME}/:slug/login-page`} element={<LoginPageSetupPage back={MEMBER_HOME} />} />
                 <Route path={`${MEMBER_HOME}/:slug/login-page/portals`} element={<PortalLooksPage back={MEMBER_HOME} />} />
                 <Route path={`${MEMBER_HOME}/:slug/security`} element={<OrgSecurityPage back={MEMBER_HOME} />} />
+                <Route path={`${MEMBER_HOME}/:slug/details`} element={<OrgProfilePage back={MEMBER_HOME} />} />
+                <Route path={`${MEMBER_HOME}/:slug/plan`} element={<OrgPlanPage back={MEMBER_HOME} />} />
                 <Route path="/apps" element={<MembersOnly><AppsPage /></MembersOnly>} />
                 <Route path="/super-admins" element={<AdminOnly><SuperAdminsPage /></AdminOnly>} />
                 <Route path="/profile" element={<ProfilePage />} />
                 <Route path="/signin" element={<AfterSignIn />} />
                 <Route path="/signup" element={<AfterSignIn />} />
+                <Route path="/signup/company" element={<Navigate to={MEMBER_HOME} replace />} />
                 <Route path="/login" element={<AfterSignIn />} />
                 <Route path="/forgot-password" element={<AfterSignIn />} />
                 <Route path="*" element={<Typography>Page not found.</Typography>} />
@@ -182,6 +194,7 @@ function SignedOutRoutes() {
       <Routes>
         <Route path="/signin" element={<SignInPage />} />
         <Route path="/signup" element={<SignUpPage />} />
+        <Route path="/signup/company" element={<CompanySignUpPage />} />
         <Route path="/login" element={<Navigate to="/signin" replace />} />
         <Route path="/login/:slug" element={<OrgLoginPage />} />
         <Route path="/login/:slug/signup" element={<OrgLoginPage view="signup" />} />

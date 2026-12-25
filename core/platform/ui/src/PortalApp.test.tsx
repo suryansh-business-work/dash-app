@@ -68,6 +68,20 @@ describe('PortalApp', () => {
     expect(await screen.findByDisplayValue('Big deal')).toBeInTheDocument();
   });
 
+  it('says when the plan of an organization keeps the portal closed, and shows the way to whoever can change it', async () => {
+    const stopped = { slug: 'shut', name: 'Shut Ltd', plan: 'Start', ended: true, role: 'owner' };
+    mockServer({ ...session, orgs: [], stopped: [stopped] });
+    const { unmount } = render(<PortalApp definition={definition} />);
+    expect(await screen.findByRole('heading', { name: 'The plan has ended' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open the plan' })).toHaveAttribute('href', expect.stringMatching(/\/my-organizations\/shut\/plan$/));
+    unmount();
+    goTo('/o/shut');
+    mockServer({ ...session, stopped: [{ ...stopped, ended: false, role: 'member' }] });
+    render(<PortalApp definition={definition} />);
+    expect(await screen.findByText(/CRM is not in the Start plan of Shut Ltd\. Ask an owner or admin/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open the plan' })).toBeNull();
+  });
+
   it('shows the organization as its brand says', async () => {
     const brand: Brand = {
       name: 'Acme Studio', tagline: '', emailFooter: '', supportEmail: '', supportPhone: '', primary: '#0b5cad', accent: '', primaryDark: '', accentDark: '',

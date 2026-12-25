@@ -207,7 +207,7 @@ own copy, pictures included (`engine/src/brand.rs`, collection `_brands`), and g
 ## Languages
 
 The screens speak the language each person chose in the account menu, else the organization's default, and write dates
-and times as its App settings (Admin) say. English is the source and the fallback: definitions and code stay in plain
+and times as the person chose in their profile, else as its App settings (Admin) say. English is the source and the fallback: definitions and code stay in plain
 English, and a text without a translation shows in English.
 
 - The **Localization portal** (`portals/localization/README.md`) owns the languages, the translations and the
@@ -237,7 +237,7 @@ JSON bodies are limited to 256 KB and uploads to 25 MB (413 beyond). A value alr
 | Method | Path | Answer |
 | --- | --- | --- |
 | GET | `/health` | `{ status: "ok", database: "ok", events: "ok"/"off"/"down", cache: { status: "ok"/"off"/"down", hits, misses }, mode: "live"/"maintenance"/"coming-soon" }`; 200 also while the portal is closed (Portals that are closed) |
-| GET | `/api/session` | `Session` (401 `{ error, login }` when not signed in) |
+| GET | `/api/session` | `Session` (401 `{ error, login }` when not signed in). `stopped`: organizations of the person whose plan is over or does not have this portal |
 | GET | `/brand/:hash` | a picture of an organization's brand, by its content: public, for a year in the browser's cache |
 | GET | `/api/orgs/:org/logo` | the organization's logo image (cached; `?v=` busts) |
 | GET | `/api/o/:org/i18n/:locale?v=` | `{ locale, texts, places }`: the approved texts of this portal in a language the organization has on, cached by version |
@@ -1075,7 +1075,8 @@ Secure, SameSite=Lax, 12 hours): an Ed25519 JWT with `iss: "app.dashapp.cloud"`,
 expired, a portal answers 401 with `login: https://app.dashapp.cloud/sso?return=<url>`; the super-admin sends the person
 back once signed in (`return` must be `https://*.dashapp.cloud/…` or `http://localhost:*`).
 
-The token also has `sid`, the sign-in at the super-admin it belongs to. When someone is signed out (one device, all others,
+When the person chose a date or time format in their profile, the token has it as `dfm` and `tfm`; the session answers it
+before the organization's. The token also has `sid`, the sign-in at the super-admin it belongs to. When someone is signed out (one device, all others,
 everywhere, a new password), `superadmin.sessions.revoked` says so and every portal refuses those tokens from then on, on
 every route, and ends the live streams opened with them (`engine/src/revoked.rs`). A portal keeps this in `_revoked` for 13
 hours, longer than a token lives, and in memory, so a request costs no database read. Someone removed from an
@@ -1104,7 +1105,7 @@ automations) hears of it with the texts replaced by "(hidden)".
 
 | Routing key | Sent by | `data` |
 | --- | --- | --- |
-| `superadmin.org.upserted` | super-admin | `{ slug, name, status, version, logo: { mime, data } or null }` |
+| `superadmin.org.upserted` | super-admin | `{ slug, name, status, version, logo: { mime, data } or null, profile: { legalName, country, currency, language, timeZone, fiscalYearStart, taxSystem, taxNumber, registrationNumber, addressLine1, addressLine2, city, region, postalCode, industry, size } or null, plan: { name, portals: [id] or null (all), endsAt or null, aiMonthlyUsd or null } or null }`. A portal opens only what the plan has, until `endsAt`; no plan, no limits |
 | `superadmin.org.deleted` | super-admin | `{ slug }` |
 | `superadmin.member.upserted` | super-admin | `{ org, email, role, portals, version }` |
 | `superadmin.member.removed` | super-admin | `{ org, email }` |

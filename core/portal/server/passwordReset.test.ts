@@ -22,7 +22,7 @@ test('the emails say what happened, with every value escaped', async () => {
 });
 
 test('a forgotten password is replaced through an emailed link that works once', async (t) => {
-  const mail = await startMailServer(t);
+  const mail = await startMailServer(t, 'New sign-in to your DashApp account');
   const portal = await startPortal(t, 'reset', { PORTAL_ALLOWED_EMAILS: ROOT, PORTAL_SMTP_URL: mail.url });
   if (!portal) return;
   const { call, db } = portal;

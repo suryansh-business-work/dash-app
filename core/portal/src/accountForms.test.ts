@@ -7,7 +7,7 @@ let b: Browser;
 before(async () => { b = await openBrowser(); });
 after(() => b.close());
 
-const USER = { email: 'asha@acme.com', name: 'Asha', dob: '1990-01-31', phone: null };
+const USER = { email: 'asha@acme.com', name: 'Asha', dob: '1990-01-31', phone: null, formats: { timeZone: '', dateFormat: '', timeFormat: '' } };
 const VIEW = { app: null, message: null, recoveryLeft: 0, channels: [], required: { rule: 'off', orgs: [] } };
 const noop = () => undefined;
 
@@ -293,4 +293,168 @@ test('the rules of an organization and of every account', async () => {
   await b.click(on);
   await b.press('Save');
   await b.sends('PUT', '/platform/accounts/policy', { ...policy, termsUrl: 'https://acme.com/terms', termsVersion: '2026-12', deletionOn: false, deletionDays: 45 });
+});
+
+test('the details of an organization, for its owner', async () => {
+  const profile = { legalName: 'Acme Ltd', country: 'IN', currency: 'INR', language: 'en', timeZone: 'Asia/Kolkata', fiscalYearStart: 4, taxSystem: 'none', taxNumber: '', registrationNumber: '', addressLine1: '', addressLine2: '', city: 'Pune', region: '', postalCode: '', industry: '', size: '' };
+  const view = { org: { slug: 'acme', name: 'Acme' }, profile, version: 3 };
+  const path = '/platform/orgs//profile';
+  await b.show('/src/pages/OrgProfile.tsx', 'OrgProfilePage', { back: '/my-organizations' }, { answers: { [`GET ${path}`]: view, [`PUT ${path}`]: [refused('legalName: Not this one'), { ...view, version: 4 }] } });
+  const choose = async (label: string, value: string) => b.change(await b.page.findByLabelText(label, { selector: 'select' }), value);
+  assert.equal((await b.page.findByLabelText<HTMLSelectElement>('Its year starts in')).value, '4');
+  assert.ok(!b.page.queryByLabelText('GSTIN'), 'no number is asked without a tax system');
+  await choose('Tax system', 'gst');
+  await b.type('GSTIN', '27AAPFU0939F1ZW');
+  await b.press('Save details');
+  await b.wrong({ GSTIN: 'Enter the GSTIN: 15 characters that add up, like 27AAPFU0939F1ZV' });
+  assert.deepEqual(b.sent, []);
+  await b.type('GSTIN', '27 aapfu0939f1zv');
+  await choose('Its year starts in', '1');
+  await b.press('Save details');
+  const sent = { ...profile, taxSystem: 'gst', taxNumber: '27AAPFU0939F1ZV', fiscalYearStart: 1, version: 3 };
+  await b.sends('PUT', path, sent);
+  await b.wrong({ 'Legal name': 'Not this one' });
+  await b.press('Save details');
+  await b.page.findByText('The details were saved.');
+});
+
+test('the history of an organization', async () => {
+  const line = (i: number) => ({ at: 1_700_000_000_000 - i, by: 'root@dashapp.cloud', what: `Change ${i}` });
+  await b.show('/src/components/platform/OrgHistoryCard.tsx', 'OrgHistoryCard', { slug: 'acme' }, { answers: { 'GET /platform/orgs/acme/history': [Array.from({ length: 10 }, (_, i) => line(i))] } });
+  await b.page.findByText('Change 7');
+  assert.ok(!b.page.queryByText('Change 8'));
+  await b.press('Show all 10');
+  assert.ok(b.page.getByText('Change 9'));
+  await b.show('/src/components/platform/OrgHistoryCard.tsx', 'OrgHistoryCard', { slug: 'acme' }, { answers: { 'GET /platform/orgs/acme/history': [[]] } });
+  await b.page.findByText('Nothing was changed since the history is kept.');
+});
+
+test('a plan: prices are added and checked, an empty number is no limit, and it is given to an organization', async () => {
+  const catalog = { domain: 'x', superadmin: {}, groups: [{ id: 'g', name: 'Work', summary: '' }], apps: [{ id: 'admin', name: 'Admin', group: 'g' }, { id: 'crm', name: 'CRM', group: 'g' }] };
+  const plan = { id: 'a'.repeat(24), name: 'Start', description: '', interval: 'month', prices: [{ currency: 'USD', amount: 4900 }], trialDays: 14, seats: 3, portals: ['admin', 'crm'], aiMonthlyUsd: 5, offered: true, version: 1, organizations: 1 };
+  await b.show('/src/pages/Plans.tsx', 'PlansPage', {}, { answers: { 'GET /platform/plans': [[plan]], 'GET /platform/catalog': catalog, 'POST /platform/plans': [refused('name: This name is used'), plan] } });
+  await b.page.findByText('$49.00 a month');
+  await b.page.findByText('Admin, CRM');
+  await b.press('New plan');
+  await b.press('Add a price');
+  await b.press('Save plan');
+  await b.wrong({ Name: 'Enter a name', 'Price 1': 'Enter an amount such as 49.00' });
+  await b.type('Name', 'Pro');
+  await b.type('Price 1', '99');
+  await b.type('People', '25');
+  await b.press('Save plan');
+  await b.sends('POST', '/platform/plans', { name: 'Pro', description: '', interval: 'month', prices: [{ currency: 'USD', amount: '99' }], trialDays: 14, seats: 25, portals: null, aiMonthlyUsd: null, offered: true, version: 0 });
+  await b.wrong({ Name: 'This name is used' });
+
+  const view = { org: { slug: 'acme', name: 'Acme' }, version: 4, subscription: null, people: 2, plans: [plan], services: [], payments: [] };
+  const given = { ...view, version: 5, subscription: { plan: plan.id, name: 'Start', status: 'active', endsAt: null, startedAt: 0, seats: 3, portals: ['admin', 'crm'], aiMonthlyUsd: 5, online: null } };
+  await b.show('/src/pages/OrgPlan.tsx', 'OrgPlanPage', { back: '/organizations' }, { answers: { 'GET /auth/me': { user: USER, admin: true, db: null }, 'GET /platform/orgs//plan': view, 'GET /platform/plans': [[plan]], 'GET /platform/catalog': catalog, 'PUT /platform/orgs//plan': given } });
+  await b.page.findByText(/Acme has no plan, so it has no limits/);
+  await b.change(await b.page.findByLabelText('Plan'), plan.id);
+  await b.page.findByLabelText('Last day');
+  await b.press('Save');
+  await b.sends('PUT', '/platform/orgs//plan', { plan: plan.id, trial: false, lastDay: '', version: 4 });
+  await b.page.findByText('2 of 3');
+});
+
+test('paying online: choose a plan and a service, what is paid now, and cancelling', async () => {
+  const plan = { id: 'a'.repeat(24), name: 'Start', description: '', interval: 'month', prices: [{ currency: 'USD', amount: 4900 }, { currency: 'INR', amount: 399900 }], trialDays: 14, seats: 3, portals: null, aiMonthlyUsd: null, offered: true, version: 1 };
+  const view = { org: { slug: 'acme', name: 'Acme' }, version: 1, subscription: null, people: 2, plans: [plan], services: [{ id: 'stripe', name: 'Stripe' }, { id: 'razorpay', name: 'Razorpay' }], payments: [] };
+  const answers = { 'GET /platform/catalog': { apps: [] } };
+  await b.show('/src/pages/OrgPlan.tsx', 'OrgPlanPage', { back: '/my-organizations' }, { answers: { ...answers, 'GET /platform/orgs//plan': view, 'POST /platform/orgs//plan/checkout': refused('provider: Stripe did not answer. Try again.') } });
+  await b.page.findByText('Choose a plan');
+  assert.equal((b.page.getByRole('button', { name: 'Pay with Stripe' }) as HTMLButtonElement).disabled, true, 'choose a plan first');
+  assert.equal(b.page.queryByText('Give it a plan'), null, 'only super-admins give plans');
+  b.page.getByLabelText('Start').click();
+  await b.page.findByLabelText('Currency');
+  await b.change(b.page.getByLabelText('Currency'), 'INR');
+  await b.press('Pay with Razorpay');
+  await b.sends('POST', '/platform/orgs//plan/checkout', { plan: plan.id, currency: 'INR', provider: 'razorpay' });
+  await b.page.findByText('Stripe did not answer. Try again.');
+
+  const online = { provider: 'stripe', currency: 'USD', amount: 4900, interval: 'month', cancelling: false };
+  const paying = { ...view, services: view.services, payments: [{ id: 'stripe:1', at: Date.now(), amount: 4900, currency: 'USD', paid: false, url: null }], subscription: { plan: plan.id, name: 'Start', status: 'pastDue', endsAt: Date.now() + 86_400_000, startedAt: 0, seats: 3, portals: null, aiMonthlyUsd: null, online } };
+  const cancelled = { ...paying, subscription: { ...paying.subscription, status: 'cancelled', online: { ...online, cancelling: true } } };
+  await b.show('/src/pages/OrgPlan.tsx', 'OrgPlanPage', { back: '/my-organizations' }, { answers: { ...answers, 'GET /platform/orgs//plan': paying, 'POST /platform/orgs//plan/cancel': cancelled } });
+  await b.page.findByText(/The last payment did not go through/);
+  await b.page.findByText('Failed');
+  assert.equal(b.page.queryByText('Change the plan'), null, 'the plan that is paid is not offered again');
+  await b.press('Cancel the plan');
+  await b.page.findByText(/Nothing is deleted/);
+  await b.press('Cancel the plan');
+  await b.sends('POST', '/platform/orgs//plan/cancel', undefined);
+  await b.page.findByText(/It was cancelled and is not paid again/);
+});
+
+test('dates and times: a person chooses how they read them, and the page follows', async () => {
+  const chosen = { timeZone: 'Pacific/Kiritimati', dateFormat: 'yyyy-MM-dd', timeFormat: 'HH:mm' };
+  await b.show('/src/components/profile/FormatsForm.tsx', 'FormatsForm', { user: USER, onSaved: noop }, { answers: { 'PUT /profile/formats': { ...USER, formats: chosen } } });
+  await b.change(b.page.getByLabelText('Time zone'), chosen.timeZone);
+  await b.change(b.page.getByLabelText('Date format'), chosen.dateFormat);
+  await b.change(b.page.getByLabelText('Time format'), chosen.timeFormat);
+  b.page.getByText('2026-12-31');
+  await b.press('Save formats');
+  await b.sends('PUT', '/profile/formats', chosen);
+  await b.page.findByText(/Your formats were saved/);
+});
+
+test('a moment is shown in the time zone and format of the person', async () => {
+  const user = { ...USER, photoVersion: null, createdAt: Date.UTC(2026, 0, 1, 23, 30), formats: { timeZone: 'Asia/Kolkata', dateFormat: 'dd/MM/yyyy', timeFormat: 'HH:mm' } };
+  const answers = { 'GET /auth/me': { user, admin: false, db: null }, 'GET /profile': { user, loginHistory: [], activeSessions: 1, codesByEmail: false } };
+  await b.show('/src/pages/Profile.tsx', 'ProfilePage', {}, { answers });
+  await b.page.findByText(/Member since 02\/01\/2026/);
+});
+
+test('growth: every number can be read without the bars', async () => {
+  const months = Array.from({ length: 12 }, (_, i) => ({ month: `2026-${String(i + 1).padStart(2, '0')}`, count: i === 4 ? 7 : 1 }));
+  await b.show('/src/pages/Growth.tsx', 'GrowthPage', {}, { answers: { 'GET /platform/growth': {
+    organizations: 1234, fresh: 3, people: 56, accounts: 78, states: { open: 1200, trial: 30, pastDue: 0, ended: 3, suspended: 1 },
+    countries: [{ country: 'IN', count: 5 }, { country: '', count: 4 }], months, largest: [{ slug: 'oven', name: 'Oven', people: 12 }],
+  } } });
+  await b.page.findByText('1,234');
+  b.page.getByLabelText('May 2026: 7');
+  for (const text of ['India', 'Not said', 'Payment late']) b.page.getByText(text);
+  assert.equal(b.page.getByRole('link', { name: 'Oven' }).getAttribute('href'), '/organizations/oven');
+});
+
+test('a company sets itself up: the form, the plan it tries and the code; or a closed door', async () => {
+  await b.show('/src/pages/CompanySignUp.tsx', 'CompanySignUpPage', {}, { answers: { 'GET /auth/company': { open: false, plans: [] } } });
+  await b.page.findByText(/New companies cannot sign up here at the moment/);
+
+  const plan = { id: 'a'.repeat(24), name: 'Start', description: 'For small teams', interval: 'month', prices: [{ currency: 'USD', amount: 4900 }], trialDays: 14, seats: 3, portals: null, aiMonthlyUsd: null, offered: true, version: 1 };
+  await b.show('/src/pages/CompanySignUp.tsx', 'CompanySignUpPage', {}, { answers: {
+    'GET /auth/company': { open: true, plans: [plan] }, 'GET /auth/signup-rules': { minAge: 0, termsUrl: '', privacyUrl: '' },
+    'POST /auth/company': { verify: { challenge: 'c1', sentTo: 'm••••@oven.com' } }, 'POST /auth/company/confirm': { id: '1', name: 'Mira', email: 'mira@oven.com' },
+  } });
+  await b.page.findByText('14 days free, then $49.00 a month. Up to 3 people');
+  await b.press('Go on');
+  await b.wrong({ 'Company name': 'Use at least 2 characters', 'Your full name': 'Enter your name', 'Work email': 'Enter a valid email address' });
+  await b.page.findByText('Choose a plan');
+  await b.type('Company name', 'Oven');
+  await b.type('Your full name', 'Mira');
+  await b.type('Work email', 'mira@oven.com');
+  await b.type('Password', 'long enough');
+  await b.click(b.page.getByRole('radio', { name: 'Start' }));
+  await b.press('Go on');
+  await b.sends('POST', '/auth/company', { company: 'Oven', name: 'Mira', email: 'mira@oven.com', password: 'long enough', dob: '', plan: plan.id });
+  await b.page.findByText('We sent a code to m••••@oven.com.');
+  await b.type('Code from the email', '123456');
+  await b.press('Set up my company');
+  await b.sends('POST', '/auth/company/confirm', { challenge: 'c1', code: '123456' });
+});
+
+test('continue with Google: the way there, coming back, its second step, and what went wrong', async () => {
+  const ways = { google: true, company: false };
+  await b.show('/src/pages/SignIn.tsx', 'SignInPage', { base: '/login/acme' }, { url: '/login/acme?next=%2Fprofile', answers: { 'GET /auth/ways': ways } });
+  const link = await b.page.findByRole('link', { name: 'Continue with Google' });
+  assert.equal(link.getAttribute('href'), '/api/auth/google?next=%2Fprofile&page=acme');
+
+  await b.show('/src/pages/SignIn.tsx', 'SignInPage', {}, { url: '/signin?google=done', answers: { 'GET /auth/ways': ways, 'POST /auth/google/finish': { twoFactor: { challenge: 'c1', methods: ['app'], channel: null } } } });
+  await b.page.findByLabelText('Code from your authenticator app');
+  assert.deepEqual(b.sent.map((call) => call.path), ['/auth/google/finish'], 'asked once');
+
+  await b.show('/src/pages/SignIn.tsx', 'SignInPage', {}, { url: '/signin?google=unknown', answers: { 'GET /auth/ways': { google: false, company: true } } });
+  await b.page.findByText(/^No account here has the email address/);
+  await b.page.findByRole('link', { name: 'Set it up' });
+  assert.equal(b.page.queryByRole('link', { name: 'Continue with Google' }), null);
 });

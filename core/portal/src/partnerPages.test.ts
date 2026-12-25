@@ -8,7 +8,7 @@ before(async () => { b = await openBrowser(); });
 after(() => b.close());
 
 const PARTNER_URL = 'https://client.example.com/partner';
-const USER = { email: 'gita@rao.test', name: 'Gita', dob: null, phone: null, createdAt: 1, hasAvatar: false };
+const USER = { email: 'gita@rao.test', name: 'Gita', dob: null, phone: null, createdAt: 1, hasAvatar: false, formats: { timeZone: '', dateFormat: '', timeFormat: '' } };
 const ORG = { slug: 'acme', name: 'Acme', status: 'active', role: 'member', logoUrl: null, portals: [{ id: 'crm', name: 'CRM', url: 'https://crm.example.com' }] };
 
 const open = (url: string, who: { partner?: boolean; admin?: boolean }, mine: object, more: Replies = {}) =>

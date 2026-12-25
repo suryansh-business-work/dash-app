@@ -30,7 +30,7 @@ Owners and admins only unless marked.
 - `GET features/dashboard?days=`, `GET features/{id}?days=`, `POST features/{id}/switch {enabled}`.
 - `GET calls?days=&status=&feature=&model=&person=&channel=&app=&provider=&unpriced=&q=&sort=&dir=&page=&pageSize=` (pages count from 0), `GET calls/{id}` — the call log, and one call with its prompt and answer when they are kept.
 - `POST calls` — record a call by hand; it is priced on the rate card (a model with no rate is marked unpriced).
-- `POST limits/check {person, channel, app, feature}` — may this call run? A switched-off feature or a used-up allowance refuses it and logs a skipped call. Exempt features and a person's own AI apps are never stopped.
+- `POST limits/check {person, channel, app, feature}` — may this call run? A switched-off feature or a used-up allowance refuses it and logs a skipped call, and so does the AI spending of the organization's DashApp plan, which nobody inside it can lift. Exempt features and a person's own AI apps are never stopped.
 - `GET limits`, `POST limits/set|extra|block|reset` — nobody changes their own allowance except a platform admin.
 - `GET limits/me` (any member), `POST limit-requests {amountUsd, reason}` (any member, one waiting at a time), `POST limit-requests/{id}/decide {approve, amountUsd, mode, note}`.
 - `GET limits/person?email=&days=` — what one person used: allowance, spend, features, models, apps, requests and latest calls.
@@ -157,7 +157,8 @@ Calls are deleted after `limit-settings.keepCallsDays` (180 by default, 35 to 73
 daily schedule `ai.tidy-calls`.
 
 The switch of a feature and the allowances stop every call that goes through the Integrations portal, and calls of apps that
-ask `limits/check` first. A stopped call is logged as skipped, at no cost. A call that did not ask is still logged and
+ask `limits/check` first. The monthly AI spending of the organization's DashApp plan (`plan.aiMonthlyUsd` of
+`superadmin.org.upserted`) stops them too, exempt features included. A stopped call is logged as skipped, at no cost. A call that did not ask is still logged and
 counted afterwards.
 
 No AI provider is called by this portal, and no provider key lives here: prompt reviews, the assistant and the AI steps of

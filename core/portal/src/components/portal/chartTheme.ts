@@ -1,5 +1,5 @@
 import type { ChartSpec, ValueFormat } from '../../../server/portals/types.ts';
-import { formatDate } from '../../dates.tsx';
+import { formatDay } from '../../dates.tsx';
 import type { ThemeMode } from '../../theme.ts';
 
 /**
@@ -32,7 +32,7 @@ export function formatValue(value: number | null, format: ValueFormat, currency 
 }
 
 export function axisLabel(spec: ChartSpec, label: string): string {
-  return spec.axis === 'date' ? formatDate(new Date(`${label}T00:00:00`)) : label;
+  return spec.axis === 'date' ? formatDay(label) : label;
 }
 
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);

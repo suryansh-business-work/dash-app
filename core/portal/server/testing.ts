@@ -73,7 +73,7 @@ export function personOf(reply: Reply): Person {
 }
 
 /** The real server as a process of its own: public mode, its own port, folder and database. Null: skipped. */
-export async function startPortal(t: TestContext, name: string, env: NodeJS.ProcessEnv): Promise<{ call: Call; db: ReturnType<MongoClient['db']> } | null> {
+export async function startPortal(t: TestContext, name: string, env: NodeJS.ProcessEnv): Promise<{ call: Call; db: ReturnType<MongoClient['db']>; url: string } | null> {
   const uri = testDbUri(name);
   if (!(await mongoReady(t, uri))) return null;
   const mongo = new MongoClient(uri);
@@ -116,7 +116,7 @@ export async function startPortal(t: TestContext, name: string, env: NodeJS.Proc
   };
   for (let i = 0; ; i++) {
     const ready = await call('GET', '/api/auth/me').then((r) => r.body?.db?.connected === true, () => false);
-    if (ready) return { call, db: mongo.db() };
+    if (ready) return { call, db: mongo.db(), url: `http://127.0.0.1:${port}` };
     if (i >= 600) throw new Error('The portal did not start');
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
@@ -124,8 +124,8 @@ export async function startPortal(t: TestContext, name: string, env: NodeJS.Proc
 
 export type TestMail = { to: string; subject: string; text: string };
 
-/** A mail server that keeps what it gets. `next` waits for the mail after the ones already read. */
-export async function startMailServer(t: TestContext): Promise<{ url: string; mails: TestMail[]; next: () => Promise<TestMail> }> {
+/** A mail server that keeps what it gets, but not the ones with a subject `without`. `next` waits for the mail after the ones already read. */
+export async function startMailServer(t: TestContext, without = ''): Promise<{ url: string; mails: TestMail[]; next: () => Promise<TestMail> }> {
   const mails: TestMail[] = [];
   let read = 0;
   const server = createServer((socket) => {
@@ -143,7 +143,8 @@ export async function startMailServer(t: TestContext): Promise<{ url: string; ma
         buffer = buffer.slice(end + (inData ? 5 : 2));
         if (inData) {
           inData = false;
-          mails.push({ to, subject: /^Subject: (.*)$/m.exec(part)?.[1]?.trim() ?? '', text: plainText(part) });
+          const subject = /^Subject: (.*)$/m.exec(part)?.[1]?.trim() ?? '';
+          if (!without || subject !== without) mails.push({ to, subject, text: plainText(part) });
           say('250 kept');
           continue;
         }

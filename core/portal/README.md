@@ -36,6 +36,9 @@ The portal also runs as a container behind a TLS proxy; https://app.dashapp.clou
 | `PORTAL_SSO_PRIVATE_KEY_FILE`, `PORTAL_SSO_COOKIE_DOMAIN` | Ed25519 key that signs the `dashapp_sso` cookie, and its domain (`.dashapp.cloud`), for the [organization portals](../platform/README.md). |
 | `PORTAL_AMQP_URL` | RabbitMQ: organization and member changes go to the portals as `superadmin.*` events. Without it nothing is sent. |
 | `PORTAL_SMTP_URL`, `PORTAL_MAIL_FROM` | The mail relay for access details and forgotten passwords. Without it passwords are shown once instead, and "Forgot password?" says so. |
+| `PORTAL_GOOGLE_CLIENT_ID`, `PORTAL_GOOGLE_CLIENT_SECRET` | An OAuth client (web application) of Google for [Continue with Google](#accounts). Its redirect address is `<origin>/api/auth/google/callback`. Without both the button is not there. `PORTAL_GOOGLE_AUTH_URL` and `PORTAL_GOOGLE_TOKEN_URL` put a test server in Google's place. |
+| `PORTAL_STRIPE_SECRET_KEY`, `PORTAL_STRIPE_WEBHOOK_SECRET` | Lets companies [pay their plan](#super-admin-organizations-and-portals) with Stripe. Webhook address: `<origin>/api/pay/stripe`, events `checkout.session.completed`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, `invoice.payment_failed`. Turn on Stripe's customer portal for "Change the card". `PORTAL_STRIPE_API` puts a test server in its place. |
+| `PORTAL_RAZORPAY_KEY_ID`, `PORTAL_RAZORPAY_KEY_SECRET`, `PORTAL_RAZORPAY_WEBHOOK_SECRET` | The same with Razorpay. Webhook address: `<origin>/api/pay/razorpay`, all `subscription.*` events. `PORTAL_RAZORPAY_API` puts a test server in its place. |
 | `PORTAL_CATALOG_FILE` | The portals' catalog (`core/platform/catalog/apps.json`; the image has its own copy). |
 | `PORTAL_APP_URL_PATTERN` | A portal's address, default `https://{id}.dashapp.cloud`; locally e.g. `http://localhost:{port}`. |
 
@@ -67,6 +70,41 @@ On app.dashapp.cloud the portal is also the super-admin of the multi-tenant [org
   and gets one way on: the Client portal's partner page. A partner is not a member. See [Partners](#partners).
 - **Login page** (an organization → Login page; owners and admins also find it under My organizations): the
   organization's own sign-in page. See [Organization login pages](#organization-login-pages).
+- **Details** (an organization → Details; owners and admins also find it under My organizations): legal name, registration
+  and tax number, address, country, currency, language, time zone, the month its year starts in, industry and size. Kept
+  once in `platformOrgs.profile` and told to every portal as `profile` of `superadmin.org.upserted` (a portal that does
+  not know the field ignores it; it is null until somebody fills it in). A GSTIN has to add up. Rules shared by the
+  server and the form: `server/platform/orgProfileRules.ts`.
+- **History** (an organization's page, super-admins only): who created, renamed, suspended or changed it, its people, its
+  details, its logo and its plan, and when (`platformOrgHistory`). It says which details changed, not their values.
+- **Plans** (`/plans`, super-admins only): a name, prices per currency for a month or a year, trial days, how many people,
+  which portals (the Admin portal is always one) and the AI spending of a calendar month in US dollars. An empty limit is no
+  limit. A plan is given to an organization on its page (Plan), as a trial or not, until a day or without an end. **An
+  organization without a plan has no limits.** Its owners and admins see the plan under My organizations. The limits:
+  - people: adding one more is refused with the way out (here, and for a change asked in the Admin portal); who is there
+    stays, also when a plan with fewer places is given;
+  - portals and the end: told to every portal as `plan` of `superadmin.org.upserted` (null without one). A portal that is
+    not in the plan, or any portal after the end, says so to the organization's people. Super-admins still open everything;
+  - AI: the Integrations portal and the AI portal's `limits/check` refuse calls once the month's spending reached it.
+
+  Changing a plan changes it at once for every organization that has it. Plans are in `platformPlans`, an organization's own
+  copy of the limits in `platformOrgs.subscription`. Rules shared by the server and the form: `server/platform/planRules.ts`.
+- **Paying online** (Plan of an organization): with the keys of Stripe or Razorpay set, owners and admins choose an offered
+  plan and pay on the page of that service. **Off without the keys**; no card detail reaches or is kept by this server.
+  - The plan starts when the service says so by a signed webhook. A webhook is only a hint: the server then asks the
+    service for the subscription and stores what it answers. Every webhook is written once in `platformPayEvents`, so a
+    repeated one changes nothing; the payments are in `platformPayments`, the started checkouts in `platformCheckouts`.
+  - A late payment leaves everything open for 14 days and is told to the owners by email. Cancelling keeps it open to the
+    end of what is paid. Changing the plan is a new checkout; when it is paid the older subscription ends at once.
+  - While it is paid online nobody can give the organization another plan or delete it (409): cancel first.
+- **Growth** (`/growth`, super-admins only): organizations by state and country, new ones per month for a year, the ten
+  largest by people, and how many people and accounts there are. Counted when the page opens; nothing is stored.
+- **New companies** (Plans → New companies): a company can set itself up at `/signup/company`. **Off until a super-admin
+  turns it on**, because it lets anybody make an organization; that needs working email and an offered plan with trial
+  days. The company's name, its first person and the plan are kept only in a challenge until the code from the email is
+  right. Then the account, the organization (its address is made from the name) with that person as owner, and the trial are
+  made at once. An address that has an account already gets the same answer and an email that says so. One IP address gets
+  six codes an hour and three new companies a day.
 - **Apps**: every portal as a tree by group, with its use case.
 - **Single sign-on**: signing in sets a `dashapp_sso` cookie on `.dashapp.cloud` (Ed25519 JWT, 12 hours) that every
   portal accepts. A portal without it sends the browser to `/sso?return=…`, which signs in and returns. `/signout`
@@ -77,6 +115,21 @@ On app.dashapp.cloud the portal is also the super-admin of the multi-tenant [org
 - **Events**: each change is written to an outbox in the same step and published to RabbitMQ with confirms. A portal
   that starts asks for a snapshot and gets every organization and member again. At every connection this server asks
   the Admin portals for the partners of each organization with `superadmin.partners.requested` (no data).
+
+| Route | Who | What |
+| --- | --- | --- |
+| `GET`, `PUT /api/platform/orgs/:org/profile` | owners, admins, super-admins | Its details; saving takes the `version` it was read with (409 when someone else saved first) |
+| `GET`, `POST /api/platform/plans`, `PUT`, `DELETE …/:id` | super-admins | The plans; one that an organization has cannot be deleted (409) |
+| `GET /api/platform/orgs/:org/plan` | owners, admins, super-admins | Its plan, how many people it has, the plans on offer, the payment services and the payments |
+| `PUT /api/platform/orgs/:org/plan` | super-admins | Gives it a plan, or takes it off (`plan: ""`) |
+| `POST /api/platform/orgs/:org/plan/checkout`, `…/manage` | owners, admins, super-admins | The address of the service's page, to pay a plan (`{ plan, currency, provider }`) or to change the card |
+| `POST /api/platform/orgs/:org/plan/cancel` | owners, admins, super-admins | Stops paying at the end of what is paid |
+| `POST /api/pay/stripe`, `…/razorpay` | the service, by its signature | Webhooks; 400 with a wrong signature, 404 while it is off |
+| `GET`, `PUT /api/platform/company-sign-up` | super-admins | May companies sign themselves up |
+| `GET /api/platform/growth` | super-admins | The figures of the Growth page |
+| `GET /api/auth/company` | public | Whether it is open, and the plans to start with |
+| `POST /api/auth/company`, `…/send`, `…/confirm` | public | The form, another code, and the code that makes the company |
+| `GET /api/platform/orgs/:org/history` | super-admins | The newest 200 lines of its history |
 
 ### Partners
 
@@ -200,6 +253,17 @@ Set `PORTAL_MONGODB_URI` to use another MongoDB. The portal starts without the d
 - Sessions use a random token in an `HttpOnly`, `SameSite=Strict` cookie. Only a SHA-256 hash of the token is stored. Sessions expire after 24 hours idle or 30 days in total, and MongoDB removes expired sessions with a TTL index.
 - Sign-in is rate-limited: 5 failures per account or 20 per IP address in 15 minutes. Wrong passwords and unknown emails get the same message.
 - The sign-in and sign-up pages work from 320 px wide, in light and dark (the switch is in the corner), with the keyboard and a screen reader.
+- **Continue with Google** (off until its client id and secret are set): signs in to the account with the address Google
+  verified. Nobody new is made and nothing is linked. A second step is asked as after a password. State, nonce and the PKCE
+  verifier are sealed in a ten-minute cookie of the browser that started. The callback (`GET /api/auth/google/callback`) opens
+  no session: the sign-in page asks for it once (`POST /api/auth/google/finish`). Google vouches only for Gmail and Google
+  Workspace addresses; a Google account with another address is told to use the password.
+- **A sign-in from a new device** is told by email, with the time, the device, its IP address and a button to choose a new
+  password (`server/account/newDevice.ts`). A browser is known by a random cookie of its own (`portal_device`, 400 days,
+  only its hash is stored, in `accountDevices`), or by the same kind of browser at the same address in the last 90 days.
+  The mobile app is known by its kind only, because phones change their address all day. A new password makes every
+  device unknown again, except the one it was changed on. The first sign-in of a new account is not told. Without a mail
+  server nothing is sent.
 - **Forgot password?** on every sign-in page emails a link to choose a new one (`POST /api/auth/forgot { email, page? }`,
   `POST /api/auth/reset { token, password }`). It works once, for 30 minutes, and not after any other password change.
   Only its SHA-256 hash is stored (`passwordResets`), and the token is after the `#` of the address, so no log sees it.
@@ -268,6 +332,9 @@ Open **Profile** from the sidebar or the account menu in the header.
 - Turn on [two-step sign-in](#two-step-sign-in) and choose where the codes go.
 - Change your password (for example the temporary one from an access email); your other sessions are signed out.
 - Upload, change or remove a profile photo. The browser crops it to a square and resizes it to 256 px, which also removes metadata such as location. The server accepts PNG, JPEG or WebP up to 512 KB and checks the file signature.
+- Choose your own time zone, date format and time format (`PUT /api/profile/formats`). The account pages and the mail about
+  a new device use all three. The portals get the two formats in the sign-in token (`dfm`, `tfm`) and use them before the
+  organization's; they show times in the time zone of the device.
 - See your last sign-ins (time, result, browser and OS, IP address) and every device that is signed in. Sign out one, all
   others or everywhere (`GET /api/profile/sessions`, `DELETE …/sessions/:id`, `POST …/revoke-others`, `…/revoke-all`). Login
   history is deleted automatically after 90 days.
@@ -439,7 +506,7 @@ Back up `data/secret.key`: without it, saved API keys cannot be decrypted and mu
 
 ## Dates
 
-Date inputs use MUI X pickers with date-fns, and displayed dates use date-fns with the browser locale (English (India), Hindi or US English).
+Date inputs use MUI X pickers with date-fns, and displayed dates use date-fns with the browser locale (English (India), Hindi or US English), in the [format and time zone](#profile) the person chose. Use `formatDay` for a calendar day: it does not move with the time zone.
 
 ## Layout
 

@@ -19,6 +19,7 @@ import { platformRoutes } from './platform/routes.ts';
 import { portalRoutes } from './portals/routes.ts';
 import { removePortalData } from './portals/service.ts';
 import { requestPasswordReset, resetPassword } from './passwordReset.ts';
+import { saveFormats } from './account/formats.ts';
 import { deletePhoto, getProfile, sendPhoto, updateProfile, uploadPhoto } from './profile.ts';
 import { getProjectConfig, removeProjectConfig } from './projectConfig.ts';
 import { readSettings, settingsSchema, writeSettings } from './settings.ts';
@@ -34,8 +35,11 @@ type Handler = (context: Context) => Promise<unknown>;
  * launcher. Partners of an organization (platform/partners.ts) and people who are in none any more use their profile;
  * everything else answers both alike. While an organization waits for the person's second step, only the routes with
  * `setup` answer.
+ *
+ * `signed` routes are called by another service: no page of ours sends the header and origin the others need, and the
+ * handler gets the body as the bytes that were signed. Each has to check that signature before anything else.
  */
-export type Route = { method: string; pattern: RegExp; handler: Handler; public?: boolean; member?: boolean; setup?: boolean };
+export type Route = { method: string; pattern: RegExp; handler: Handler; public?: boolean; member?: boolean; setup?: boolean; signed?: boolean };
 
 const agentSchema = z.enum(['claude', 'codex']);
 const ID = '([0-9a-f-]{36})';
@@ -69,6 +73,7 @@ export const routes: Route[] = [
   },
   { method: 'POST', pattern: /^\/api\/auth\/signout$/, member: true, setup: true, handler: async ({ req, res }) => signOut(req, res) },
   { member: true, setup: true, method: 'GET', pattern: /^\/api\/profile$/, handler: async ({ req }) => getProfile(req) },
+  { member: true, method: 'PUT', pattern: /^\/api\/profile\/formats$/, handler: async ({ req, res, body }) => saveFormats(req, res, body) },
   { member: true, setup: true, method: 'PUT', pattern: /^\/api\/profile$/, handler: async ({ req, body }) => updateProfile(req, body) },
   { member: true, setup: true, method: 'PUT', pattern: /^\/api\/profile\/password$/, handler: async ({ req, body }) => changePassword(req, body) },
   { member: true, method: 'POST', pattern: /^\/api\/profile\/photo$/, handler: async ({ req, body }) => uploadPhoto(req, body) },

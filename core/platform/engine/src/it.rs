@@ -938,3 +938,73 @@ async fn public_routes_take_other_origins_and_rate_limits() {
     assert_eq!(res.status(), StatusCode::FORBIDDEN);
     h.drop().await;
 }
+
+#[tokio::test]
+async fn the_plan_of_an_organization_decides_which_portals_open_and_until_when() {
+    let h = Harness::new(crate::testdata::SAMPLE, true, false).await;
+    let tell = async |version: i64, plan: Value| {
+        let mut e = org_event("acme", version, "Acme");
+        e.data["plan"] = plan;
+        h.send(e).await;
+    };
+    h.send(org_event("acme", 1, "Acme")).await;
+    h.send(member_event("acme", "olu@acme.com", "owner", &[], 1))
+        .await;
+    let olu = sso("olu@acme.com", false);
+    let open = async |who: &str| {
+        let (status, body) = h
+            .call(Method::GET, "/api/o/acme/m/deals", None, Some(who))
+            .await;
+        (
+            status,
+            body["error"].as_str().unwrap_or_default().to_owned(),
+        )
+    };
+    assert_eq!(open(&olu).await.0, StatusCode::OK, "no plan, no limits");
+
+    tell(
+        2,
+        json!({ "name": "Start", "portals": ["admin", "hr"], "endsAt": null, "aiMonthlyUsd": 5 }),
+    )
+    .await;
+    let (status, why) = open(&olu).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(
+        why.starts_with("This app is not in the Start plan"),
+        "{why}"
+    );
+    let (_, session) = h.call(Method::GET, "/api/session", None, Some(&olu)).await;
+    assert_eq!(session["orgs"], json!([]));
+    let stopped = json!([{ "slug": "acme", "name": "Acme", "plan": "Start", "ended": false, "role": "owner" }]);
+    assert_eq!(session["stopped"], stopped);
+    let root = sso("root@dashapp.cloud", true);
+    assert_eq!(open(&root).await.0, StatusCode::OK, "the platform team");
+    let (_, stranger) = open(&sso("eve@globex.com", false)).await;
+    assert!(stranger.starts_with("You do not have access"), "{stranger}");
+    let plan = crate::tenancy::plan(&h.records.db, "acme").await.unwrap();
+    assert_eq!(plan.unwrap().ai_monthly_usd, Some(5.0));
+
+    tell(
+        3,
+        json!({ "name": "Start", "portals": ["admin", "crm"], "endsAt": "2099-01-01T00:00:00Z" }),
+    )
+    .await;
+    assert_eq!(open(&olu).await.0, StatusCode::OK);
+    let (_, session) = h.call(Method::GET, "/api/session", None, Some(&olu)).await;
+    assert_eq!(session["orgs"][0]["portals"], json!(["admin", "crm"]));
+    assert_eq!(session["stopped"], json!([]));
+    tell(
+        4,
+        json!({ "name": "Start", "portals": null, "endsAt": "2020-01-01T00:00:00.000Z" }),
+    )
+    .await;
+    let (status, why) = open(&olu).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(
+        why.contains("Start plan of this organization has ended"),
+        "{why}"
+    );
+    tell(5, Value::Null).await;
+    assert_eq!(open(&olu).await.0, StatusCode::OK, "the plan was taken off");
+    h.drop().await;
+}

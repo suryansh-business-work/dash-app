@@ -156,7 +156,8 @@ async function settle(doc: ChangeDoc, send: Sender | null): Promise<void> {
       await memberChanges().updateOne({ _id: doc._id }, { $set: { status: 'waiting' } });
       throw error;
     }
-    const response = told ? (error as Error).message : 'This change could not be made. Ask for it again later.';
+    // A message for a field of a form says it without the field there.
+    const response = told ? (error as Error).message.replace(/^\w+: /, '') : 'This change could not be made. Ask for it again later.';
     await queueEvent(REFUSED_EVENT, doc.org, 'superadmin', { org: doc.org, id: doc.changeId, status: 'refused', response });
     await finish('refused', response);
   }

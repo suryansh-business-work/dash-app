@@ -1,6 +1,6 @@
 /**
- * Short-lived things that wait for a code: the second step of a sign-in, a new email address, a phone number, the new
- * account of a partner. The person holds a random token, the database only its hash; codes are stored as keyed hashes.
+ * Short-lived things that wait for a code: the second step of a sign-in, coming back from Google, a new email address, a phone number, the new
+ * account of a partner or of a company. The person holds a random token, the database only its hash; codes are stored as keyed hashes.
  * A challenge takes a few tries, belongs to one purpose and one account, and is gone after use, after any password
  * change, and when it expires.
  */
@@ -12,7 +12,7 @@ import { keyedHash } from '../secrets.ts';
 import { HttpError } from '../validate.ts';
 import { CHALLENGE_MINUTES } from './schemas.ts';
 
-export type Purpose = 'sign-in' | 'app' | 'confirm' | 'message' | 'email' | 'phone' | 'sign-up';
+export type Purpose = 'sign-in' | 'app' | 'confirm' | 'message' | 'email' | 'phone' | 'sign-up' | 'company' | 'google';
 export type ChallengeDoc = {
   _id: string; purpose: Purpose; userId: ObjectId;
   /** The hash of the password hash it was made under, so a new password ends it. */
@@ -22,7 +22,7 @@ export type ChallengeDoc = {
   codes: Record<string, string>;
   /** What becomes true when the codes are right: the new address, number or channel. */
   value: string;
-  /** The account that is made when the code is right (signUp.ts). It is nowhere else until then. */
+  /** The account that is made when the code is right (signUp.ts, companySignUp.ts). It is nowhere else until then. */
   account?: UserDoc;
   /** The line in the sign-in history that this sign-in finishes. */
   eventId?: ObjectId;

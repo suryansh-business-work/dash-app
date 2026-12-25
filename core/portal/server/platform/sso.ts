@@ -16,7 +16,7 @@ export const AUDIENCE = 'dashapp-portals';
 export const SSO_TTL_SECONDS = 12 * 60 * 60;
 
 /** `session`: the id of the sign-in this token belongs to, so a portal can end it (account/sessions.ts). */
-export type SsoUser = { id: string; email: string; name: string; admin: boolean; session?: string };
+export type SsoUser = { id: string; email: string; name: string; admin: boolean; session?: string; /** How the person reads dates and times; the portals use it before the organization's. */ dateFormat?: string; timeFormat?: string };
 
 let key: KeyObject | null | undefined;
 
@@ -49,7 +49,7 @@ export function signToken(user: SsoUser, now = Math.floor(Date.now() / 1000), tt
   const header = b64(JSON.stringify({ alg: 'EdDSA', typ: 'JWT' }));
   const payload = b64(JSON.stringify({
     iss: ISSUER, aud: AUDIENCE, sub: user.id, email: user.email, name: user.name, adm: user.admin, iat: now, exp: now + ttl,
-    ...(user.session ? { sid: user.session } : {}),
+    ...(user.session ? { sid: user.session } : {}), ...(user.dateFormat ? { dfm: user.dateFormat } : {}), ...(user.timeFormat ? { tfm: user.timeFormat } : {}),
   }));
   const signature = sign(null, Buffer.from(`${header}.${payload}`), k);
   return `${header}.${payload}.${b64(signature)}`;
@@ -60,7 +60,7 @@ function cookie(value: string, maxAge: number, secure: boolean): string {
   return `${SSO_COOKIE}=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${domain ? `; Domain=${domain}` : ''}${secure ? '; Secure' : ''}`;
 }
 
-function appendCookie(res: ServerResponse, value: string): void {
+export function appendCookie(res: ServerResponse, value: string): void {
   const existing = res.getHeader('set-cookie');
   const list = Array.isArray(existing) ? existing : existing ? [String(existing)] : [];
   res.setHeader('set-cookie', [...list, value]);

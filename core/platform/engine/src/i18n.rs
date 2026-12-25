@@ -15,7 +15,7 @@
 //! its definition, and those its web app was built with (`texts.json` in the web folder, written by
 //! `ui/scripts/texts.mjs`).
 
-use crate::auth::User;
+use crate::auth::{Formats, User};
 use crate::def::PortalDef;
 use crate::error::{ApiError, ApiResult};
 use crate::events::{Envelope, OUTBOX};
@@ -381,21 +381,24 @@ async fn by_id(
         .collect())
 }
 
-/// The `i18n` of every organization in the session: null where nobody set a language or a format.
+/// The `i18n` of every organization in the session: null where nobody set a language or a format. The formats the
+/// person chose for themselves (`own`) come before the organization's.
 pub(crate) async fn for_session(
     records: &Records,
     user: &User,
+    own: &Formats,
     orgs: &[String],
 ) -> Result<HashMap<String, Value>, Error> {
     let all = by_id(records, LANGUAGES, orgs).await?;
     let formats = by_id(records, FORMATS, orgs).await?;
-    if all.is_empty() && formats.is_empty() {
+    let chose = own.date.is_some() || own.time.is_some();
+    if all.is_empty() && formats.is_empty() && !chose {
         return Ok(HashMap::new());
     }
     let mine = chosen(records, &user.email).await?;
     let known: Vec<(&String, Settings)> = orgs
         .iter()
-        .filter(|o| all.contains_key(*o) || formats.contains_key(*o))
+        .filter(|o| chose || all.contains_key(*o) || formats.contains_key(*o))
         .map(|o| (o, settings(all.get(o))))
         .collect();
     let ids: Vec<String> = known
@@ -413,7 +416,8 @@ pub(crate) async fn for_session(
                 "default": s.default, "languages": s.languages, "locale": locale,
                 "chosen": mine.as_deref().filter(|m| *m == locale),
                 "version": version(&bundles, org, &locale),
-                "dateFormat": format("dateFormat"), "timeFormat": format("timeFormat"),
+                "dateFormat": own.date.as_deref().or_else(|| format("dateFormat")),
+                "timeFormat": own.time.as_deref().or_else(|| format("timeFormat")),
             });
             (org.clone(), v)
         })

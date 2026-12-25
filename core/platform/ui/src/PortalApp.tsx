@@ -34,7 +34,7 @@ import { translateDefinition } from './i18n/definition.ts';
 import { LanguageGate } from './i18n/LanguageGate.tsx';
 import { LanguageTheme } from './i18n/LanguageTheme.tsx';
 import { applySetup, withSetup } from './setup.ts';
-import type { PortalDefinition, Section, Session, SessionOrg } from './types.ts';
+import type { PortalDefinition, Section, Session, SessionOrg, StoppedOrg } from './types.ts';
 
 /**
  * Pages a portal supplies itself, by section id (sections of kind `custom`). `header` is no page: it is the portal's
@@ -53,10 +53,32 @@ function Panel({ title, children }: Readonly<{ title: string; children: ReactNod
   );
 }
 
+/** The organization is one of theirs, and its plan is what keeps the portal closed: what is so, and who can change it. */
+function StoppedOrgPage({ org, definition, session }: Readonly<{ org: StoppedOrg; definition: PortalDefinition; session: Session }>) {
+  const { name, plan } = org;
+  const canChange = org.role === 'owner' || org.role === 'admin';
+  return (
+    <BareShell session={session} portalName={definition.name}>
+      <Panel title={org.ended ? t('The plan has ended') : t('Not in the plan')}>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+          {org.ended
+            ? t('The {{plan}} plan of {{name}} has ended, so its portals are closed. Nothing was deleted.', { plan, name })
+            : t('{{portal}} is not in the {{plan}} plan of {{name}}.', { portal: definition.name, plan, name })}
+          {' '}{!canChange && t('Ask an owner or admin of the organization to change the plan.')}
+        </Typography>
+        {canChange && <Button variant="contained" href={`${session.superadmin.url.replace(/\/$/, '')}/my-organizations/${org.slug}/plan`}>{t('Open the plan')}</Button>}
+        {session.orgs.length > 0 && <OrgSwitcher orgs={session.orgs} current={null} />}
+      </Panel>
+    </BareShell>
+  );
+}
+
 /** `/`: the first organization, or a note that there is none yet. */
 function Home({ definition, session }: SessionProps) {
   const first = session.orgs[0];
   if (first) return <Navigate to={sectionPath(first.slug, undefined)} replace />;
+  const stopped = session.stopped?.[0];
+  if (stopped) return <StoppedOrgPage org={stopped} definition={definition} session={session} />;
   return (
     <BareShell session={session} portalName={definition.name}>
       <Panel title={t('No organization yet')}>
@@ -103,6 +125,8 @@ function OrgPage({ definition, session, custom, reload }: SessionProps) {
     if (missing) document.title = `${definition.name} · DashApp`;
   }, [missing, definition.name]);
 
+  const stopped = !org && session.stopped?.find((o) => o.slug === slug);
+  if (stopped) return <StoppedOrgPage org={stopped} definition={definition} session={session} />;
   if (!org) {
     return (
       <BareShell session={session} portalName={definition.name}>

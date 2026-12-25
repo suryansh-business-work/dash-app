@@ -6,21 +6,24 @@ import { getDb } from './db.ts';
 import { DUMMY_HASH, hashPassword, verifyPassword } from './password.ts';
 import { cookieSecurity, PUBLIC_MODE, requestIp } from './publicMode.ts';
 import { describeDevice } from './userAgent.ts';
+import { forgetDevices } from './account/newDevice.ts';
 import { setupNeeded } from './account/orgSecurity.ts';
 import { endSessions } from './account/sessions.ts';
 import { signInLength } from './account/signInLength.ts';
 import { checkCurrentPassword } from './account/twoFactor.ts';
 import { seenSoon } from './platform/seen.ts';
-import { clearSso, issueSso, SSO_TTL_SECONDS, type SsoUser } from './platform/sso.ts';
+import { NO_FORMATS, type Formats } from './account/formatRules.ts';
+import { appendCookie, clearSso, issueSso, SSO_TTL_SECONDS, type SsoUser } from './platform/sso.ts';
 import { isPlatformAdmin } from './platform/tenants.ts';
 import { HttpError, parseInput } from './validate.ts';
 
-export type PublicUser = { id: string; name: string; email: string; phone: string | null; dob: string | null; photoVersion: number | null; createdAt: number };
+export type PublicUser = { id: string; name: string; email: string; phone: string | null; dob: string | null; photoVersion: number | null; createdAt: number; /** Their own time zone and formats (account/formats.ts). */ formats: Formats };
 export type UserDoc = {
   _id: ObjectId; name: string; email: string; passwordHash: string; createdAt: Date; updatedAt: Date;
   dob?: string | null; photoUpdatedAt?: Date | null;
   /** A number that was proved with a code (account/contact.ts). */
   phone?: string | null;
+  formats?: Formats;
 };
 /** `app`: a sign-in of the mobile app, which holds a token of its own and never this session's. */
 export type SessionDoc = { tokenHash: string; userId: ObjectId; createdAt: Date; lastSeenAt: Date; expiresAt: Date; userAgent: string; ip?: string; app?: boolean };
@@ -45,6 +48,7 @@ export function toPublic(user: UserDoc): PublicUser {
   return {
     id: user._id.toHexString(), name: user.name, email: user.email, phone: user.phone ?? null, dob: user.dob ?? null,
     photoVersion: user.photoUpdatedAt ? user.photoUpdatedAt.getTime() : null, createdAt: user.createdAt.getTime(),
+    formats: user.formats ?? NO_FORMATS,
   };
 }
 
@@ -108,7 +112,7 @@ export function currentTokenHash(req: IncomingMessage): string | null {
 }
 
 function setCookie(res: ServerResponse, token: string, maxAgeSeconds: number): void {
-  res.setHeader('set-cookie', `${COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAgeSeconds}${cookieSecurity(PUBLIC_MODE)}`);
+  appendCookie(res, `${COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAgeSeconds}${cookieSecurity(PUBLIC_MODE)}`);
 }
 
 /** Writes a new session down and answers its id and token. The app's sign-ins keep only the id. */
@@ -131,6 +135,7 @@ export async function startSession(req: IncomingMessage, res: ServerResponse, us
 
 export const ssoUser = (user: UserDoc, session: ObjectId): SsoUser => ({
   id: user._id.toHexString(), email: user.email, name: user.name, admin: isPlatformAdmin(user.email), session: session.toHexString(),
+  ...(user.formats?.dateFormat ? { dateFormat: user.formats.dateFormat } : {}), ...(user.formats?.timeFormat ? { timeFormat: user.formats.timeFormat } : {}),
 });
 
 /**
@@ -172,6 +177,7 @@ export async function changePassword(req: IncomingMessage, body: unknown): Promi
   await checkCurrentPassword(req, user, input.currentPassword);
   if (input.currentPassword === input.newPassword) throw new HttpError(400, 'newPassword: Choose a password different from the current one');
   await users().updateOne({ _id: user._id }, { $set: { passwordHash: await hashPassword(input.newPassword), updatedAt: new Date() } });
+  await forgetDevices(user._id, req);
   return { changed: true, signedOut: await endSessions(user, { except: currentTokenHash(req) }) };
 }
 

@@ -5,7 +5,7 @@ import { useMemo, useState } from 'react';
 import { Line } from 'react-chartjs-2';
 import type { ProjectAnalytics } from '../../../server/analytics.ts';
 import { useApi } from '../../api.ts';
-import { formatDate, formatDateTime } from '../../dates.tsx';
+import { formatDay, formatDateTime } from '../../dates.tsx';
 import { accent } from '../../theme.ts';
 
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Filler, Tooltip, Legend);
@@ -46,7 +46,7 @@ export function AnalyticsTab({ projectId }: Readonly<{ projectId: string }>) {
   const active = data?.android.points?.at(-1)?.activeDevices ?? null;
 
   const chartData = {
-    labels: merged.map((row) => formatDate(new Date(`${row.date}T00:00:00`))),
+    labels: merged.map((row) => formatDay(row.date)),
     datasets: [
       { label: 'iOS downloads', data: merged.map((row) => row.ios), borderColor: IOS_COLOR, backgroundColor: `${IOS_COLOR}22`, fill: true, tension: 0.3, pointRadius: 0, spanGaps: true },
       { label: 'Android installs', data: merged.map((row) => row.android), borderColor: accent.main, backgroundColor: `${accent.main}22`, fill: true, tension: 0.3, pointRadius: 0, spanGaps: true },
@@ -102,7 +102,7 @@ export function AnalyticsTab({ projectId }: Readonly<{ projectId: string }>) {
                     <TableBody>
                       {merged.map((row) => (
                         <TableRow key={row.date}>
-                          <TableCell>{formatDate(new Date(`${row.date}T00:00:00`))}</TableCell>
+                          <TableCell>{formatDay(row.date)}</TableCell>
                           <TableCell align="right">{row.ios === null ? '—' : nf.format(row.ios)}</TableCell>
                           <TableCell align="right">{row.android === null ? '—' : nf.format(row.android)}</TableCell>
                         </TableRow>

@@ -31,7 +31,7 @@ export async function manageable(org: string, email: string): Promise<Omit<OrgDo
   if (!isPlatformAdmin(email)) {
     const member = await members().findOne({ _id: `${org}|${email.trim().toLowerCase()}` });
     if (!member) throw gone;
-    if (member.role === 'member') throw new HttpError(403, 'Only owners and admins of this organization can set up its login page');
+    if (member.role === 'member') throw new HttpError(403, 'Only owners and admins of this organization can change this');
     if (doc.status !== 'active') throw new HttpError(403, 'This organization is suspended');
   }
   const { logo, ...rest } = doc;
