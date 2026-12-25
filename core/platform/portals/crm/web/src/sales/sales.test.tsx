@@ -63,6 +63,7 @@ describe('a recording', () => {
     expect(screen.getByRole('button', { name: 'Use recording' })).toBeDisabled();
     await click('Record voice');
     expect(await screen.findByRole('timer')).toHaveTextContent('Recording: 0 min 0 s');
+    await waitFor(() => expect(screen.getByRole('timer')).toHaveTextContent('Recording: 0 min 1 s'), { timeout: 5000 });
     await click('Stop');
     expect(await screen.findByLabelText('Recording')).toHaveAttribute('src', 'blob:1');
     await waitFor(() => expect(off).toHaveBeenCalled());

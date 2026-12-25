@@ -115,6 +115,8 @@ describe('call workflows', () => {
     fireEvent.change(within(dialog).getByLabelText('What the AI says, asks or checks'), { target: { value: 'What day suits you?' } });
     fireEvent.change(within(dialog).getByLabelText('When it goes to done'), { target: { value: 'they name a day' } });
     expect(canvas.getByText('What day suits you?')).toBeInTheDocument();
+    fireEvent.pointerDown(canvas.getByText('Goodbye'));
+    expect(within(dialog).queryByRole('combobox', { name: /^Then/ })).not.toBeInTheDocument();
     fireEvent.pointerDown(canvas.getByText('teleport'));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete step' }));
     expect(canvas.queryByText('teleport')).not.toBeInTheDocument();
