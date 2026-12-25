@@ -53,6 +53,14 @@ pub fn router() -> Router<AppState> {
         )
         .route("/o/{org}/shop/seller/products", get(seller_products))
         .route("/o/{org}/shop/seller/products/{id}", get(seller_product))
+        .route(
+            "/o/{org}/shop/seller/products/{id}/stock",
+            post(seller_stock),
+        )
+        .route(
+            "/o/{org}/shop/seller/products/{id}/on-sale",
+            put(seller_on_sale),
+        )
         .route("/o/{org}/shop/seller/lookups", get(seller_lookups))
         .route(
             "/o/{org}/shop/seller/listings",
@@ -302,6 +310,39 @@ async fn seller_product(State(st): State<AppState>, Path((org, id)): One, h: Hea
     let s = Seller::of(&st, &h, &org).await?;
     Ok(Json(
         listings::product(&s.records, &org, &s.vendor, &id).await?,
+    ))
+}
+
+async fn seller_stock(
+    State(st): State<AppState>,
+    Path((org, id)): One,
+    h: HeaderMap,
+    Json(body): Json<Value>,
+) -> Answer {
+    let s = Seller::of(&st, &h, &org).await?;
+    s.live()?;
+    let input = read(body)?;
+    Ok(Json(
+        listings::stock(&s.records, &org, &s.vendor, &id, &input, &s.actor).await?,
+    ))
+}
+
+#[derive(Deserialize)]
+struct OnSale {
+    on: bool,
+}
+
+async fn seller_on_sale(
+    State(st): State<AppState>,
+    Path((org, id)): One,
+    h: HeaderMap,
+    Json(body): Json<Value>,
+) -> Answer {
+    let s = Seller::of(&st, &h, &org).await?;
+    s.live()?;
+    let a: OnSale = read(body)?;
+    Ok(Json(
+        listings::pause(&s.records, &org, &s.vendor, &id, a.on, &s.actor).await?,
     ))
 }
 

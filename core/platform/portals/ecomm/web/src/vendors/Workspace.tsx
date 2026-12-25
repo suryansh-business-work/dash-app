@@ -6,14 +6,15 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useRef, useState } from 'react';
 import { type Address } from '../api.ts';
-import { AddressText, AskDialog, FormAddress, Loaded, Row, useShop, type Ask } from '../common.tsx';
+import { act, AddressText, AskDialog, FormAddress, Loaded, Row, useShop, type Ask } from '../common.tsx';
 import { amount, count, fitted, fits } from '../checks.ts';
 import { AnswerList, plain, Tiles } from '../programs/Answers.tsx';
 import { Heading, label, LINK_STATUS, PLACE_STATUS, REMOVAL_STATUS, REQUEST_STATUS, send, StatusTabs, sure, View, when } from './parts.tsx';
 import { OrderList } from './Orders.tsx';
+import { ProductDialog, type SellerFull } from './ProductRequest.tsx';
 import { BankAccount } from './Bank.tsx';
 import { PayoutList } from './Payouts.tsx';
-import type { Dashboard, Link, Lookups, Place, Removal, Request, Seller, SellerProduct } from './types.ts';
+import type { Dashboard, Link, Place, Removal, Request, Seller, SellerProduct } from './types.ts';
 
 // ---- Overview ----
 
@@ -39,74 +40,64 @@ function Overview() {
 
 // ---- Products ----
 
-const KEEP = ['id', 'sku', 'barcode', 'options', 'price', 'compareAtPrice', 'cost', 'weight', 'length', 'width', 'height', 'image', 'active'];
-type Full = { record: { values: Record<string, unknown> }; variants: Array<Record<string, unknown>>; warehouse: string };
-const productSchema = y.object({
-  name: rules.text().required('Name the product.'), shortDescription: rules.text(), description: rules.text(), category: rules.text(), brand: rules.text(), returnable: y.boolean().defined(),
-  sku: rules.text(), price: amount().required('Enter a price such as 120 or 99.50.'), stock: count().required('Enter a whole number.'), warehouse: rules.text(),
-});
-/** The server names a value of the request by its place in it; the form has them flat. */
-const inRequest = (key: string, message: string): [string, string] => [key.replace(/^values\./, '').replace(/^variants\.\d+\./, ''), message];
-const idOf = (ref: unknown) => (ref && typeof ref === 'object' ? String((ref as { id: string }).id) : '');
+const stockSchema = y.object({ pieces: y.array(count().required('Enter how many there are.')).defined(), note: rules.text(500) });
+const inStock = (key: string, message: string): [string, string] => [key.replace(/^lines\./, 'pieces.'), message];
 
-/** Asks the shop for a new product, a change to one, or sends a request again that the shop gave back. `product`: the one to change. `again`: the request to send again. */
-function ProductDialog({ product, again, onSent, onClose }: Readonly<{ product?: string; again?: Request; onSent: () => void; onClose: () => void }>) {
+/** What the seller counted on their shelf, size by size. Only the numbers they changed are sent, so an order that came meanwhile keeps the rest right. */
+function StockDialog({ product, sizes, onSaved, onClose }: Readonly<{ product: SellerProduct; sizes: SellerFull['variants']; onSaved: () => void; onClose: () => void }>) {
   const { api } = useShop();
-  const lookups = useApi<Lookups>(`${api}/seller/lookups`);
-  const current = useApi<Full>(product ? `${api}/seller/products/${product}` : null);
-  if (!lookups.data || (product && !current.data)) return null;
-  return <ProductForm lookups={lookups.data} current={current.data} again={again} product={product} onSent={onSent} onClose={onClose} />;
-}
-
-function ProductForm({ lookups, current, again, product, onSent, onClose }: Readonly<{ lookups: Lookups; current: Full | null; again?: Request; product?: string; onSent: () => void; onClose: () => void }>) {
-  const { api } = useShop();
-  const values = again?.input.values ?? current?.record.values ?? {};
-  const first = again?.input.variants[0] ?? current?.variants[0];
-  const single = !current || current.variants.length <= 1;
-  const form = useSchemaForm(productSchema, {
-    defaultValues: {
-      name: String(values.name ?? ''), shortDescription: String(values.shortDescription ?? ''), description: String(values.description ?? ''), category: typeof values.category === 'string' ? values.category : idOf(values.category),
-      brand: typeof values.brand === 'string' ? values.brand : idOf(values.brand), returnable: values.returnable !== false, sku: String(first?.sku ?? ''), price: String(first?.price ?? ''), stock: String(first?.stock ?? 0),
-      warehouse: String((again ? '' : current?.warehouse) ?? ''),
-    },
-    onSubmit: async ({ sku, price, stock, warehouse, category, brand, ...rest }) => {
-      const named = { ...rest, ...(category ? { category } : {}), ...(brand ? { brand } : {}) };
-      const kept = (current?.variants ?? []).map((v) => Object.fromEntries(KEEP.filter((k) => v[k] !== null && v[k] !== undefined).map((k) => [k, v[k]])));
-      const variants = current ? (single ? [{ ...kept[0], sku, price }] : kept) : [{ sku, price, stock: Number(stock) }];
-      const input = { values: named, variants, ...(warehouse ? { warehouse } : {}) };
-      await fitted(send(again ? `${api}/seller/listings/${again.id}` : `${api}/seller/listings`, again ? { input } : { product, input }, again ? 'PUT' : 'POST'), inRequest);
-      notifySuccess('Sent. The shop will look at it.');
-      onSent();
+  const now = sizes.map((v) => String(v.stock));
+  const form = useSchemaForm(stockSchema, {
+    defaultValues: { pieces: now, note: '' },
+    onSubmit: async ({ pieces, note }) => {
+      const lines = sizes.flatMap((v, i) => (pieces[i] === now[i] ? [] : [{ variant: v.id, count: Number(pieces[i]) }]));
+      if (lines.length) {
+        await fitted(send(`${api}/seller/products/${product.id}/stock`, { lines, note }), inStock);
+        notifySuccess('The stock was changed.');
+        onSaved();
+      }
       onClose();
     },
   });
-  const named = (items: Array<{ id: string; name: string }>) => items.map((i) => ({ value: i.id, label: i.name }));
   return (
-    <FormDialog title={product ? 'Ask for a change' : 'Ask for a new product'} submitLabel="Send to the shop" form={form} onClose={onClose}
-      description="Nothing changes in the shop until the shop approves it.">
-      <FormText name="name" label="Name" size="small" required />
-      <FormText name="shortDescription" label="Short description" size="small" />
-      <FormText name="description" label="Description" size="small" multiline minRows={3} />
-      <Row>
-        <FormSelect name="category" label="Category" size="small" options={named(lookups.categories)} none="None" />
-        <FormSelect name="brand" label="Brand" size="small" options={named(lookups.brands)} none="None" />
-      </Row>
-      {single && (
-        <Row columns={3}>
-          <FormText name="sku" label="SKU" size="small" hint="Left empty, one is made." />
-          <FormText name="price" label="Price" size="small" required />
-          {!current && <FormText name="stock" label="Stock to start with" size="small" required />}
-        </Row>
-      )}
-      {lookups.places.length > 0 && <FormSelect name="warehouse" label="Ships from" size="small" options={named(lookups.places)} none="Your only place" />}
-      <FormSwitch name="returnable" label="Can be returned" />
+    <FormDialog title={`Stock of ${product.name}`} submitLabel="Save the stock" form={form} onClose={onClose} description="How many pieces you have now. This counts at once; the shop need not approve it.">
+      {sizes.map((v, i) => <FormText key={String(v.id)} name={`pieces.${i}`} label={(v.options as string[]).join(' / ') || 'Pieces'} size="small" required />)}
+      <FormText name="note" label="Note" size="small" />
     </FormDialog>
   );
 }
 
+/** One product of the seller, with what they may do to it: count it, take it off for a while and put it back, or ask the shop for a change. */
+function ProductView({ product, onAsk, onChanged, onClose }: Readonly<{ product: SellerProduct; onAsk: () => void; onChanged: () => void; onClose: () => void }>) {
+  const { api } = useShop();
+  const confirm = useConfirm();
+  const full = useApi<SellerFull>(`${api}/seller/products/${product.id}`);
+  const [counting, setCounting] = useState(false);
+  const done = () => { onChanged(); onClose(); };
+  const turn = (on: boolean) => send(`${api}/seller/products/${product.id}/on-sale`, { on }, 'PUT');
+  if (counting && full.data) return <StockDialog product={product} sizes={full.data.variants} onSaved={onChanged} onClose={onClose} />;
+  return (
+    <View title={product.name} onClose={onClose} actions={<>
+      {product.status === 'active' && <Button color="inherit" onClick={async () => {
+        if (await sure(confirm, { title: `Take ${product.name} off the shop page?`, message: 'Nobody can order it until you put it back. Orders you have stay.', confirmLabel: 'Take it off' }, () => turn(false), 'It is off the shop page.')) done();
+      }}>Take it off for a while</Button>}
+      {product.paused && <Button variant="contained" color="inherit" onClick={async () => { if (await act(() => turn(true), 'It is on sale again.')) done(); }}>Put it back on sale</Button>}
+      <Button color="inherit" disabled={!full.data} onClick={() => setCounting(true)}>Change the stock</Button>
+      <Button color="inherit" onClick={onAsk}>Ask for a change</Button>
+    </>}>
+      {label(product.paused ? { draft: 'Off for a while' } : IN_SHOP, product.status)}
+      <Loaded state={full}>
+        {({ variants }) => <ul>{variants.map((v) => <li key={String(v.id)}>{(v.options as string[]).join(' / ') || product.name}: {formatMoney(Number(v.price))}, {String(v.stock)} in stock</li>)}</ul>}
+      </Loaded>
+      {product.waiting && <Typography variant="body2">A change waits for the shop.</Typography>}
+    </View>
+  );
+}
+
+const IN_SHOP = { active: 'On sale', draft: 'Draft', archived: 'Archived' };
 const PRODUCT_COLUMNS: Array<DataColumn<SellerProduct>> = plain([
   { field: 'name', header: 'Product', hideable: false },
-  { field: 'status', header: 'In the shop', render: (p) => label({ active: 'On sale', draft: 'Draft', archived: 'Archived' }, p.status) },
+  { field: 'status', header: 'In the shop', render: (p) => label(p.paused ? { draft: 'Off for a while' } : IN_SHOP, p.status) },
   { field: 'sku', header: 'SKU' },
   { field: 'price', header: 'Price', align: 'right', render: (p) => formatMoney(Number(p.price ?? 0)) },
   { field: 'stock', header: 'Stock', align: 'right' },
@@ -123,6 +114,7 @@ function Products() {
   const { api } = useShop();
   const confirm = useConfirm();
   const [open, setOpen] = useState<{ product?: string; again?: Request } | null>(null);
+  const [mine, setMine] = useState<SellerProduct | null>(null);
   const [seen, setSeen] = useState<Request | null>(null);
   const reload = useRef<(() => void) | null>(null);
   const again = useRef<(() => void) | null>(null);
@@ -131,11 +123,12 @@ function Products() {
     <Stack spacing={2}>
       <Button variant="contained" color="inherit" sx={{ alignSelf: 'flex-start' }} onClick={() => setOpen({})}>Ask for a new product</Button>
       <Heading>Your products</Heading>
-      <AnswerList<SellerProduct, { items: SellerProduct[]; total: number }> status="" path="seller/products" label="Your products" columns={PRODUCT_COLUMNS} reload={reload} search="Search a product" empty="No products yet." onOpen={(p) => setOpen({ product: p.id })} rowLabel={(p) => p.name} />
+      <AnswerList<SellerProduct, { items: SellerProduct[]; total: number }> status="" path="seller/products" label="Your products" columns={PRODUCT_COLUMNS} reload={reload} search="Search a product" empty="No products yet." onOpen={setMine} rowLabel={(p) => p.name} />
       <Heading>What you asked for</Heading>
       <StatusTabs name="Requests by status" statuses={REQUEST_STATUS}>
         {(status) => <AnswerList<Request, { items: Request[]; total: number }> key={status} status={status} path="seller/listings" label="Your requests" columns={REQUEST_COLUMNS} reload={again} search="Search a request" empty="No requests here." onOpen={setSeen} rowLabel={(r) => r.title} />}
       </StatusTabs>
+      {mine && <ProductView product={mine} onAsk={() => { setOpen({ product: mine.id }); setMine(null); }} onChanged={sent} onClose={() => setMine(null)} />}
       {open && <ProductDialog {...open} onSent={sent} onClose={() => setOpen(null)} />}
       {seen && (
         <View title={seen.title} onClose={() => setSeen(null)} actions={<>

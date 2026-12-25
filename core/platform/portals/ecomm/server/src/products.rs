@@ -414,6 +414,7 @@ pub async fn save(
         facets,
         subscribe,
         warehouse,
+        paused: old.paused,
     };
     let has_main = main.is_some();
     in_tx!(records, org, actor, |tx| {
@@ -449,7 +450,9 @@ async fn write(
     let mut known: Vec<Variant> = Vec::new();
     if let Some(b) = &before {
         same_version(b, version)?;
-        known = b.detail::<Detail>()?.variants;
+        let now: Detail = b.detail()?;
+        detail.paused = now.paused && s(&values, "status") == s(b.values(), "status");
+        known = now.variants;
         // Stock and sales may have moved while this was being edited: what is stored now counts.
         for k in ["sold", "rating", "reviewCount"] {
             values.insert(k.into(), b.values().get(k).cloned().unwrap_or(Value::Null));
@@ -497,12 +500,37 @@ async fn write(
     Ok(saved)
 }
 
+/// The problems of the options and variants of `input`, before anything is saved.
+pub fn look(input: &Input, old: &Detail) -> FieldErrors {
+    let mut errors = FieldErrors::new();
+    let options = match &input.options {
+        Some(o) => clean_options(o, &mut errors),
+        None => old.options.clone(),
+    };
+    if let Some(list) = &input.variants {
+        clean_variants(list, &options, &old.variants, &mut errors);
+    }
+    errors
+}
+
 /// Puts products on sale, back to draft or away. Answers what became of each.
 pub async fn set_status(
     records: &Records,
     org: &str,
     ids: &[String],
     status: &str,
+    actor: &Actor,
+) -> ApiResult<Vec<Value>> {
+    stand(records, org, ids, status, false, actor).await
+}
+
+/// As [`set_status`]; `paused`: the seller does it, for a while.
+pub async fn stand(
+    records: &Records,
+    org: &str,
+    ids: &[String],
+    status: &str,
+    paused: bool,
     actor: &Actor,
 ) -> ApiResult<Vec<Value>> {
     if !["draft", "active", "archived"].contains(&status) {
@@ -519,16 +547,15 @@ pub async fn set_status(
             let p = tx.live(MODULE, id, MISSING).await?;
             let name = s(p.values(), "name").to_owned();
             if s(p.values(), "status") != status {
+                let mut d: Detail = p.detail()?;
                 if status == "active" {
-                    let d: Detail = p.detail()?;
                     let housed = has_main || !d.warehouse.is_empty();
                     ready(p.values(), &d.variants, &settings, housed)?;
                 }
                 let mut values = p.values().clone();
                 values.insert("status".into(), json!(status));
-                let saved = tx
-                    .save::<Detail>(MODULE, &p, &values, None, Save::Change)
-                    .await?;
+                d.paused = paused;
+                let saved = tx.save(MODULE, &p, &values, Some(&d), Save::Change).await?;
                 activity::note(tx, &p, &saved).await?;
             }
             Ok(name)
@@ -624,7 +651,7 @@ pub async fn view(records: &Records, org: &str, p: &Stored) -> ApiResult<Value> 
         "variants": d.variants.iter().map(Variant::json).collect::<Vec<_>>(),
         "content": d.content,
         "facets": d.facets, "subscribe": d.subscribe,
-        "warehouse": d.warehouse, "warehouseName": names.get(&d.warehouse),
+        "paused": d.paused, "warehouse": d.warehouse, "warehouseName": names.get(&d.warehouse),
         "checks": checks(p.values(), &d.variants, &settings, housed),
         "lowStockAt": low_at(p.values(), &settings),
     }))

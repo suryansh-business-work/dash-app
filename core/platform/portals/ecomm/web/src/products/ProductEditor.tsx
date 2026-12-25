@@ -1,5 +1,5 @@
 /** The product form: texts, photos, options and their variants, stock rules, tax and search engine texts. */
-import { Card, Form, FormDate, FormField, FormRecordInput, FormRows, FormSubmit, FormSwitch, FormText, listQuery, moduleApi, moneyLabel, notifySuccess, request, SectionHeader, useApi, usePortal, useSchemaForm, withQuery, type Field as FieldDef, type Module, type PortalRecord, type RecordPage } from '@dashapp/platform-ui';
+import { Card, Form, FormDate, FormField, FormRecordInput, FormRows, FormSubmit, FormSwitch, FormText, listQuery, moduleApi, moneyLabel, notifySuccess, request, SectionHeader, useApi, usePortal, useSchemaForm, withQuery, type AnyForm, type Field as FieldDef, type Module, type PortalRecord, type RecordPage } from '@dashapp/platform-ui';
 import AutoAwesome from '@mui/icons-material/AutoAwesome';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -11,7 +11,7 @@ import { text, type Product, type Texts } from '../api.ts';
 import { AskDialog, Choice, Loaded, Row, useShop } from '../common.tsx';
 import { FormWarehouse } from '../shipping/warehouses.tsx';
 import { PARCEL } from './ManyProducts.tsx';
-import { choicesOf, fieldsOfCard, photosIn, productForm, productInput, productSchema, withOptions, writtenTexts, type VariantForm } from './productForm.ts';
+import { choicesOf, fieldsOfCard, productForm, productInput, productSchema, withOptions, writtenTexts, type ProductForm, type VariantForm } from './productForm.ts';
 
 const WIDE = ['images', 'videoFile', 'description', 'shortDescription', 'seoDescription'];
 const VALUES: FieldDef = { key: 'values', label: 'Values', type: 'tags', required: true, help: 'Type one and press Enter, such as S, M, L.' };
@@ -20,7 +20,11 @@ type Part = readonly [key: string, label: string, hint?: string];
 const PRICES: Part[] = [['price', 'Price ({currency})'], ['compareAtPrice', 'Old price ({currency})', 'Shown crossed out.'], ['cost', 'Cost ({currency})', 'What the shop pays.'], ['sku', 'SKU', 'Left empty, one is made.'], ['barcode', 'Barcode']];
 const LIMITS: Part[] = [['least', 'Fewest in an order', 'Left empty, one.'], ['most', 'Most in an order', 'Left empty, as Shop settings say.'], ['batch', 'Batch number']];
 
-function Variant({ index, variant, photos }: Readonly<{ index: number; variant: VariantForm; photos: Array<{ value: string; label: string }> }>) {
+/** What a seller is not asked for. */
+const SELLER_LEAVES = ['cost', 'barcode'];
+
+/** One kind of the product. `seller`: in the request of a seller, who is asked less. */
+function Variant({ index, variant, photos, seller }: Readonly<{ index: number; variant: VariantForm; photos: Array<{ value: string; label: string }>; seller?: boolean }>) {
   const at = (key: string) => `variants.${index}.${key}`;
   const name = variant.options.join(' / ') || 'This product';
   const part = ([key, label, hint]: Part) => <FormText key={key} name={at(key)} label={moneyLabel(label)} hint={hint} required={key === 'price'} size="small" />;
@@ -31,19 +35,53 @@ function Variant({ index, variant, photos }: Readonly<{ index: number; variant: 
         <FormSwitch name={at('active')} label="On sale" />
       </Stack>
       <Row columns={4}>
-        {PRICES.map(part)}
-        <FormText name={at('stock')} label="In stock" size="small" disabled={!!variant.id} hint={variant.id ? 'Change it under Stock.' : undefined} />
+        {PRICES.filter(([key]) => !seller || !SELLER_LEAVES.includes(key)).map(part)}
+        <FormText name={at('stock')} label="In stock" size="small" disabled={!!variant.id} hint={variant.id ? (seller ? 'You change it without asking.' : 'Change it under Stock.') : undefined} />
         {photos.length > 0 && (
           <FormField<string> name={at('image')}>
             {({ value, onChange }) => <Choice label="Photo" value={photos.some((p) => p.value === value) ? value : ''} onChange={onChange} options={photos} empty="The first one" />}
           </FormField>
         )}
         {PARCEL.map(part)}
-        {LIMITS.map(part)}
-        <FormDate name={at('madeOn')} label="Made on" size="small" />
-        <FormDate name={at('expiresOn')} label="Keeps until" size="small" hint="After this day it cannot be ordered." />
+        {!seller && LIMITS.map(part)}
+        {!seller && <FormDate name={at('madeOn')} label="Made on" size="small" />}
+        {!seller && <FormDate name={at('expiresOn')} label="Keeps until" size="small" hint="After this day it cannot be ordered." />}
       </Row>
     </Paper>
+  );
+}
+
+type WithKinds = Pick<ProductForm, 'images' | 'options' | 'variants'>;
+
+/** Keeps the variants of a form to the combinations of its options. */
+export function useKinds({ getValues, setValue, watch }: AnyForm) {
+  const kinds = JSON.stringify((watch('options') as WithKinds['options']).map((o) => o.values));
+  const made = useRef(kinds);
+  useEffect(() => {
+    if (made.current === kinds) return;
+    made.current = kinds;
+    setValue('variants', withOptions(getValues('options'), getValues('variants')));
+  }, [kinds, getValues, setValue]);
+}
+
+/** The options of a product and, for each combination of them, its price, stock and parcel. */
+export function Kinds({ values, seller }: Readonly<{ values: WithKinds; seller?: boolean }>) {
+  const { options, variants } = values;
+  const photos = values.images.map((p) => ({ value: p.id, label: p.name }));
+  return (
+    <>
+      <Card title="Options">
+        <Stack spacing={1}>
+          <Typography variant="body2" color="text.secondary">For a product that comes in sizes, colours or other kinds. Every combination becomes a variant below.</Typography>
+          <FormRows name="options" label="Option" newRow={() => ({ name: '', values: [] })} max={3} addLabel="Add an option">
+            {(nameOf) => <Row><FormText name={nameOf('name')} label="Name" size="small" hint="Such as Size or Colour." /><FormRecordInput name={nameOf('values')} field={VALUES} /></Row>}
+          </FormRows>
+        </Stack>
+      </Card>
+      <Card title={options.length ? `Variants (${variants.length})` : 'Price and stock'}>
+        <Stack spacing={1}>{variants.map((v, i) => <Variant key={v.options.join('\n')} index={i} variant={v} photos={photos} seller={seller} />)}</Stack>
+      </Card>
+    </>
   );
 }
 
@@ -97,17 +135,8 @@ export function ProductEditor({ module, product, onSaved, onCancel }: EditorProp
     },
   });
   const values = form.watch();
-  const { options, variants } = values;
-
-  // Other values of the options make other variants.
-  const { getValues, setValue } = form;
-  const kinds = JSON.stringify(options.map((o) => o.values));
-  const made = useRef(kinds);
-  useEffect(() => {
-    if (made.current === kinds) return;
-    made.current = kinds;
-    setValue('variants', withOptions(getValues('options'), getValues('variants')));
-  }, [kinds, getValues, setValue]);
+  const { setValue } = form;
+  useKinds(form);
 
   const plain = (title: string) => (
     <Row>
@@ -116,7 +145,6 @@ export function ProductEditor({ module, product, onSaved, onCancel }: EditorProp
       ))}
     </Row>
   );
-  const photos = photosIn(values).map((p) => ({ value: p.id, label: p.name }));
 
   // The dialog stands beside the form, not in it: its own submit must not save the product.
   return (
@@ -126,17 +154,7 @@ export function ProductEditor({ module, product, onSaved, onCancel }: EditorProp
           actions={record && <Button color="inherit" variant="outlined" startIcon={<AutoAwesome />} onClick={() => setWriting(true)}>Write with AI</Button>} />
         <Card title="Basics">{plain('Basics')}</Card>
         <Card title="Photos">{plain('Photos')}</Card>
-        <Card title="Options">
-          <Stack spacing={1}>
-            <Typography variant="body2" color="text.secondary">For a product that comes in sizes, colours or other kinds. Every combination becomes a variant below.</Typography>
-            <FormRows name="options" label="Option" newRow={() => ({ name: '', values: [] })} max={3} addLabel="Add an option">
-              {(nameOf) => <Row><FormText name={nameOf('name')} label="Name" size="small" hint="Such as Size or Colour." /><FormRecordInput name={nameOf('values')} field={VALUES} /></Row>}
-            </FormRows>
-          </Stack>
-        </Card>
-        <Card title={options.length ? `Variants (${variants.length})` : 'Price and stock'}>
-          <Stack spacing={1}>{variants.map((v, i) => <Variant key={v.options.join('\n')} index={i} variant={v} photos={photos} />)}</Stack>
-        </Card>
+        <Kinds values={values} />
         {!!filters?.length && <Filters filters={filters} />}
         <Card title="Stock and tax"><Stack spacing={1.5}>{plain('Stock and tax')}<FormWarehouse none="The main warehouse" /></Stack></Card>
         <Card title="Texts">

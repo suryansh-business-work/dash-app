@@ -1295,7 +1295,14 @@ async fn links_and_files_work_end_to_end() {
     .await;
     assert_eq!(s, StatusCode::NO_CONTENT);
     let later = DateTime::from_millis(DateTime::now().timestamp_millis() + 60_000);
-    let removed = files::sweep(&h.records, later).await.unwrap();
+    // A file held for something other than a record stays until it is let go.
+    let hold = async |ids: &[String]| files::hold(&h.records.db, "acme", "request:1", ids).await;
+    hold(&[unused["id"].as_str().unwrap().to_owned()])
+        .await
+        .unwrap();
+    assert_eq!(files::sweep(&h.records, later).await.unwrap(), 2);
+    hold(&[]).await.unwrap();
+    let removed = 2 + files::sweep(&h.records, later).await.unwrap();
     assert_eq!(removed, 3, "unused.png, big.png and globex's dot.png");
     for kept in [&logo, &pdf] {
         let (s, _, _) = download(&h, &file_path("acme", kept), Some(&asha)).await;

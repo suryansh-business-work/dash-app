@@ -219,18 +219,73 @@ describe('the seller workspace', () => {
     expect(await screen.findByText(/No such order/)).toBeInTheDocument();
   });
 
+  test('a seller counts their stock and takes a product off for a while', async () => {
+    const STOCK = `POST ${SHOP}/seller/products/p1/stock`;
+    const SALE = `PUT ${SHOP}/seller/products/p1/on-sale`;
+    const mug = { id: 'p1', name: 'Mug', status: 'active', sku: 'ZM', price: 100, stock: 4, stockStatus: 'in-stock', waiting: false, paused: false };
+    const api = mockApi({
+      [ME]: seller(), [`GET ${SHOP}/seller/listings`]: rows([]), [`GET ${SHOP}/seller/products`]: rows([mug]),
+      [`GET ${SHOP}/seller/products/p1`]: { record: { values: {} }, warehouse: '', variants: [{ id: 'v1', options: ['S'], price: 100, stock: 4 }, { id: 'v2', options: ['M'], price: 100, stock: 0 }] },
+      [STOCK]: refused({ 'lines.0': 'No such size.' }), [SALE]: {},
+    });
+    show('products');
+    const open = async () => { fireEvent.click(await screen.findByText('Mug')); return dialog(); };
+    let box = await open();
+    expect(await within(box).findByText(/^S: .*4 in stock/)).toBeInTheDocument();
+    click('Change the stock', box);
+    box = await dialog();
+    type(/^S/, 'x', box);
+    click('Save the stock', box);
+    expect(await within(box).findByText('Enter a whole number.')).toBeInTheDocument();
+    type(/^S/, '9', box);
+    click('Save the stock', box);
+    expect(await within(box).findByText('No such size.')).toBeInTheDocument();
+    api.set(STOCK, { lines: [] });
+    click('Save the stock', box);
+    await gone();
+    expect(api.to(STOCK)[1]!.body).toEqual({ lines: [{ variant: 'v1', count: 9 }], note: '' });
+    // Nothing changed: nothing is sent.
+    api.set(`GET ${SHOP}/seller/products/p1`, { record: { values: {} }, warehouse: '', variants: [{ id: 'v1', options: [], price: 100, stock: 9 }] });
+    box = await open();
+    await within(box).findByText(/^Mug: .*9 in stock/);
+    click('Change the stock', box);
+    expect(within(await dialog()).getByLabelText(/^Pieces/)).toHaveValue('9');
+    click('Save the stock', await dialog());
+    await gone();
+    expect(api.to(STOCK)).toHaveLength(2);
+
+    box = await open();
+    click('Take it off for a while', box);
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    expect(api.to(SALE)).toHaveLength(0);
+    fireEvent.click(await within(box).findByRole('button', { name: 'Take it off for a while' }));
+    api.set(`GET ${SHOP}/seller/products`, rows([{ ...mug, status: 'draft', paused: true }]));
+    fireEvent.click(await screen.findByRole('button', { name: 'Take it off' }));
+    await gone();
+    expect(await screen.findByText('Off for a while')).toBeInTheDocument();
+    api.set(SALE, refused({}));
+    box = await open();
+    click('Put it back on sale', box);
+    await waitFor(() => expect(api.to(SALE)).toHaveLength(2));
+    api.set(SALE, {});
+    fireEvent.click(await within(box).findByRole('button', { name: 'Put it back on sale' }));
+    await gone();
+    expect(api.to(SALE).map((c) => (c.body as { on: boolean }).on)).toEqual([false, true, true]);
+  });
+
   test('products are asked for, changed, sent again and taken back', async () => {
     const POST = `POST ${SHOP}/seller/listings`;
-    const product = (change = {}) => ({ id: 'p1', name: 'Mug', status: 'active', sku: 'ZM', price: 100, stock: 4, stockStatus: 'low-stock', waiting: false, ...change });
+    const product = (change = {}) => ({ id: 'p1', name: 'Mug', status: 'active', sku: 'ZM', price: 100, stock: 4, stockStatus: 'low-stock', waiting: false, paused: false, ...change });
+    const jug = { stock: 3, options: [], sku: '', barcode: '', price: '12.50', compareAtPrice: null, cost: null, weight: 350, length: null, width: null, height: null, image: null, active: true, batch: '', madeOn: null, expiresOn: null, least: null, most: null };
     const full = (variants: Array<Record<string, unknown>>, change = {}) => ({
-      record: { values: { name: 'Mug', shortDescription: 'Blue', description: 'Big', category: { id: 'c1', title: 'Cups' }, brand: 'b1', returnable: false } }, variants, warehouse: 'w1', ...change,
+      record: { values: { name: 'Mug', shortDescription: 'Blue', description: 'Big', category: { id: 'c1', title: 'Cups' }, brand: 'b1', returnable: false } }, options: [], variants, warehouse: 'w1', ...change,
     });
     const api = mockApi({
       [ME]: seller(), [`GET ${SHOP}/seller/products`]: rows([product(), product({ id: 'p2', name: 'Plate', waiting: true, price: null, status: 'draft' })]),
       [`GET ${SHOP}/seller/lookups`]: { categories: [{ id: 'c1', name: 'Cups' }], brands: [{ id: 'b1', name: 'Zed' }], places: [{ id: 'w1', name: 'Workshop' }] },
-      [`GET ${SHOP}/seller/products/p1`]: full([{ id: 'v1', sku: 'ZM', price: 100, options: [], weight: 300, image: null, active: true }]),
-      [`GET ${SHOP}/seller/products/p2`]: full([{ id: 'v2', sku: 'P', price: 5 }, { id: 'v3', sku: 'Q', price: 6 }], { record: { values: { name: 'Plate' } }, warehouse: '' }),
-      [`GET ${SHOP}/seller/listings`]: rows([request(), request({ id: 'r2', title: 'Mug change', status: 'changes', note: 'More photos', kind: 'change', product: 'p1', input: { values: { name: 'Mug', category: 'c1', brand: 'b1', returnable: true }, variants: [{ sku: 'ZM', price: 90, stock: 1 }] } }), request({ id: 'r3', title: 'Old plate', status: 'approved' }), request({ id: 'r4', title: 'New jug', status: 'changes', input: { values: { name: 'Jug' }, variants: [{ sku: 'J', price: 15, stock: 2 }] } })]),
+      [`GET ${SHOP}/seller/products/p1`]: full([{ id: 'v1', sku: 'ZM', price: 100, stock: 4, options: [], weight: 300, image: null, active: true }]),
+      [`GET ${SHOP}/seller/products/p2`]: full([{ id: 'v2', sku: 'P', price: 5, stock: 2, options: ['S'] }, { id: 'v3', sku: 'Q', price: 6, stock: 0, options: ['M'] }], { record: { values: { name: 'Plate', images: [{ id: 'f1', name: 'plate.png', mime: 'image/png', size: 9 }] } }, options: [{ name: 'Size', values: ['S', 'M'] }], warehouse: '' }),
+      [`GET ${SHOP}/seller/listings`]: rows([request(), request({ id: 'r2', title: 'Mug change', status: 'changes', note: 'More photos', kind: 'change', product: 'p1', input: { values: { name: 'Mug', category: 'c1', brand: 'b1', returnable: true }, variants: [{ id: 'v1', sku: 'ZM', price: 90 }] } }), request({ id: 'r3', title: 'Old plate', status: 'approved' }), request({ id: 'r4', title: 'New jug', status: 'changes', input: { values: { name: 'Jug' }, warehouse: 'w1', options: [], variants: [{ sku: 'J', price: 15, stock: 2 }] } })]),
       [POST]: refused({ 'values.name': 'Taken.' }), [`PUT ${SHOP}/seller/listings/r2`]: {}, [`POST ${SHOP}/seller/listings/r1/withdraw`]: {}, [`PUT ${SHOP}/seller/listings/r4`]: {},
     });
     show('products');
@@ -241,39 +296,49 @@ describe('the seller workspace', () => {
     expect(within(box).getByText('Enter a price such as 120 or 99.50.')).toBeInTheDocument();
     type(/^Name/, 'Jug', box);
     type(/^Price/, '12.50', box);
-    type(/^Stock to start with/, 'x', box);
+    type(/^In stock/, 'x', box);
     click('Send to the shop', box);
     expect(await within(box).findByText('Enter a whole number.')).toBeInTheDocument();
-    type(/^Stock to start with/, '3', box);
+    type(/^In stock/, '3', box);
+    type(/^Weight/, '350', box);
     click('Send to the shop', box);
     expect(await within(box).findByText('Taken.')).toBeInTheDocument();
-    expect(api.to(POST)[0]!.body).toEqual({ input: { values: { name: 'Jug', shortDescription: '', description: '', returnable: true }, variants: [{ sku: '', price: '12.50', stock: 3 }] } });
+    expect(api.to(POST)[0]!.body).toEqual({ input: { values: { name: 'Jug', shortDescription: '', description: '', returnable: true, images: [] }, options: [], variants: [jug] } });
     api.set(POST, {});
     await choose('Category', 'Cups', box);
     await choose('Brand', 'Zed', box);
     await choose('Ships from', 'Workshop', box);
     click('Send to the shop', box);
     await gone();
-    expect(api.to(POST)[1]!.body).toEqual({ input: { values: { name: 'Jug', shortDescription: '', description: '', category: 'c1', brand: 'b1', returnable: true }, variants: [{ sku: '', price: '12.50', stock: 3 }], warehouse: 'w1' } });
+    expect(api.to(POST)[1]!.body).toEqual({ input: { values: { name: 'Jug', shortDescription: '', description: '', category: 'c1', brand: 'b1', returnable: true, images: [] }, options: [], variants: [jug], warehouse: 'w1' } });
 
     fireEvent.click(await screen.findByText('Mug'));
+    click('Ask for a change', await dialog());
     box = await dialog();
     expect(await within(box).findByDisplayValue('Blue')).toBeInTheDocument();
-    expect(within(box).queryByLabelText(/^Stock to start with/)).not.toBeInTheDocument();
+    expect(within(box).getByLabelText(/^In stock/)).toBeDisabled();
     type(/^Price/, '95', box);
     click('Send to the shop', box);
     await gone();
     expect(api.to(POST)[2]!.body).toEqual({
       product: 'p1',
-      input: { values: { name: 'Mug', shortDescription: 'Blue', description: 'Big', category: 'c1', brand: 'b1', returnable: false }, variants: [{ id: 'v1', sku: 'ZM', price: '95', options: [], weight: 300, active: true }], warehouse: 'w1' },
+      input: { values: { name: 'Mug', shortDescription: 'Blue', description: 'Big', category: 'c1', brand: 'b1', returnable: false, images: [] }, options: [], variants: [{ ...jug, id: 'v1', stock: undefined, sku: 'ZM', price: '95', weight: 300 }], warehouse: 'w1' },
     });
     fireEvent.click(screen.getByText('Plate'));
     box = await dialog();
-    expect(await within(box).findByLabelText(/^Name/)).toHaveValue('Plate');
-    expect(within(box).queryByLabelText(/^Price/)).not.toBeInTheDocument();
+    expect(within(box).getByText('A change waits for the shop.')).toBeInTheDocument();
+    click('Ask for a change', box);
+    box = await dialog();
+    expect((await within(box).findAllByLabelText(/^Name/))[0]).toHaveValue('Plate');
+    expect(within(box).queryByLabelText(/^Cost/)).not.toBeInTheDocument();
+    // Another size makes another variant, which starts with the first one's price.
+    const values = within(box).getByLabelText(/^Values/);
+    fireEvent.change(values, { target: { value: 'L' } });
+    fireEvent.keyDown(values, { key: 'Enter' });
+    await choose('Photo', 'plate.png', await within(box).findByRole('group', { name: 'L' }));
     click('Send to the shop', box);
     await gone();
-    expect((api.to(POST)[3]!.body as { input: { variants: unknown[] } }).input.variants).toHaveLength(2);
+    expect(api.to(POST)[3]!.body).toMatchObject({ input: { values: { images: ['f1'] }, options: [{ name: 'Size', values: ['S', 'M', 'L'] }], variants: [{ id: 'v2' }, { id: 'v3' }, { stock: 0, options: ['L'], price: '5', image: 'f1' }] } });
 
     fireEvent.click(await screen.findByText('Hand made mug'));
     box = await dialog();

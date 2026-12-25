@@ -30,18 +30,21 @@ export type ProductForm = {
 export const fieldsOf = (module: Module): Field[] => CARDS.flatMap(([, keys]) => keys.map((key) => module.fields.find((f) => f.key === key)!));
 export const fieldsOfCard = (module: Module, title: string): Field[] => CARDS.find(([name]) => name === title)![1].map((key) => module.fields.find((f) => f.key === key)!);
 
-const typed = (n: number | string | null) => (n === null ? '' : String(n));
+const typed = (n: unknown) => (n === null || n === undefined ? '' : String(n));
 export const NEW_VARIANT: VariantForm = { id: null, options: [], sku: '', barcode: '', price: '', compareAtPrice: '', cost: '', weight: '', length: '', width: '', height: '', image: '', active: true, stock: '', batch: '', madeOn: '', expiresOn: '', least: '', most: '' };
+
+/** A variant as the form holds it. `v`: of a product, or of a seller's request, which has only what they typed. */
+export const variantForm = (v: Partial<Record<string, unknown>>): VariantForm => ({
+  id: (v.id as string | undefined) ?? null, options: (v.options as string[] | undefined) ?? [], sku: typed(v.sku), barcode: typed(v.barcode), price: typed(v.price), compareAtPrice: typed(v.compareAtPrice), cost: typed(v.cost), weight: typed(v.weight),
+  length: typed(v.length), width: typed(v.width), height: typed(v.height),
+  image: typed(v.image), active: v.active !== false, stock: typed(v.stock), batch: typed(v.batch), madeOn: typed(v.madeOn), expiresOn: typed(v.expiresOn), least: typed(v.least), most: typed(v.most),
+});
 
 export function productForm(module: Module, product?: Product): ProductForm {
   return {
     ...formValues(fieldsOf(module), product?.record) as Values & { images: FileValue[] },
     options: product?.options ?? [],
-    variants: product?.variants.map((v) => ({
-      id: v.id, options: v.options, sku: v.sku, barcode: v.barcode, price: String(v.price), compareAtPrice: typed(v.compareAtPrice), cost: typed(v.cost), weight: typed(v.weight),
-      length: typed(v.length), width: typed(v.width), height: typed(v.height),
-      image: v.image ?? '', active: v.active, stock: String(v.stock), batch: v.batch, madeOn: typed(v.madeOn), expiresOn: typed(v.expiresOn), least: typed(v.least), most: typed(v.most),
-    })) ?? [NEW_VARIANT],
+    variants: product?.variants.map(variantForm) ?? [NEW_VARIANT],
     ...(product ? { ...product.content, highlights: product.content.highlights.join('\n') } : { highlights: '', specifications: [], questions: [], howToUse: '', care: '' }),
     facets: Object.fromEntries((product?.facets ?? []).map((f) => [f.filter, f.values])),
     subscribe: product ? { on: product.subscribe.on, weeks: product.subscribe.weeks.join(', '), percent: typed(product.subscribe.percent) } : { on: false, weeks: '', percent: '' },
@@ -78,8 +81,6 @@ export function writtenTexts({ highlights, ...texts }: Texts): Array<[string, st
 /** The values a filter offers. */
 export const choicesOf = (filter: PortalRecord): string[] => (filter.values.choices ?? []) as string[];
 
-export const photosIn = (form: ProductForm): FileValue[] => form.images;
-
 const price = () => fits(isAmount, 'Enter a price such as 120 or 99.50.');
 const side = () => count('Enter whole centimetres.');
 const pairs = () => y.array(y.object({ name: rules.text(), value: rules.text(2000) })).defined();
@@ -92,15 +93,28 @@ const variantSchema = y.object({
   madeOn: rules.day(), expiresOn: rules.day().test('after', 'Not before the day it was made.', (value, { parent }) => !value || value >= parent.madeOn),
 });
 
-const ownSchema = y.object({
+/** The kinds a product comes in, and what each of them costs and holds. */
+export const kindsSchema = y.object({
   options: y.array(y.object({ name: rules.text(40).required('Name the option.'), values: y.array(y.string().defined()).min(1, 'Add at least one value.').defined() })).defined(),
-  variants: y.array(variantSchema).defined(), highlights: rules.text(5000), specifications: pairs(), questions: pairs(), howToUse: rules.text(20_000), care: rules.text(20_000),
+  variants: y.array(variantSchema).defined(),
+});
+const ownSchema = kindsSchema.concat(y.object({
+  highlights: rules.text(5000), specifications: pairs(), questions: pairs(), howToUse: rules.text(20_000), care: rules.text(20_000),
   facets: y.mixed<Record<string, string[]>>().defined(),
   subscribe: y.object({ on: y.boolean().defined(), weeks: fits((text) => numbersOf(text).every(isCount), 'Enter whole numbers, such as 2, 4, 8.'), percent: count() }),
   warehouse: y.string().defined(),
-});
+}));
 type Own = ReturnType<typeof ownSchema.validateSync>;
 export const productSchema = (module: Module) => recordSchema(fieldsOf(module)).concat(ownSchema) as unknown as typeof ownSchema;
+
+const number = (text: string) => (text ? Number(text) : null);
+/** A variant as the server takes it. `photos`: the ids of the product's photos, one of which may be the variant's. */
+export const variantInput = (v: Own['variants'][number], photos: readonly string[]) => ({
+  ...(v.id ? { id: v.id } : { stock: Number(v.stock) }),
+  options: v.options, sku: v.sku, barcode: v.barcode, price: v.price, compareAtPrice: v.compareAtPrice || null, cost: v.cost || null,
+  weight: number(v.weight), length: number(v.length), width: number(v.width), height: number(v.height), image: photos.includes(v.image) ? v.image : null, active: v.active,
+  batch: v.batch, madeOn: v.madeOn || null, expiresOn: v.expiresOn || null, least: number(v.least), most: number(v.most),
+});
 
 /**
  * The product as the server takes it, from what its rules made of the form. `version`: of the product that is changed.
@@ -109,18 +123,12 @@ export const productSchema = (module: Module) => recordSchema(fieldsOf(module)).
 export function productInput(checked: Own, version?: number, filters?: readonly PortalRecord[]): Record<string, unknown> {
   const { options, variants, highlights, specifications, questions, howToUse, care, facets, subscribe, warehouse, ...values } = checked as Own & { images: FileValue[] | null };
   const photos = (values.images ?? []).map((photo) => photo.id);
-  const number = (text: string) => (text ? Number(text) : null);
   // A value that left its filter leaves the product with the next save.
   const kept = filters?.map((f) => ({ filter: f.id, values: (facets[f.id] ?? []).filter((v) => choicesOf(f).includes(v)) })).filter((f) => f.values.length);
   return {
     ...(version === undefined ? {} : { version }),
     values, options, warehouse,
-    variants: variants.map((v) => ({
-      ...(v.id ? { id: v.id } : { stock: Number(v.stock) }),
-      options: v.options, sku: v.sku, barcode: v.barcode, price: v.price, compareAtPrice: v.compareAtPrice || null, cost: v.cost || null,
-      weight: number(v.weight), length: number(v.length), width: number(v.width), height: number(v.height), image: photos.includes(v.image) ? v.image : null, active: v.active,
-      batch: v.batch, madeOn: v.madeOn || null, expiresOn: v.expiresOn || null, least: number(v.least), most: number(v.most),
-    })),
+    variants: variants.map((v) => variantInput(v, photos)),
     content: { highlights: linesOf(highlights), specifications, questions, howToUse, care },
     subscribe: { on: subscribe.on, weeks: numbersOf(subscribe.weeks).map(Number), percent: number(subscribe.percent) },
     ...(kept ? { facets: kept } : {}),

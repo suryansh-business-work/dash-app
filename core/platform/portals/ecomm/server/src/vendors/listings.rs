@@ -4,25 +4,32 @@
 
 use super::{OWNS, Vendor, basis, places};
 use crate::in_tx;
+use crate::links;
 use crate::notices::Letter;
 use crate::own::{self, Find};
-use crate::products::{self, Input};
+use crate::products::{self, Detail, Input};
 use crate::settings::Settings;
+use crate::stock::Adjust;
+use crate::tx::Stored;
 use crate::util::{bad_field, clean, conflict, iso, new_id, s};
 use mongodb::bson::{self, Bson, DateTime, Document, doc};
 use portal_engine::config::portal_url;
 use portal_engine::error::{ApiError, ApiResult};
+use portal_engine::files;
 use portal_engine::records::{Actor, Records};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 pub const COLL: &str = "_shop_listings";
+/// The most photos of one request.
+const PHOTOS: usize = 12;
 const MISSING: &str = "There is no such request.";
 pub const STATUSES: [&str; 5] = ["pending", "changes", "approved", "rejected", "withdrawn"];
 /// What a seller may set on a product; the shop sets the rest (the web address, the price rules, what stands out).
-const ALLOWED: [&str; 14] = [
+const ALLOWED: [&str; 15] = [
     "name",
+    "images",
     "productType",
     "category",
     "brand",
@@ -96,6 +103,40 @@ async fn place_of(records: &Records, org: &str, v: &Vendor, map: &mut Value) -> 
     Ok(())
 }
 
+/// The photos of a request, with what is known of each file; their ids.
+async fn photos(records: &Records, org: &str, map: &mut Value) -> ApiResult<Vec<String>> {
+    let Some(images) = map["values"].get("images").filter(|v| !v.is_null()) else {
+        return Ok(Vec::new());
+    };
+    if images.as_array().is_some_and(|a| a.len() > PHOTOS) {
+        let why = format!("Add at most {PHOTOS} photos.");
+        return Err(bad_field("values.images", why));
+    }
+    let mut one = Map::new();
+    one.insert("images".into(), images.clone());
+    links::check(records, org, products::MODULE, &mut one, None)
+        .await
+        .map_err(|mut e| {
+            if let Some((_, fields)) = &mut e.extra {
+                let why = fields["images"].take();
+                *fields = json!({ "values.images": why });
+            }
+            e
+        })?;
+    let images = one.remove("images").unwrap_or_default();
+    let ids = images.as_array().into_iter().flatten();
+    let ids = ids
+        .filter_map(|f| f["id"].as_str().map(str::to_owned))
+        .collect();
+    map["values"]["images"] = images;
+    Ok(ids)
+}
+
+/// What a request's photos are held under until it is decided.
+fn held(id: &str) -> String {
+    format!("listing:{id}")
+}
+
 /// A seller asks for a new product (`product` None) or a change to one of theirs, or sends a request again that staff
 /// gave back (`again`).
 pub async fn submit(
@@ -112,11 +153,23 @@ pub async fn submit(
             "Only a seller the shop approved can list products.",
         ));
     }
-    let (_, mut kept) = cleaned(raw, product.is_none())?;
+    let (input, mut kept) = cleaned(raw, product.is_none())?;
+    let now: Detail = match product {
+        Some(p) => mine(records, org, v, p).await?.detail()?,
+        None => Detail::default(),
+    };
+    let errors = products::look(&input, &now);
+    if !errors.is_empty() {
+        return Err(ApiError::invalid(errors));
+    }
+    let photos = photos(records, org, &mut kept).await?;
     place_of(records, org, v, &mut kept).await?;
     let title = s(kept["values"].as_object().unwrap_or(&Map::new()), "name").to_owned();
     let stored = bson::to_document(&kept).map_err(|e| ApiError::internal(&e))?;
     let id = again.map_or_else(new_id, str::to_owned);
+    if again.is_none() {
+        files::hold(&records.db, org, &held(&id), &photos).await?;
+    }
     let saved = in_tx!(records, org, actor, |tx| {
         if let Some(p) = product {
             let mine = doc! { "orgId": org, "vendor": &v.id, "product": p };
@@ -161,7 +214,13 @@ pub async fn submit(
         )
         .await?;
         Ok(id.clone())
-    })?;
+    });
+    if saved.is_err() && again.is_none() {
+        files::hold(&records.db, org, &held(&id), &[]).await?;
+    }
+    let saved = saved?;
+    // Only now is it sure that the request to send again is theirs.
+    files::hold(&records.db, org, &held(&saved), &photos).await?;
     show(records, org, &saved, Some(&v.id)).await
 }
 
@@ -182,6 +241,7 @@ pub async fn withdraw(
             Err(conflict("Only a request that waits can be taken back."))
         }
     })?;
+    files::hold(&records.db, org, &held(id), &[]).await?;
     show(records, org, id, Some(&v.id)).await
 }
 
@@ -253,6 +313,18 @@ pub async fn show(
         let p = crate::tx::read(records, org, products::MODULE, product, products::MISSING).await;
         if let Ok(p) = p {
             out["current"] = products::view(records, org, &p).await?;
+        }
+    }
+    for (module, field) in [("categories", "category"), ("brands", "brand")] {
+        // What the request names by id, by name.
+        let wanted = out["input"]["values"][field].as_str().unwrap_or("");
+        let one = doc! { "orgId": org, "_id": wanted };
+        if let Some(d) = own::some(records, module, one, 1).await?.first() {
+            let name = d
+                .get_document("values")
+                .ok()
+                .map_or("", |v| text(v, "name"));
+            out["names"][field] = json!(name);
         }
     }
     Ok(out)
@@ -390,6 +462,10 @@ pub async fn decide(
         }
         Ok(())
     })?;
+    if input.decision != Decision::Changes {
+        // The product has its photos now, or nobody needs them.
+        files::hold(&records.db, org, &held(id), &[]).await?;
+    }
     show(records, org, id, None).await
 }
 
@@ -414,20 +490,77 @@ pub async fn products_of(
             let id = text(d, "_id");
             let v = d.get_document("values").ok().and_then(|x| bson::from_document::<Map<String, Value>>(x.clone()).ok()).unwrap_or_default();
             json!({ "id": id, "name": s(&v, "name"), "status": s(&v, "status"), "sku": s(&v, "sku"), "price": v.get("price"), "stock": v.get("stock"),
-                "stockStatus": s(&v, "stockStatus"), "waiting": waiting.contains(&id) })
+                "paused": d.get_document("detail").is_ok_and(|x| x.get_bool("paused").unwrap_or(false)), "stockStatus": s(&v, "stockStatus"), "waiting": waiting.contains(&id) })
         })
         .collect();
     Ok(json!({ "items": items, "total": total }))
 }
 
-/// A product of the seller, for the form that asks for a change.
-pub async fn product(records: &Records, org: &str, v: &Vendor, id: &str) -> ApiResult<Value> {
+/// A product of the seller as it is stored.
+async fn mine(records: &Records, org: &str, v: &Vendor, id: &str) -> ApiResult<Stored> {
     let mine = doc! { "orgId": org, "vendor": &v.id, "product": id };
     if own::some(records, OWNS, mine, 1).await?.is_empty() {
         return Err(ApiError::not_found("There is no such product."));
     }
-    let p = crate::tx::read(records, org, products::MODULE, id, products::MISSING).await?;
-    products::view(records, org, &p).await
+    crate::tx::read(records, org, products::MODULE, id, products::MISSING).await
+}
+
+/// A product of the seller, for the form that asks for a change.
+pub async fn product(records: &Records, org: &str, v: &Vendor, id: &str) -> ApiResult<Value> {
+    products::view(records, org, &mine(records, org, v, id).await?).await
+}
+
+/// The seller changes the stock of their product; the shop need not agree to that. The log says who did it.
+pub async fn stock(
+    records: &Records,
+    org: &str,
+    v: &Vendor,
+    id: &str,
+    input: &Adjust,
+    actor: &Actor,
+) -> ApiResult<Value> {
+    let d: Detail = mine(records, org, v, id).await?.detail()?;
+    for (i, l) in input.lines.iter().enumerate() {
+        if !d.variants.iter().any(|x| x.id == l.variant) {
+            let field = format!("lines.{i}");
+            return Err(bad_field(&field, "This is not a size of your product."));
+        }
+    }
+    let lines = crate::stock::adjust(records, org, input, actor).await?;
+    Ok(json!({ "lines": lines }))
+}
+
+/// The seller takes their product off the shop page for a while (`on` false), or puts back what they took off.
+pub async fn pause(
+    records: &Records,
+    org: &str,
+    v: &Vendor,
+    id: &str,
+    on: bool,
+    actor: &Actor,
+) -> ApiResult<Value> {
+    let p = mine(records, org, v, id).await?;
+    let status = s(p.values(), "status");
+    let paused = p.detail::<Detail>()?.paused;
+    match (on, status) {
+        (true, "active") => return Ok(json!({ "status": "active", "paused": false })),
+        (true, _) if !paused => {
+            return Err(conflict("The shop took this product off. Ask the shop."));
+        }
+        (true, _) if !v.visible => {
+            return Err(conflict("The shop has your products off its page now."));
+        }
+        (false, "active") => {}
+        (false, _) if paused => return Ok(json!({ "status": status, "paused": true })),
+        (false, _) => return Err(conflict("This product is not on sale.")),
+        _ => {}
+    }
+    let to = if on { "active" } else { "draft" };
+    let done = products::stand(records, org, &[id.to_owned()], to, !on, actor).await?;
+    if let Some(why) = done.iter().find_map(|r| r["error"].as_str()) {
+        return Err(conflict(why.to_owned()));
+    }
+    Ok(json!({ "status": to, "paused": !on }))
 }
 
 /// What a seller picks from on the product form: the shop's categories and brands and their own approved places.
