@@ -14,6 +14,22 @@ const detail = () => renderPage(<Tickets title="Tickets" />, { definition, sessi
 const staff = { items: [{ email: 'agent@acme.com', name: 'Asha Agent', role: 'member' }, { email: 'sam@acme.com', name: 'Sam Rao', role: 'member' }] };
 
 describe('Tickets queue', () => {
+  it('exports where each ticket stands against its time to resolve', async () => {
+    const files: Blob[] = [];
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: (file: Blob) => { files.push(file); return 'blob:x'; }, revokeObjectURL: () => {} }));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    mockApi({ [T('tickets')]: rows([{ ...ticket, values: { ...ticket.values, resolution: 'overdue' } }]) });
+    list();
+    await screen.findByText('ST-ABC123');
+    await userEvent.click(screen.getByRole('button', { name: 'Export' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'CSV: this page (1)' }));
+    await waitFor(() => expect(files).toHaveLength(1));
+    const lines = (await files[0]!.text()).trim().split('\r\n');
+    expect(lines[0]).toContain('Time to resolve');
+    expect(lines[1]).toContain('Overdue');
+    click.mockRestore();
+  });
+
   it('lists tickets and filters to the signed-in agent', async () => {
     const api = mockApi({ [T('tickets')]: rows([ticket]) });
     list();
