@@ -4,6 +4,7 @@
 //! identity document's number or files, not a code, not another person's words except what the person wrote themselves.
 
 use crate::addresses;
+use crate::call_records;
 use crate::chat::{self, Gather};
 use crate::code_channels::{self, own};
 use crate::identity;
@@ -101,6 +102,18 @@ pub async fn collect(records: &Records, org: &str, who: &Caller, email: &str) ->
         .gather()
         .await?;
     let words: Vec<Value> = said.iter().map(chat::message_json).collect();
+    let recorded = chat::coll(&records.db, call_records::RECORDINGS)
+        .find(doc! { "orgId": org, "agreed": &email, "seconds": { "$gt": 0 } })
+        .sort(doc! { "at": -1 })
+        .limit(MESSAGES)
+        .await?
+        .gather()
+        .await?;
+    let recorded: Vec<Value> = recorded
+        .iter()
+        .map(|r| json!({ "askedBy": r.get_str("by").unwrap_or_default(), "at": r.get_datetime("at").map(|d| stamp(*d)).unwrap_or_default(),
+            "seconds": r.get_f64("seconds").unwrap_or(0.0), "deleted": r.get_datetime("deletedAt").is_ok() }))
+        .collect();
     let mut codes = code_channels::read(records, org, &email).await?;
     codes["check"] = Value::Null;
     let own_docs = identity::mine(records, org, &email).await?;
@@ -125,6 +138,7 @@ pub async fn collect(records: &Records, org: &str, who: &Caller, email: &str) ->
         "plansYouWaitFor": list(&about(records, org, "membership-subscribers", "email", &email).await?),
         "placesYouWaitFor": waits,
         "teamChatMessages": words,
+        "recordedCallsYouAgreedTo": recorded,
         "notIncluded": ["A document's number and files, or a code: they are never kept in a form that can be given out.",
             "Other people's words in a conversation."],
         "alsoAsk": elsewhere(&portals),

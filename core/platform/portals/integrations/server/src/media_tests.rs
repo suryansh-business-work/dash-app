@@ -764,7 +764,7 @@ async fn portals_ask_for_speech_pictures_and_transcripts_through_the_right_conne
     .await;
     assert_eq!(v["error"], "This connection cannot make a speech.");
 
-    // Transcripts for Website, Tech and Support; nothing else for them, and no transcripts for Marketing.
+    // Transcripts for Website, Tech, Support and Admin; nothing else for them, and no transcripts for Marketing.
     let link = json!({ "url": "https://files.example/a.mp3" });
     let v = asked(&h, "website", "r8", "stt.transcribe", link.clone(), &gram).await;
     assert_eq!(v["status"], "completed", "{v}");
@@ -790,7 +790,7 @@ async fn portals_ask_for_speech_pictures_and_transcripts_through_the_right_conne
             "{kind}"
         );
     }
-    for portal in ["tech", "support"] {
+    for portal in ["tech", "support", "admin"] {
         let v = asked(
             &h,
             portal,

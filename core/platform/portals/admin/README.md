@@ -214,19 +214,61 @@ The people of the organization (members of it; the DashApp team looks in but doe
   manager (the place stays, the words, reactions and pin go), eight reactions that toggle, pins of the conversation,
   read marks with unread counts, search (2 characters or more, 100 results, only conversations one reads), and the whole
   conversation as a text file. Pages of 50, older ones with `before`.
+- **Files** (`chat_files.rs`): photos, videos, PDFs, office documents, CSV and text, at most 25 MB each and 10 in a message; the
+  type is read from the bytes. `POST threads/{id}/files` (multipart, part `file`) keeps one, `POST threads/{id}/messages`
+  sends it (`files`: ids; the words may then be empty), `GET files/{id}` reads it and `DELETE files/{id}` takes off one that
+  was not sent. The bytes are kept as blobs, not as files of records: only who reads the conversation opens one, and before
+  it is sent only who added it. Taking the message back removes its files; the schedule `admin.chat-files` removes every hour
+  what nobody sent for a day. Search finds file names, the text export names them.
+- **Voice notes**: the browser records the microphone (5 minutes at most) and sends the sound like a file, with `?seconds=`
+  and `?peaks=` (up to 100 numbers from 0 to 100) for its length and waveform. WebM, Ogg and MP4 sound are taken.
+- **Several at once**: `POST messages/forward { messages, threads, people }` writes up to 50 messages again in up to 10
+  conversations (a person: the direct one), with their files and `forwardedFrom`, who wrote them first; every place is
+  checked before anything is written. `POST messages/take-back { messages }` takes them all back or, when one is not the
+  caller's to take back, none.
+- **Delivered and seen**: a page of the conversation carries `marks`, for each other person until when it reached them
+  (`gotAt`) and until when they read it (`readAt`); the web shows it under one's own messages as sent, delivered or seen
+  (in a channel: by how many). An open Team chat page says `POST received` when something new came; opening the
+  conversation says `POST threads/{id}/read`. Both go live to the others as `mark`.
 - **Live**: every change goes at once to the pages of the conversation's people as `admin.chat` on the engine's live
   stream, and who is writing (`POST threads/{id}/typing`). Who is here comes from the live board (seen in the last five
   minutes).
+- **Status** (`chat_me.rs`): `PUT status { status }` chooses `available`, `busy`, `away` or `offline`; colleagues see it as a
+  coloured dot with its word while the person is here. Someone who chose offline looks as if nobody was there, and the others
+  are not told that they type; the pages hear that a status changed, not whose.
+- **Places**: a message may carry `place { lat, lng, label }` (any point of the earth, a name of 200 characters at most), chosen
+  by a search (`places/search`, asked of Integrations) or from where the browser says one is, only when asked for it. It is sent
+  once, not followed; the others see its name with a link to a map. It is forwarded, exported and taken back with the message.
+- **How chat works for a person** (`chat_me.rs`): `PUT settings { enterSends, textSize: small|normal|large, sounds }`, kept
+  with the status and given back with the conversations. A reaction is any one emoji (`chat_emoji.rs`), twenty from one person
+  on one message at most.
+- **Words** (`web/src/chat/Words.tsx`): text between ``` lines is shown as code, text between ` within a line too, addresses
+  as links. `GET link-card?url=` gives the title, description and site of the page behind a link, or `null`
+  (`chat_links.rs`). The server reads the page itself: https on a public name whose every address is public
+  (`portal_engine::net`), each redirect checked again, five seconds and 256 KB at most, 60 pages a minute per person. No
+  picture of the page is loaded. Cards are kept a week, an empty answer an hour.
 - **Calls** (`calls.rs`): `POST calls { thread, video }` rings the others (`admin.call` `ring`); calling a
   conversation that already has a call joins it. `join`, `decline`, `leave`; a call nobody takes within a minute is
   missed, declined when everyone it rang said no, ended when the last but one leaves. The browsers talk directly
   (WebRTC): whoever is in a call offers a connection to each one who joins, and `POST calls/{id}/signal { to, kind, data }`
   passes offers, answers and network candidates (64 KB at most) to that one person; sound and picture never pass through
-  DashApp. `CHAT_ICE_SERVERS` (a JSON list of RTCIceServer) names STUN and TURN servers of your own; without it a public
-  STUN server is used, so two people behind strict firewalls may not reach each other. Calls are kept 400 days; they are
-  not recorded.
+  DashApp. `POST calls/{id}/screen { on }` says who shows their screen (`sharing`): one person at a time, 409 for a second one.
+  The screen takes the place of the camera on the same connection, also in an audio call. Which microphone, camera
+  and speaker are used is chosen and tried by each person and kept in their browser (`dashapp.call-devices`); a change during a
+  call goes through at once. The page says how good the connection to each person is, from the browser's own figures. `CHAT_ICE_SERVERS` (a JSON list of RTCIceServer) names STUN and TURN servers of your own; without it a public
+  STUN server is used, so two people behind strict firewalls may not reach each other. Calls are kept 400 days.
+- **Recording a call** (`call_records.rs`), the sound only: `POST calls/{id}/recording { action: ask|agree|refuse|stop }`. Nothing
+  is recorded until everyone in the call agreed; it waits while somebody joins who did not agree yet, and ends when one refuses,
+  when anyone stops it, or when who asked leaves (`recording` of the call: `asking`, `on`, `refused`, `done`). The browser of who
+  asked mixes the sound and sends it afterwards (`POST recordings/{id}/file?seconds=&peaks=`, 90 minutes and 25 MB at most); if
+  that browser is closed first, the recording is lost. What was said is then written down by the speech service of Integrations
+  (`stt.transcribe`, which reads the file at `/api/public/chat/media/{token}`, a link of one hour); without such a connection the
+  recording says why, and `POST recordings/{id}/words` tries again. Only the people who agreed hear it
+  (`GET recordings/{id}/sound`) and read it (`GET recordings/{id}`), also no manager who was not in the call. Who asked, or an owner
+  or admin who is in it, deletes it; who did and when stays. Recordings go with their calls after 400 days
+  (`admin.call-recordings`, every hour).
 
-Collections: `_chat_threads`, `_chat_messages`, `_chat_reads`, `_chat_calls`. AI tools (`chat_tools.rs`, as the
+Collections: `_chat_threads`, `_chat_messages`, `_chat_reads`, `_chat_files`, `_chat_people`, `_chat_links`, `_chat_calls`, `_chat_recordings`. AI tools (`chat_tools.rs`, as the
 signed-in person, members too): `list_chat_threads`, `read_chat_thread`, `search_chat`, `send_chat_message`,
 `create_chat_channel`, `open_direct_chat`, `list_team_calls`.
 
@@ -239,7 +281,7 @@ caller's role on the server; members only get `list_approvals`, `raise_approval`
 `get_member_activity`, `get_member_health`, `get_member_payments` and `get_badge_progress` of these new ones, with their own data, and the tools of one's own codes, addresses and data.
 
 The rules live in `access.rs`, `access_requests.rs`, `people.rs`, `rbac.rs`, `approvals.rs`, `categories.rs`, `settings.rs`, `email.rs`,
-`email_reports.rs`, `roles.rs`, `locations.rs`, `plans.rs`, `awards.rs`, `activity.rs`, `live.rs`, `health.rs`, `payments.rs`, `intake.rs`, `partners.rs`, `identity/`, `waitlist.rs`, `mails.rs`, `chat.rs`, `calls.rs`, `contact.rs`, `code_channels.rs`, `signup.rs`, `addresses.rs`, `export.rs`, `share.rs`, `places.rs` and `onboarding/`; `tests.rs` and `tests/` run the routes end to end against MongoDB (`TEST_MONGODB_URI`) with a fake mail verifier.
+`email_reports.rs`, `roles.rs`, `locations.rs`, `plans.rs`, `awards.rs`, `activity.rs`, `live.rs`, `health.rs`, `payments.rs`, `intake.rs`, `partners.rs`, `identity/`, `waitlist.rs`, `mails.rs`, `chat.rs`, `chat_files.rs`, `chat_me.rs`, `calls.rs`, `contact.rs`, `code_channels.rs`, `signup.rs`, `addresses.rs`, `export.rs`, `share.rs`, `places.rs` and `onboarding/`; `tests.rs` and `tests/` run the routes end to end against MongoDB (`TEST_MONGODB_URI`) with a fake mail verifier.
 
 ## Web (`web/src`)
 

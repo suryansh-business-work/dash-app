@@ -109,7 +109,7 @@ export const mapLink = (lat: number, lng: number) => `https://www.openstreetmap.
 const lines = (a: MyAddress) => [a.line1, a.line2, a.landmark, [a.city, a.state, a.postalCode].filter(Boolean).join(', '), a.country].filter(Boolean).join('\n');
 
 /** Looks for a place by a few words; a pick fills the lines and the pin of the address. */
-function PlaceSearch({ onPick }: Readonly<{ onPick: (place: PlaceDetails) => void }>) {
+export function PlaceSearch({ onPick }: Readonly<{ onPick: (place: PlaceDetails) => void }>) {
   const { org } = usePortal();
   const [q, setQ] = useState('');
   const [hits, setHits] = useState<PlaceHit[] | null>(null);

@@ -10,7 +10,9 @@ fn account(id: &str, email: &str, by: &str) -> Value {
 }
 
 fn event(id: &str, link: &str, minutes: i64) -> Value {
-    json!({ "id": id, "title": format!("Meeting {id}"), "start": iso(now_ms() + minutes * 60_000), "end": "", "link": link,
+    // Milliseconds that end in no zero: a time is kept without those.
+    let start = iso((now_ms() / 1000 + minutes * 60) * 1000 + 123);
+    json!({ "id": id, "title": format!("Meeting {id}"), "start": start, "end": "", "link": link,
         "organizer": "", "people": 2 })
 }
 
