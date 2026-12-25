@@ -570,6 +570,7 @@ async fn the_customer_hears_that_nobody_was_home() {
     assert!(missed[0].contains("ready"), "{missed:?}");
     let v = w.values("orders", &id).await;
     assert!(v["deliveryFailedAt"].is_string(), "{v:?}");
+    assert!(v["outForDeliveryAt"].is_string(), "{v:?}");
     w.h.drop().await;
 }
 

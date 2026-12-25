@@ -56,6 +56,9 @@ pub struct Compose {
     pub attachments: String,
     /// WhatsApp: the https address of the picture, video or document of the template's header.
     pub media_url: String,
+    /// The id of the connection it goes out through (list_channel_connections); empty for the default one. A template of
+    /// the provider goes out through the connection it belongs to.
+    pub connection: String,
     /// When to send it (RFC 3339); empty for now.
     pub send_at: String,
 }
@@ -370,6 +373,10 @@ async fn short(
     w.set("category", category);
     w.set("template", text(&t, "name"));
     if whatsapp {
+        if listed {
+            // Another number does not have this template.
+            w.set("connection", text(&t, "connection"));
+        }
         let language = text(&t, "language");
         if !matches!(language.as_str(), "" | "other") {
             w.set("templateLanguage", language);
@@ -436,6 +443,7 @@ pub async fn write(
         w.wrong("category", "Choose a category from the list");
     }
     w.set("category", category);
+    w.set("connection", b.connection.trim());
     if b.channel == "email" {
         email(records, org, b, columns, &mut w).await?;
     } else {

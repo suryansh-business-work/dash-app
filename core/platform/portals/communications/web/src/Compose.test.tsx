@@ -24,7 +24,8 @@ const approved: ProviderTemplate = {
 const checked = (more: Partial<ComposeCheck> = {}): ComposeCheck => ({
   ready: true, errors: {}, warnings: [], people: 1, reach: 1, duplicates: 0, wrong: [], optedOut: [], category: 'transactional', cost: null, room: null, sendAt: null, preview: { subject: 'Hello Asha', html: '<p>Hi Asha</p>' }, ...more,
 });
-const base = { [OPTIONS]: options, [CATALOGUE]: { items: [approved], counts: { approved: 1 } }, [CHECK]: checked(), [SEND]: { ids: ['m1'], counts: { queued: 1 }, sendAt: null } };
+const CONNECTIONS = `GET ${API}/channel-connections`;
+const base = { [CONNECTIONS]: { items: [], setup: '' }, [OPTIONS]: options, [CATALOGUE]: { items: [approved], counts: { approved: 1 } }, [CHECK]: checked(), [SEND]: { ids: ['m1'], counts: { queued: 1 }, sendAt: null } };
 const open = (path = '/o/acme/compose') => renderPage(<Compose title="New message" />, { definition, session: member, path });
 const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const check = () => userEvent.click(screen.getByRole('button', { name: 'Check and preview' }));
@@ -86,6 +87,34 @@ describe('New message', () => {
     expect(api.to(SEND)[0]!.body).toEqual(body);
     await waitFor(() => expect(screen.getByLabelText('To')).toHaveValue(''));
     expect(screen.queryByRole('button', { name: /^Send to/ })).not.toBeInTheDocument();
+  });
+
+  it('goes out through a chosen connection', async () => {
+    const through = (id: string, name: string, provider: string | null, isDefault = false) => ({ id, name, provider, isDefault });
+    const api = mockApi({
+      ...base,
+      [CONNECTIONS]: { setup: '', items: [
+        { slot: 'email', name: 'Email', state: 'working', message: '', choices: [through('c1', 'Main', 'Resend', true), through('c2', 'News', 'Resend')] },
+        { slot: 'sms', name: 'SMS', state: 'working', message: '', choices: [through('c3', 'Twilio', 'Twilio', true)] },
+      ] },
+    });
+    open();
+    await userEvent.click(await screen.findByRole('combobox', { name: 'Send through' }));
+    expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['The default connection', 'Main, Resend, default', 'News, Resend']);
+    await userEvent.click(screen.getByRole('option', { name: 'News, Resend' }));
+    type('To', 'asha@acme.com');
+    type('Subject', 'Hi');
+    type('Text', 'Hi');
+    await check();
+    expect(await screen.findByText('Ready for 1 person')).toBeInTheDocument();
+    expect(api.to(CHECK)[0]!.body).toMatchObject({ connection: 'c2' });
+    // Another channel starts from its default, and one connection is no choice.
+    await userEvent.click(screen.getByRole('button', { name: 'SMS' }));
+    expect(screen.queryByRole('combobox', { name: 'Send through' })).not.toBeInTheDocument();
+    type('Text', 'Hi');
+    await check();
+    await waitFor(() => expect(api.to(CHECK)).toHaveLength(2));
+    expect(api.to(CHECK)[1]!.body).not.toHaveProperty('connection');
   });
 
   it('writes what is wrong under the fields, and any change asks for a new check', async () => {

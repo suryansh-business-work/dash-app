@@ -94,6 +94,11 @@ async fn run(
         let mut all = slot_status::overview(&records.db, &ev.org_id).await;
         let items = all.as_mut().map_err(|e| e.message.clone())?;
         items.retain(|s| CHANNELS.iter().any(|c| s["slot"] == *c));
+        for item in items.iter_mut() {
+            let slot = item["slot"].as_str().unwrap_or_default().to_owned();
+            let choices = slot_status::choices(&records.db, &ev.org_id, &slot, FROM).await;
+            item["choices"] = json!(choices.map_err(|e| e.message)?);
+        }
         return Ok(json!({ "items": items }));
     }
     let Some(what) = kind.strip_prefix("slack.") else {

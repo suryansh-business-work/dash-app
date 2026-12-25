@@ -13,6 +13,7 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
 import type { ReactNode } from 'react';
 import { categoryLabel } from './common.tsx';
+import { useConnections } from './Connected.tsx';
 import { cataloguePath, composePath, type Catalogue, type Channel, type ChatLook, type ComposeBody, type ComposeOptions, type EmailLook, type ProviderTemplate, type TemplateOffer } from './deskApi.ts';
 import { LONG_MAX } from './schemas.ts';
 import { WhatsappBubble } from './WhatsappBubble.tsx';
@@ -35,13 +36,14 @@ export const messageSchema = y.object({
   bcc: rules.text(LONG_MAX),
   replyTo: rules.text(),
   mediaUrl: rules.text(2000),
+  connection: y.string().default(''),
   sendAt: y.string().default(''),
   vars: y.mixed<Record<string, string>>().defined(),
   files: y.array(y.mixed<FileValue>().defined()).defined(),
 });
 export type Draft = InferType<typeof messageSchema>;
 export const emptyDraft = (more: Partial<Draft> = {}): Draft => ({
-  channel: 'email', start: TYPED, to: '', category: 'transactional', subject: '', body: '', fragment: '', cc: '', bcc: '', replyTo: '', mediaUrl: '', sendAt: '', vars: {}, files: [], ...more,
+  channel: 'email', start: TYPED, to: '', category: 'transactional', subject: '', body: '', fragment: '', cc: '', bcc: '', replyTo: '', mediaUrl: '', connection: '', sendAt: '', vars: {}, files: [], ...more,
 });
 
 /** A saved message as the form writes it. */
@@ -61,6 +63,9 @@ export function atFields({ template, approved, vars, ...errors }: Record<string,
 export function useSources(org: string, draft: Pick<Draft, 'channel' | 'start'>) {
   const options = useApi<ComposeOptions>(composePath(org));
   const catalogue = useApi<Catalogue>(draft.channel === 'whatsapp' ? cataloguePath(org, 'approved', '') : null);
+  // Without it the message goes through the default connection, so nothing waits for it.
+  const connections = useConnections(org);
+  const choices = connections.data?.items.find((c) => c.slot === draft.channel)?.choices ?? [];
   const own = (options.data?.templates ?? []).filter((t) => t.channel === draft.channel);
   const approved = draft.channel === 'whatsapp' ? (catalogue.data?.items ?? []) : [];
   const ownPicked = own.find((t) => draft.start === `own:${t.id}`);
@@ -75,6 +80,7 @@ export function useSources(org: string, draft: Pick<Draft, 'channel' | 'start'>)
     approvedPicked,
     variables: ownPicked?.variables ?? (approvedPicked?.variables ?? []).map((key) => ({ key, sample: '', description: '' })),
     fragments: options.data?.fragments ?? [],
+    choices,
   };
 }
 type Picked = Readonly<{ ownPicked?: TemplateOffer; approvedPicked?: ProviderTemplate }>;
@@ -91,6 +97,7 @@ export function bodyOf(draft: Draft, picked: Picked): ComposeBody {
   return {
     channel,
     to: draft.to,
+    ...(!approvedPicked && draft.connection && { connection: draft.connection }),
     sendAt: draft.sendAt && new Date(draft.sendAt).toISOString(),
     ...(ownPicked && { template: ownPicked.id }),
     ...(approvedPicked && { approved: approvedPicked.id }),
@@ -133,10 +140,16 @@ export function MessageFields({ form, sources, children, copies, hint = '' }: Pr
 
   return (
     <>
-      <ToggleButtonGroup size="small" exclusive value={channel} onChange={(_, v: Channel | null) => v && pick({ channel: v, start: TYPED })} aria-label="Send by">
+      <ToggleButtonGroup size="small" exclusive value={channel} onChange={(_, v: Channel | null) => v && pick({ channel: v, start: TYPED, connection: '' })} aria-label="Send by">
         {CHANNELS.map(([id, label]) => <ToggleButton key={id} value={id}>{label}</ToggleButton>)}
       </ToggleButtonGroup>
       {children}
+      {!approvedPicked && sources.choices.length > 1 && (
+        <FormSelect
+          size="small" name="connection" label="Send through" none="The default connection"
+          options={sources.choices.map((c) => ({ value: c.id, label: [c.name, c.provider !== c.name && c.provider, c.isDefault && 'default'].filter(Boolean).join(', ') }))}
+        />
+      )}
       <FormField<string> name="start">
         {({ error, onChange: _, value, ...input }) => (
           <TextField

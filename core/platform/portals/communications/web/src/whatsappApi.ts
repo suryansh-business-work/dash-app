@@ -48,7 +48,8 @@ export type ScenarioBody = {
   numbers: string;
 };
 export type Scenario = ScenarioBody & { id: string; version: number; templateName: string; sent: number; lastAt: string | null; updatedAt: string; updatedBy: string | null };
-export type Happening = { id: string; group: string; label: string; vars: Array<{ key: string; label: string; sample: string }> };
+/** `byEmail`: it only says an email address, and the number is the one Customers has for it. */
+export type Happening = { id: string; group: string; label: string; byEmail?: boolean; vars: Array<{ key: string; label: string; sample: string }> };
 export type Scenarios = { items: Scenario[]; happenings: Happening[] };
 export type ScenarioLook = { preview: ChatLook | null; errors: Record<string, string>; warnings: string[] };
 

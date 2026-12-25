@@ -786,6 +786,11 @@
           "type": "datetime"
         },
         {
+          "key": "outForDeliveryAt",
+          "label": "Out for delivery at",
+          "type": "datetime"
+        },
+        {
           "key": "deliveryFailedAt",
           "label": "Could not be delivered at",
           "type": "datetime"

@@ -39,6 +39,7 @@ mod otp;
 #[cfg(test)]
 mod otp_tests;
 mod outbox;
+mod phones;
 mod preferences;
 mod roster;
 mod routes;
@@ -101,6 +102,7 @@ impl Extension for Communications {
         Box::pin(async move {
             asks::ensure(records).await?;
             scenarios::ensure(records).await?;
+            phones::ensure(records).await?;
             envelope::ensure_indexes(records).await?;
             roster::ensure_indexes(records).await?;
             secrets::ensure(records).await?;
@@ -115,6 +117,7 @@ impl Extension for Communications {
             .chain(&[asks::ANSWER])
             .chain(&whatsapp::EVENTS)
             .chain(&scenarios::EVENTS)
+            .chain(&phones::EVENTS)
             .chain(&mailboxes::EVENTS)
             .chain(&otp::EVENTS)
             .chain(&safety::EVENTS)
@@ -237,6 +240,9 @@ impl Extension for Communications {
                 scenarios::handle(records, ev)
                     .await
                     .map_err(|e| e.message)?;
+            }
+            if phones::EVENTS.contains(&ev.kind.as_str()) {
+                phones::heard(records, ev).await.map_err(|e| e.message)?;
             }
             secrets::mark(records, ev).await.map_err(|e| e.message)
         })

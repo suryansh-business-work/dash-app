@@ -17,6 +17,7 @@ const template = (id: string, name: string, more: Partial<ProviderTemplate> = {}
 const templates = [template('a', 'order_update'), template('b', 'photo_news', { header: 'image', variables: [], connection: '' }), template('c', 'signin', { category: 'authentication' })];
 const happenings = [
   { id: 'order-shipped', group: 'Orders', label: 'An order is on its way', vars: [{ key: 'name', label: 'Customer', sample: 'Asha' }, { key: 'number', label: 'Order number', sample: '1042' }] },
+  { id: 'refund-paid', group: 'Payments', label: 'A refund was paid', byEmail: true, vars: [] },
   { id: 'invoice-paid', group: 'Invoices', label: 'An invoice is paid', vars: [{ key: 'name', label: 'Customer', sample: 'Asha' }] },
 ];
 const shipped: Scenario = {
@@ -90,7 +91,10 @@ describe('WhatsApp scenarios', () => {
     expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['order_update (en, Main)', 'photo_news (en)']);
     await userEvent.click(screen.getByRole('option', { name: /order_update/ }));
     expect(dialog().getByText(/^Choose when it is sent/)).toBeInTheDocument();
+    await choose(/^When/, 'Payments: A refund was paid');
+    expect(dialog().getByText(/^It goes to the number Customers has/)).toBeInTheDocument();
     await choose(/^When/, 'Orders: An order is on its way');
+    expect(dialog().queryByText(/^It goes to the number Customers has/)).not.toBeInTheDocument();
     await choose('Add to 1', 'Customer (Asha)');
     expect(dialog().getByLabelText('Value of 1')).toHaveValue('{{name}}');
     api.set(PREVIEW, { preview: null, errors: { vars: 'Fill in every value' }, warnings: [] });

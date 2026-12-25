@@ -5,9 +5,9 @@
 //! `platform.snapshot.requested`); a person or an AI client can ask the same with `GET /slots` and the tool
 //! `get_connection_status`. It names connections and what is wrong, never a key or an address.
 
-use crate::providers;
 use crate::routes::slot_of;
 use crate::store;
+use crate::{dispatch, providers};
 use futures::TryStreamExt;
 use mongodb::bson::{Bson, Document, doc};
 use portal_engine::error::ApiResult;
@@ -120,6 +120,31 @@ pub async fn overview(db: &mongodb::Database, org: &str) -> ApiResult<Vec<Value>
             Value::Object(v)
         })
         .collect())
+}
+
+/// The connections of one kind a person can choose to send through: `{ id, name, provider, isDefault }`, the default
+/// one first.
+pub async fn choices(
+    db: &mongodb::Database,
+    org: &str,
+    slot: &str,
+    portal: &str,
+) -> ApiResult<Vec<Value>> {
+    let all = connections(db, org).await?;
+    let fit = |d: &&Document| slot_of(d) == slot && dispatch::usable(d, portal, "", "").is_ok();
+    let mut items: Vec<Value> = all
+        .iter()
+        .filter(fit)
+        .map(|d| {
+            let provider = providers::provider(d.get_str("provider").unwrap_or_default());
+            json!({
+                "id": text(d, "_id"), "name": text(d, "name"), "provider": provider.map(|p| p.name.as_str()),
+                "isDefault": d.get_bool("isDefault").unwrap_or(false),
+            })
+        })
+        .collect();
+    items.sort_by_key(|i| i["isDefault"] != true);
+    Ok(items)
 }
 
 async fn kept(records: &Records, org: &str) -> ApiResult<Vec<RecordView>> {

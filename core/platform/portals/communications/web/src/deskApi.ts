@@ -66,6 +66,8 @@ export type ComposeBody = {
   cc?: string;
   bcc?: string;
   replyTo?: string;
+  /** The connection it goes out through; empty for the default one. */
+  connection?: string;
   files?: FileValue[];
   mediaUrl?: string;
   sendAt?: string;

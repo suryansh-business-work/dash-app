@@ -79,7 +79,8 @@ function Editor({ was, happenings, templates, onClose, onSaved }: EditorProps) {
     },
   });
   const draft = form.watch();
-  const known = happenings.find((h) => h.id === draft.event)?.vars ?? [];
+  const happening = happenings.find((h) => h.id === draft.event);
+  const known = happening?.vars ?? [];
   const picked = templates.find((t) => t.id === draft.template);
   const gone = draft.template !== '' && !picked;
   const add = (key: string, name: string) => {
@@ -93,7 +94,11 @@ function Editor({ was, happenings, templates, onClose, onSaved }: EditorProps) {
       <FormSelect name="event" label="When" required>
         {happenings.map((h) => <MenuItem key={h.id} value={h.id}>{h.group}: {h.label}</MenuItem>)}
       </FormSelect>
-      <FormRadio name="audience" label="Who gets it" row options={[{ value: 'person', label: 'The person it is about' }, { value: 'team', label: 'Numbers of the team' }]} />
+      <FormRadio
+        name="audience" label="Who gets it" row
+        hint={happening?.byEmail && draft.audience === 'person' ? 'It goes to the number Customers has for the email address. Nobody gets it when there is none.' : undefined}
+        options={[{ value: 'person', label: 'The person it is about' }, { value: 'team', label: 'Numbers of the team' }]}
+      />
       {draft.audience === 'team' && <FormText name="numbers" label="Numbers" required multiline hint="Up to 10, with their country code, separated by commas or lines." />}
       <FormSelect
         name="template" label="Approved template" required

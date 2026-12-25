@@ -297,7 +297,7 @@ async fn a_scenario_writes_once_for_what_happened() {
         .await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
     assert_eq!(v["items"][0]["templateName"], "order_update");
-    assert_eq!(v["happenings"].as_array().unwrap().len(), 19);
+    assert_eq!(v["happenings"].as_array().unwrap().len(), 34);
     let team = shipping(
         &template,
         json!({ "name": "Tell the team", "audience": "team", "numbers": "+91 90000 00001, +91 90000 00002" }),
@@ -419,6 +419,52 @@ async fn a_scenario_writes_once_for_what_happened() {
         (&mine("Off")["sent"], &mine("Off")["lastAt"]),
         (&json!(0), &Value::Null)
     );
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn a_refund_reaches_the_number_customers_has_for_the_address() {
+    let (w, _, _) = world().await;
+    let template = w.approved().await;
+    let refund = json!({ "name": "Refund", "event": "refund-paid", "vars": { "1": "{{name}}", "2": "{{number}}" } });
+    let (s, v) = w
+        .boss(
+            Method::POST,
+            "/whatsapp/scenarios",
+            Some(shipping(&template, refund)),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let all = v["happenings"].as_array().unwrap();
+    let by_email = |id: &str| all.iter().find(|h| h["id"] == id).unwrap()["byEmail"].clone();
+    assert_eq!(by_email("refund-paid"), true);
+    assert_eq!(by_email("order-shipped"), false);
+
+    let customer = |kind: &'static str, values: Value| w.happens(kind, "k1", json!([]), values);
+    let paid = |id: &'static str| {
+        let v = json!({ "customer": "Asha", "customerEmail": "Asha@x.example", "reference": "RF-1", "status": "refunded" });
+        w.happens("finance.refunds.updated", id, json!(["status"]), v)
+    };
+    let known = json!({ "email": "asha@x.example", "phone": "+91 98765 43210" });
+    // Nobody is known by the address yet.
+    paid("r1").await;
+    assert!(w.messages().await.is_empty());
+    customer("customers.customers.created", known.clone()).await;
+    paid("r2").await;
+    let sent = w.messages().await;
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["values"]["recipient"], "+91 98765 43210");
+    // An approved template only exists at the connection it was approved for.
+    assert_eq!(sent[0]["values"]["connection"], "c1");
+
+    let mut no_whatsapp = known.clone();
+    no_whatsapp["whatsapp"] = json!(false);
+    customer("customers.customers.updated", no_whatsapp).await;
+    paid("r3").await;
+    customer("customers.customers.updated", known.clone()).await;
+    customer("customers.customers.deleted", known).await;
+    paid("r4").await;
+    assert_eq!(w.messages().await.len(), 1);
     w.h.drop().await;
 }
 

@@ -104,11 +104,17 @@ A scenario listens to events of other portals:
 
 | From | What happens |
 | --- | --- |
-| `ecomm.orders` | placed, paid, shipped, delivered, cancelled |
-| `bookings.bookings` | confirmed, another time, cancelled, completed |
+| `ecomm.orders` | placed, paid, shipped, out for delivery, not delivered, delivered, cancelled, money given back |
+| `ecomm.returns`, `ecomm.customers` | approved, arrived, refused; an account made in the shop |
+| `bookings.bookings`, `bookings.waitlist` | confirmed, another time, cancelled, completed; a place came free |
 | `finance.invoices` | sent, overdue, paid |
-| `support.tickets`, `support.callbacks` | opened, resolved; a call back asked for |
+| `finance.failed-payments`, `finance.refunds` | a payment failed, its claim was decided; a refund was paid |
+| `finance.payouts`, `finance.withdrawals`, `finance.transfers` | paid; a withdrawal approved or refused |
+| `support.tickets`, `support.callbacks` | opened, answered for the first time, resolved; a call back asked for |
 | `hr.candidates` | invited to an interview, another day for it, an offer |
+
+Returns, payments and payouts only say an email address. `_phones` (`phones.rs`) keeps the number Customers has for each
+address, until the customer is deleted or no longer wants WhatsApp; without a number nobody is written to.
 
 It is switched on only with an approved template whose variables are all filled. One happening sends one message per scenario
 and number, however often its event comes (`_scenario_messages` remembers it for 90 days); an event that changes nothing that
@@ -307,7 +313,7 @@ The logs, dashboards, rules and ready-made templates (`desk.rs`):
 | `GET whatsapp/catalogue?status=&q=` | The provider's templates and how many there are of each approval. |
 | `GET notices`, `PUT notices/{kind}`, `GET notices/{kind}/preview` | The notices sent by email; admins switch one on or off with the version they read; what it looks like. |
 | `GET messages/{id}/delivery` | Its steps, how long it took to go out, what a failure means, and whether it can be queued again. |
-| `GET channel-connections` | How the email, WhatsApp, SMS, calling and chat connections stand now, asked of Integrations (`connections.status`), and where they are set up; on the dashboard (`connected.rs`). |
+| `GET channel-connections` | How the email, WhatsApp, SMS, calling and chat connections stand now, asked of Integrations (`connections.status`), which of them a message can be sent through (`choices`), and where they are set up; on the dashboard and in New message (`connected.rs`). |
 | `GET traffic?channel=&from=&to=` | The dashboard's numbers, the period before, and warnings. |
 | `GET sending-rules`, `PUT sending-rules/{channel}` | The rules; admins save them with the version they read. |
 | `GET library`, `POST library` | The ready-made templates and which are here; adds the missing ones. |
