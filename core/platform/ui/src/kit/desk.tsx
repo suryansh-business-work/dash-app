@@ -13,6 +13,7 @@ import { canManage, sectionPath, usePortal } from '../context.ts';
 import { onRecordsChanged } from '../engine/happened.ts';
 import type { FormOption } from '../forms/FormFields.tsx';
 import { dateTimeText } from '../i18n/formats.ts';
+import { ADD, addableList, useAdd } from '../records/addable.tsx';
 import { useChoices } from '../setup.ts';
 import type { PortalRecord, RecordPage } from '../types.ts';
 import { Empty, StatusChip, type Tone } from './display.tsx';
@@ -46,7 +47,7 @@ export function useOptions(module: string, label = 'name', filters: Query = {}):
   const { org } = usePortal();
   const { data, reload } = useApi<RecordPage>(withQuery(moduleApi(org.slug, module), listQuery({ filters, pageSize: 100 })));
   useEffect(() => onRecordsChanged(module, reload), [module, reload]);
-  return (data?.items ?? []).map((r) => ({ value: r.id, label: String(r.values[label]) }));
+  return addableList((data?.items ?? []).map((r) => ({ value: r.id, label: String(r.values[label]) })), module, filters);
 }
 
 /** Up to a hundred records of a module, newest first. */
@@ -83,20 +84,18 @@ export function dayAfter(day: string, by: number): string {
   return dayOf(at);
 }
 
-const ADD = '+add';
-
 /** A list to choose one record from, outside a form (which project a page shows). */
-export function Picker({ label, value, options, onChange, none, add }: Readonly<{
-  label: string; value: string; options: FormOption[]; onChange: (v: string) => void; none?: string;
-  /** A last entry that makes what is missing. */
-  add?: { label: string; onClick: () => void };
-}>) {
+export function Picker({ label, value, options, onChange, none }: Readonly<{ label: string; value: string; options: FormOption[]; onChange: (v: string) => void; none?: string }>) {
+  const { add, form } = useAdd(options, onChange);
   return (
-    <TextField select size="small" label={label} value={value} onChange={(e) => (e.target.value === ADD ? add!.onClick() : onChange(e.target.value))} sx={{ minWidth: 220 }}>
-      {none !== undefined && <MenuItem value="">{none}</MenuItem>}
-      {options.map((o) => <MenuItem key={o.value} value={o.value}>{o.label}</MenuItem>)}
-      {add && <MenuItem value={ADD}>{add.label}</MenuItem>}
-    </TextField>
+    <>
+      <TextField select size="small" label={label} value={value} onChange={(e) => (e.target.value === ADD ? add!.onClick() : onChange(e.target.value))} sx={{ minWidth: 220 }}>
+        {none !== undefined && <MenuItem value="">{none}</MenuItem>}
+        {options.map((o) => <MenuItem key={o.value} value={o.value}>{o.label}</MenuItem>)}
+        {add && <MenuItem value={ADD}>{add.label}</MenuItem>}
+      </TextField>
+      {form}
+    </>
   );
 }
 

@@ -1,8 +1,12 @@
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { PortalContext } from '../context.ts';
+import { Form } from '../forms/Form.tsx';
+import { FormSelect } from '../forms/FormFields.tsx';
+import { useSchemaForm } from '../forms/useSchemaForm.ts';
+import { y } from '../yup.ts';
 import { Picker, useOptions } from '../kit/desk.tsx';
 import { recordsChanged } from '../engine/happened.ts';
 import { definition, jsonResponse, record, session } from '../test/fixtures.ts';
@@ -169,15 +173,80 @@ describe('picking a buyer from the CRM', () => {
   });
 });
 
-describe('Picker with Add', () => {
-  it('runs Add instead of choosing it', async () => {
-    const onChange = vi.fn();
-    const onAdd = vi.fn();
-    render(<Picker label="Buyer" value="" options={[]} onChange={onChange} add={{ label: '+ Add new buyer', onClick: onAdd }} />);
-    await userEvent.click(screen.getByRole('combobox', { name: 'Buyer' }));
-    await userEvent.click(screen.getByRole('option', { name: '+ Add new buyer' }));
-    expect(onAdd).toHaveBeenCalled();
-    expect(onChange).not.toHaveBeenCalled();
+describe('a list of records on a page of a portal', () => {
+  const tables: Module = {
+    id: 'tables', name: 'Tables', singular: 'Table', description: 'Tables.', titleField: 'name', defaultSort: { field: 'name', dir: 'asc' },
+    fields: [{ key: 'name', label: 'Name', type: 'text', required: true }, { key: 'active', label: 'Active', type: 'boolean' }, { key: 'branch', label: 'Branch', type: 'text' }],
+  };
+  const dining: PortalDefinition = { ...definition, modules: [...definition.modules, tables] };
+  const listed = (sent: unknown[]) => vi.stubGlobal('fetch', vi.fn(async (_: string, init?: RequestInit) => {
+    if (init?.method !== 'POST') return jsonResponse(page([]));
+    const { values } = JSON.parse(String(init.body)) as { values: Record<string, unknown> };
+    sent.push(values);
+    return jsonResponse(record(values, { id: 't9' }));
+  }));
+  const inPortal = (node: ReactNode, portal = dining) => render(<PortalContext.Provider value={{ definition: portal, session, org }}>{node}</PortalContext.Provider>);
+  const save = async () => {
+    await userEvent.type(screen.getByRole('textbox', { name: /Name/ }), 'T1');
+    await userEvent.click(screen.getByRole('button', { name: 'Add' }));
+  };
+
+  function OnPage({ filters }: Readonly<{ filters?: Record<string, string> }>) {
+    const [value, setValue] = useState('');
+    return (
+      <>
+        <Picker label="Table" value={value} options={useOptions('tables', 'name', filters)} onChange={setValue} />
+        <output>{value}</output>
+      </>
+    );
+  }
+
+  function InForm() {
+    const form = useSchemaForm(y.object({ table: y.string() }), { defaultValues: { table: '' } });
+    const [heard, setHeard] = useState('');
+    return (
+      <Form form={form} label="Seat">
+        <FormSelect name="table" label="Table" options={useOptions('tables')} onChange={setHeard} />
+        <output>{`${form.watch('table')} ${heard}`}</output>
+      </Form>
+    );
+  }
+
+  it('adds from an empty picker, with what the list asks of its records, and picks it', async () => {
+    const sent: unknown[] = [];
+    listed(sent);
+    inPortal(<OnPage filters={{ active: 'true', branch: 'b1' }} />);
+    await userEvent.click(screen.getByRole('combobox', { name: 'Table' }));
+    await userEvent.click(screen.getByRole('option', { name: '+ Add new table' }));
+    await save();
+    expect(await screen.findByText('t9')).toBeInTheDocument();
+    expect(sent).toEqual([{ name: 'T1', active: true, branch: 'b1' }]);
+  });
+
+  it('adds from a select of a form and can be left again', async () => {
+    listed([]);
+    inPortal(<InForm />);
+    const offer = async () => {
+      await userEvent.click(screen.getByRole('combobox', { name: 'Table' }));
+      await userEvent.click(screen.getByRole('option', { name: '+ Add new table' }));
+    };
+    await offer();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('status')).toHaveTextContent('');
+    await offer();
+    await save();
+    expect(await screen.findByText('t9 t9')).toBeInTheDocument();
+  });
+
+  it('offers nothing for a narrowed list, or a module only its portal writes', async () => {
+    listed([]);
+    const narrowed = inPortal(<OnPage filters={{ status: 'free' }} />);
+    await userEvent.click(screen.getByRole('combobox', { name: 'Table' }));
+    expect(screen.queryByRole('option')).not.toBeInTheDocument();
+    narrowed.unmount();
+    inPortal(<OnPage />, { ...definition, modules: [{ ...tables, writes: 'extension' }] });
+    await userEvent.click(screen.getByRole('combobox', { name: 'Table' }));
+    expect(screen.queryByRole('option')).not.toBeInTheDocument();
   });
 
   it('reads the choices again when a record of theirs is added', async () => {
@@ -186,7 +255,7 @@ describe('Picker with Add', () => {
     function Names() {
       return <output>{useOptions('buyers').map((o) => o.label).join()}</output>;
     }
-    render(<PortalContext.Provider value={{ definition: sales, session, org }}><Names /></PortalContext.Provider>);
+    inPortal(<Names />, sales);
     expect(await screen.findByText('Asha')).toBeInTheDocument();
     names = ['Asha', 'Ravi'];
     await act(async () => recordsChanged('buyers'));

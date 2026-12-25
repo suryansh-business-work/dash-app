@@ -15,10 +15,11 @@ import { useId, useState, type ReactNode } from 'react';
 import { currencySymbol } from '../format.ts';
 import { fileList, type FormValue } from '../fields.ts';
 import { t } from '../i18n/texts.ts';
+import { ADD, useAdd } from '../records/addable.tsx';
 import { FieldInput } from '../records/FieldInput.tsx';
 import { FileInput } from '../records/FileInput.tsx';
 import type { Field, FileValue } from '../types.ts';
-import { useFormField } from './Form.tsx';
+import { useFormField, useFormScope } from './Form.tsx';
 import { joinPhone, PhoneInput, splitPhone } from './PhoneInput.tsx';
 import { StaffPicker } from './StaffPicker.tsx';
 import { ColorField } from './ThemeInputs.tsx';
@@ -36,12 +37,15 @@ export type FormTextProps = Omit<TextFieldProps, 'name' | 'label' | 'value' | 'd
 };
 
 /** Text, also on several lines (`multiline`). It takes what MUI's `TextField` takes. */
-export function FormText({ name, hint, onChange, ...props }: FormTextProps) {
+export function FormText({ name, hint, onChange, take, ...props }: FormTextProps & {
+  /** Says whether a chosen value goes into the form; a list's "Add new" does not. */
+  take?: (value: string) => boolean;
+}) {
   const { value, error, onChange: set, ...input } = useFormField<string | number | null | undefined>(name);
   return (
     <TextField
       fullWidth {...props} {...input} value={value ?? ''} error={Boolean(error)} helperText={error ?? hint}
-      onChange={(event) => { set(event.target.value); onChange?.(event.target.value); }}
+      onChange={(event) => { if (take?.(event.target.value) === false) return; set(event.target.value); onChange?.(event.target.value); }}
     />
   );
 }
@@ -69,12 +73,21 @@ export const FormTime = dateInput('time');
 
 /** One of a few. `none` adds an empty choice with that text. */
 export function FormSelect({ options = [], none, children, slotProps, ...props }: FormTextProps & { options?: readonly FormOption[]; none?: string }) {
+  const { setValue } = useFormScope();
+  const { add, form } = useAdd(options, (id) => { setValue(props.name, id, { shouldDirty: true, shouldValidate: true }); props.onChange?.(id); });
   return (
-    <FormText select {...props} slotProps={none === undefined ? slotProps : { select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
-      {none !== undefined && <MenuItem value="">{none}</MenuItem>}
-      {options.map((o) => <MenuItem key={o.value} value={o.value} disabled={o.disabled}>{o.label}</MenuItem>)}
-      {children}
-    </FormText>
+    <>
+      <FormText
+        select {...props} slotProps={none === undefined ? slotProps : { select: { displayEmpty: true }, inputLabel: { shrink: true } }}
+        take={(value) => { if (value !== ADD) return true; add!.onClick(); return false; }}
+      >
+        {none !== undefined && <MenuItem value="">{none}</MenuItem>}
+        {options.map((o) => <MenuItem key={o.value} value={o.value} disabled={o.disabled}>{o.label}</MenuItem>)}
+        {children}
+        {add && <MenuItem value={ADD}>{add.label}</MenuItem>}
+      </FormText>
+      {form}
+    </>
   );
 }
 

@@ -13,6 +13,8 @@ type Props = Readonly<{
   org: string; module: Module; onAdded: (record: PortalRecord) => void; onClose: () => void;
   /** What was typed in the list before "Add" was chosen. */
   title?: string;
+  /** Values the list it is added from asks for (`active`, the branch of a table). */
+  preset?: Record<string, string>;
 }>;
 
 /** What a new record cannot do without, what names it and how to reach the person. */
@@ -21,13 +23,14 @@ export function quickFields(module: Module): Field[] {
 }
 
 /** Makes a record from its few needed fields, from inside another form; the rest can be filled on the module's page. */
-export function QuickAdd({ org, module, title, onAdded, onClose }: Props) {
+export function QuickAdd({ org, module, title, preset = {}, onAdded, onClose }: Props) {
   const fields = quickFields(module);
   const noun = module.singular.toLowerCase();
   const form = useSchemaForm(recordSchema(fields), {
     defaultValues: { ...initialFormValues(fields, null), ...(title ? { [module.titleField]: title } : {}) },
     onSubmit: async (values) => {
-      const made = await request<PortalRecord>(moduleApi(org, module.id), { method: 'POST', body: { values } });
+      const asked = Object.fromEntries(module.fields.filter((f) => f.key in preset).map((f) => [f.key, f.type === 'boolean' ? preset[f.key] === 'true' : preset[f.key]]));
+      const made = await request<PortalRecord>(moduleApi(org, module.id), { method: 'POST', body: { values: { ...values, ...asked } } });
       recordsChanged(module.id);
       onAdded(made);
     },
