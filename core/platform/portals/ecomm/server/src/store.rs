@@ -287,6 +287,13 @@ async fn facts(State(st): State<AppState>, Path(org): Path<String>, h: HeaderMap
         "subscriptionsOn": settings.subscriptions.on && !p.test,
         "testOn": p.test, "dealsOn": cheaper.is_some(), "links": menus::shown(records, &org).await?, "occasion": occasion(records, &org).await?,
     });
+    for (key, value) in [
+        ("seoTitle", &p.seo_title),
+        ("seoDescription", &p.seo_description),
+        ("sharePicture", &p.share_picture),
+    ] {
+        out[key] = json!(value);
+    }
     out["onlineOn"] = json!(settings.online.on && !p.test);
     out["onlinePercent"] = json!(settings.online.percent);
     let topics = questions::TOPICS.map(|(value, label)| json!({ "value": value, "label": label }));

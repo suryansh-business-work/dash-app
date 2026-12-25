@@ -120,14 +120,14 @@ export const dashboard = (change: Partial<Dashboard> = {}): Dashboard => ({
   buyers: 8, newCustomers: 3, cancelled: 1, trend: [{ day: '2026-12-17', sales: 500, orders: 4 }, { day: '2026-12-18', sales: 700, orders: 6 }],
   byStatus: [{ value: 'paid', label: 'Paid', count: 10, sales: 1200 }], byChannel: [{ value: 'phone', label: 'Phone', count: 10, sales: 1200 }],
   topProducts: [{ product: 'p1', name: 'Cotton shirt', image: 'f1', units: 9, sales: 900 }], lowStock: [level()],
-  todo: { pack: 2, ship: 0, deliver: 0, unpaid: 0, owed: 0, returns: 0, reviews: 0, out: 0, low: 1, expiring: 0 }, ...change,
+  todo: { pack: 2, ship: 0, deliver: 0, unpaid: 0, owed: 0, returns: 0, reviews: 0, out: 0, low: 1, expiring: 0, booking: 0, pickup: 0, delivery: 3, back: 0 }, ...change,
 });
 
 export const settings = (change: Partial<Settings> = {}): Settings => ({
   version: 4, shopName: 'Acme Shop', legalName: '', taxNumber: '', address: '', email: '', phone: '', website: '', invoiceNote: '', open: true, orderPrefix: 'ORD-', returnPrefix: 'RET-', skuPrefix: 'SKU-',
   pricesIncludeTax: true, shippingTax: 0, roundTotal: false, lowStockAt: 5, minOrder: 0, maxPerLine: 100, restockOnCancel: true, returnsOn: true, returnDays: 14, publishNeeds: ['photo', 'category'],
   loyaltyOn: false, spendPerPoint: 100, pointValue: 1, minPoints: 1, maxPointsPercent: 100,
-  pageOn: false, tagline: '', announcement: '', whatsapp: '', socialLinks: [], codOn: true, codFee: 0, codMin: 0, codMax: 0, codBlocked: [], payLaterOn: false, payNote: '', holdDays: 0,
+  pageOn: false, tagline: '', seoTitle: '', seoDescription: '', sharePicture: '', announcement: '', whatsapp: '', socialLinks: [], codOn: true, codFee: 0, codMin: 0, codMax: 0, codBlocked: [], payLaterOn: false, payNote: '', holdDays: 0,
   shoppersCancel: true, reviewsOn: true, stockAlertsOn: true, customerEmails: false, teamEmail: '', onlineOn: false, onlinePercent: 0, onlineMinutes: 60, onlineRefunds: 'ask', codCode: '', phoneCountry: '', testOn: false, postcodesOnly: false, accountsOn: false, guestCheckout: true, creditOn: true, creditDays: 0,
   giftCardsOn: false, giftAmounts: [500, 1000], giftMin: 100, giftMax: 10000, giftDays: 365, giftMost: 5,
   referralsOn: false, referralReward: 'credit', referralAmount: 100, referralCoupon: '', referralFriendCoupon: '', referralMinOrder: 0, referralMessage: '',

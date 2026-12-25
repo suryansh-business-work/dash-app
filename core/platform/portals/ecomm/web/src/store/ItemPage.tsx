@@ -11,11 +11,11 @@ import Stack from '@mui/material/Stack';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import type { Pair } from '../api.ts';
 import { Field } from '../common.tsx';
-import { post, useStore, type DeliveryAnswer, type Item, type ItemVariant, type Reviews } from './api.ts';
+import { post, useStore, type DeliveryAnswer, type Item, type ItemVariant, type Listing, type Reviews } from './api.ts';
 import { Quantity, useForm } from './forms.tsx';
 import { SubscribeCard } from './Subscriptions.tsx';
 import { useFacts, useTitle } from './head.ts';
@@ -240,6 +240,17 @@ function Opinions({ item }: Readonly<{ item: Item }>) {
   );
 }
 
+/** What the shopper looked at before this product, the last one first. Nothing while there is nothing, or it cannot be loaded. */
+function LookedAt({ slug }: Readonly<{ slug: string }>) {
+  const { api, seen, look } = useStore();
+  // As it was when the page opened: looking at this product must not move the row.
+  const [before] = useState(() => seen.filter((s) => s !== slug).slice(0, 12));
+  const found = useApi<Listing>(before.length > 0 ? `${api}/products?${new URLSearchParams({ slugs: before.join(',') }).toString()}` : null).data;
+  useEffect(() => look(slug), [look, slug]);
+  const products = before.flatMap((s) => found?.items.filter((p) => p.slug === s) ?? []);
+  return products.length > 0 && <Part title={t('You looked at')}><Cards products={products} label={t('You looked at')} /></Part>;
+}
+
 function ItemBody({ item }: Readonly<{ item: Item }>) {
   const { facts } = useStore();
   useTitle(item.seoTitle || item.name, { text: item.seoDescription || item.shortDescription, at: `/item/${item.slug}`, photo: item.images[0] });
@@ -255,6 +266,7 @@ function ItemBody({ item }: Readonly<{ item: Item }>) {
       <About item={item} />
       {facts.reviewsOn && <Opinions item={item} />}
       {item.related.length > 0 && <Part title={t('You may also like')}><Cards products={item.related} label={t('You may also like')} /></Part>}
+      <LookedAt slug={item.slug} />
     </Stack>
   );
 }

@@ -29,6 +29,12 @@ describe('what a page says of itself', () => {
     await waitFor(() => expect([facts(), meta('og:image'), canonical()]).toEqual([[], undefined, `${window.location.origin}/p/acme/shop`]));
   });
 
+  test('the shop says of itself what its owner chose', async () => {
+    visit('', { [GET('/home')]: { sections: [], rows: [] } }, { logo: '/logo.png', seoTitle: 'Mugs by hand', seoDescription: 'From Pune', sharePicture: 'f7' });
+    await screen.findByText('New products are on their way.');
+    await waitFor(() => expect([document.title, meta('description'), meta('og:image')]).toEqual(['Mugs by hand', 'From Pune', `${window.location.origin}/api/public/shop/acme/images/f7`]));
+  });
+
   test('a list keeps its one address, and a search or a cart is nothing to find', async () => {
     const { unmount } = visit('/shop?sort=price&category=men', { [GET('/products')]: listing() }, { logo: '/logo.png' });
     await screen.findByText('1 product');

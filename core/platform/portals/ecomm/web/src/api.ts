@@ -215,7 +215,7 @@ export type Programs = {
 };
 
 type Slice = { value: string; label: string; count: number; sales: number };
-export type TodoKey = 'pack' | 'ship' | 'deliver' | 'unpaid' | 'owed' | 'returns' | 'reviews' | 'out' | 'low' | 'expiring';
+export type TodoKey = 'pack' | 'ship' | 'deliver' | 'unpaid' | 'owed' | 'returns' | 'reviews' | 'out' | 'low' | 'expiring' | 'booking' | 'pickup' | 'delivery' | 'back';
 export type Dashboard = {
   days: number; from: string; to: string; currency: string; open: boolean; sales: number; salesBefore: number; orders: number; ordersBefore: number;
   average: number; averageBefore: number; units: number; refunded: number; buyers: number; newCustomers: number; cancelled: number;
@@ -228,7 +228,7 @@ export type Settings = {
   open: boolean; orderPrefix: string; returnPrefix: string; skuPrefix: string; pricesIncludeTax: boolean; shippingTax: number; roundTotal: boolean;
   lowStockAt: number; minOrder: number; maxPerLine: number; restockOnCancel: boolean; returnsOn: boolean; returnDays: number; publishNeeds: string[];
   loyaltyOn: boolean; spendPerPoint: number; pointValue: number; minPoints: number; maxPointsPercent: number;
-  pageOn: boolean; tagline: string; announcement: string; whatsapp: string; socialLinks: string[]; codOn: boolean; codFee: number; codMin: number; codMax: number;
+  pageOn: boolean; tagline: string; seoTitle: string; seoDescription: string; sharePicture: string; announcement: string; whatsapp: string; socialLinks: string[]; codOn: boolean; codFee: number; codMin: number; codMax: number;
   codBlocked: string[]; payLaterOn: boolean; payNote: string; holdDays: number; shoppersCancel: boolean; reviewsOn: boolean; stockAlertsOn: boolean;
   customerEmails: boolean; teamEmail: string;
   /** Paying at the gateway; how refunds go back through it; the code for paying at the door, and the country of phone numbers without one. */

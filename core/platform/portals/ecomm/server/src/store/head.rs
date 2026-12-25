@@ -66,6 +66,8 @@ struct Head {
     /// Not for search engines: carts, accounts, searches.
     hidden: bool,
     product: bool,
+    /// Its picture is worth showing large.
+    large: bool,
     data: Vec<Value>,
 }
 
@@ -235,6 +237,7 @@ async fn item(records: &Records, org: &str, slug: &str) -> ApiResult<Head> {
         at: format!("/item/{slug}"),
         hidden: false,
         product: true,
+        large: false,
         data: structured(org, &currency, &p, &p.detail()?, brand, &way),
     })
 }
@@ -305,10 +308,10 @@ async fn head(
     })
 }
 
-/// The tags of a page. Everything in them was typed by somebody, so everything is escaped.
-fn tags(org: &str, name: &str, h: &Head) -> String {
+/// The tags of a page; `home`: the title the shop chose for its first one. Everything in them was typed by somebody, so everything is escaped.
+fn tags(org: &str, name: &str, home: &str, h: &Head) -> String {
     let title = if h.title.is_empty() {
-        name.to_owned()
+        if home.is_empty() { name } else { home }.to_owned()
     } else {
         format!("{} | {name}", h.title)
     };
@@ -336,7 +339,7 @@ fn tags(org: &str, name: &str, h: &Head) -> String {
     meta("property", "og:url", &url);
     let image = h.image.as_deref().unwrap_or_default();
     meta("property", "og:image", image);
-    let card = if h.product && h.image.is_some() {
+    let card = if h.large {
         "summary_large_image"
     } else {
         "summary"
@@ -375,14 +378,23 @@ async fn told(st: &AppState, h: &HeaderMap, org: &str, path: &str, q: &Asked) ->
     let name = shop_name(records, org, &settings).await?;
     let mut head = head(records, org, &settings, &name, path, q).await?;
     if head.text.is_empty() {
-        head.text.clone_from(&settings.page.tagline);
+        let page = &settings.page;
+        let own = Some(&page.seo_description).filter(|t| !t.is_empty());
+        head.text.clone_from(own.unwrap_or(&page.tagline));
     }
+    head.large = head.product && head.image.is_some();
     if head.image.is_none() {
-        head.image = logo(records, org).await?;
+        let own = &settings.page.share_picture;
+        head.large = !own.is_empty();
+        head.image = if own.is_empty() {
+            logo(records, org).await?
+        } else {
+            Some(image_url(org, own))
+        };
     }
     // Nobody should find a shop that is only being tried out.
     head.hidden = head.hidden || settings.page.test;
-    Ok(tags(org, &name, &head))
+    Ok(tags(org, &name, &settings.page.seo_title, &head))
 }
 
 /// The page with what it says of itself. What is not there answers 404 and still opens, to say so.
@@ -542,7 +554,7 @@ mod tests {
             data: vec![json!({ "name": "</script><b>" })],
             ..Head::default()
         };
-        let out = tags("acme", "Acme & Co", &head);
+        let out = tags("acme", "Acme & Co", "", &head);
         assert!(!out.contains("<script>alert"), "{out}");
         assert!(out.contains("Acme &amp; Co</title>"), "{out}");
         assert!(out.contains("content=\"&quot;quoted&quot;\""), "{out}");
