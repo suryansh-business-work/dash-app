@@ -4,7 +4,7 @@
  * retry) makes one transfer, and a last question says what goes where. Every transfer is logged; Finance records what the bank did with it and
  * sends a failed one again.
  */
-import { FormCheckbox, FormField, formatMoney, FormDialog, FormMoney, FormSelect, FormText, SectionHeader, useApi, useConfirm, usePortal, useSchemaForm, type PortalRecord } from '@dashapp/platform-ui';
+import { FormCheckbox, FormField, formatMoney, FormDialog, FormMoney, FormSelect, FormText, SectionHeader, useApi, useConfirm, usePortal, useSchemaForm, type PortalRecord, MoreFields, t } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
@@ -92,10 +92,7 @@ export function SendDialog({ onClose, onDone }: Readonly<{ onClose: () => void; 
   return (
     <FormDialog form={form} title="Send money" submitLabel="Queue transfer" maxWidth="md" onClose={onClose}>
       <FormSelect name="accountId" label="Pay to" none="An account I type in" options={list.map((a) => ({ value: a.id, label: `${a.payee ?? a.holder} · ${a.account}` }))} onChange={choose} hint="A verified account, or one you type in." />
-      <Two>
-        <FormText name="recipient" label="Recipient" />
-        <FormText name="recipientEmail" label="Recipient email" />
-      </Two>
+      <FormText name="recipient" label="Recipient" />
       {!known && (
         <>
           <FormSelect name="method" label="Method" options={methods.map((value) => ({ value, label: METHODS[value].label }))} />
@@ -117,11 +114,20 @@ export function SendDialog({ onClose, onDone }: Readonly<{ onClose: () => void; 
         <FormSelect name="category" label="Category" options={TRANSFER_CATEGORIES} />
       </Two>
       <FormText name="reason" label="Reason" />
-      <FormText name="notes" label="Notes" multiline minRows={2} />
-      <Two>
-        <FormField<string> name="supportingReference">{({ value, onChange, error }) => <ReferencePicker label="Supporting reference" value={value} onChange={onChange} error={error} />}</FormField>
-        <FormText name="supportingUrl" label="Supporting link" />
-      </Two>
+      <MoreFields title={t('Recipient contact')}>
+        <Stack spacing={2}>
+          <FormText name="recipientEmail" label="Recipient email" />
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('Notes and supporting proof')}>
+        <Stack spacing={2}>
+          <FormText name="notes" label="Notes" multiline minRows={2} />
+          <Two>
+            <FormField<string> name="supportingReference">{({ value, onChange, error }) => <ReferencePicker label="Supporting reference" value={value} onChange={onChange} error={error} />}</FormField>
+            <FormText name="supportingUrl" label="Supporting link" />
+          </Two>
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

@@ -1,5 +1,6 @@
 /** A supplier's invoices with how they stand, and the form that sends one for an order. */
-import { DownloadButton, FormDate, FormDialog, FormField, formatMoney, FormMoney, FormText, PickedFiles, Rows, rules, send, StatusChip, useSchemaForm, y, type Tone } from '@dashapp/platform-ui';
+import { DownloadButton, FormDate, FormDialog, FormField, formatMoney, FormMoney, FormText, PickedFiles, Rows, rules, send, StatusChip, useSchemaForm, y, type Tone, MoreFields, t } from '@dashapp/platform-ui';
+import Stack from '@mui/material/Stack';
 import type { Invoice, OrderPage } from './api.ts';
 
 const STATUS: Readonly<Record<string, [string, Tone]>> = { submitted: ['Being checked', 'warn'], approved: ['Accepted, to be paid', 'info'], rejected: ['Not accepted', 'bad'], paid: ['Paid', 'good'] };
@@ -47,10 +48,7 @@ export function SendInvoice({ api, order, onDone, onClose }: Readonly<{ api: str
     <FormDialog title={`Invoice for ${order.number}`} form={form} submitLabel="Send the invoice" onClose={onClose}>
       <FormText name="number" label="Invoice number" required hint="Each number once. One that was not accepted can be sent again." />
       <FormMoney name="amount" label="Amount with tax" required currency={order.currency} />
-      <FormMoney name="tax" label="Tax in it" currency={order.currency} />
       <FormDate name="date" label="Invoice date" required />
-      <FormDate name="dueOn" label="Pay by" />
-      <FormText name="note" label="Note" multiline />
       <FormField<File | undefined> name="file">
         {({ value, onChange, error }) => (
           <PickedFiles
@@ -59,6 +57,13 @@ export function SendInvoice({ api, order, onDone, onClose }: Readonly<{ api: str
           />
         )}
       </FormField>
+      <MoreFields title={t('More options')}>
+        <Stack spacing={2}>
+          <FormMoney name="tax" label="Tax in it" currency={order.currency} />
+          <FormDate name="dueOn" label="Pay by" />
+          <FormText name="note" label="Note" multiline />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

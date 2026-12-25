@@ -4,7 +4,7 @@
  */
 import {
   type ConfirmOptions, type DataColumn, FormDate, FormDialog, FormSelect, FormText, ModuleDataTable, notifySuccess, type PortalRecord, SectionHeader, useConfirm, usePortal,
-  useSchemaForm,
+  useSchemaForm, MoreFields, t,
 } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -151,17 +151,23 @@ export function ClientForm({ client, onClose, onDone }: Readonly<{ client: Porta
       form={form}
     >
       <FormText name="name" label="Name" required autoFocus hint="The app or partner, such as the billing sync." />
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-        <FormText name="owner" label="Owner" hint="Who looks after it." />
-        <FormText name="contactEmail" label="Contact email" type="email" />
-      </Stack>
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-        <FormSelect name="environment" label="Environment" options={[{ value: 'sandbox', label: 'Sandbox' }, { value: 'production', label: 'Production' }]} />
-        <FormText name="rateLimit" label="Requests per minute" required slotProps={{ htmlInput: { inputMode: 'numeric' } }} hint="More calls than this are turned down with 429." />
-      </Stack>
+      <FormText name="rateLimit" label="Requests per minute" required slotProps={{ htmlInput: { inputMode: 'numeric' } }} hint="More calls than this are turned down with 429." />
       <ScopePicker />
-      {!client && <FormDate name="expiresOn" label="Key expires" min={today} hint="Leave empty for a key that does not expire." />}
-      <FormText name="notes" label="Notes" multiline minRows={2} />
+      <MoreFields title={t('Who looks after it')}>
+        <Stack spacing={2.5}>
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+            <FormText name="owner" label="Owner" hint="Who looks after it." />
+            <FormText name="contactEmail" label="Contact email" type="email" />
+          </Stack>
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('More options')}>
+        <Stack spacing={2.5}>
+          <FormSelect name="environment" label="Environment" options={[{ value: 'sandbox', label: 'Sandbox' }, { value: 'production', label: 'Production' }]} />
+          {!client && <FormDate name="expiresOn" label="Key expires" min={today} hint="Leave empty for a key that does not expire." />}
+          <FormText name="notes" label="Notes" multiline minRows={2} />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

@@ -89,6 +89,7 @@ describe('Bulk sends list', () => {
     fireEvent.change(within(dialog).getByLabelText('Message'), { target: { value: 'Hello' } });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save draft' }));
     expect(await within(dialog).findByText('Add a subject for an email send.')).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Writing help and attachment' }));
     fireEvent.change(within(dialog).getByLabelText('What is it for?'), { target: { value: 'Invite' } });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Write with AI' }));
     await waitFor(() => expect(within(dialog).getByLabelText('Subject')).toHaveValue('Tasting'));
@@ -114,6 +115,7 @@ describe('Bulk sends list', () => {
     const dialog = await screen.findByRole('dialog');
     await pick('Channel', 'Email', dialog);
     fireEvent.change(within(dialog).getByLabelText('Subject'), { target: { value: 'Mine' } });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Writing help and attachment' }));
     fireEvent.change(within(dialog).getByLabelText('What is it for?'), { target: { value: 'Invite' } });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Write with AI' }));
     expect(await screen.findByText('The AI is busy')).toBeInTheDocument();

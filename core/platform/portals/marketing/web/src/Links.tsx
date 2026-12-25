@@ -1,6 +1,6 @@
 /** Short and external links: the list, a new link, a link's click statistics, and the click privacy settings. */
 import {
-  canManage, errorMessage, Form, formatDateTime, FormDialog, FormNumber, FormSelect, FormSubmit, FormSwitch, FormText, listQuery, moduleApi, notifySuccess, OpenRow, qrSvg, ScrollBox, SectionHeader, Stat, TrendChart, useApi, useDebounced, usePortal, useConfirm, useSchemaForm, withQuery, type PortalRecord,
+  canManage, errorMessage, Form, formatDateTime, FormDialog, FormNumber, FormSelect, FormSubmit, FormSwitch, FormText, listQuery, moduleApi, notifySuccess, OpenRow, qrSvg, ScrollBox, SectionHeader, Stat, TrendChart, useApi, useDebounced, usePortal, useConfirm, useSchemaForm, withQuery, type PortalRecord, MoreFields, t,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -200,13 +200,20 @@ export function LinkDialog({ link, start, onClose, onDone }: Readonly<{ link?: P
       {channel === 'other' && <FormText name="channelOther" label="Which channel" />}
       <FormSelect name="medium" label="Medium" options={choices(MEDIUMS)} />
       {medium === 'other' && <FormText name="mediumOther" label="Which medium" />}
-      <FormRecord name="campaign" module="campaigns" label="Campaign" none="No campaign" hint="Adds its name to the address as utm_campaign." />
-      <Typography variant="h3" component="h3">How it looks when shared</Typography>
-      <FormText name="previewTitle" label="Title on the card (optional)" hint="For chat apps and social networks. Leave all three empty to show the page's own card." />
-      <FormText name="previewDescription" label="Text on the card (optional)" multiline />
-      <FormText name="previewImage" label="Picture on the card (optional)" placeholder="https://" />
-      <CardPreview destination={destination} name={name.trim()} title={previewTitle.trim()} text={previewDescription.trim()} image={previewImage.trim()} onUse={useCard} />
-      {!link && <FormText name="code" label="Custom path (optional)" hint="Leave empty for a random 8-character path." />}
+      <MoreFields title={t('How it looks when shared')}>
+        <Stack spacing={2.5}>
+          <FormText name="previewTitle" label="Title on the card (optional)" hint="For chat apps and social networks. Leave all three empty to show the page's own card." />
+          <FormText name="previewDescription" label="Text on the card (optional)" multiline />
+          <FormText name="previewImage" label="Picture on the card (optional)" placeholder="https://" />
+          <CardPreview destination={destination} name={name.trim()} title={previewTitle.trim()} text={previewDescription.trim()} image={previewImage.trim()} onUse={useCard} />
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('More options')}>
+        <Stack spacing={2.5}>
+          <FormRecord name="campaign" module="campaigns" label="Campaign" none="No campaign" hint="Adds its name to the address as utm_campaign." />
+          {!link && <FormText name="code" label="Custom path (optional)" hint="Leave empty for a random 8-character path." />}
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

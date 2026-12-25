@@ -1,7 +1,7 @@
 /** Links people outside use to send files, without an account: make one, copy it once, see what came, stop it. */
 import {
   type DataColumn, DataTable, errorMessage, fileSize, FormCheckboxes, FormDialog, formatDateTime, FormNumber, FormSwitch, FormText, notifyError, notifySuccess, Problem, request, rules,
-  SectionHeader, sectionPath, StatusChip, type Tone, useApi, useConfirm, useSchemaForm, y,
+  SectionHeader, sectionPath, StatusChip, type Tone, useApi, useConfirm, useSchemaForm, y, MoreFields, t,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
@@ -44,16 +44,22 @@ function NewLink({ onClose, onMade }: Readonly<{ onClose: () => void; onMade: (u
       form={form}
     >
       <FormText name="title" label="What you ask for" required autoFocus placeholder="Photos of the event" />
-      <FormText name="message" label="Message (optional)" multiline minRows={2} />
-      <FolderSelect label="Put the files in" folders={folders.data?.items ?? []} />
-      <VisibilitySelect without="public" />
       <FormCheckboxes name="kinds" label="What may be sent" options={KINDS.map((k) => ({ value: k.value, label: k.many }))} />
-      <Stack direction="row" spacing={1}>
-        <FormNumber name="maxFiles" label="Files in all" />
-        <FormNumber name="maxMb" label="Largest file (MB)" />
-        <FormNumber name="days" label="Days it works" />
-      </Stack>
-      <FormSwitch name="askName" label="Ask for the sender’s name and email" />
+      <MoreFields title={t('Limits')}>
+        <Stack direction="row" spacing={1}>
+          <FormNumber name="maxFiles" label="Files in all" />
+          <FormNumber name="maxMb" label="Largest file (MB)" />
+          <FormNumber name="days" label="Days it works" />
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('More options')}>
+        <Stack spacing={2.5}>
+          <FormText name="message" label="Message (optional)" multiline minRows={2} />
+          <FolderSelect label="Put the files in" folders={folders.data?.items ?? []} />
+          <VisibilitySelect without="public" />
+          <FormSwitch name="askName" label="Ask for the sender’s name and email" />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

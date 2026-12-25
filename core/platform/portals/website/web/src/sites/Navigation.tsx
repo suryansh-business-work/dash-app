@@ -1,5 +1,5 @@
 /** Navigation menus: a site's header and footer links, grouped, in the order visitors see them. */
-import { errorMessage, FormDialog, FormNumber, FormSelect, FormSwitch, FormText, SectionHeader, StatusChip, useSchemaForm } from '@dashapp/platform-ui';
+import { errorMessage, FormDialog, FormNumber, FormSelect, FormSwitch, FormText, SectionHeader, StatusChip, useSchemaForm, MoreFields, t } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import IconButton from '@mui/material/IconButton';
@@ -130,15 +130,17 @@ function NavDialog({ item, site, sites, area, onClose, onSaved }: Readonly<{ ite
         <Choice label="Page" value={targets.some(([path]) => path === url) ? url : ''} allowEmpty="Another address" options={targets.map(([path, title]) => [path, `${title} (${path})`] as const)} onChange={goTo} />
       )}
       <FormText name="url" label="Link" hint="/about, https://…, mailto: or tel:" required />
-      <Row>
-        <FormSelect name="area" label="Where" options={choices([['header', 'Header'], ['footer', 'Footer']])} />
-        <FormText name="group" label="Group" hint="Footer column or menu heading" />
-      </Row>
-      <FormNumber name="sortOrder" label="Order" />
-      <Stack direction="row" spacing={2}>
-        <FormSwitch name="newTab" label="Open in a new tab" />
-        <FormSwitch name="active" label="Shown" />
-      </Stack>
+      <FormSelect name="area" label="Where" options={choices([['header', 'Header'], ['footer', 'Footer']])} />
+      <MoreFields title={t('More options')}>
+        <Stack spacing={2.5}>
+          <FormText name="group" label="Group" hint="Footer column or menu heading" />
+          <FormNumber name="sortOrder" label="Order" />
+          <Stack direction="row" spacing={2}>
+            <FormSwitch name="newTab" label="Open in a new tab" />
+            <FormSwitch name="active" label="Shown" />
+          </Stack>
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

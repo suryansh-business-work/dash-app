@@ -1,4 +1,4 @@
-import { ApiError, FormCheckboxes, FormSelect, FormSwitch, FormText, useSchemaForm } from '@dashapp/platform-ui';
+import { ApiError, FormCheckboxes, FormSelect, FormSwitch, FormText, useSchemaForm, MoreFields, t } from '@dashapp/platform-ui';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import { Box, IconButton, Link, Stack, TextField, Tooltip, Typography } from '@mui/material';
@@ -83,19 +83,32 @@ export function ConnectDialog({ org, provider, slot, redirectUri, connection, on
   });
   const ticked = form.watch('portals').length;
   const label = provider.auth === 'oauth' ? 'Save and authorize' : 'Connect';
+  const input = (field: ProviderField) => <FieldInput key={field.key} field={field} saved={kept.includes(field.key)} />;
+  const optional = provider.fields.filter((field) => !field.required);
   return (
     <StayDialog form={form} title={<Title provider={provider} connection={connection} />} submitLabel={connection ? 'Save' : label} busyLabel="Saving…" closeLabel="Cancel" maxWidth="sm" onClose={onClose}>
       <Setup provider={provider} />
       {provider.auth === 'oauth' && <RedirectUri value={redirectUri} />}
       <FormText name="name" label="Connection name" required hint={'Shown to people choosing how to send, e.g. "Sales WhatsApp".'} />
-      {provider.fields.map((field) => <FieldInput key={field.key} field={field} saved={kept.includes(field.key)} />)}
-      <FormSwitch name="isDefault" label={`Default for ${slot?.name ?? 'this slot'}`} hint="The one portals use, unless another is kept for them below; the slot's current default stops being it." />
-      <FormCheckboxes
-        name="portals" label="Keep it for some portals" options={PORTALS}
-        hint={ticked === 0 ? 'None ticked: every portal may use it, when it is the default.' : `The ${ticked} ticked send through it instead of the default; the others never do.`}
-      />
+      {provider.fields.filter((field) => field.required).map(input)}
       {asking && <CodeField org={org} />}
-      <FormText name="notes" label="Notes" multiline minRows={2} hint="For your team: who owns the account, when the key is changed. Never put a key here." />
+      {optional.length > 0 && (
+        <MoreFields title={t('Advanced options')}>
+          <Stack spacing={2}>{optional.map(input)}</Stack>
+        </MoreFields>
+      )}
+      <MoreFields title={t('Where it is used')}>
+        <Stack spacing={2}>
+          <FormSwitch name="isDefault" label={`Default for ${slot?.name ?? 'this slot'}`} hint="The one portals use, unless another is kept for them below; the slot's current default stops being it." />
+          <FormCheckboxes
+            name="portals" label="Keep it for some portals" options={PORTALS}
+            hint={ticked === 0 ? 'None ticked: every portal may use it, when it is the default.' : `The ${ticked} ticked send through it instead of the default; the others never do.`}
+          />
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('For your team')}>
+        <FormText name="notes" label="Notes" multiline minRows={2} hint="For your team: who owns the account, when the key is changed. Never put a key here." />
+      </MoreFields>
     </StayDialog>
   );
 }

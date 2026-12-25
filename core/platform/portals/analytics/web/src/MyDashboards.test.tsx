@@ -319,6 +319,7 @@ describe('the figures on it', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Show it' }));
     expect(await screen.findByRole('region', { name: 'Preview' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 

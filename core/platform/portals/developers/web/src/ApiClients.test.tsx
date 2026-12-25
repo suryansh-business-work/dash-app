@@ -57,6 +57,7 @@ describe('API clients', () => {
     expect(await within(dialog).findByText('Client name is required')).toBeInTheDocument();
     expect(api.to(`POST ${ORG}/clients`)).toHaveLength(0);
     await userEvent.type(within(dialog).getByRole('textbox', { name: /Name/ }), 'Shop app');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'More options' }));
     await userEvent.click(within(dialog).getByRole('combobox', { name: 'Environment' }));
     await userEvent.click(await screen.findByRole('option', { name: 'Production' }));
     await userEvent.click(await within(dialog).findByRole('checkbox', { name: 'Webhooks' }));

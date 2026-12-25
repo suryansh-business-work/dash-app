@@ -4,7 +4,7 @@
  */
 import {
   Card, dates, formatDate, formatMoney, FormDate, FormDialog, FormMoney, FormSelect, FormText, moduleApi, recordApi, request, SectionHeader, Stat, UrlTabs, useApi, useChoices, usePortal, useSchemaForm,
-  ScrollBox, type FileValue, type PortalRecord,
+  ScrollBox, type FileValue, type PortalRecord, t,
 } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -19,7 +19,7 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { minePath, num, str, withdrawClaim, type Mine } from './api.ts';
-import { Empty, Loading, Problem, Status } from './common.tsx';
+import { Empty, Loading, Problem, Status, More } from './common.tsx';
 import { FormUpload } from './FormUpload.tsx';
 import { expenseSchema } from './schemas.ts';
 
@@ -211,16 +211,18 @@ export function ExpenseDialog({ claim, onClose, onDone }: Readonly<{ claim: Port
         <FormDate name="date" label="Date spent" />
         <FormMoney name="amount" label="Amount" />
       </Stack>
-      <Stack {...row}>
-        <FormSelect name="category" label="Category" options={categories.offered(str(claim?.values.category))} />
+      <FormSelect name="category" label="Category" options={categories.offered(str(claim?.values.category))} />
+      <More title={t('Receipt file')} open>
+        <FormUpload name="bill" label="Receipt" empty="Upload the receipt (image or PDF)" module="expense-claims" onBusy={setUploading} />
+      </More>
+      <More title={t('Payment details and notes')}>
         <FormSelect name="paymentMethod" label="Paid with" none="Not said" options={methods.offered(str(claim?.values.paymentMethod))} />
-      </Stack>
-      <Stack {...row}>
-        <FormText name="merchant" label="Paid to" />
-        <FormText name="billNumber" label="Bill number" />
-      </Stack>
-      <FormUpload name="bill" label="Receipt" empty="Upload the receipt (image or PDF)" module="expense-claims" onBusy={setUploading} />
-      <FormText name="notes" label="Notes" multiline minRows={2} />
+        <Stack {...row}>
+          <FormText name="merchant" label="Paid to" />
+          <FormText name="billNumber" label="Bill number" />
+        </Stack>
+        <FormText name="notes" label="Notes" multiline minRows={2} />
+      </More>
     </FormDialog>
   );
 }

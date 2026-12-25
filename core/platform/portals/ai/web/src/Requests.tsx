@@ -21,7 +21,7 @@ function AnswerDialog({ request, onDone, onClose }: Readonly<{ request: PortalRe
   });
   const give = form.watch('answer') === 'give';
   return (
-    <FormDialog title={`Request from ${str(v.requestedBy)}`} submitLabel={give ? 'Give' : 'Decline'} danger={!give} onClose={onClose} form={form}>
+    <FormDialog title={`Request from ${str(v.requestedBy)}`} submitLabel={give ? 'Give' : 'Decline'} onClose={onClose} form={form}>
       <KeyValues
         items={[
           ['Asked for', usd(num(v.requestedUsd))],

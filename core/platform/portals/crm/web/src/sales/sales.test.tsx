@@ -148,6 +148,7 @@ describe('the page of a company', () => {
     });
     await click('New contact');
     const dialog = await screen.findByRole('dialog');
+    await click(/^Other details/);
     expect(within(dialog).getByRole('combobox', { name: /^Company/ })).toHaveValue('Blue Ltd');
     type(/^Name/, 'Ravi');
     await answer('Save');
@@ -288,6 +289,9 @@ describe('Convert', () => {
   it('opens the contact without a deal, and says why it was refused', async () => {
     const { api } = dialog({ company: null, email: '', value: null }, { [`POST ${at}`]: refused('Try again.') });
     fireEvent.click(await screen.findByRole('switch', { name: 'Open a deal' }));
+    type(/^Contact/, '');
+    fireEvent.submit(screen.getByRole('dialog').querySelector('form')!);
+    expect(api.to(`POST ${at}`)).toHaveLength(0);
     type(/^Contact/, 'Asha B');
     await click('Convert');
     expect(await screen.findByText('Try again.')).toBeInTheDocument();

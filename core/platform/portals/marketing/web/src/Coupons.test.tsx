@@ -111,6 +111,7 @@ describe('Coupons, more', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
     expect(await within(dialog).findByText('Discount must be a number')).toBeInTheDocument();
     await userEvent.type(pct, '25');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'More options' }));
     await userEvent.click(within(dialog).getByRole('switch', { name: 'Active' }));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(api.to(`PUT ${API}/m/coupons/c5`)).toHaveLength(1));

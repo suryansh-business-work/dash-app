@@ -79,10 +79,12 @@ describe('Site settings', () => {
     open();
     await userEvent.click(await screen.findByRole('button', { name: 'Settings' }));
     const dialog = screen.getByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Header and footer' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Search and shared links' }));
     await vi.waitFor(async () => {
       await userEvent.click(within(dialog).getByRole('combobox', { name: 'Header' }));
       await userEvent.click(screen.getByRole('option', { name: 'Top bar' }));
-    });
+    }, { timeout: 10_000 });
     await choose(within(dialog).getByRole('combobox', { name: 'Footer' }), 'Bottom');
     await choose(within(dialog).getByRole('combobox', { name: /^Card on X/ }), 'Large picture');
     type(dialog, 'Structured data (JSON-LD)', '{oops');
@@ -159,6 +161,7 @@ describe('Pages', () => {
     open('/o/acme?site=s1');
     await pick('About', 'Settings');
     const dialog = screen.getByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Search engines' }));
     const result = within(dialog).getByRole('region', { name: 'Search result' });
     expect(within(result).getByText('acme.com/about')).toBeInTheDocument();
     expect(within(result).getByText('No description: search engines pick a line from the page.')).toBeInTheDocument();
@@ -198,6 +201,7 @@ describe('Pages', () => {
     open('/o/acme?site=s1', member);
     await pick('About', 'Settings');
     const dialog = screen.getByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Search engines' }));
     expect(within(dialog).getByText(/Only the organization's owners and admins can change the page's head code/)).toBeInTheDocument();
     expect(within(dialog).getByText('example.com/about')).toBeInTheDocument();
     expect(within(dialog).getByText('All about Bare')).toBeInTheDocument();

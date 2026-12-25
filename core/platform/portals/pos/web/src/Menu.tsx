@@ -1,7 +1,6 @@
 /** The menu: items by category with a photo, sizes, extras, a kitchen station and serving hours; on the table menu or not. */
 import {
-  fileUrl, FormDialog, FormFile, FormMoney, FormSelect, FormSwitch, FormText, listQuery, moduleApi, notifySuccess, recordApi, request, rules, StatusChip, useApi,
-  useChoices, usePortal, useSchemaForm, withQuery, y, type FileValue, type InferType, type PortalRecord, type RecordPage,
+  fileUrl, FormDialog, FormFile, FormMoney, FormSelect, FormSwitch, FormText, listQuery, moduleApi, notifySuccess, recordApi, request, rules, StatusChip, useApi, useChoices, usePortal, useSchemaForm, withQuery, y, type FileValue, type InferType, type PortalRecord, type RecordPage, MoreFields, t,
 } from '@dashapp/platform-ui';
 import Avatar from '@mui/material/Avatar';
 import Button from '@mui/material/Button';
@@ -63,18 +62,34 @@ function ItemDialog({ item, onClose, done }: Readonly<{ item?: PortalRecord; onC
         <FormText name="name" label="Name" required />
         <FormMoney name="price" label="Price" required />
         <FormSelect name="category" label="Category" options={categories} />
-        <FormSelect name="diet" label="Diet" options={diets} hint="Guests see the mark on the menu" />
-        <FormSelect name="station" label="Made at" options={stations} hint="The kitchen screen that gets it" />
       </Side>
-      <FormText name="description" label="Description" multiline minRows={2} />
-      <Side>
-        <FormText name="variants" label="Sizes" multiline minRows={2} hint="One a line, with the price it adds: Large | 40" />
-        <FormText name="modifiers" label="Extras" multiline minRows={2} hint="One a line, with the price it adds: Cheese | 25" />
-        <FormText name="availableFrom" label="Served from" hint="A time like 07:30; empty for all day" />
-        <FormText name="availableTo" label="Served until" hint="A time like 11:00" />
-      </Side>
-      <FormSwitch name="onMenu" label="On the table menu" hint="Guests see it on the table QR" />
-      <FormFile name="photo" label="Photo" accept={['image/*']} maxSizeMb={5} />
+      <MoreFields title={t('Details')} defaultExpanded={Boolean(item)}>
+        <Stack spacing={2}>
+          <Side>
+            <FormSelect name="diet" label="Diet" options={diets} hint="Guests see the mark on the menu" />
+            <FormSelect name="station" label="Made at" options={stations} hint="The kitchen screen that gets it" />
+          </Side>
+          <FormText name="description" label="Description" multiline minRows={2} />
+          <FormFile name="photo" label="Photo" accept={['image/*']} maxSizeMb={5} />
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('Choices for the guest')} defaultExpanded={Boolean(item?.values.variants || item?.values.modifiers)}>
+        <Stack spacing={2}>
+          <Side>
+            <FormText name="variants" label="Sizes" multiline minRows={2} hint="One a line, with the price it adds: Large | 40" />
+            <FormText name="modifiers" label="Extras" multiline minRows={2} hint="One a line, with the price it adds: Cheese | 25" />
+          </Side>
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('Table menu')}>
+        <Stack spacing={2}>
+          <Side>
+            <FormText name="availableFrom" label="Served from" hint="A time like 07:30; empty for all day" />
+            <FormText name="availableTo" label="Served until" hint="A time like 11:00" />
+          </Side>
+          <FormSwitch name="onMenu" label="On the table menu" hint="Guests see it on the table QR" />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

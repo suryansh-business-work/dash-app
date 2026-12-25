@@ -86,7 +86,7 @@ export function CheckDialog({ whose, account, save, onClose, onDone }: Readonly<
   });
   const good = form.watch('outcome') === 'verified';
   return (
-    <FormDialog form={form} title={`Check the account of ${whose}`} description="Send a small transfer or ask the bank, then write down the name the bank shows." submitLabel="Record the check" danger={!good} onClose={onClose}>
+    <FormDialog form={form} title={`Check the account of ${whose}`} description="Send a small transfer or ask the bank, then write down the name the bank shows." submitLabel="Record the check" onClose={onClose}>
       <Typography variant="body2" component="div">{account}</Typography>
       <FormSelect name="outcome" label="Result" options={RESULTS} />
       {good && <FormText name="registeredName" label="Name at the bank" />}

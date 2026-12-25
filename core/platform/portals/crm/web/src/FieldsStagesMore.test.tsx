@@ -92,6 +92,7 @@ describe('Dynamic fields, more', () => {
     expect(within(dialog).getByLabelText('Option 1 label')).toHaveValue('Calm & cosy');
     fireEvent.change(within(dialog).getByLabelText('Placeholder (optional)'), { target: { value: 'Pick one' } });
     fireEvent.change(within(dialog).getByLabelText('Hint (optional)'), { target: { value: 'How it feels' } });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'More options' }));
     await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Active' }));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Field saved')).toBeInTheDocument();

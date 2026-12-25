@@ -207,7 +207,8 @@ describe('Leave, the less common paths', () => {
     await pick(dialog, 'Leave type', 'Sick');
     expect(within(dialog).queryByText(/available|Unpaid leave/)).not.toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
   it('forgets the half day when the leave type has none', async () => {

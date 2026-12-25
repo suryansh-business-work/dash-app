@@ -317,6 +317,8 @@ describe('offers and terms', () => {
     expect(await within(box).findByText('Offers only lower it.')).toBeInTheDocument();
     expect(api.to(`POST ${SHOP}/offers`)[0]!.body).toEqual({ name: 'Spring', commission: 3.5, from: '2027-03-01', until: '', all: true, vendors: [], active: true });
     click('Cancel', box);
+    fireEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
+    await gone();
     fireEvent.click(screen.getAllByRole('button', { name: 'Change' })[1]!);
     box = await dialog();
     fireEvent.click(await within(box).findByLabelText('Zed Ceramics'));

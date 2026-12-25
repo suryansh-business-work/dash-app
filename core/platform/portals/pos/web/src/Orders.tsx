@@ -1,10 +1,10 @@
 /** The food orders desk: today's numbers, guests' orders from the table QR to accept, and every order of the day. */
 import {
-  dateTimeText, FormDialog, FormNumber, FormSelect, FormText, listQuery, moduleApi, notifySuccess, rules, sectionPath, Stat, StatusChip, useApi, useChoices,
-  usePolling, usePortal, useSchemaForm, useWatch, withQuery, y, type InferType, type RecordPage,
+  dateTimeText, FormDialog, FormNumber, FormSelect, FormText, listQuery, moduleApi, notifySuccess, rules, sectionPath, Stat, StatusChip, useApi, useChoices, usePolling, usePortal, useSchemaForm, useWatch, withQuery, y, type InferType, type RecordPage, MoreFields, t,
 } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
+import Stack from '@mui/material/Stack';
 import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import type { Order, Today } from './api.ts';
@@ -42,12 +42,16 @@ function NewOrder({ table, onClose }: Readonly<{ table: string; onClose: () => v
       <FormSelect name="kind" label="Served as" options={kinds} required />
       {kind === 'dine-in' && <FormSelect name="table" label="Table" options={tables} required />}
       {kind === 'delivery' && <FormText name="address" label="Deliver to" required />}
-      <Side>
-        <FormText name="guestName" label="Guest's name" />
-        <FormText name="guestPhone" label="Guest's phone" hint="To tell them how the order goes" />
-        <FormNumber name="guests" label="Guests" />
-      </Side>
-      <FormText name="note" label="Note for the kitchen" />
+      <MoreFields title={t('Guest and kitchen note')}>
+        <Stack spacing={2}>
+          <Side>
+            <FormText name="guestName" label="Guest's name" />
+            <FormText name="guestPhone" label="Guest's phone" hint="To tell them how the order goes" />
+            <FormNumber name="guests" label="Guests" />
+          </Side>
+          <FormText name="note" label="Note for the kitchen" />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

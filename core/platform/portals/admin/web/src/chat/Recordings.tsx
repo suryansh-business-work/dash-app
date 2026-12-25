@@ -1,9 +1,10 @@
 /** The recordings of a call for the people who agreed to them: hearing one, reading what was said, deleting it. */
-import { errorMessage, FormDialog, notifyError, notifySuccess, request, t, useApi, useConfirm, usePortal } from '@dashapp/platform-ui';
+import { errorMessage, notifyError, notifySuccess, request, t, useApi, useConfirm, usePortal } from '@dashapp/platform-ui';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
+import { Viewer } from '../Viewer.tsx';
 import { type CallRecording, nameOf, type Overview, post, recordingApi } from './api.ts';
 import { clockOf } from './recorder.ts';
 import { copyText } from './Selection.tsx';
@@ -17,12 +18,13 @@ function Said({ recording, onClose }: Readonly<{ recording: CallRecording; onClo
   const one = useApi<CallRecording & { lines: Line[] }>(recordingApi(org.slug, recording.id));
   const lines = one.data?.lines ?? [];
   return (
-    <FormDialog title={t('What was said')} description={t('Written down by a machine: names and numbers may be wrong.')} submitLabel={t('Close')} maxWidth="md" onSubmit={async () => onClose()} onClose={onClose}>
+    <Viewer title={t('What was said')} maxWidth="md" onClose={onClose}>
+      <Typography variant="body2" color="text.secondary">{t('Written down by a machine: names and numbers may be wrong.')}</Typography>
       {one.error && <Typography color="error">{one.error.message}</Typography>}
       {one.data && lines.length === 0 && <Typography variant="body2" color="text.secondary">{t('Nobody said anything that could be written down.')}</Typography>}
       {lines.map((l, i) => <Typography key={i} variant="body2" sx={{ overflowWrap: 'anywhere' }}>{lineOf(l)}</Typography>)}
       {lines.length > 0 && <Button size="small" sx={{ alignSelf: 'flex-start' }} onClick={() => void copyText(lines.map(lineOf).join('\n'))}>{t('Copy the words')}</Button>}
-    </FormDialog>
+    </Viewer>
   );
 }
 

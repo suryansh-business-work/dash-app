@@ -179,6 +179,7 @@ describe('Inbox, more', () => {
     await userEvent.type(within(dialog).getByLabelText('Your reply'), 'Hi');
     expect(within(dialog).getByText('2 / 2200')).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 });

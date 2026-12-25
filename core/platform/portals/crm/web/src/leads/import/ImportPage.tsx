@@ -84,7 +84,7 @@ function Result({ r, onAgain, what = 'leads' }: Readonly<{ r: ImportResult; onAg
 }
 
 /** `module`: what the rows become; leads can also be taken out again here. */
-export function FileImport({ fields, module = 'leads' }: Readonly<{ fields: ImportField[]; module?: string }>) {
+export function FileImport({ fields, module = 'leads', onSaved }: Readonly<{ fields: ImportField[]; module?: string; onSaved?: () => void }>) {
   const { org } = usePortal();
   const [step, setStep] = useState<'file' | 'map' | 'done'>('file');
   const [sheet, setSheet] = useState<Sheet | null>(null);
@@ -120,6 +120,7 @@ export function FileImport({ fields, module = 'leads' }: Readonly<{ fields: Impo
     setError('');
     try {
       setResult(await importRows(org.slug, mappedRows(sheet!, map), 2, module, mode));
+      onSaved?.();
       setStep('done');
     } catch (e) {
       setError((e as Error).message);
@@ -184,7 +185,7 @@ export function FileImport({ fields, module = 'leads' }: Readonly<{ fields: Impo
 
 const GRID = ['name', 'company', 'contactName', 'phone', 'email', 'city', 'leadType'] as const;
 
-export function FillWithAi({ fields }: Readonly<{ fields: ImportField[] }>) {
+export function FillWithAi({ fields, onSaved }: Readonly<{ fields: ImportField[]; onSaved?: () => void }>) {
   const { org } = usePortal();
   const [text, setText] = useState('');
   const [rows, setRows] = useState<Row[] | null>(null);
@@ -210,6 +211,7 @@ export function FillWithAi({ fields }: Readonly<{ fields: ImportField[] }>) {
     setBusy(true);
     try {
       setResult(await importRows(org.slug, rows!, 1));
+      onSaved?.();
     } catch (e) {
       setError((e as Error).message);
     } finally {

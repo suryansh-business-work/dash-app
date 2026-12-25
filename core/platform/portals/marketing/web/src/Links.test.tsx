@@ -135,7 +135,7 @@ describe('Links, more', () => {
   });
 
   it('sends the other channel, medium and a custom path, and closes the note and the dialog', async () => {
-    const api = mockApi({ [`GET ${API}/m/links`]: page([]), [`POST ${API}/links/new`]: { link, shortUrl: 'https://m.example.com/api/r/acme/zine' } });
+    const api = mockApi({ [`GET ${API}/m/campaigns`]: page([]), [`GET ${API}/m/links`]: page([]), [`POST ${API}/links/new`]: { link, shortUrl: 'https://m.example.com/api/r/acme/zine' } });
     renderPage(<Links title="Links" />, { definition, session: member });
     await userEvent.click(await screen.findByRole('button', { name: 'New short link' }));
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
@@ -148,6 +148,7 @@ describe('Links, more', () => {
     await choose(dialog, 'Medium', 'Other');
     await userEvent.type(within(dialog).getByLabelText('Which channel'), 'Print zine');
     await userEvent.type(within(dialog).getByLabelText('Which medium'), 'Paper');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'More options' }));
     await userEvent.type(within(dialog).getByLabelText('Custom path (optional)'), 'zine');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create link' }));
     expect(await screen.findByText(/Link ready/)).toBeInTheDocument();
@@ -280,6 +281,8 @@ describe('Links that are in use', () => {
     await press('Edit');
     const dialog = screen.getByRole('dialog', { name: 'Change link' });
     expect(within(dialog).queryByLabelText('Custom path (optional)')).toBeNull();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'How it looks when shared' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'More options' }));
     await userEvent.clear(within(dialog).getByLabelText('Destination'));
     await userEvent.type(within(dialog).getByLabelText('Destination'), 'https://shop.example.com/new');
     await choose(dialog, 'Campaign', 'Spring');
@@ -298,6 +301,7 @@ describe('Links that are in use', () => {
     await open();
     await press('Edit');
     const dialog = screen.getByRole('dialog', { name: 'Change link' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'How it looks when shared' }));
     const card = within(dialog).getByRole('group', { name: 'Card preview' });
     await waitFor(() => expect(card).toHaveTextContent('Our shopEverything we make'));
     expect(card.querySelector('img')).toHaveAttribute('src', shop.image);

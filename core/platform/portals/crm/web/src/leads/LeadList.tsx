@@ -7,7 +7,7 @@
  */
 import {
   DataTable, sectionPath, useStaffSearch, EmailStatusBadge, EmailStatusProvider, formatDate, JobsDrawer, notifyError, notifySuccess, ScoreQuickView, SectionHeader, StatusChip,
-  useApi, useConfirm, usePortal, type BulkAction, type TableSelection, type DataColumn, type FetchRows,
+  useApi, useConfirm, usePortal, type BulkAction, type TableSelection, type DataColumn, type FetchRows, t,
 } from '@dashapp/platform-ui';
 import AutoFixHigh from '@mui/icons-material/AutoFixHigh';
 import Description from '@mui/icons-material/Description';
@@ -15,9 +15,6 @@ import FileDownload from '@mui/icons-material/FileDownload';
 import FileUpload from '@mui/icons-material/FileUpload';
 import Handyman from '@mui/icons-material/Handyman';
 import Alert from '@mui/material/Alert';
-import Dialog from '@mui/material/Dialog';
-import DialogContent from '@mui/material/DialogContent';
-import DialogTitle from '@mui/material/DialogTitle';
 import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
 import IconButton from '@mui/material/IconButton';
@@ -26,6 +23,7 @@ import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import { useCallback, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { SidePanel } from '../shared/SidePanel.tsx';
 import { allStagesPath, type Stage } from '../api.ts';
 import { labelOf, QualificationChip, StageChip, useLeadTypes } from '../common.tsx';
 import { deleteLead, leadsPath, listLeads, metaPath, startLocate, startRescore, tableQuery, type FormMeta, type LeadRow } from './api.ts';
@@ -85,14 +83,14 @@ export function LeadsToolbar({ onManageServices, onFillWithAi, onDownloadTemplat
 function ToolDialog({ tool, onClose }: Readonly<{ tool: 'import' | 'ai'; onClose: () => void }>) {
   const fields = useImportFields();
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="md" aria-labelledby="lead-tool-title">
-      <DialogTitle id="lead-tool-title">{tool === 'import' ? 'Import leads' : 'Fill with AI'}</DialogTitle>
-      <DialogContent>
-        {fields.error && <Alert severity="error">{fields.error.message}</Alert>}
-        {fields.data && (tool === 'import' ? <FileImport fields={fields.data.fields} /> : <FillWithAi fields={fields.data.fields} />)}
-        <Stack direction="row" sx={{ justifyContent: 'flex-end', mt: 2 }}><Button onClick={onClose}>Close</Button></Stack>
-      </DialogContent>
-    </Dialog>
+    <SidePanel title={tool === 'import' ? t('Import leads') : t('Fill with AI')} onClose={onClose}>
+      {(saved) => (
+        <>
+          {fields.error && <Alert severity="error">{fields.error.message}</Alert>}
+          {fields.data && (tool === 'import' ? <FileImport fields={fields.data.fields} onSaved={saved} /> : <FillWithAi fields={fields.data.fields} onSaved={saved} />)}
+        </>
+      )}
+    </SidePanel>
   );
 }
 

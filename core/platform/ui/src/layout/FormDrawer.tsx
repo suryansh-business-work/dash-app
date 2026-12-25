@@ -51,7 +51,7 @@ export function FormDrawer({ title, width = 'sm', onClose, onSubmit, busy, chang
   const guard = useDiscardGuard(onClose, changed);
   const close = () => { if (!busy) void guard.close(); };
   return (
-    <Drawer anchor="right" open onClose={close} sx={{ zIndex: (theme) => theme.zIndex.modal }} slotProps={{ paper: { role: 'dialog', 'aria-modal': true, 'aria-labelledby': `${id}-title`, sx: { width: '100%', maxWidth: WIDTHS[width] } } as object }}>
+    <Drawer anchor="right" open onClose={close} sx={{ zIndex: (theme) => theme.zIndex.modal }} slotProps={{ paper: { ref: guard.host, role: 'dialog', 'aria-modal': true, 'aria-labelledby': `${id}-title`, sx: { width: '100%', maxWidth: WIDTHS[width] } } as object }}>
       <Box component="form" noValidate onSubmit={(event: FormEvent) => { event.stopPropagation(); onSubmit(event); }} {...guard.watch} sx={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
         <Stack direction="row" spacing={1} sx={{ alignItems: 'center', px: { xs: 2, sm: 3 }, py: 1, borderBottom: 1, borderColor: 'divider', flexShrink: 0 }}>
           <Typography id={`${id}-title`} variant="h2" component="h2" sx={{ flexGrow: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{title}</Typography>

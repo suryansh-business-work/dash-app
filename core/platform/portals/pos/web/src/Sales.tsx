@@ -1,7 +1,6 @@
 /** Bills: the last ones made, and one bill with its receipt, its refunds, and the voiding or refunding of it. */
 import {
-  Card, dateTimeText, FormDialog, FormMoney, FormNumber, FormSelect, FormSwitch, FormText, listQuery, moduleApi, notifySuccess, OpenRow, rules, ScrollBox, sectionPath, StatusChip, useApi, useChoices, usePortal,
-  useSchemaForm, useWatch, withQuery, y, type InferType, type RecordPage, type Tone,
+  Card, dateTimeText, FormDialog, FormMoney, FormNumber, FormSelect, FormSwitch, FormText, listQuery, moduleApi, notifySuccess, OpenRow, rules, ScrollBox, sectionPath, StatusChip, useApi, useChoices, usePortal, useSchemaForm, useWatch, withQuery, y, type InferType, type RecordPage, type Tone, MoreFields, t,
 } from '@dashapp/platform-ui';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
@@ -95,13 +94,17 @@ function RefundDialog({ sale, types, onClose, done }: UndoProps & Readonly<{ typ
   });
   const [what, later] = useWatch({ control: form.control, name: ['what', 'later'] });
   return (
-    <FormDialog form={form} title="Give money back" description={`${money(left)} is left of this bill.`} submitLabel={later ? 'Ask a manager' : 'Give back'} danger={!later} onClose={onClose}>
+    <FormDialog form={form} title="Give money back" description={`${money(left)} is left of this bill.`} submitLabel={later ? 'Ask a manager' : 'Give back'} onClose={onClose}>
       <FormSelect name="what" label="What goes back" options={[{ value: 'items', label: 'Chosen items' }, { value: 'amount', label: 'An amount' }]} required />
       {what === 'items' && lines.map((l, i) => leftOf(l) > 0 && <FormNumber key={field(i)} name={field(i)} label={`${l.name} (of ${leftOf(l)})`} hint={`${money(l.total / l.qty)} each`} />)}
       {what === 'amount' && <FormMoney name="amount" label="Amount" required />}
       <FormSelect name="method" label="Given back as" options={methods} required />
       <FormSelect name="reason" label="Why" options={reasons} required />
-      <FormText name="note" label="Note" />
+      <MoreFields title={t('More options')}>
+        <Stack spacing={2}>
+          <FormText name="note" label="Note" />
+        </Stack>
+      </MoreFields>
       <FormSwitch name="later" label="Ask a manager to approve it later" />
       {!later && <ManagerFields />}
     </FormDialog>

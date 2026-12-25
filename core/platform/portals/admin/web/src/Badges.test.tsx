@@ -199,7 +199,8 @@ describe('Badges, more cases', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Add badge' }));
     expect(await within(dialog).findByText('Choose the category')).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
   it('offers no roles when they cannot be loaded', async () => {

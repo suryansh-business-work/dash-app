@@ -4,7 +4,7 @@
  * how the last readings went.
  */
 import {
-  Card, Empty, FormDialog, FormSelect, FormText, Loading, Problem, SectionHeader, StatusChip, useApi, useConfirm, usePortal, useSchemaForm, y, type Tone,
+  Card, Empty, FormDialog, FormSelect, FormText, Loading, Problem, SectionHeader, StatusChip, useApi, useConfirm, usePortal, useSchemaForm, y, type Tone, MoreFields, t,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -94,7 +94,6 @@ function SourceForm({ source, kinds, onClose, onSaved }: Readonly<{ source: Outs
     <FormDialog title={source ? 'Change the source' : 'Add an outside source'} maxWidth="sm" onClose={onClose} submitLabel="Save" form={form}>
       <FormSelect name="kind" label="What to read" options={kinds.map((o) => ({ value: o.id, label: o.label }))} disabled={source !== null} hint={kinds.find((o) => o.id === kind)?.hint} />
       <FormText name="name" label="Name" autoFocus />
-      <FormText name="connection" label="Connection" hint="The id of the connection in Integrations. Leave it empty to use the one chosen there." />
       {k === 'slack' ? (
         <>
           <FormSelect name="target" label={TARGET.slack.label} options={choices} none="Choose a channel" hint={TARGET.slack.hint} />
@@ -103,9 +102,14 @@ function SourceForm({ source, kinds, onClose, onSaved }: Readonly<{ source: Outs
       ) : (
         <FormText name="target" label={TARGET[k].label} hint={TARGET[k].hint} />
       )}
-      {k === 'mcp' && <FormText name="arguments" label="Arguments" multiline minRows={2} hint={'A JSON object, like {"limit": 20}. Leave it empty for none.'} />}
       <FormSelect name="everyHours" label="How often" options={EVERY} />
       <FormSelect name="shared" label="Who finds what was read" options={SHARED} />
+      <MoreFields title={t('More options')} defaultExpanded={Boolean(source?.connection || source?.arguments)}>
+        <Stack spacing={2}>
+          <FormText name="connection" label="Connection" hint="The id of the connection in Integrations. Leave it empty to use the one chosen there." />
+          {k === 'mcp' && <FormText name="arguments" label="Arguments" multiline minRows={2} hint={'A JSON object, like {"limit": 20}. Leave it empty for none.'} />}
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

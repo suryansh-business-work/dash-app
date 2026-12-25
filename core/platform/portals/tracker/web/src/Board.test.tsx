@@ -97,6 +97,7 @@ test('a task with everything about it', async () => {
   click('New task');
   const dialog = within(await screen.findByRole('dialog', { name: 'New task' }));
   fireEvent.change(dialog.getByRole('textbox', { name: /^Task/ }), { target: { value: 'Pay' } });
+  for (const name of ['People', 'Planning']) fireEvent.click(dialog.getByRole('button', { name }));
   await pick('Epic', 'WEB-3 Shop');
   await find('Whose task', /Ida Low/, 'Ida');
   fireEvent.click(dialog.getByRole('button', { name: 'Save' }));

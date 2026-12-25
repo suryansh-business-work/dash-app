@@ -1,5 +1,5 @@
 /** The Gift cards section: every card at `/o/:org/gift-cards`, one card at `…/:id`. Codes are never shown: only the customer's email has them, or the paper the card was printed on. */
-import { ActionButton, Card, DetailHero, DetailPage, formatDate, formatDateTime, FormDate, FormDialog, formatMoney, FormRecordInput, FormSelect, FormText, moneyLabel, notifySuccess, request, rules, SectionHeader, StatTile, useApi, useSchemaForm, y, type DataColumn, type Field as FieldSpec } from '@dashapp/platform-ui';
+import { ActionButton, Card, DetailHero, DetailPage, formatDate, formatDateTime, FormDate, FormDialog, formatMoney, FormRecordInput, FormSelect, FormText, moneyLabel, notifySuccess, request, rules, SectionHeader, StatTile, useApi, useSchemaForm, y, type DataColumn, type Field as FieldSpec, MoreFields, t } from '@dashapp/platform-ui';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import { useRef, useState } from 'react';
@@ -38,15 +38,27 @@ function GiveDialog({ onSaved, onClose }: Readonly<{ onSaved: () => void; onClos
       <Row>
         <FormText name="amount" label={moneyLabel('Amount ({currency})')} size="small" required />
         <FormText name="quantity" label="How many" size="small" hint="Each gets a code of its own." />
-        <FormText name="toName" label="For" size="small" />
         <FormText name="toEmail" label="Email the code to" size="small" type="email" required />
-        <FormText name="fromName" label="From" size="small" hint="Left empty: the shop." />
-        <FormDate name="sendOn" label="Send it on" size="small" hint="Left empty: at once." />
-        <FormRecordInput field={DESIGN} />
-        <FormSelect name="method" label="Paid by" size="small" options={options} none="Nobody pays: a gift of the shop" />
       </Row>
-      {form.watch('method') && <FormText name="reference" label="Payment reference" size="small" />}
-      <FormText name="message" label="Message" size="small" multiline minRows={2} />
+      <MoreFields title={t('Names and message')}>
+        <Stack spacing={2.5}>
+          <FormText name="toName" label="For" size="small" />
+          <FormText name="fromName" label="From" size="small" hint="Left empty: the shop." />
+          <FormText name="message" label="Message" size="small" multiline minRows={2} />
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('Delivery and design')}>
+        <Stack spacing={2.5}>
+          <FormDate name="sendOn" label="Send it on" size="small" hint="Left empty: at once." />
+          <FormRecordInput field={DESIGN} />
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('Payment')}>
+        <Stack spacing={2.5}>
+          <FormSelect name="method" label="Paid by" size="small" options={options} none="Nobody pays: a gift of the shop" />
+          {form.watch('method') && <FormText name="reference" label="Payment reference" size="small" />}
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

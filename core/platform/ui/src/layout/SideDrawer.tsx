@@ -163,7 +163,7 @@ export function DetailDrawer({ open, onClose, title, subtitle, actions, footer, 
     <Drawer
       anchor="right" open={open} onClose={() => void guard.close()}
       onChange={(event) => { const target = event.target as Element; if (target.closest('form') && event.currentTarget.contains(target)) guard.touch(); }}
-      onSubmit={guard.saved} slotProps={{ paper: { sx: { width: '100%', maxWidth: px, display: 'flex', flexDirection: 'column' }, role: 'dialog', 'aria-labelledby': titleId } as object }}>
+      onSubmit={guard.saved} slotProps={{ paper: { ref: guard.host, sx: { width: '100%', maxWidth: px, display: 'flex', flexDirection: 'column' }, role: 'dialog', 'aria-labelledby': titleId } as object }}>
       <DrawerHeader title={title} titleId={titleId} subtitle={subtitle} actions={actions} onClose={() => void guard.close()} />
       <DrawerBody titleId={titleId}>{children}</DrawerBody>
       {footer && (

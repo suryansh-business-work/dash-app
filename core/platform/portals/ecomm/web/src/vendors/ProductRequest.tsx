@@ -1,5 +1,6 @@
 /** What a seller asks the shop for: a new product, or a change to one of theirs, with its photos, sizes and parcel. */
-import { Card, FormDialog, FormFile, FormSelect, FormSwitch, FormText, notifySuccess, rules, useApi, useSchemaForm, y, type FileValue } from '@dashapp/platform-ui';
+import { Card, FormDialog, FormFile, FormSelect, FormSwitch, FormText, notifySuccess, rules, useApi, useSchemaForm, y, type FileValue, MoreFields, t } from '@dashapp/platform-ui';
+import Stack from '@mui/material/Stack';
 import { Row, useShop } from '../common.tsx';
 import { fitted } from '../checks.ts';
 import { Kinds, useKinds } from '../products/ProductEditor.tsx';
@@ -55,16 +56,24 @@ function RequestForm({ lookups, current, again, product, onSent, onClose }: Read
     <FormDialog title={product ? 'Ask for a change' : 'Ask for a new product'} submitLabel="Send to the shop" form={form} onClose={onClose} maxWidth="md"
       description="Nothing changes in the shop until the shop approves it.">
       <FormText name="name" label="Name" size="small" required />
-      <FormText name="shortDescription" label="Short description" size="small" />
-      <FormText name="description" label="Description" size="small" multiline minRows={3} />
-      <Card title="Photos"><FormFile name="images" label="Photos" accept={['image/*']} maxSizeMb={8} multiple hint="The first photo is the cover." /></Card>
-      <Row>
-        <FormSelect name="category" label="Category" size="small" options={named(lookups.categories)} none="None" />
-        <FormSelect name="brand" label="Brand" size="small" options={named(lookups.brands)} none="None" />
-      </Row>
       <Kinds values={form.watch()} seller />
-      {lookups.places.length > 0 && <FormSelect name="warehouse" label="Ships from" size="small" options={named(lookups.places)} none="Your only place" />}
-      <FormSwitch name="returnable" label="Can be returned" />
+      <MoreFields title={t('Description and photos')}>
+        <Stack spacing={2.5}>
+          <FormText name="shortDescription" label="Short description" size="small" />
+          <FormText name="description" label="Description" size="small" multiline minRows={3} />
+          <Card title="Photos"><FormFile name="images" label="Photos" accept={['image/*']} maxSizeMb={8} multiple hint="The first photo is the cover." /></Card>
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('Category and shipping')}>
+        <Stack spacing={2.5}>
+          <Row>
+            <FormSelect name="category" label="Category" size="small" options={named(lookups.categories)} none="None" />
+            <FormSelect name="brand" label="Brand" size="small" options={named(lookups.brands)} none="None" />
+          </Row>
+          {lookups.places.length > 0 && <FormSelect name="warehouse" label="Ships from" size="small" options={named(lookups.places)} none="Your only place" />}
+          <FormSwitch name="returnable" label="Can be returned" />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

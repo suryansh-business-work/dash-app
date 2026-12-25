@@ -1,5 +1,6 @@
 /** The forms of the media library: a folder, a file's words, where files go, and a file from the web. */
-import { ApiError, FormAutocomplete, FormDialog, FormSelect, FormText, notifySuccess, usePortal, useSchemaForm, type PortalRecord } from '@dashapp/platform-ui';
+import { ApiError, FormAutocomplete, FormDialog, FormSelect, FormText, notifySuccess, usePortal, useSchemaForm, type PortalRecord, MoreFields, t } from '@dashapp/platform-ui';
+import Stack from '@mui/material/Stack';
 import { list, str, updateRecord } from '../api.ts';
 import { plural, useModule } from '../common.tsx';
 import { fileSchema, folderSchema, importSchema, placeInSchema } from '../schemas.ts';
@@ -108,11 +109,15 @@ export function ImportDialog({ folders, folder, tags, onClose, onDone }: Close &
       form={form}
     >
       <FormText name="url" label="Address of the file" placeholder="https://" autoFocus />
-      <FormText name="name" label="Name" hint="Empty takes the file's own name." />
       <FormSelect name="kind" label="For" options={kinds} />
-      <Where folders={folders} />
-      <TagsField tags={tags} />
-      <AltText />
+      <MoreFields title={t('Details')}>
+        <Stack spacing={2.5}>
+          <FormText name="name" label="Name" hint="Empty takes the file's own name." />
+          <Where folders={folders} />
+          <TagsField tags={tags} />
+          <AltText />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

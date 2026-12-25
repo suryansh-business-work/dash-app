@@ -1,7 +1,7 @@
 /** Outreach sequences: the steps, switching them on, enrolling contacts, and the DMs to send by hand. */
 import {
   canManage, Card, FormDialog, FormField, FormNumber, FormRows, FormSelect, FormSwitch, FormText, listQuery, moduleApi, SectionHeader, StatusChip, useApi, usePortal, useSchemaForm, withQuery,
-  type PortalRecord,
+  type PortalRecord, MoreFields, t,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -165,7 +165,6 @@ export function SequenceDialog({ sequence, onClose, onDone }: Readonly<{ sequenc
   return (
     <FormDialog title={sequence ? `Edit ${str(v.name)}` : 'New sequence'} submitLabel={sequence ? 'Save' : 'Create sequence'} maxWidth="md" onClose={onClose} form={form}>
       <FormText name="name" label="Name" />
-      <FormText name="description" label="Description" />
       <Typography variant="h3" component="h3">Steps</Typography>
       <FormRows name="steps" label="Step" addLabel="Add a step" newRow={() => blank('email')} max={MAX_STEPS} reorderable>
         {(nameOf, i) => {
@@ -194,12 +193,19 @@ export function SequenceDialog({ sequence, onClose, onDone }: Readonly<{ sequenc
           );
         }}
       </FormRows>
-      <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, 1fr)' } }}>
-        <FormNumber name="dailyLimit" label="Sends a day" />
-        <FormSelect name="quietStart" label="Quiet from" options={HOURS} />
-        <FormSelect name="quietEnd" label="Quiet until" options={HOURS} />
-      </Box>
-      <FormSwitch name="stopOnReply" label="Stop when the contact replies" />
+      <MoreFields title={t('Sending')}>
+        <Stack spacing={2.5}>
+          <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, 1fr)' } }}>
+            <FormNumber name="dailyLimit" label="Sends a day" />
+            <FormSelect name="quietStart" label="Quiet from" options={HOURS} />
+            <FormSelect name="quietEnd" label="Quiet until" options={HOURS} />
+          </Box>
+          <FormSwitch name="stopOnReply" label="Stop when the contact replies" />
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('More options')}>
+        <FormText name="description" label="Description" />
+      </MoreFields>
     </FormDialog>
   );
 }

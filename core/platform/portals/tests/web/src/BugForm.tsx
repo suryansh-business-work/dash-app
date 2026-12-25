@@ -1,11 +1,15 @@
 /** The form of a bug written by hand. What the portal fills in itself (how often, how many people, the failing test) is not asked. */
 import {
-  type Field, FormDialog, FormRecordInput, FormStaff, moduleApi, notifySuccess, type PortalRecord, recordApi, recordSchema, request, useChoices, usePortal, useSchemaForm,
+  type Field, FormDialog, FormRecordInput, FormStaff, moduleApi, notifySuccess, type PortalRecord, recordApi, recordSchema, request, useChoices, usePortal, useSchemaForm, t,
 } from '@dashapp/platform-ui';
+import { More } from './common.tsx';
 import { toForm } from './CaseDialog.tsx';
 
 /** Owned by the portal: shown on the bug's page, never typed. */
 const OURS = ['found', 'testRun', 'testName', 'testKey', 'occurrences', 'people', 'lastSeenAt', 'ticket', 'ticketLink', 'ticketState', 'ticketAt'];
+
+/** What tells somebody what went wrong. */
+const REPORT = ['description', 'steps', 'evidence'];
 
 export function BugForm({ record, start = {}, onSaved, onClose }: Readonly<{
   record?: PortalRecord; start?: Record<string, unknown>; onSaved: (saved: PortalRecord) => void; onClose: () => void;
@@ -23,11 +27,18 @@ export function BugForm({ record, start = {}, onSaved, onClose }: Readonly<{
       onSaved(saved);
     },
   });
+  const input = (f: Field) => (f.key === 'assignee'
+    ? <FormStaff key={f.key} name="assignee" label="Assignee (optional)" />
+    : <FormRecordInput key={f.key} field={f} module="bugs" link={record?.refs?.[f.key]} />);
   return (
     <FormDialog form={form} title={record ? 'Edit bug' : 'New bug'} maxWidth="md" submitLabel="Save bug" onClose={onClose}>
-      {fields.map((f) => (f.key === 'assignee'
-        ? <FormStaff key={f.key} name="assignee" label="Assignee (optional)" />
-        : <FormRecordInput key={f.key} field={f} module="bugs" link={record?.refs?.[f.key]} />))}
+      {fields.filter((f) => f.required).map(input)}
+      <More title={t('What happened')} open>
+        {fields.filter((f) => !f.required && REPORT.includes(f.key)).map(input)}
+      </More>
+      <More title={t('More options')}>
+        {fields.filter((f) => !f.required && !REPORT.includes(f.key)).map(input)}
+      </More>
     </FormDialog>
   );
 }

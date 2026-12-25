@@ -1,5 +1,5 @@
 /** The Coupons section: the codes made in Marketing, what each brought, and what the shop lets it count for. */
-import { Empty, FormDialog, FormMoney, formatDate, formatMoney, FormSwitch, KeyValues, Loading, ModuleDataTable, notifySuccess, Problem, request, rules, SectionHeader, useApi, usePortal, useSchemaForm, y } from '@dashapp/platform-ui';
+import { Empty, FormDialog, FormMoney, formatDate, formatMoney, FormSwitch, KeyValues, Loading, ModuleDataTable, notifySuccess, Problem, request, rules, SectionHeader, useApi, usePortal, useSchemaForm, y, MoreFields, t } from '@dashapp/platform-ui';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
@@ -48,8 +48,12 @@ function Rules({ coupon, onSaved, onClose }: Readonly<{ coupon: Coupon; onSaved:
       description="The code, its discount and its days are changed in Marketing. Here you choose what it counts for. Orders that have it keep their discount.">
       <Brought coupon={coupon} />
       {SCOPES.map(([key, label], i) => <FormRecords key={key} name={key} module={key} label={label} hint={i === 0 ? 'Leave all four empty and it counts for every product.' : undefined} />)}
-      <FormMoney name="mostOff" label="Takes off at most" size="small" hint="Left empty, no limit." />
-      <FormSwitch name="firstOrder" label="Only for a customer’s first order" />
+      <MoreFields title={t('Limits')}>
+        <Stack spacing={2.5}>
+          <FormMoney name="mostOff" label="Takes off at most" size="small" hint="Left empty, no limit." />
+          <FormSwitch name="firstOrder" label="Only for a customer’s first order" />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

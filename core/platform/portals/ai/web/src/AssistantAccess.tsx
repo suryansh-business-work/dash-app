@@ -1,5 +1,5 @@
 /** Who may use the assistant, how often, and which tools it has for them: by role and for one person. */
-import { Card, FormDateTime, FormDialog, FormSelect, FormText, SectionHeader, StatusChip, UrlTabs, useApi, usePortal, useSchemaForm } from '@dashapp/platform-ui';
+import { Card, FormDateTime, FormDialog, FormSelect, FormText, SectionHeader, StatusChip, UrlTabs, useApi, usePortal, useSchemaForm, MoreFields, t } from '@dashapp/platform-ui';
 import Button from '@mui/material/Button';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import Stack from '@mui/material/Stack';
@@ -68,13 +68,25 @@ function PersonDialog({ person: p, tools, onDone, onClose }: Readonly<{ person: 
   return (
     <FormDialog title={`Rules for ${p.name || p.email}`} maxWidth="md" onClose={onClose} form={form}>
       <FormSelect name="access" label="May use the assistant" options={choices(ACCESS)} />
-      <FormText name="note" label="Reason" hint="They read it when they may not use the assistant." />
-      <FormText name="perMinute" label="Questions per minute" hint="Empty: as the role says." slotProps={DECIMAL} />
-      <FormText name="perDay" label="Questions per day" hint="Empty: as the role says." slotProps={DECIMAL} />
-      <FormSelect name="allow" label="Tools on for this person, though off for the role" options={choices(tools)} slotProps={SEVERAL} />
-      <FormSelect name="block" label="Tools off for this person" options={choices(tools)} slotProps={SEVERAL} />
-      <FormText name="instructions" label="How it should answer them" multiline minRows={3} />
-      <FormDateTime name="endsAt" label="Until" hint="Empty: until somebody changes it." />
+      <MoreFields title={t('Limits')} defaultExpanded={Boolean(rule.perMinute || rule.perDay || rule.endsAt)}>
+        <Stack spacing={2.5}>
+          <FormText name="perMinute" label="Questions per minute" hint="Empty: as the role says." slotProps={DECIMAL} />
+          <FormText name="perDay" label="Questions per day" hint="Empty: as the role says." slotProps={DECIMAL} />
+          <FormDateTime name="endsAt" label="Until" hint="Empty: until somebody changes it." />
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('Tools')}>
+        <Stack spacing={2.5}>
+          <FormSelect name="allow" label="Tools on for this person, though off for the role" options={choices(tools)} slotProps={SEVERAL} />
+          <FormSelect name="block" label="Tools off for this person" options={choices(tools)} slotProps={SEVERAL} />
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('Notes')} defaultExpanded={Boolean(rule.note || rule.instructions)}>
+        <Stack spacing={2.5}>
+          <FormText name="note" label="Reason" hint="They read it when they may not use the assistant." />
+          <FormText name="instructions" label="How it should answer them" multiline minRows={3} />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

@@ -118,6 +118,7 @@ describe('Reported problems', () => {
     expect(within(dialog).getByText('Enter a valid email address')).toBeInTheDocument();
     expect(api.to(`POST ${API}/problems`)).toHaveLength(0);
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await userEvent.click(await screen.findByRole('button', { name: 'Report a problem' }));
     dialog = screen.getByRole('dialog');

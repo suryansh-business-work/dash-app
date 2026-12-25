@@ -1,12 +1,12 @@
 /** The profile's dialogs for how someone works (position, team, hours, place) and for their photo, bio and links. */
-import { FormAutocomplete, FormCheckboxes, FormDialog, FormNumber, FormRows, FormSelect, FormText, Loading, Problem, useApi, useChoices, useFormField, useFormScope, useSchemaForm } from '@dashapp/platform-ui';
+import { FormAutocomplete, FormCheckboxes, FormDialog, FormNumber, FormRows, FormSelect, FormText, Loading, Problem, useApi, useChoices, useFormField, useFormScope, useSchemaForm, t } from '@dashapp/platform-ui';
 import Avatar from '@mui/material/Avatar';
 import Button from '@mui/material/Button';
 import FormHelperText from '@mui/material/FormHelperText';
 import Stack from '@mui/material/Stack';
 import { useRef } from 'react';
 import { hrApi, text, type Rec } from '../api.ts';
-import { Row } from '../common.tsx';
+import { More, Row } from '../common.tsx';
 import { picks, WEEKDAYS } from '../labels.ts';
 import { sources, type Setup } from '../setup/lists.ts';
 import { aboutSchema, LINKS_MAX, saveDetails, WORK_FROM, WORK_TIME, workSchema, type Details } from './details.ts';
@@ -39,22 +39,24 @@ function WorkForm({ org, employee, details, setup, onClose, onDone }: Props & Re
         <FormAutocomplete name="position" label="Position" options={entries('position')} />
         <FormAutocomplete name="team" label="Team" options={entries('team')} />
       </Row>
-      <Row>
-        <FormAutocomplete name="grade" label="Grade" options={entries('grade')} />
-        <FormAutocomplete name="shift" label="Shift" options={entries('shift')} />
-      </Row>
-      <Row>
-        <FormSelect name="workTime" label="Working time" none="Not set" options={picks(WORK_TIME)} />
+      <FormAutocomplete name="grade" label="Grade" options={entries('grade')} />
+      <More title={t('Hours and days')}>
+        <Row>
+          <FormAutocomplete name="shift" label="Shift" options={entries('shift')} />
+          <FormSelect name="workTime" label="Working time" none="Not set" options={picks(WORK_TIME)} />
+        </Row>
+        <FormNumber name="hoursPerDay" label="Hours a day" hint="Empty: the hours of the company." slotProps={{ htmlInput: { step: 0.25, min: 0 } }} />
+        <FormCheckboxes name="workDays" label="Work days" hint="Nothing ticked: the week of the company." options={WEEKDAYS.map(([value, label]) => ({ value, label }))} />
+      </More>
+      <More title={t('Place of work')}>
         <FormSelect name="workFrom" label="Works from" none="Not set" options={picks(WORK_FROM)} />
-      </Row>
-      <FormText name="workNote" label="Note" hint="Such as the days in the office." />
-      <FormNumber name="hoursPerDay" label="Hours a day" hint="Empty: the hours of the company." slotProps={{ htmlInput: { step: 0.25, min: 0 } }} />
-      <FormCheckboxes name="workDays" label="Work days" hint="Nothing ticked: the week of the company." options={WEEKDAYS.map(([value, label]) => ({ value, label }))} />
-      <Row>
-        <FormSelect name="country" label="Country" none={NONE} options={choices('countries')} hint="Decides holidays and leave." />
-        <FormText name="region" label="State or region" />
-      </Row>
-      <FormText name="city" label="City" />
+        <FormText name="workNote" label="Note" hint="Such as the days in the office." />
+        <Row>
+          <FormSelect name="country" label="Country" none={NONE} options={choices('countries')} hint="Decides holidays and leave." />
+          <FormText name="region" label="State or region" />
+        </Row>
+        <FormText name="city" label="City" />
+      </More>
     </FormDialog>
   );
 }

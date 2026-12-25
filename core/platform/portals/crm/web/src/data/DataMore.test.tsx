@@ -82,6 +82,7 @@ describe('Call prompts, more', () => {
     renderPage(<CallPrompts title="Call prompts" />, { session: member, definition: bare, path: '/o/acme/call-scripts' });
     await userEvent.click(await screen.findByRole('button', { name: 'Add Static Content' }));
     const dialog = await screen.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'More options' }));
     await userEvent.click(within(dialog).getByRole('combobox', { name: 'For' }));
     expect(screen.queryAllByRole('option')).toHaveLength(0);
   });
@@ -114,6 +115,7 @@ describe('Call prompts, more', () => {
     renderPage(<CallPrompts title="Call prompts" />, { session: member, definition, path: '/o/acme/call-scripts' });
     await userEvent.click(await screen.findByText('Venue pitch'));
     let dialog = await screen.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'More options' }));
     fireEvent.change(within(dialog).getByLabelText('Description'), { target: { value: 'Second call' } });
     await pick('Language', 'English (India)', dialog);
     await pick('For', 'Partner', dialog);
@@ -288,6 +290,7 @@ describe('Option lists, more', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
     expect(await within(dialog).findByText('Something went wrong')).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await userEvent.click(await screen.findByRole('button', { name: 'New list' }));
     dialog = await screen.findByRole('dialog');

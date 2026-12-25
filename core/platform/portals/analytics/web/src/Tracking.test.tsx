@@ -1,5 +1,5 @@
 import { mockApi as fake, record } from '@dashapp/platform-ui/testing';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { IngestKey } from './api.ts';
@@ -85,7 +85,8 @@ describe('Tracking', () => {
     expect(screen.getByRole('option', { name: 'src2' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('option', { name: 'src2' }));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
   it('says when a key could not be revoked', async () => {

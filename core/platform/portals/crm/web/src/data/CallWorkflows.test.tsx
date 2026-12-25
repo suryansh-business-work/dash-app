@@ -161,6 +161,7 @@ describe('call workflows', () => {
     expect(await within(dialog).findByLabelText('What the AI gets')).toHaveTextContent('LIVE DATA');
     expect(api.to(`GET ${W}/w1/preview`).at(-1)!.query.get('lead')).toBe('l2');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await userEvent.click(screen.getByRole('button', { name: 'Add workflow' }));
     await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }));

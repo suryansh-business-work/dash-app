@@ -27,6 +27,7 @@ describe('Requests to legal', () => {
     fireEvent.change(within(last()).getByLabelText('Details'), { target: { value: 'Before Friday, please.' } });
     await userEvent.click(within(last()).getByRole('combobox', { name: /Kind/ }));
     await userEvent.click((await screen.findAllByRole('option'))[0]!);
+    await userEvent.click(within(last()).getByRole('button', { name: 'More options' }));
     await userEvent.click(within(last()).getByRole('combobox', { name: /Priority/ }));
     await userEvent.click(await screen.findByRole('option', { name: 'High' }));
     await userEvent.click(within(last()).getByRole('button', { name: 'Send request' }));

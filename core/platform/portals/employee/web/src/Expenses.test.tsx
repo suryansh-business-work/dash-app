@@ -1,6 +1,6 @@
 import { formatDate } from '@dashapp/platform-ui';
 import { mockApi, record, renderPage } from '@dashapp/platform-ui/testing';
-import { fireEvent, screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { canEdit, Expenses, matching } from './Expenses.tsx';
@@ -45,6 +45,7 @@ describe('Expenses', () => {
     expect(within(dialog).getByText('Enter an amount greater than 0')).toBeInTheDocument();
     await userEvent.type(within(dialog).getByLabelText('What was it for'), 'Client lunch');
     await userEvent.type(within(dialog).getByLabelText('Amount'), '1200');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Payment details and notes' }));
     await userEvent.type(within(dialog).getByLabelText('Paid to'), 'Cafe One');
     await userEvent.click(within(dialog).getByLabelText('Paid with'));
     await userEvent.click(screen.getByRole('option', { name: 'UPI' }));
@@ -119,6 +120,8 @@ describe('Expenses', () => {
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }));
     expect(screen.getByText('Upload the receipt (image or PDF)')).toBeInTheDocument();
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await userEvent.click(screen.getByRole('button', { name: 'Withdraw' }));
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
     await userEvent.click(screen.getByRole('button', { name: 'Withdraw' }));

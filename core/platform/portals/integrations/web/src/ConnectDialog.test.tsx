@@ -181,6 +181,8 @@ describe('Connect dialog', () => {
     expect(screen.getByText(/Default for WhatsApp/)).toBeInTheDocument();
     expect(screen.getByText('None ticked: every portal may use it, when it is the default.')).toBeInTheDocument();
     // The select starts on the provider's default.
+    await userEvent.click(screen.getByRole('button', { name: 'Advanced options' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Where it is used' }));
     expect(screen.getByRole('combobox', { name: /Region/ })).toHaveTextContent('eu');
     await userEvent.click(screen.getByRole('combobox', { name: /Region/ }));
     await userEvent.click(screen.getByRole('option', { name: 'us' }));
@@ -222,6 +224,8 @@ describe('Connect dialog', () => {
     expect(secret).not.toBeRequired();
     expect(screen.getByText('Saved. Leave blank to keep it.')).toBeInTheDocument();
     expect(screen.getByLabelText(/Phone number ID/)).toHaveValue(555);
+    await userEvent.click(screen.getByRole('button', { name: 'Advanced options' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Where it is used' }));
     expect(screen.getByRole('combobox', { name: /Region/ })).toHaveTextContent('us');
     expect(screen.getByRole('checkbox', { name: 'CRM' })).toBeChecked();
     expect(screen.getByRole('switch')).toBeChecked();

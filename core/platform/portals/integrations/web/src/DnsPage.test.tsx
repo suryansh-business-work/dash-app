@@ -64,6 +64,7 @@ describe('DNS records', () => {
     expect(await screen.findByText('Write the name: @ for the domain itself, or like www.')).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText(/^Name/), 'app');
     await userEvent.type(screen.getByLabelText(/^Points to or says/), '2.2.2.2');
+    await userEvent.click(screen.getByRole('button', { name: 'Advanced options' }));
     expect(screen.getByRole('switch', { name: 'Send traffic through Cloudflare' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
     const shown = await screen.findByLabelText('Preview');

@@ -241,6 +241,7 @@ describe('Bulk sends', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save draft' }));
     expect(await within(dialog).findByText('Give the send a name.')).toBeInTheDocument();
     await userEvent.type(within(dialog).getByLabelText('Name'), 'Tasting');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Writing help and attachment' }));
     await userEvent.type(within(dialog).getByLabelText('What is it for?'), 'Invite to the tasting');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Write with AI' }));
     await waitFor(() => expect(within(dialog).getByLabelText('Message')).toHaveValue('Hi {{ first_name }}, tasting on Friday.'));

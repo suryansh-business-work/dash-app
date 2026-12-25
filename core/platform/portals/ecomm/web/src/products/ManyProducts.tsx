@@ -1,5 +1,5 @@
 /** Changes to many products at once: filing the chosen ones and giving them a parcel size, and parcel sizes from a CSV file. */
-import { FormDialog, FormField, FormRecordInput, FormText, notifySuccess, request, rules, ScrollBox, usePortal, useSchemaForm, y } from '@dashapp/platform-ui';
+import { FormDialog, FormField, FormRecordInput, FormText, notifySuccess, request, rules, ScrollBox, usePortal, useSchemaForm, y, MoreFields, t } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Link from '@mui/material/Link';
@@ -48,8 +48,12 @@ export function FileProducts({ ids, onSaved, onClose }: Readonly<{ ids: string[]
     <FormDialog title={`Change ${ids.length} ${ids.length === 1 ? 'product' : 'products'}`} description="What you leave empty stays as it is." submitLabel="Change them" form={form} onClose={onClose}>
       {fields.map((f) => <FormRecordInput key={f.key} field={{ ...f, required: true }} />)}
       <FormWarehouse none="As it is" />
-      <Typography variant="subtitle2">The parcel of every variant</Typography>
-      <Row>{PARCEL.map(([key, label]) => <FormText key={key} name={key} label={label} size="small" />)}</Row>
+      <MoreFields title={t('Parcel sizes')}>
+        <Stack spacing={2.5}>
+          <Typography variant="subtitle2">The parcel of every variant</Typography>
+          <Row>{PARCEL.map(([key, label]) => <FormText key={key} name={key} label={label} size="small" />)}</Row>
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

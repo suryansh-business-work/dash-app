@@ -1,12 +1,12 @@
 /** The forms of the Mobile apps page: an app, a build, a release with its checks, and where a release stands. */
-import { FormCheckbox, FormDate, FormDialog, FormNumber, FormSelect, FormText, usePortal, useSchemaForm } from '@dashapp/platform-ui';
+import { FormCheckbox, FormDate, FormDialog, FormNumber, FormSelect, FormText, usePortal, useSchemaForm, t } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useEffect, useState } from 'react';
 import { addBuild, checkRelease, moveRelease, saveApp, startRelease, type AppBuild, type AppRelease, type Checked, type StoreApp } from './api.ts';
-import { message, Status } from './common.tsx';
+import { message, Status, More } from './common.tsx';
 import { appSchema, buildSchema, ENVIRONMENT_LABELS, moveReleaseSchema, PLATFORMS, releaseSchema, TRACKS } from './schemas.ts';
 
 type Closing = { onClose: () => void; onDone: () => void };
@@ -29,9 +29,11 @@ export function AppDialog({ app, onClose, onDone }: Readonly<Closing & { app: St
       <FormText name="name" label="Name" />
       <FormSelect name="platform" label="Platform" options={options(PLATFORMS)} />
       <FormText name="identifier" label="Name in the store" hint="The package name or bundle id, such as com.example.shop." />
-      <FormText name="storeUrl" label="Store page" hint="Where people get the update." />
-      <FormText name="minimumVersion" label="Oldest version that still works" hint="Older ones are told they must update. Leave it empty for none." />
-      <FormText name="notice" label="What people with an old version read" hint="Leave it empty for the usual words." multiline minRows={2} />
+      <More title={t('Store and updates')}>
+        <FormText name="storeUrl" label="Store page" hint="Where people get the update." />
+        <FormText name="minimumVersion" label="Oldest version that still works" hint="Older ones are told they must update. Leave it empty for none." />
+        <FormText name="notice" label="What people with an old version read" hint="Leave it empty for the usual words." multiline minRows={2} />
+      </More>
     </FormDialog>
   );
 }
@@ -58,10 +60,12 @@ export function BuildDialog({ app, last, onClose, onDone }: Readonly<Closing & {
       <FormSelect name="environment" label="Built for" options={options(PLACES)} />
       <FormSelect name="status" label="State" options={BUILT} />
       <FormText name="identifier" label="Name inside the build" hint="Has to be the app's name in the store." />
-      <FormDate name="signingExpires" label="Signing ends on" hint="The last day of the certificate or profile it was signed with." />
-      <FormText name="url" label="Link to the file" />
-      <FormText name="commit" label="Commit" />
-      <FormText name="notes" label="What is new" multiline minRows={3} />
+      <More title={t('Signing, file and notes')}>
+        <FormDate name="signingExpires" label="Signing ends on" hint="The last day of the certificate or profile it was signed with." />
+        <FormText name="url" label="Link to the file" />
+        <FormText name="commit" label="Commit" />
+        <FormText name="notes" label="What is new" multiline minRows={3} />
+      </More>
     </FormDialog>
   );
 }

@@ -186,6 +186,7 @@ describe('Containers', () => {
     await press(await dialog(), 'Start');
     expect(await screen.findByText('It did not start.')).toBeInTheDocument();
     await press(await dialog(), 'Cancel');
+    await press(await screen.findByRole('dialog', { name: 'Close without saving?' }), 'Yes, close');
     await gone();
     await press(row(/portal-crm/), 'Restart');
     expect(await screen.findByText('It is closed for a few seconds.')).toBeInTheDocument();

@@ -70,6 +70,7 @@ describe('the form', () => {
     await press('New contest');
     const box = await screen.findByRole('dialog', { name: 'New contest' });
     const type = typeIn(box);
+    for (const name of [/^Who wins/, /^Dates and limits/, /^What people see/]) await press(name, box);
     type('What people agree to', '');
     type('Opens', '2026-12-20T10:00');
     type('Closes', '2026-12-19T10:00');
@@ -113,6 +114,7 @@ describe('the form', () => {
     show();
     await press('New contest');
     const box = await screen.findByRole('dialog', { name: 'New contest' });
+    await press(/^Who wins/, box);
     await choose('Start from', 'Product quiz', box);
     expect(within(box).getAllByRole('group', { name: /^Question \d/ })).toHaveLength(2);
     await waitFor(() => expect(within(box).getByLabelText('Start from')).toBeEnabled());
@@ -135,6 +137,7 @@ describe('the form', () => {
     await choose('How somebody wins', 'Nobody wins, only the counts matter', box);
     expect(within(box).queryByRole('button', { name: 'Add a reward' })).not.toBeInTheDocument();
     await press('Cancel', box);
+    await press('Yes, close');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   }, 30_000);
 

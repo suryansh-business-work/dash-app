@@ -1,5 +1,5 @@
 /** The forms of an app in a store: its store settings, its listing in each language, and App Review. */
-import { Form, FormDialog, FormSelect, FormSubmit, FormText, formatDateTime, notifySuccess, StatusChip, useApi, useConfirm, usePortal, useSchemaForm, type Tone } from '@dashapp/platform-ui';
+import { Form, FormDialog, FormSelect, FormSubmit, FormText, formatDateTime, notifySuccess, StatusChip, useApi, useConfirm, usePortal, useSchemaForm, type Tone, t } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
@@ -9,7 +9,7 @@ import {
   appPath, pushListing, removeListing, saveListing, saveStoreSettings, sendToReview, type AppDetail, type StoreDetail, type StoreListing, type StoreReview,
   type StoreSettings,
 } from './api.ts';
-import { message, Rows, useAct } from './common.tsx';
+import { message, Rows, useAct, More } from './common.tsx';
 import { countryCodes, storeListingSchema, storeReviewSchema, storeSettingsSchema } from './schemas.ts';
 
 type App = StoreDetail['app'];
@@ -86,22 +86,18 @@ function ListingDialog({ app, listing, onClose, onDone }: Readonly<{ app: App; l
     <FormDialog form={form} title={listing ? `Change the ${listing.locale} listing` : 'Add a language'} submitLabel="Save" onClose={onClose}>
       <FormText name="locale" label="Language" hint="Like en-US or hi-IN." disabled={listing !== null} />
       <FormText name="title" label={ios ? 'Name' : 'Title'} />
-      {ios ? <FormText name="subtitle" label="Subtitle" /> : <FormText name="shortDescription" label="Short description" />}
-      <FormText name="description" label="Description" multiline minRows={4} />
-      {ios && (
-        <>
-          <FormText name="keywords" label="Keywords" hint="Separated by commas, 100 characters in all." />
-          <FormText name="promotionalText" label="Promotional text" multiline minRows={2} />
-        </>
-      )}
-      <FormText name="whatsNew" label="What is new" multiline minRows={2} />
-      <FormText name="screenshots" label="Screenshots" hint="One https address per line, at most 10, PNG or JPEG." multiline minRows={3} />
-      {!ios && (
-        <>
-          <FormText name="icon" label="Icon" hint="An https address of a 512 × 512 PNG." />
-          <FormText name="featureGraphic" label="Feature graphic" hint="An https address of a 1024 × 500 picture." />
-        </>
-      )}
+      <More title={t('Store text')}>
+        {ios ? <FormText name="subtitle" label="Subtitle" /> : <FormText name="shortDescription" label="Short description" />}
+        <FormText name="description" label="Description" multiline minRows={4} />
+        {ios && <FormText name="keywords" label="Keywords" hint="Separated by commas, 100 characters in all." />}
+        {ios && <FormText name="promotionalText" label="Promotional text" multiline minRows={2} />}
+        <FormText name="whatsNew" label="What is new" multiline minRows={2} />
+      </More>
+      <More title={t('Pictures')}>
+        <FormText name="screenshots" label="Screenshots" hint="One https address per line, at most 10, PNG or JPEG." multiline minRows={3} />
+        {!ios && <FormText name="icon" label="Icon" hint="An https address of a 512 × 512 PNG." />}
+        {!ios && <FormText name="featureGraphic" label="Feature graphic" hint="An https address of a 1024 × 500 picture." />}
+      </More>
     </FormDialog>
   );
 }

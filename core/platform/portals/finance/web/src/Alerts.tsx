@@ -3,7 +3,7 @@
  * organization's own workspace (Integrations reads it), an email or WhatsApp one at an address or number. A test
  * message for each shows the team where it arrives.
  */
-import { Card, errorMessage, FormDialog, FormMoney, FormSelect, FormSwitch, FormText, notifyError, notifySuccess, SectionHeader, StatusChip, recordApi, request, useApi, useChoices, useConfirm, usePortal, useSchemaForm, type PortalRecord } from '@dashapp/platform-ui';
+import { Card, errorMessage, FormDialog, FormMoney, FormSelect, FormSwitch, FormText, notifyError, notifySuccess, SectionHeader, StatusChip, recordApi, request, useApi, useChoices, useConfirm, usePortal, useSchemaForm, type PortalRecord, MoreFields, t } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
@@ -119,8 +119,12 @@ function AlertDialog({ rule, onClose, onDone }: Readonly<{ rule: PortalRecord | 
       ) : (
         <FormText name="destination" label={channel === 'email' ? 'Email address' : 'WhatsApp number'} hint={channel === 'email' ? undefined : 'With the country code, like 919876543210.'} />
       )}
-      <FormMoney name="minAmount" label="Only from" hint="Skip events below this amount. Leave empty to take all." />
-      <FormSwitch name="enabled" label="On" />
+      <MoreFields title={t('More options')}>
+        <Stack spacing={2}>
+          <FormMoney name="minAmount" label="Only from" hint="Skip events below this amount. Leave empty to take all." />
+          <FormSwitch name="enabled" label="On" />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

@@ -4,18 +4,15 @@
  * window, which marks it sent.
  */
 import {
-  errorMessage, Form, formatDateTime, FormCheckboxes, FormSubmit, FormText, Loading, notifyError, Problem, StatusChip, useApi, useConfirm, usePortal, useSchemaForm,
+  errorMessage, Form, formatDateTime, FormCheckboxes, FormSubmit, FormText, Loading, notifyError, Problem, StatusChip, useApi, useConfirm, usePortal, useSchemaForm, t,
 } from '@dashapp/platform-ui';
 import Button from '@mui/material/Button';
-import Dialog from '@mui/material/Dialog';
-import DialogActions from '@mui/material/DialogActions';
-import DialogContent from '@mui/material/DialogContent';
-import DialogTitle from '@mui/material/DialogTitle';
 import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
+import { SidePanel } from '../../shared/SidePanel.tsx';
 import { coldEmailsSchema } from '../../schemas.ts';
 import { coldPath, removeCold, rewriteCold, saveCold, writeCold, type ColdEmail, type ColdEmails as Drafts } from './api.ts';
 
@@ -111,20 +108,20 @@ export function ColdEmails({ leadId, leadName, onUse, onClose }: Readonly<{ lead
   const { org } = usePortal();
   const drafts = useApi<Drafts>(coldPath(org.slug, leadId));
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="md" aria-labelledby="cold-title">
-      <DialogTitle id="cold-title">Write to {leadName} with AI</DialogTitle>
-      <DialogContent dividers>
-        {drafts.loading && !drafts.data && <Loading />}
-        {drafts.error && !drafts.data && <Problem error={drafts.error} retry={drafts.reload} />}
-        {drafts.data && (
-          <Stack spacing={2}>
-            <Typography variant="body2" color="text.secondary">The AI reads what the CRM knows about this lead: its details, website pages, logs and earlier emails. Nothing is sent until you send it.</Typography>
-            <Writer org={org.slug} lead={leadId} drafts={drafts.data} onWritten={drafts.reload} />
-            {drafts.data.items.map((draft) => <Draft key={draft.id} org={org.slug} lead={leadId} draft={draft} onUse={onUse} onChanged={drafts.reload} />)}
-          </Stack>
-        )}
-      </DialogContent>
-      <DialogActions><Button color="inherit" onClick={onClose}>Close</Button></DialogActions>
-    </Dialog>
+    <SidePanel title={t('Write to {{name}} with AI', { name: leadName })} onClose={onClose}>
+      {(saved) => (
+        <>
+          {drafts.loading && !drafts.data && <Loading />}
+          {drafts.error && !drafts.data && <Problem error={drafts.error} retry={drafts.reload} />}
+          {drafts.data && (
+            <Stack spacing={2}>
+              <Typography variant="body2" color="text.secondary">The AI reads what the CRM knows about this lead: its details, website pages, logs and earlier emails. Nothing is sent until you send it.</Typography>
+              <Writer org={org.slug} lead={leadId} drafts={drafts.data} onWritten={() => { saved(); drafts.reload(); }} />
+              {drafts.data.items.map((draft) => <Draft key={draft.id} org={org.slug} lead={leadId} draft={draft} onUse={onUse} onChanged={drafts.reload} />)}
+            </Stack>
+          )}
+        </>
+      )}
+    </SidePanel>
   );
 }

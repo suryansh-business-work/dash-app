@@ -4,6 +4,7 @@ import { get, useForm, type DefaultValues, type Field, type FieldValues, type Re
 import type { AnySchema, InferType } from 'yup';
 import { ApiError, errorMessage } from '../api.ts';
 import { t } from '../i18n/texts.ts';
+import { savedNotice } from '../layout/discard.ts';
 
 export type SubmitIntent = 'save' | 'continue';
 /** Messages by field path (`name`, `contacts.0.email`). */
@@ -66,6 +67,8 @@ export function useSchemaForm<S extends AnySchema, V extends FieldValues>(schema
   const sending = useRef(false);
 
   const submit: SchemaForm['submit'] = async (event, intent = 'save') => {
+    // Now: the event is over, and the form perhaps gone, by the time it is saved.
+    const saved = savedNotice((event as { target?: EventTarget } | undefined)?.target);
     event?.preventDefault();
     // A dialog opened from inside another form: its submit must not reach that form.
     event?.stopPropagation();
@@ -87,7 +90,10 @@ export function useSchemaForm<S extends AnySchema, V extends FieldValues>(schema
       (found) => { wrong = flatErrors(found); },
     )();
     sending.current = false;
-    if (!wrong) return null;
+    if (!wrong) {
+      saved();
+      return null;
+    }
     const { _fields, _names } = form.control;
     const isAt = (name: string, key: string) => key === name || key.startsWith(`${name}.`);
     const keys = Object.keys(wrong);

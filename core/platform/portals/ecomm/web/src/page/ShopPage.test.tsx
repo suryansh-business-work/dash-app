@@ -88,6 +88,7 @@ test('adds products of a collection; the server says what is missing', async () 
   api.set(PREVIEW, { sections: [] });
   await pick('Collection', 'Sum', 'Summer', box);
   type('How many products', '4', box);
+  click('Layout and link', box);
   fireEvent.change(within(box).getByRole('combobox', { name: 'The title leads to' }), { target: { value: 'https://x.example/' } });
   type('From', '2090-01-01T10:00', box);
   click('Add it', box);
@@ -113,6 +114,7 @@ test('every kind asks for what it needs', async () => {
   await choose('What it shows', 'Sale', box);
   expect(within(box).getByText('The section counts down to it.')).toBeInTheDocument();
   await choose('What it shows', 'Categories', box);
+  click('Layout and link', box);
   expect(within(box).getByRole('combobox', { name: 'How it stands' })).toBeInTheDocument();
   await choose('What it shows', 'Brands', box);
   expect(within(box).getByRole('combobox', { name: 'Brands' })).toBeInTheDocument();

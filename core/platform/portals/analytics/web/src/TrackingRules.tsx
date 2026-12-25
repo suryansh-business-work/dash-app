@@ -1,6 +1,5 @@
 import {
-  Card, type DataColumn, DataTable, errorMessage, Form, FormDateTime, FormDialog, FormSelect, FormSubmit, FormSwitch, FormText, notifyError, notifySuccess, request, rules as fields, SectionHeader,
-  StatusChip, type Tone, useApi, useConfirm, usePortal, useSchemaForm, useWatch, UrlTabs, y,
+  Card, type DataColumn, DataTable, errorMessage, Form, FormDateTime, FormDialog, FormSelect, FormSubmit, FormSwitch, FormText, notifyError, notifySuccess, request, rules as fields, SectionHeader, StatusChip, type Tone, useApi, useConfirm, usePortal, useSchemaForm, useWatch, UrlTabs, y, MoreFields, t,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -80,6 +79,13 @@ function RuleDialog({ rule, onClose, onSaved }: Readonly<{ rule: TrackingRule | 
     },
   });
   const [scope, action] = useWatch({ control: form.control, name: ['scope', 'action'] }) as [Scope, string];
+  const needsEnd = scope === 'person' && action === 'track';
+  const period = (
+    <Box sx={halves}>
+      <FormDateTime name="startsAt" label="From" hint="Empty: at once." />
+      <FormDateTime name="endsAt" label="Until" hint={needsEnd ? 'At most 30 days.' : 'Empty: until you change it.'} />
+    </Box>
+  );
   return (
     <FormDialog
       title={rule ? 'Change the rule' : 'New rule'}
@@ -98,15 +104,17 @@ function RuleDialog({ rule, onClose, onSaved }: Readonly<{ rule: TrackingRule | 
       />
       {scope === 'platform' && <FormSelect name="match" label="Platform" options={PLATFORMS} />}
       {!['everyone', 'platform'].includes(scope) && <FormText name="match" label="Which one" hint={SCOPES[scope].hint} />}
-      {!['everyone', 'platform'].includes(scope) && <FormSelect name="platform" label="On" none="Every platform" options={PLATFORMS} />}
       <FormSelect name="action" label="What happens" options={actionsFor(scope).map((value) => ({ value, label: ACTIONS[value] }))} />
       {action === 'sample' && <FormText name="percent" label="Part of the visitors (%)" slotProps={{ htmlInput: { inputMode: 'numeric' } }} />}
-      <Box sx={halves}>
-        <FormDateTime name="startsAt" label="From" hint="Empty: at once." />
-        <FormDateTime name="endsAt" label="Until" hint={scope === 'person' && action === 'track' ? 'At most 30 days.' : 'Empty: until you change it.'} />
-      </Box>
       <FormText name="reason" label="Why" hint="Others read it in the history." />
       <FormSwitch name="enabled" label="Switched on" />
+      {needsEnd && period}
+      <MoreFields title={t('Where and when')} defaultExpanded={Boolean(rule?.platform || rule?.startsAt || rule?.endsAt)}>
+        <Stack spacing={2}>
+          {!['everyone', 'platform'].includes(scope) && <FormSelect name="platform" label="On" none="Every platform" options={PLATFORMS} />}
+          {!needsEnd && period}
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

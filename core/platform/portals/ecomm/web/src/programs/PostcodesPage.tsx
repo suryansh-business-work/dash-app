@@ -1,5 +1,5 @@
 /** The Postal codes section: where the shop delivers, how many days it takes and whether people may pay at the door. Added one by one, from a file, or as the AI suggests. */
-import { FormCheckboxes, FormDialog, FormSwitch, FormText, notifySuccess, request, rules, SectionHeader, StatusChip, useConfirm, useSchemaForm, y, type BulkAction, type DataColumn } from '@dashapp/platform-ui';
+import { FormCheckboxes, FormDialog, FormSwitch, FormText, notifySuccess, request, rules, SectionHeader, StatusChip, useConfirm, useSchemaForm, y, type BulkAction, type DataColumn, MoreFields, t } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
@@ -38,14 +38,20 @@ function PlaceDialog({ start, onSaved, onClose }: DialogProps & Readonly<{ start
   return (
     <FormDialog title={start ? `Change ${start.code}` : 'Add postal codes'} submitLabel="Save" form={form} onClose={onClose}>
       {!start && <FormText name="codes" label="Postal codes" size="small" hint="One per line. Codes that are known already are changed." required multiline minRows={2} />}
-      <Row>
-        <FormText name="area" label="Area" size="small" />
-        <FormText name="city" label="City" size="small" />
-        <FormText name="region" label="State or region" size="small" />
-        <FormText name="days" label="Days until it arrives" size="small" hint="0: not said." />
-      </Row>
-      <FormSwitch name="cod" label="People may pay when it arrives" />
-      <FormSwitch name="active" label="The shop delivers there" />
+      <FormText name="days" label="Days until it arrives" size="small" hint="0: not said." />
+      <MoreFields title={t('Place')}>
+        <Stack spacing={2.5}>
+          <FormText name="area" label="Area" size="small" />
+          <FormText name="city" label="City" size="small" />
+          <FormText name="region" label="State or region" size="small" />
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('Delivery options')}>
+        <Stack spacing={2.5}>
+          <FormSwitch name="cod" label="People may pay when it arrives" />
+          <FormSwitch name="active" label="The shop delivers there" />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

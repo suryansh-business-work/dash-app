@@ -3,7 +3,7 @@
  * the deposit) or never went out (released), and by itself some days after its last day. Closing works out the refund,
  * the owner's share and the commission with the rental settings below. Opening a rental shows everything about it.
  */
-import { formatDate, formatMoney, FormDialog, FormMoney, FormRecordInput, FormSelect, FormText, ModuleDataTable, notifySuccess, recordSchema, SectionHeader, usePortal, useSchemaForm, type Module, type PortalRecord } from '@dashapp/platform-ui';
+import { formatDate, formatMoney, FormDialog, FormMoney, FormRecordInput, FormSelect, FormText, ModuleDataTable, notifySuccess, recordSchema, SectionHeader, usePortal, useSchemaForm, type Module, type PortalRecord, MoreFields, t } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
@@ -87,11 +87,17 @@ export function BookDialog({ thing, onClose, onDone }: Readonly<{ thing?: Portal
       onDone(made);
     },
   });
+  const grid = (shown: Module['fields']) => (
+    <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } }}>
+      {shown.map((f) => <Box key={f.key} sx={{ minWidth: 0, gridColumn: f.key === 'notes' ? '1 / -1' : undefined }}><FormRecordInput field={f} module={module.id} /></Box>)}
+    </Box>
+  );
+  const first = (f: Module['fields'][number]) => f.required || ['quantity', 'renter', 'endDate'].includes(f.key);
+  const optional = fields.filter((f) => !first(f));
   return (
     <FormDialog form={form} title={thing ? `Rent out ${str(thing.values.name)}` : 'New rental'} submitLabel="Book" maxWidth="md" onClose={onClose}>
-      <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } }}>
-        {fields.map((f) => <Box key={f.key} sx={{ minWidth: 0, gridColumn: f.key === 'notes' ? '1 / -1' : undefined }}><FormRecordInput field={f} module={module.id} /></Box>)}
-      </Box>
+      {grid(fields.filter(first))}
+      {optional.length > 0 && <MoreFields title={t('More options')}>{grid(optional)}</MoreFields>}
     </FormDialog>
   );
 }

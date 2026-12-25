@@ -50,7 +50,7 @@ it('closes a free time, a whole day, and opens it again', async () => {
   expect(Date.parse(`${whole.until}Z`) - Date.parse(`${whole.from}Z`)).toBe(86_400_000);
   await press('Open Ben again');
   await waitFor(() => expect(api.to(`POST ${API}/blocks/k1/remove`)).toHaveLength(1));
-  click('Done');
+  click('Close');
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 });
 

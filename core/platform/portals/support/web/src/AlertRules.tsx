@@ -5,7 +5,7 @@
  */
 import {
   type BulkAction, type DataColumn, errorMessage, formatDateTime, FormDialog, FormSelect, FormSwitch, FormText, moduleApi, notifyError, notifySuccess, type PortalRecord, recordApi,
-  type RecordPage, request, SectionHeader, useApi, useChoices, useConfirm, usePortal, useSchemaForm, withQuery,
+  type RecordPage, request, SectionHeader, useApi, useChoices, useConfirm, usePortal, useSchemaForm, withQuery, MoreFields, t,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
@@ -175,8 +175,12 @@ function RuleDialog({ rule, events, onClose, onDone }: Readonly<{ rule: PortalRe
       {kind === 'slack' && known.length > 0
         ? <FormSelect name="destination" label={channel.label} size="small" options={[...kept, ...known]} hint="Picked from your Slack workspace." />
         : <FormText name="destination" label={channel.label} size="small" placeholder={channel.example} hint={channel.help} />}
-      <FormText name="message" label="Own words (optional)" size="small" multiline minRows={2} hint="Said instead of the usual text. {{title}} is what it is about, {{detail}} the rest." />
-      <FormSwitch name="active" label="On" />
+      <MoreFields title={t('More options')}>
+        <Stack spacing={2.5}>
+          <FormText name="message" label="Own words (optional)" size="small" multiline minRows={2} hint="Said instead of the usual text. {{title}} is what it is about, {{detail}} the rest." />
+          <FormSwitch name="active" label="On" />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

@@ -4,8 +4,7 @@
  * archived and deleted. `?open=<id>` opens one.
  */
 import {
-  Card, formatDate, formatDateTime, formatMoney, FormDate, FormDialog, FormNumber, FormSwitch, FormText, KeyValues, LogView, moneyLabel, type PortalRecord, StatusChip, usePortal,
-  useSchemaForm,
+  Card, formatDate, formatDateTime, formatMoney, FormDate, FormDialog, FormNumber, FormSwitch, FormText, KeyValues, LogView, moneyLabel, type PortalRecord, StatusChip, usePortal, useSchemaForm, MoreFields, t,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
@@ -100,19 +99,31 @@ export function ContractForm({ contract, onClose, onSaved }: Readonly<{ contract
         <OptionField module="contracts" field="type" />
         <OptionField module="contracts" field="status" />
       </Row>
-      <Row>
-        <FormNumber name="value" label={moneyLabel('Value ({currency})')} />
-        <FormDate name="startDate" label="Effective from" />
-        <FormDate name="endDate" label="Effective to" />
-      </Row>
-      <FormSwitch name="autoRenews" label="Renews automatically" />
-      <Row>
-        <FormText name="owner" label="Owner" />
-        <FormText name="ownerEmail" label="Remind" type="email" hint="Who is emailed before it ends." />
-      </Row>
-      <FormText name="documentUrl" label="Document link" />
-      <FormText name="description" label="Description" multiline minRows={2} />
-      <FormWording name="content" label="Content" />
+      <MoreFields title={t('Value and dates')} defaultExpanded={Boolean(contract?.values.value || contract?.values.startDate || contract?.values.endDate)}>
+        <Stack spacing={2}>
+          <Row>
+            <FormNumber name="value" label={moneyLabel('Value ({currency})')} />
+            <FormDate name="startDate" label="Effective from" />
+            <FormDate name="endDate" label="Effective to" />
+          </Row>
+          <FormSwitch name="autoRenews" label="Renews automatically" />
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('Owner and reminders')}>
+        <Stack spacing={2}>
+          <Row>
+            <FormText name="owner" label="Owner" />
+            <FormText name="ownerEmail" label="Remind" type="email" hint="Who is emailed before it ends." />
+          </Row>
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('Wording and notes')} defaultExpanded={Boolean(contract?.values.content)}>
+        <Stack spacing={2}>
+          <FormText name="documentUrl" label="Document link" />
+          <FormText name="description" label="Description" multiline minRows={2} />
+          <FormWording name="content" label="Content" />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

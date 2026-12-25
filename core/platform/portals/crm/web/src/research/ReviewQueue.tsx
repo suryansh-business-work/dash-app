@@ -4,7 +4,7 @@
  */
 import {
   type BulkAction, type ColumnFilter, type DataColumn, DataTable, type FetchRows, FormDialog, FormSelect, FormText, notifySuccess, ScoreRing, sectionPath, StatusChip, usePortal,
-  useSchemaForm,
+  useSchemaForm, MoreFields, t,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
@@ -202,14 +202,26 @@ export function AddCandidateDialog({ org, onClose, onSaved }: Readonly<{ org: st
       {warning && <Alert severity="warning">{warning}</Alert>}
       <FormText name="name" label="Name" required />
       <FormSelect name="leadType" label="Lead type" options={types} />
-      <Stack direction="row" spacing={1}><FormText name="city" label="City" /><FormText name="area" label="Area" /></Stack>
-      <FormText name="category" label="Category" />
-      <FormText name="phones" label="Phones" hint="Up to 5, separated by commas" />
-      <FormText name="emails" label="Emails" hint="Up to 5, separated by commas" />
-      <FormText name="website" label="Website" />
-      <FormText name="socialProfile" label="Social profile" hint="A link or a handle like @name" />
-      <FormText name="sourceUrl" label="Found on" hint="The public page where you found it" />
-      <FormText name="description" label="Description" multiline minRows={2} />
+      <MoreFields title={t('Location')}>
+        <Stack spacing={2.5}>
+          <Stack direction="row" spacing={1}><FormText name="city" label="City" /><FormText name="area" label="Area" /></Stack>
+          <FormText name="category" label="Category" />
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('Contact')}>
+        <Stack spacing={2.5}>
+          <FormText name="phones" label="Phones" hint="Up to 5, separated by commas" />
+          <FormText name="emails" label="Emails" hint="Up to 5, separated by commas" />
+          <FormText name="website" label="Website" />
+          <FormText name="socialProfile" label="Social profile" hint="A link or a handle like @name" />
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('Source and notes')}>
+        <Stack spacing={2.5}>
+          <FormText name="sourceUrl" label="Found on" hint="The public page where you found it" />
+          <FormText name="description" label="Description" multiline minRows={2} />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

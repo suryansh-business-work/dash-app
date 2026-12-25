@@ -1,6 +1,7 @@
 /** One section of a shop page: what it shows, its words and links, and when. The server checks it before it joins the page. */
-import { FormDateTime, FormDialog, FormRows, FormSelect, FormSwitch, FormText, request, useSchemaForm, type AnyForm } from '@dashapp/platform-ui';
+import { FormDateTime, FormDialog, FormRows, FormSelect, FormSwitch, FormText, request, useSchemaForm, type AnyForm, MoreFields, t } from '@dashapp/platform-ui';
 import Typography from '@mui/material/Typography';
+import Stack from '@mui/material/Stack';
 import { fitted } from '../checks.ts';
 import { FormRecords, Row, useShop } from '../common.tsx';
 import type { SectionKind, ShownItem } from '../store/api.ts';
@@ -85,20 +86,28 @@ export function SectionDialog({ start, names, isNew, onDone, onClose }: Readonly
       {withItems(kind) && <Items kind={kind} />}
       {kind === 'products' && <Products form={form} />}
       {groups && <FormRecords name="groups" module={kind} label={KINDS[kind].label} hint="In this order. Left empty, all of them." />}
-      {(kind === 'products' || kind === 'sale') && <FormText name="most" label="How many products" size="small" hint="1 to 24." />}
-      {(groups || kind === 'banners') && <FormSelect name="look" label="How it stands" size="small" options={LOOKS} />}
-      {words && (
-        <Row>
-          <FormLink name="link" label="The title leads to" hint={kind === 'products' || kind === 'sale' ? 'Left empty, to all of these products.' : undefined} />
-          <FormText name="button" label="Words on that link" size="small" hint="Left empty: See all." />
-        </Row>
-      )}
-      <FormSwitch name="active" label="Show it" />
-      <Row>
-        <FormDateTime name="from" label="From" size="small" />
-        <FormDateTime name="until" label="Until" size="small" hint={kind === 'sale' ? 'The section counts down to it.' : undefined} />
-      </Row>
-      <Typography variant="caption" color="text.secondary">Left empty, it shows always. Times are in your own time zone.</Typography>
+      <MoreFields title={t('Layout and link')}>
+        <Stack spacing={2.5}>
+          {(kind === 'products' || kind === 'sale') && <FormText name="most" label="How many products" size="small" hint="1 to 24." />}
+          {(groups || kind === 'banners') && <FormSelect name="look" label="How it stands" size="small" options={LOOKS} />}
+          {words && (
+            <Row>
+              <FormLink name="link" label="The title leads to" hint={kind === 'products' || kind === 'sale' ? 'Left empty, to all of these products.' : undefined} />
+              <FormText name="button" label="Words on that link" size="small" hint="Left empty: See all." />
+            </Row>
+          )}
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('When it shows')}>
+        <Stack spacing={2.5}>
+          <FormSwitch name="active" label="Show it" />
+          <Row>
+            <FormDateTime name="from" label="From" size="small" />
+            <FormDateTime name="until" label="Until" size="small" hint={kind === 'sale' ? 'The section counts down to it.' : undefined} />
+          </Row>
+          <Typography variant="caption" color="text.secondary">Left empty, it shows always. Times are in your own time zone.</Typography>
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

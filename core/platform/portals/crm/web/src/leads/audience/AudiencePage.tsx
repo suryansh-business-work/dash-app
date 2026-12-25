@@ -6,7 +6,7 @@
  */
 import {
   cleanFilter, COUNTRY_DIALS, describeFilterTree, downloadBlob, emptyFilter, FilterBuilder, type FilterFieldDef, type FilterTree, FormDialog, FormField, FormSelect, FormText,
-  notifyError, notifySuccess, ScrollBox, SectionHeader, sectionPath, Stat, StatusChip, UrlTabs, useApi, useConfirm, useLiveCount, usePortal, useSchemaForm,
+  notifyError, notifySuccess, ScrollBox, SectionHeader, sectionPath, Stat, StatusChip, UrlTabs, useApi, useConfirm, useLiveCount, usePortal, useSchemaForm, useDiscardGuard,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -131,9 +131,10 @@ function ContactDrawer({ row, onClose }: Readonly<{ row: AudienceRow; onClose: (
     }
   };
   const i = saved.data?.insight;
+  const guard = useDiscardGuard(onClose);
   return (
-    <Drawer anchor="right" open onClose={onClose}>
-      <Stack spacing={2} sx={{ p: 2, width: { xs: '100vw', sm: 460 } }} role="dialog" aria-label={row.name}>
+    <Drawer anchor="right" open onClose={() => void guard.close()}>
+      <Stack spacing={2} sx={{ p: 2, width: { xs: '100vw', sm: 460 } }} role="dialog" aria-label={row.name} {...guard.watch}>
         <Typography variant="h6">{row.name}</Typography>
         <Tabs value={tab} onChange={(_, v: string) => setTab(v)} aria-label="Contact">
           <Tab value="overview" label="Overview" />
@@ -167,7 +168,7 @@ function ContactDrawer({ row, onClose }: Readonly<{ row: AudienceRow; onClose: (
         {tab === 'edit' && (
           <Stack spacing={1}>
             <Button component={Link} to={`${leads}/${row.id}`} sx={{ alignSelf: 'flex-start' }}>Open the lead page</Button>
-            <LeadEditor id={row.id} sectionPath={leads} onCancel={() => setTab('overview')} onSaved={() => { notifySuccess('Lead saved.'); onClose(); }} />
+            <LeadEditor id={row.id} sectionPath={leads} onCancel={() => { guard.saved(); setTab('overview'); }} onSaved={() => { notifySuccess('Lead saved.'); onClose(); }} />
           </Stack>
         )}
       </Stack>

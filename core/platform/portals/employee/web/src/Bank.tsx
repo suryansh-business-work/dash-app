@@ -2,7 +2,7 @@
  * Bank account: the salary account on my HR record, and asking HR to change it. A change needs proof (a cancelled
  * cheque or the first page of the passbook) and waits for HR; one change waits at a time.
  */
-import { Card, FormDialog, FormText, formatDateTime, KeyValues, ScrollBox, SectionHeader, useApi, usePortal, useSchemaForm, type FileValue, type PortalRecord } from '@dashapp/platform-ui';
+import { Card, FormDialog, FormText, formatDateTime, KeyValues, ScrollBox, SectionHeader, useApi, usePortal, useSchemaForm, type FileValue, type PortalRecord, t } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
@@ -14,7 +14,7 @@ import TableRow from '@mui/material/TableRow';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { mePath, minePath, requestBankChange, str, withdrawBankChange, type Me, type Mine } from './api.ts';
-import { Empty, Loading, NoRecord, Problem, Status } from './common.tsx';
+import { Empty, Loading, NoRecord, Problem, Status, More } from './common.tsx';
 import { FormUpload } from './FormUpload.tsx';
 import { bankSchema } from './schemas.ts';
 
@@ -142,9 +142,11 @@ export function BankChangeDialog({ onClose, onDone }: Readonly<{ onClose: () => 
       <FormText name="accountNumber" label="Account number" slotProps={DIGITS} />
       <FormText name="confirmNumber" label="Account number again" autoComplete="off" slotProps={TYPED} />
       <FormText name="ifsc" label="IFSC" />
-      <FormText name="bankName" label="Bank" />
-      <FormText name="reason" label="Why it changes" multiline minRows={2} />
       <FormUpload name="proof" label="Proof" empty="Upload proof (image or PDF)" module="bank-changes" onBusy={setUploading} />
+      <More title={t('Bank name and reason')}>
+        <FormText name="bankName" label="Bank" />
+        <FormText name="reason" label="Why it changes" multiline minRows={2} />
+      </More>
     </FormDialog>
   );
 }

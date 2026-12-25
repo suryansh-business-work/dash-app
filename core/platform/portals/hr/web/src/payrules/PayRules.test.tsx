@@ -105,6 +105,7 @@ describe('Payroll rules', () => {
     await save();
     expect(await screen.findByText('Only the last step can be without an end')).toBeInTheDocument();
     await userEvent.click(dialog().getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
     await closed();
 
     await userEvent.click(screen.getByRole('button', { name: 'New deduction' }));

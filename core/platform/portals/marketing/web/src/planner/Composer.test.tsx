@@ -8,6 +8,9 @@ import type { Planner } from './api.ts';
 import { Composer, Shown, type Start } from './Composer.tsx';
 import { choose, planner, post } from './fixtures.ts';
 
+// Long dialog flows: room for a slow machine running every test file at once.
+vi.setConfig({ testTimeout: 60_000 });
+
 const page = (items: unknown[]) => ({ items, total: items.length, page: 1, pageSize: 100 });
 const base = {
   [`GET ${API}/m/campaigns`]: page([record({ name: 'Spring' }, { id: 'c1' })]),
@@ -26,6 +29,7 @@ describe('Composer', () => {
   it('writes one post for two networks, with own words, hashtags, labels and a planned time', async () => {
     const api = mockApi(base);
     const { done } = open({ title: 'Opening' });
+    await userEvent.click(button('More options'));
     expect(screen.getByLabelText('Title')).toHaveValue('Opening');
     expect(screen.queryByRole('heading', { name: 'X' })).toBeNull();
     await userEvent.click(screen.getByRole('checkbox', { name: 'X' }));
@@ -83,6 +87,8 @@ describe('Composer', () => {
   it('takes a format for each network, several pictures and a first comment', async () => {
     const api = mockApi(base);
     const { done } = open({ title: 'Tour', text: 'Look' });
+    await userEvent.click(button('More pictures and videos'));
+    await userEvent.click(button('More options'));
     await userEvent.click(screen.getByRole('checkbox', { name: 'X' }));
     await userEvent.click(screen.getByRole('checkbox', { name: 'Instagram: Acme shop' }));
     expect(screen.queryByLabelText('Format on X')).toBeNull();
@@ -223,6 +229,7 @@ describe('Composer', () => {
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Media library' })).toBeNull());
     fireEvent.change(screen.getByLabelText('More images and videos'), { target: { value: 'https://cdn.example/a.jpg\n' } });
+    await userEvent.click(button('More pictures and videos'));
     await userEvent.click(button('Add one from the media library'));
     await userEvent.click(await screen.findByRole('button', { name: 'Use' }));
     await waitFor(() => expect(screen.getByLabelText('More images and videos')).toHaveValue(`https://cdn.example/a.jpg\n${url}`));

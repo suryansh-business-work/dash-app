@@ -305,6 +305,7 @@ describe('the seller workspace', () => {
     expect(await within(box).findByText('Taken.')).toBeInTheDocument();
     expect(api.to(POST)[0]!.body).toEqual({ input: { values: { name: 'Jug', shortDescription: '', description: '', returnable: true, images: [] }, options: [], variants: [jug] } });
     api.set(POST, {});
+    click('Category and shipping', box);
     await choose('Category', 'Cups', box);
     await choose('Brand', 'Zed', box);
     await choose('Ships from', 'Workshop', box);
@@ -401,6 +402,8 @@ describe('the seller workspace', () => {
     expect(within(box).getByText('Too long.')).toBeInTheDocument();
     expect((api.to(POST)[0]!.body as { pincodes: string[] }).pincodes).toEqual(['411001', '411002', '411003']);
     click('Cancel', box);
+    fireEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
+    await gone();
     fireEvent.click(screen.getAllByRole('button', { name: 'Change' })[0]!);
     box = await dialog();
     click('Send to the shop', box);
@@ -439,6 +442,8 @@ describe('the seller workspace', () => {
     click('Send to the shop', box);
     expect(await within(box).findByText('Use the address of a page.')).toBeInTheDocument();
     click('Cancel', box);
+    fireEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
+    await gone();
     fireEvent.click(screen.getAllByRole('button', { name: 'Change' })[1]!);
     box = await dialog();
     expect(within(box).queryByLabelText(/^Tracking page/)).not.toBeInTheDocument();
@@ -477,6 +482,8 @@ describe('the seller workspace', () => {
     expect(await within(box).findByText('Not yours.')).toBeInTheDocument();
     expect(api.to(POST)[0]!.body).toEqual({ product: 'p1', reason: 'Not made' });
     click('Cancel', box);
+    fireEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
+    await gone();
     click('Leave the shop');
     box = await dialog();
     type(/^Why/, 'We stop', box);

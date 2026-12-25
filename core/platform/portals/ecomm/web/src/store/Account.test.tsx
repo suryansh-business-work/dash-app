@@ -146,6 +146,7 @@ describe('the account', () => {
     for (const text of ['Too long.', 'You have 10 addresses already.']) expect(within(box).getByText(text)).toBeInTheDocument();
     expect(api.to(SAVE)[0]!.body).toMatchObject({ id: 'a1', label: 'Flat', main: true, address: { city: 'Pune' } });
     click('Cancel', box);
+    fireEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
     await gone();
     api.set(SAVE, { account: account({ addresses: [home, plain] }) });
     click('Add an address');

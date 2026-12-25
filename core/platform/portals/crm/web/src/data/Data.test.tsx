@@ -131,6 +131,7 @@ describe('Call prompts', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Edit Venue pitch' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('Edit Static Content')).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'More options' }));
     await userEvent.click(within(dialog).getByRole('switch'));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
     expect(await within(dialog).findAllByText('Name must be 2 to 80 characters')).toHaveLength(2);
@@ -174,8 +175,9 @@ describe('Services offered', () => {
     expect(await within(dialog).findByText('A service with that title already exists in this category')).toBeInTheDocument();
     expect(api.to(`PUT ${C}/services-offered/s1`)[0]!.body).toEqual({ title: 'Decor', active: true, appliesTo: ['partner'] });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
 
-    await userEvent.click(screen.getByRole('button', { name: 'Delete Decor' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete Decor' }));
     const confirm = await screen.findByRole('dialog');
     expect(within(confirm).getByText('Delete service "Decor"?')).toBeInTheDocument();
     await userEvent.click(within(confirm).getByRole('button', { name: 'Delete' }));

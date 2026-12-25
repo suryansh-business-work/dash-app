@@ -3,7 +3,7 @@
  * Each is given to somebody, answered and closed; whoever asked is emailed along the way.
  */
 import {
-  formatDate, formatDateTime, FormDate, FormDialog, FormRecordInput, FormStaff, FormText, KeyValues, LogView, type PortalRecord, StatusChip, usePortal, useSchemaForm,
+  formatDate, formatDateTime, FormDate, FormDialog, FormRecordInput, FormStaff, FormText, KeyValues, LogView, type PortalRecord, StatusChip, usePortal, useSchemaForm, MoreFields, t,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
@@ -64,17 +64,21 @@ export function RequestForm({ onClose, onSaved }: Readonly<{ onClose: () => void
       form={form}
     >
       <FormText name="subject" label="What do you need?" />
-      <Row>
-        <OptionField module={ASKS} field="kind" />
-        <OptionField module={ASKS} field="priority" />
-        <FormDate name="neededBy" label="Needed by" />
-      </Row>
+      <OptionField module={ASKS} field="kind" />
       <FormText name="description" label="Details" multiline minRows={4} />
       <Row>
         <FormText name="name" label="Asked by" />
         <FormText name="email" label="Email" type="email" />
-        <FormText name="department" label="Team" />
       </Row>
+      <MoreFields title={t('More options')}>
+        <Stack spacing={2}>
+          <Row>
+            <OptionField module={ASKS} field="priority" />
+            <FormDate name="neededBy" label="Needed by" />
+            <FormText name="department" label="Team" />
+          </Row>
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

@@ -25,6 +25,7 @@ test('the first one becomes the main one, with its mistakes under the fields', a
   expect(screen.getByText(/No warehouse yet/)).toBeInTheDocument();
   click('Add a warehouse');
   const box = await dialog();
+  click('More options', box);
   expect(within(box).getByRole('switch', { name: 'The main warehouse' })).toBeDisabled();
   type('Phone at the address', '12345', box);
   click('Save', box);
@@ -64,6 +65,7 @@ test('one is changed, registered and deleted', async () => {
   click('Change South store');
   const box = await dialog();
   expect(within(box).getByLabelText('What the courier calls it')).toHaveValue('SOUTH');
+  click('More options', box);
   fireEvent.click(within(box).getByRole('switch', { name: 'The main warehouse' }));
   click('Save', box);
   await gone();

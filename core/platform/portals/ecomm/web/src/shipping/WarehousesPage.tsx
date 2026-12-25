@@ -1,5 +1,5 @@
 /** The Warehouses section: where products lie and couriers fetch them, which one is the main one, and whether the courier knows it. */
-import { FormDialog, FormSwitch, FormText, Loading, notifySuccess, Problem, request, rules, SectionHeader, StatusChip, useApi, useConfirm, usePolling, useSchemaForm, y } from '@dashapp/platform-ui';
+import { FormDialog, FormSwitch, FormText, Loading, notifySuccess, Problem, request, rules, SectionHeader, StatusChip, useApi, useConfirm, usePolling, useSchemaForm, y, MoreFields, t } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Paper from '@mui/material/Paper';
@@ -34,13 +34,15 @@ function WarehouseDialog({ start, first, onSaved, onClose }: Readonly<{ start?: 
   });
   return (
     <FormDialog title={start ? `Change ${start.name}` : 'Add a warehouse'} submitLabel="Save" form={form} onClose={onClose}>
-      <Row>
-        <FormText name="name" label="Name of the warehouse" size="small" required />
-        <FormText name="pickup" label="What the courier calls it" size="small" hint="Left empty, the same name." />
-      </Row>
+      <FormText name="name" label="Name of the warehouse" size="small" required />
       <FormAddress name="address" group="Address" />
-      <FormText name="email" label="Email" size="small" hint="The courier writes there." />
-      <FormSwitch name="main" label="The main warehouse" hint="Products that name no warehouse lie here. To change it, make another one the main one." disabled={first || start?.main} />
+      <MoreFields title={t('More options')}>
+        <Stack spacing={2.5}>
+          <FormText name="pickup" label="What the courier calls it" size="small" hint="Left empty, the same name." />
+          <FormText name="email" label="Email" size="small" hint="The courier writes there." />
+          <FormSwitch name="main" label="The main warehouse" hint="Products that name no warehouse lie here. To change it, make another one the main one." disabled={first || start?.main} />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

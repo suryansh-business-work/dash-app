@@ -1,5 +1,5 @@
 /** Small pieces every page of this portal uses: words for states, times, saving with a message. */
-import { errorMessage, formatDateTime, notifyError, notifySuccess, StatusChip, type Tone } from '@dashapp/platform-ui';
+import { errorMessage, formatDateTime, notifyError, notifySuccess, StatusChip, type Tone, MoreFields } from '@dashapp/platform-ui';
 import AccountTree from '@mui/icons-material/AccountTree';
 import AltRoute from '@mui/icons-material/AltRoute';
 import CallMerge from '@mui/icons-material/CallMerge';
@@ -22,6 +22,7 @@ import AutoAwesome from '@mui/icons-material/AutoAwesome';
 import Box from '@mui/material/Box';
 import { useState, type ComponentType, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
+import Stack from '@mui/material/Stack';
 
 const ICONS: Record<string, ComponentType<{ fontSize?: 'small' }>> = {
   start: PlayCircle, change_record: Storage, send_message: Send, run_workflow: AccountTree, ai_write: AutoAwesome, ai_decide: Psychology, agent: SmartToy,
@@ -112,4 +113,9 @@ export function Figures({ children }: Readonly<{ children: ReactNode }>) {
 /** A table that scrolls sideways on a phone. */
 export function Scroll({ children }: Readonly<{ children: ReactNode }>) {
   return <Box sx={{ overflowX: 'auto' }}>{children}</Box>;
+}
+
+/** A closed group of fields a form can be saved without. */
+export function More({ title, children, open }: Readonly<{ title: string; children: ReactNode; open?: boolean }>) {
+  return <MoreFields title={title} defaultExpanded={open}><Stack spacing={2.5}>{children}</Stack></MoreFields>;
 }

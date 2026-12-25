@@ -1,5 +1,5 @@
 /** Meetings a note taker joined for the team: send one to a Google Meet, read the notes, tick the action items and turn one into an issue. */
-import { Card, DetailDrawer, formatDateTime, FormCheckbox, FormDateTime, FormDialog, FormSelect, FormText, SectionHeader, StatusChip, usePortal, useSchemaForm } from '@dashapp/platform-ui';
+import { Card, DetailDrawer, formatDateTime, FormCheckbox, FormDateTime, FormDialog, FormSelect, FormText, SectionHeader, StatusChip, usePortal, useSchemaForm, t } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -9,7 +9,7 @@ import Link from '@mui/material/Link';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
-import { Loaded, Rows, useAct } from './common.tsx';
+import { Loaded, Rows, useAct, More } from './common.tsx';
 import {
   kindLabel, KINDS, LANGUAGES, makeIssue, meetingPath, meetingsPath, sendNoteTaker, sendSchema, STATUSES, tickAction, type ActionItem, type MeetingList, type MeetingNotes, type MeetingPage,
   type MeetingRequest,
@@ -41,10 +41,12 @@ function SendDialog({ about, onClose, onDone }: Readonly<{ about?: Subject; onCl
     >
       <FormText name="title" label="Meeting name" required autoFocus />
       <FormText name="meetUrl" label="Google Meet link" required placeholder="https://meet.google.com/abc-defg-hij" />
-      <FormDateTime name="scheduledAt" label="Starts" hint="Leave it empty and the note taker joins now." />
-      <FormSelect name="use" label="Kind of meeting" options={KINDS} />
-      <FormSelect name="language" label="Language" none="The organization's default" options={LANGUAGES} />
       <FormCheckbox name="consent" label="Everyone in the meeting was told that it is recorded and written down." />
+      <More title={t('More options')}>
+        <FormDateTime name="scheduledAt" label="Starts" hint="Leave it empty and the note taker joins now." />
+        <FormSelect name="use" label="Kind of meeting" options={KINDS} />
+        <FormSelect name="language" label="Language" none="The organization's default" options={LANGUAGES} />
+      </More>
     </FormDialog>
   );
 }

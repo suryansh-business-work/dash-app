@@ -5,7 +5,7 @@
  */
 import {
   ApiError, asError, Card, ColorModeProvider, ConfirmProvider, errorMessage, FormAutocomplete, FormCheckbox, FormDialog, FormNumber, FormPhone, FormSwitch, FormText,
-  KeyValues, Loading, notifyError, notifySuccess, Problem, request, StatusChip, ToastHost, useApi, useConfirm, useDebounced, useSchemaForm, withQuery,
+  KeyValues, Loading, notifyError, notifySuccess, Problem, request, StatusChip, ToastHost, useApi, useConfirm, useDebounced, useSchemaForm, withQuery, MoreFields, t,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -14,7 +14,7 @@ import Pagination from '@mui/material/Pagination';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Choice, many, Nothing, Row } from '../common.tsx';
 import { EMAIL_ONLY, joinSchema, MESSAGE, needed, pay, profileForm, profileSchema, where, workDays, type GigFacts, type Offered, type Profile } from './model.ts';
 import { Panel, Prose } from './parts.tsx';
@@ -179,7 +179,7 @@ function GigMore({ gig, currency, taken, onTap, onClose }: Readonly<{ gig: Publi
 }
 
 /** The fields of a profile, in a new one and in one's own. `kept` was picked before and is not offered now. */
-function ProfileFields({ categories, kept = [] }: Readonly<{ categories: readonly Offered[]; kept?: readonly string[] }>) {
+function ProfileFields({ categories, kept = [], children }: Readonly<{ categories: readonly Offered[]; kept?: readonly string[]; children?: ReactNode }>) {
   const kinds = [...categories.map((c) => ({ value: c.id, label: c.name })), ...kept.filter((id) => !categories.some((c) => c.id === id)).map((id) => ({ value: id, label: id }))];
   const roles = [...new Set(categories.flatMap((c) => c.roles))];
   return (
@@ -190,16 +190,19 @@ function ProfileFields({ categories, kept = [] }: Readonly<{ categories: readonl
       </Row>
       <FormAutocomplete name="categories" label="Kinds of work" required multiple options={kinds} />
       <FormAutocomplete name="skills" label="What can you do?" required multiple freeSolo options={roles.map((r) => ({ value: r, label: r }))} hint="Pick one or type your own and press Enter" />
-      <Row>
-        <FormText name="city" label="City" required autoComplete="address-level2" />
-        <FormText name="area" label="Area" hint="Where in the city you work" />
-      </Row>
-      <FormText name="bio" label="About you" multiline minRows={3} hint="Others read this: no phone numbers, emails or links here" />
-      <Row>
-        <FormText name="portfolioUrl" label="A link to your work" placeholder="https://" />
-        <FormNumber name="experienceYears" label="Years of experience" />
-      </Row>
-      <FormSwitch name="available" label="I take work now" />
+      <FormText name="city" label="City" required autoComplete="address-level2" />
+      {children}
+      <MoreFields title={t('More about you')}>
+        <Stack spacing={2.5}>
+          <FormText name="area" label="Area" hint="Where in the city you work" />
+          <FormText name="bio" label="About you" multiline minRows={3} hint="Others read this: no phone numbers, emails or links here" />
+          <Row>
+            <FormText name="portfolioUrl" label="A link to your work" placeholder="https://" />
+            <FormNumber name="experienceYears" label="Years of experience" />
+          </Row>
+          <FormSwitch name="available" label="I take work now" />
+        </Stack>
+      </MoreFields>
     </>
   );
 }
@@ -225,11 +228,12 @@ function Join({ org, board, onLink, onClose }: Readonly<{ org: string; board: Bo
     <FormDialog title="Join as a freelancer" description={`${board.org} finds you by this profile. Your phone number and email stay hidden until someone needs them for work.`} submitLabel="Join" busyLabel="Sending…" maxWidth="md" form={form} onClose={onClose}>
       <Button color="inherit" sx={{ alignSelf: 'flex-start' }} onClick={onLink}>I have a profile already</Button>
       <FormText name="email" label="Email" required type="email" autoComplete="email" hint="We send your private link here" />
-      <ProfileFields categories={board.categories} />
-      {sum.data && <FormText name="answer" label={sum.data.question} required slotProps={{ htmlInput: { inputMode: 'numeric' } }} />}
-      {/* Only a robot fills this one. */}
-      <Box aria-hidden sx={{ position: 'absolute', left: -9999, width: 1, height: 1, overflow: 'hidden' }}><FormText name="website" label="Website" autoComplete="off" slotProps={{ htmlInput: { tabIndex: -1 } }} /></Box>
-      <FormCheckbox name="consent" label={board.consent} />
+      <ProfileFields categories={board.categories}>
+        {sum.data && <FormText name="answer" label={sum.data.question} required slotProps={{ htmlInput: { inputMode: 'numeric' } }} />}
+        {/* Only a robot fills this one. */}
+        <Box aria-hidden sx={{ position: 'absolute', left: -9999, width: 1, height: 1, overflow: 'hidden' }}><FormText name="website" label="Website" autoComplete="off" slotProps={{ htmlInput: { tabIndex: -1 } }} /></Box>
+        <FormCheckbox name="consent" label={board.consent} />
+      </ProfileFields>
     </FormDialog>
   );
 }

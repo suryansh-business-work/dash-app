@@ -11,6 +11,7 @@ import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
+import { Viewer } from './Viewer.tsx';
 import { allPath, bool, findPin, saveZones, str, suggestZones, zonesOf, type Page, type Served, type Zone } from './api.ts';
 import { ReadOnly, useManager } from './common.tsx';
 import { Lines } from './people.tsx';
@@ -80,11 +81,11 @@ export function ServiceAreas({ title }: Readonly<{ title: string }>) {
         />
       )}
       {editing && !manager && (
-        <FormDialog title={`Zones of ${str(editing.values.name)}`} submitLabel="Close" onClose={() => setEditing(null)} onSubmit={() => setEditing(null)}>
+        <Viewer title={`Zones of ${str(editing.values.name)}`} onClose={() => setEditing(null)}>
           {zonesOf(editing.values.zones).length === 0 ? <Empty>No zones yet.</Empty> : (
             <Lines label="Zones" heads={['Zone', 'PIN codes']} rows={zonesOf(editing.values.zones).map((z) => ({ id: z.name, cells: [z.name, z.pins.join(', ')] }))} />
           )}
-        </FormDialog>
+        </Viewer>
       )}
     </Stack>
   );

@@ -114,7 +114,7 @@ function ReviewDialog({ claim, onClose, onDone }: StepProps) {
   });
   const approve = form.watch('decision') === 'approved';
   return (
-    <FormDialog form={form} title="Review expense claim" description={about(claim)} submitLabel={approve ? 'Approve' : 'Reject'} danger={!approve} onClose={onClose}>
+    <FormDialog form={form} title="Review expense claim" description={about(claim)} submitLabel={approve ? 'Approve' : 'Reject'} onClose={onClose}>
       <FormSelect name="decision" label="Decision" options={DECISIONS} />
       {approve && <FormMoney name="approvedAmount" label="Amount to pay back" hint="Less than was claimed needs a note." />}
       <FormText name="note" label="Note to the employee" multiline minRows={2} />

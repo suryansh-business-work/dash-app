@@ -1,8 +1,8 @@
 /** The profile's dialogs: personal details, job change, pay revision, bank details, exit, cancel exit and rehire. */
-import { dates, FormCheckbox, FormDate, FormDialog, FormSelect, FormText, orgCurrency, useChoices, useSchemaForm } from '@dashapp/platform-ui';
+import { dates, FormCheckbox, FormDate, FormDialog, FormSelect, FormText, orgCurrency, useChoices, useSchemaForm, t } from '@dashapp/platform-ui';
 import { hrPost, num, parseJson, text, type CompLine, type Rec } from '../api.ts';
 import { tellAccess, type AccessAnswer } from './access.ts';
-import { Row } from '../common.tsx';
+import { More, Row } from '../common.tsx';
 import { JOB_REASON, picks } from '../labels.ts';
 import { NoteDialog } from '../NoteDialog.tsx';
 import { contactParts } from './contact.ts';
@@ -49,12 +49,15 @@ export function JobDialog({ managers, departments, locations, ...props }: Base &
   });
   return (
     <FormDialog title="Change job" form={form} onClose={props.onClose}>
-      <JobFields managers={managers} departments={departments} locations={locations} />
-      <Row>
-        <FormSelect name="reason" label="Reason for the change" options={picks(JOB_REASON)} />
-        <FormDate name="effectiveDate" label="Effective date" hint="Today or earlier." />
-      </Row>
-      <FormText name="note" label="Note (optional)" hint="Kept in the employee’s history." multiline minRows={2} />
+      <JobFields managers={managers} departments={departments} locations={locations}>
+        <Row>
+          <FormSelect name="reason" label="Reason for the change" options={picks(JOB_REASON)} />
+          <FormDate name="effectiveDate" label="Effective date" hint="Today or earlier." />
+        </Row>
+      </JobFields>
+      <More title={t('Note')}>
+        <FormText name="note" label="Note (optional)" hint="Kept in the employee’s history." multiline minRows={2} />
+      </More>
     </FormDialog>
   );
 }
@@ -84,8 +87,9 @@ export function BankDialog(props: Base) {
   });
   return (
     <FormDialog title="Edit bank details" form={form} onClose={props.onClose}>
-      <BankFields />
-      <FormText name="reason" label="Reason" multiline minRows={2} />
+      <BankFields>
+        <FormText name="reason" label="Reason" multiline minRows={2} />
+      </BankFields>
     </FormDialog>
   );
 }
@@ -111,9 +115,11 @@ export function ExitDialog({ managers, reports, ...props }: Base & Readonly<{ ma
         <PersonPicker name="handOverTo" label="Their reports go to" people={managers}
           hint={`${reports} ${reports === 1 ? 'person reports' : 'people report'} to ${text(employee, 'name')} and ${reports === 1 ? 'moves' : 'move'} to this person now.`} />
       )}
-      <FormText name="reason" label="Reason" multiline minRows={2} />
-      <FormCheckbox name="eligibleForRehire" label="Eligible for rehire" />
-      <FormCheckbox name="removeAccess" label="Ask Admin to remove their account" hint="On the last working day. Admin decides." />
+      <More title={t('Reason and follow-up')}>
+        <FormText name="reason" label="Reason" multiline minRows={2} />
+        <FormCheckbox name="eligibleForRehire" label="Eligible for rehire" />
+        <FormCheckbox name="removeAccess" label="Ask Admin to remove their account" hint="On the last working day. Admin decides." />
+      </More>
     </FormDialog>
   );
 }
@@ -143,9 +149,12 @@ export function RehireDialog({ managers, departments, locations, ...props }: Bas
   return (
     <FormDialog title="Rehire" submitLabel="Rehire" form={form} onClose={props.onClose}
       description={`${text(props.employee, 'name')} keeps their record and code, and can use the Employee portal again.`}>
-      <JobFields managers={managers} departments={departments} locations={locations} withJoinDate />
-      <FormText name="reason" label="Reason" multiline minRows={2} />
-      <FormCheckbox name="restoreAccess" label="Ask Admin to give their account back" hint="With the portals it opened before. Admin decides." />
+      <JobFields managers={managers} departments={departments} locations={locations} withJoinDate>
+        <FormText name="reason" label="Reason" multiline minRows={2} />
+      </JobFields>
+      <More title={t('Account')}>
+        <FormCheckbox name="restoreAccess" label="Ask Admin to give their account back" hint="With the portals it opened before. Admin decides." />
+      </More>
     </FormDialog>
   );
 }

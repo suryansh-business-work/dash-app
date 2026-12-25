@@ -1,13 +1,13 @@
 /** Announcements for everyone, one department or chosen people: written, changed, pinned and taken down here, read on the Employee portal. */
 import {
-  dates, DataTable, FormAutocomplete, FormDate, FormDialog, formatDate, FormSelect, FormSwitch, FormText, notifySuccess, rules, SectionHeader, StatusChip, useApi, useConfirm, useSchemaForm, y, type DataColumn, type Tone,
+  dates, DataTable, FormAutocomplete, FormDate, FormDialog, formatDate, FormSelect, FormSwitch, FormText, notifySuccess, rules, SectionHeader, StatusChip, useApi, useConfirm, useSchemaForm, y, type DataColumn, type Tone, t,
 } from '@dashapp/platform-ui';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { hrApi, hrDelete, hrPost, hrPut, text, type Rec } from '../api.ts';
-import { Loaded, NoAccess, peopleOptions, Row, useHr } from '../common.tsx';
+import { Loaded, NoAccess, peopleOptions, Row, useHr, More } from '../common.tsx';
 import { useEmployees } from '../people/fields.tsx';
 
 export type Announcement = {
@@ -66,18 +66,18 @@ function Editor({ org, staff, item, onClose, onDone }: Readonly<{ org: string; s
     <FormDialog title={item ? 'Edit the announcement' : 'New announcement'} submitLabel="Save" busyLabel="Saving…" maxWidth="md" form={form} onClose={onClose}>
       <FormText name="title" label="Title" required />
       <FormText name="body" label="Message" required multiline minRows={4} />
-      <Row>
-        <FormSelect name="audience" label="Who sees it" options={AUDIENCES} />
-        <FormSelect name="category" label="About" options={ABOUT} />
-      </Row>
+      <FormSelect name="audience" label="Who sees it" options={AUDIENCES} />
       {audience === 'department' && <FormSelect name="department" label="Department" required options={departments.map((d) => ({ value: d, label: d }))} />}
       {audience === 'people' && <FormAutocomplete name="employees" label="People" required multiple options={peopleOptions(people)} />}
-      <Row>
-        <FormDate name="publishDate" label="First day" hint="Leave it empty to show it today." />
-        <FormDate name="expiresOn" label="Last day" hint="Leave it empty to show it until you take it down." />
-      </Row>
       <FormSelect name="status" label="Status" options={STATES} />
-      <FormSwitch name="pinned" label="Keep it at the top" />
+      <More title={t('Timing and display')}>
+        <FormSelect name="category" label="About" options={ABOUT} />
+        <Row>
+          <FormDate name="publishDate" label="First day" hint="Leave it empty to show it today." />
+          <FormDate name="expiresOn" label="Last day" hint="Leave it empty to show it until you take it down." />
+        </Row>
+        <FormSwitch name="pinned" label="Keep it at the top" />
+      </More>
       <Typography variant="body2" color="text.secondary">People are told once, on the first day. A later change is shown to them without telling them again.</Typography>
       {item && <Button color="error" onClick={() => void remove()} sx={{ alignSelf: 'flex-start' }}>Delete</Button>}
     </FormDialog>

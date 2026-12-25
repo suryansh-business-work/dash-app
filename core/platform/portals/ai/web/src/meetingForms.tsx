@@ -1,5 +1,5 @@
 /** The two forms that bring a meeting in: book one (a Google Meet link, now or later) or add the words of one that is over. */
-import { FormDateTime, FormDialog, FormRadio, FormSelect, FormSwitch, FormText, notifyError, usePortal, useSchemaForm, type AnyForm, type InferType } from '@dashapp/platform-ui';
+import { FormDateTime, FormDialog, FormRadio, FormSelect, FormSwitch, FormText, notifyError, usePortal, useSchemaForm, type AnyForm, type InferType, MoreFields, t } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
@@ -77,12 +77,16 @@ export function MeetingDialog({ options, onDone, onClose }: BookProps) {
           {when === 'later' && <FormDateTime name="startsAt" label="Starts at" required />}
         </>
       ) : <WordsFields form={form} />}
-      <Stack direction={{ xs: 'column', sm: 'row' }} sx={{ gap: 2 }}>
-        <FormSelect name="language" label="Language" options={options.languages} />
-        <FormSelect name="use" label="Kind of meeting" hint="The notes are written for this kind." options={options.uses} />
-      </Stack>
-      <FormText name="guests" label="People invited" hint="Their email addresses. The CRM shows the meeting with the contacts and deals it knows them from." />
       {meet && <FormSwitch name="consent" label="Everyone in the meeting has been told it is recorded." />}
+      <MoreFields title={t('More options')}>
+        <Stack spacing={2.5}>
+          <Stack direction={{ xs: 'column', sm: 'row' }} sx={{ gap: 2 }}>
+            <FormSelect name="language" label="Language" options={options.languages} />
+            <FormSelect name="use" label="Kind of meeting" hint="The notes are written for this kind." options={options.uses} />
+          </Stack>
+          <FormText name="guests" label="People invited" hint="Their email addresses. The CRM shows the meeting with the contacts and deals it knows them from." />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

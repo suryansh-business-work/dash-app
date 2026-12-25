@@ -43,6 +43,7 @@ describe('AskDialog', () => {
     expect(api.to(ask)).toHaveLength(0);
     await userEvent.type(within(dialog).getByLabelText('Name of the request'), 'December');
     const first = within(dialog).getByRole('group', { name: 'Payee 1' });
+    await userEvent.click(within(first).getByRole('button', { name: 'How the amount is made up' }));
     await userEvent.type(within(first).getByLabelText('Payee'), 'Asha');
     await userEvent.type(within(first).getByLabelText('Collected'), '2000');
     await userEvent.type(within(first).getByLabelText('Earned'), '1000');

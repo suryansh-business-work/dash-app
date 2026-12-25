@@ -65,6 +65,7 @@ describe('Requests', () => {
     expect(await dialog().findByText('Too soon')).toBeInTheDocument();
     expect(api.to(`PUT ${M}/q1`)[0]!.body).toMatchObject({ version: 3, values: { title: 'A second screen', neededBy: '2026-12-31' } });
     await userEvent.click(dialog().getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
     await gone();
   });
 

@@ -6,7 +6,7 @@ import {
 import Button from '@mui/material/Button';
 import { useState } from 'react';
 import { api, changePerson, endPerson, givePerson, type PersonInput, type Roster, type RosterPerson } from './api.ts';
-import { Chip, Frame, hours, Loaded, MINUTE, moment, WEEK, weekOptions, weekText, While, word } from './common.tsx';
+import { Chip, Frame, hours, Loaded, MINUTE, moment, WEEK, weekOptions, weekText, While, word, More } from './common.tsx';
 
 const days = y.array(y.string().oneOf(WEEK).defined()).defined();
 export const PERSON = y.object({
@@ -42,10 +42,12 @@ function PersonDialog({ person, roster, onClose, onDone }: Readonly<{ person: Ro
     >
       {!person && <FormStaff name="email" label={t('Person')} required />}
       <FormStaff name="manager" label={t('Who manages their time')} hint={t('Sees their hours and screenshots and decides on their claims. Empty: the owners and admins.')} />
-      <FormNumber name="targetMinutes" label={t('Minutes expected a day')} hint={t('Empty: {{time}}, as everybody.', { time: hours(roster.work.targetMinutes * MINUTE) })} />
-      <FormSwitch name="ownDays" label={t('Working days of their own')} hint={t('Otherwise: {{days}}.', { days: weekText(roster.work.days) })} />
-      <While name="ownDays"><FormCheckboxes name="days" label={t('Working days')} options={weekOptions()} /></While>
-      <FormText name="note" label={t('Note')} hint={t('Optional')} multiline />
+      <More title={t('Hours, days and note')}>
+        <FormNumber name="targetMinutes" label={t('Minutes expected a day')} hint={t('Empty: {{time}}, as everybody.', { time: hours(roster.work.targetMinutes * MINUTE) })} />
+        <FormSwitch name="ownDays" label={t('Working days of their own')} hint={t('Otherwise: {{days}}.', { days: weekText(roster.work.days) })} />
+        <While name="ownDays"><FormCheckboxes name="days" label={t('Working days')} options={weekOptions()} /></While>
+        <FormText name="note" label={t('Note')} hint={t('Optional')} multiline />
+      </More>
     </FormDialog>
   );
 }

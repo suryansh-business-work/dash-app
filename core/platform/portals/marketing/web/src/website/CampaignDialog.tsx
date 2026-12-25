@@ -1,6 +1,6 @@
 /** The form of a website campaign: what it says, where and when it shows, and what it asks. */
 import {
-  FormColor, FormDateTime, FormDialog, FormNumber, FormRows, FormSelect, FormSwitch, FormText, usePortal, useSchemaForm,
+  FormColor, FormDateTime, FormDialog, FormNumber, FormRows, FormSelect, FormSwitch, FormText, usePortal, useSchemaForm, MoreFields, t,
 } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
 import FormControlLabel from '@mui/material/FormControlLabel';
@@ -62,12 +62,16 @@ export function CampaignDialog({ campaign, kind, onClose, onDone }: Readonly<{ c
       )}
       <FormText name="name" label="Name" hint="For your team; visitors do not see it" />
       <FormSelect name="kind" label="What it is" options={choices(KINDS)} disabled={Boolean(campaign)} onChange={(next) => form.reset({ ...typed(newCampaign(next)), name: c.name })} />
-      {look && <FormColor name="accent" label="Accent colour" hint="The website reads it as --brand-accent; the ribbon uses it too" />}
       {look && (
-        <Box sx={two}>
-          <FormSelect name="effect" label="On the page" options={choices(EFFECTS)} hint="People who asked for less movement get no confetti" />
-          <FormText name="logo" label="Logo for these days" hint="https://… It takes the place of the picture marked data-dash-logo" />
-        </Box>
+        <MoreFields title={t('Colour, effect and logo')} defaultExpanded>
+          <Stack spacing={2.5}>
+            <FormColor name="accent" label="Accent colour" hint="The website reads it as --brand-accent; the ribbon uses it too" />
+            <Box sx={two}>
+              <FormSelect name="effect" label="On the page" options={choices(EFFECTS)} hint="People who asked for less movement get no confetti" />
+              <FormText name="logo" label="Logo for these days" hint="https://… It takes the place of the picture marked data-dash-logo" />
+            </Box>
+          </Stack>
+        </MoreFields>
       )}
       {c.kind === 'banner' && <FormText name="place" label="Where it goes" hint={`The id of an element of your page. Put <div id="${c.place || 'dash-banner'}"></div> there once.`} />}
 
@@ -90,12 +94,16 @@ export function CampaignDialog({ campaign, kind, onClose, onDone }: Readonly<{ c
                 <FormText name={nameOf('text')} label="Text" multiline />
                 <FormText name={nameOf('buttonLabel')} label="Button" />
                 {!c.form.on && <FormText name={nameOf('buttonLink')} label="Button goes to" hint="https://… or a path like /sale" />}
-                <FormText name={nameOf('image')} label="Picture address" hint="https://…" />
-                {asks && <FormText name={nameOf('video')} label="Video address" hint="https://… to an mp4 or webm file. It starts without sound" />}
-                {many && <FormNumber name={nameOf('weight')} label="Share" hint="How often it shows next to the others, 1 to 100" />}
-                <FormControlLabel control={<Switch checked={own} onChange={(e) => colours(e.target.checked)} />} label="Own colours" />
-                {own && <FormColor name={nameOf('background')} label="Background" />}
-                {own && <FormColor name={nameOf('color')} label="Text colour" />}
+                <MoreFields title={t('Pictures and colours')}>
+                  <Stack spacing={1.5}>
+                    <FormText name={nameOf('image')} label="Picture address" hint="https://…" />
+                    {asks && <FormText name={nameOf('video')} label="Video address" hint="https://… to an mp4 or webm file. It starts without sound" />}
+                    {many && <FormNumber name={nameOf('weight')} label="Share" hint="How often it shows next to the others, 1 to 100" />}
+                    <FormControlLabel control={<Switch checked={own} onChange={(e) => colours(e.target.checked)} />} label="Own colours" />
+                    {own && <FormColor name={nameOf('background')} label="Background" />}
+                    {own && <FormColor name={nameOf('color')} label="Text colour" />}
+                  </Stack>
+                </MoreFields>
               </Stack>
               <Box><Preview campaign={c as unknown as CampaignInput} variant={v} /></Box>
             </Box>
@@ -109,50 +117,61 @@ export function CampaignDialog({ campaign, kind, onClose, onDone }: Readonly<{ c
           <FormSwitch name="form.on" label="Ask for an email address" />
           {c.form.on && (
             <>
-              <FormSwitch name="form.askName" label="Ask for the name" />
-              <FormSwitch name="form.askPhone" label="Ask for the phone number" />
-              <FormSwitch name="form.askMessage" label="Offer a text box for a message" />
               <FormText name="form.consent" label="What people agree to" hint="They tick it themselves; it is kept with the lead" multiline />
-              <FormText name="form.thanks" label="Thanks" />
+              <MoreFields title={t('More form options')}>
+                <Stack spacing={2.5}>
+                  <FormSwitch name="form.askName" label="Ask for the name" />
+                  <FormSwitch name="form.askPhone" label="Ask for the phone number" />
+                  <FormSwitch name="form.askMessage" label="Offer a text box for a message" />
+                  <FormText name="form.thanks" label="Thanks" />
+                </Stack>
+              </MoreFields>
             </>
           )}
         </>
       )}
 
-      {heading('When and where')}
-      <Box sx={two}>
-        <FormDateTime name="startsAt" label="Starts" hint="Empty: no limit" />
-        <FormDateTime name="endsAt" label="Ends" hint="Empty: no limit" />
-      </Box>
-      <FormSwitch name="countdown" label="Show the time that is left until it ends" />
-      <FormSwitch name="yearly" label="The same days every year" />
-      {!c.yearly && (
-        <>
-          <Typography variant="body2" color="text.secondary">A festival that moves, like Diwali or Eid, gets a line for each year.</Typography>
-          <FormRows<Span> name="dates" label="More dates" newRow={() => ({ startsAt: '', endsAt: '' })} max={30} addLabel="Add dates">
-            {(at) => (
-              <Box sx={two}>
-                <FormDateTime name={at('startsAt')} label="From" />
-                <FormDateTime name={at('endsAt')} label="Until" />
-              </Box>
-            )}
-          </FormRows>
-        </>
-      )}
-      <Box sx={two}>
-        <FormText name="pages" label="Show on these pages" hint="One per line, like /sale or /shop/*. Empty: every page" multiline minRows={2} />
-        <FormText name="exceptPages" label="Never on these pages" hint="For example /checkout*" multiline minRows={2} />
-      </Box>
-      <Box sx={two}>
-        <FormSelect name="device" label="Devices" options={choices(DEVICES)} />
-        {!look && <FormSelect name="trigger" label="When it shows" options={choices(TRIGGERS)} onChange={(next) => form.setValue('triggerValue', next === 'scroll' ? '50' : '5')} />}
-        {c.trigger === 'delay' && <FormNumber name="triggerValue" label="Seconds" hint="From 1 to 600" />}
-        {c.trigger === 'scroll' && <FormNumber name="triggerValue" label="Percent of the page" hint="From 1 to 100" />}
-        <FormNumber name="againHours" label="Hours until it comes back" hint="After somebody closed it. 0: never again" />
-        <FormNumber name="maxViews" label="Times one visitor sees it" hint="0: no limit" />
-        <FormNumber name="priority" label="Priority" hint="Of several for the same place, the highest shows" />
-      </Box>
-      <FormSwitch name="onceDone" label={c.form.on ? 'Not again for people who sent the form' : 'Not again for people who pressed the button'} />
+      <MoreFields title={t('Dates')}>
+        <Stack spacing={2.5}>
+          <Box sx={two}>
+            <FormDateTime name="startsAt" label="Starts" hint="Empty: no limit" />
+            <FormDateTime name="endsAt" label="Ends" hint="Empty: no limit" />
+          </Box>
+          <FormSwitch name="countdown" label="Show the time that is left until it ends" />
+          <FormSwitch name="yearly" label="The same days every year" />
+          {!c.yearly && (
+            <>
+              <Typography variant="body2" color="text.secondary">A festival that moves, like Diwali or Eid, gets a line for each year.</Typography>
+              <FormRows<Span> name="dates" label="More dates" newRow={() => ({ startsAt: '', endsAt: '' })} max={30} addLabel="Add dates">
+                {(at) => (
+                  <Box sx={two}>
+                    <FormDateTime name={at('startsAt')} label="From" />
+                    <FormDateTime name={at('endsAt')} label="Until" />
+                  </Box>
+                )}
+              </FormRows>
+            </>
+          )}
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('Where and how often')}>
+        <Stack spacing={2.5}>
+          <Box sx={two}>
+            <FormText name="pages" label="Show on these pages" hint="One per line, like /sale or /shop/*. Empty: every page" multiline minRows={2} />
+            <FormText name="exceptPages" label="Never on these pages" hint="For example /checkout*" multiline minRows={2} />
+          </Box>
+          <Box sx={two}>
+            <FormSelect name="device" label="Devices" options={choices(DEVICES)} />
+            {!look && <FormSelect name="trigger" label="When it shows" options={choices(TRIGGERS)} onChange={(next) => form.setValue('triggerValue', next === 'scroll' ? '50' : '5')} />}
+            {c.trigger === 'delay' && <FormNumber name="triggerValue" label="Seconds" hint="From 1 to 600" />}
+            {c.trigger === 'scroll' && <FormNumber name="triggerValue" label="Percent of the page" hint="From 1 to 100" />}
+            <FormNumber name="againHours" label="Hours until it comes back" hint="After somebody closed it. 0: never again" />
+            <FormNumber name="maxViews" label="Times one visitor sees it" hint="0: no limit" />
+            <FormNumber name="priority" label="Priority" hint="Of several for the same place, the highest shows" />
+          </Box>
+          <FormSwitch name="onceDone" label={c.form.on ? 'Not again for people who sent the form' : 'Not again for people who pressed the button'} />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

@@ -15,6 +15,7 @@ import { useAuth } from '../auth.tsx';
 import { ResetTwoFactorDialog } from '../components/account/ResetTwoFactorDialog.tsx';
 import { Page } from '../components/Page.tsx';
 import { formatDate, formatRelative } from '../dates.tsx';
+import { FormDrawer } from '../components/FormDrawer.tsx';
 
 const message = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback);
 
@@ -46,29 +47,23 @@ function AddDialog({ mailConfigured, onClose, onDone }: Readonly<{ mailConfigure
   };
 
   return (
-    <Dialog open onClose={() => !busy && onClose()} fullWidth maxWidth="sm" aria-labelledby="add-super-admin-title">
-      <form onSubmit={(event) => void submit(event)}>
-        <DialogTitle id="add-super-admin-title">Add a super-admin</DialogTitle>
-        <DialogContent dividers>
-          <Stack spacing={2.5}>
-            <Typography variant="body2" color="text.secondary">
-              They get the same access as you: every organization, app, integration and request. Without an account they get one with a temporary password.
-            </Typography>
-            <TextField label="Name" value={name} onChange={(event) => setName(event.target.value)} required autoFocus
-              error={error?.field === 'name'} helperText={error?.field === 'name' ? error.text : undefined} slotProps={{ htmlInput: { maxLength: 80 } }} />
-            <TextField label="Email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} required
-              error={error?.field === 'email'} helperText={error?.field === 'email' ? error.text : undefined} slotProps={{ htmlInput: { maxLength: 254 } }} />
-            <FormControlLabel control={<Checkbox checked={sendEmail} onChange={(event) => setSendEmail(event.target.checked)} />}
-              label={mailConfigured ? 'Email them the login details' : 'Email them the login details (email is not set up on this server)'} />
-            {error && !error.field && <Alert severity="error">{error.text}</Alert>}
-          </Stack>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={onClose} disabled={busy}>Cancel</Button>
-          <Button type="submit" variant="contained" disabled={busy}>Add super-admin</Button>
-        </DialogActions>
-      </form>
-    </Dialog>
+    <FormDrawer
+      title="Add a super-admin" onClose={onClose} onSubmit={(event) => void submit(event)} busy={busy} validate
+      actions={<Button type="submit" variant="contained" disabled={busy}>Add super-admin</Button>}
+    >
+      <Stack spacing={2.5}>
+        <Typography variant="body2" color="text.secondary">
+          They get the same access as you: every organization, app, integration and request. Without an account they get one with a temporary password.
+        </Typography>
+        <TextField label="Name" value={name} onChange={(event) => setName(event.target.value)} required autoFocus
+          error={error?.field === 'name'} helperText={error?.field === 'name' ? error.text : undefined} slotProps={{ htmlInput: { maxLength: 80 } }} />
+        <TextField label="Email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} required
+          error={error?.field === 'email'} helperText={error?.field === 'email' ? error.text : undefined} slotProps={{ htmlInput: { maxLength: 254 } }} />
+        <FormControlLabel control={<Checkbox checked={sendEmail} onChange={(event) => setSendEmail(event.target.checked)} />}
+          label={mailConfigured ? 'Email them the login details' : 'Email them the login details (email is not set up on this server)'} />
+        {error && !error.field && <Alert severity="error">{error.text}</Alert>}
+      </Stack>
+    </FormDrawer>
   );
 }
 

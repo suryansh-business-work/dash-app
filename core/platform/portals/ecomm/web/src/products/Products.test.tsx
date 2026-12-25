@@ -128,6 +128,7 @@ describe('many products at once', () => {
     choose([]);
     expect(within(box).queryByText('parcels.csv')).not.toBeInTheDocument();
     click('Cancel', box);
+    fireEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
     await gone();
   });
 });

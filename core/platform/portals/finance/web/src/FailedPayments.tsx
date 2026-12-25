@@ -168,7 +168,7 @@ function ReviewDialog({ record, onClose, onDone }: StepProps) {
   });
   const approve = form.watch('decision') === 'approved';
   return (
-    <FormDialog form={form} title={`Review the claim of ${str(record.values.customer)}`} description={formatMoney(num(record.values.amount))} submitLabel={approve ? 'Approve' : 'Reject'} danger={!approve} onClose={onClose}>
+    <FormDialog form={form} title={`Review the claim of ${str(record.values.customer)}`} description={formatMoney(num(record.values.amount))} submitLabel={approve ? 'Approve' : 'Reject'} onClose={onClose}>
       <FormSelect name="decision" label="Decision" options={DECISIONS} hint={refundable ? undefined : 'Not refundable: approving closes the case.'} />
       <FormText name="note" label="Note to the customer" multiline minRows={2} />
     </FormDialog>

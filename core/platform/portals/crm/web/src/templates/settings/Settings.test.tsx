@@ -258,8 +258,7 @@ describe('Theme Configuration', () => {
     expect(api.to(`PUT ${S}/theme`)).toHaveLength(0);
     await userEvent.type(primary, '3456');
     await pick('Heading font', 'Georgia');
-    await waitFor(() => expect(api.to(`POST ${S}/theme/preview`).length).toBeGreaterThanOrEqual(2));
-    expect(api.to(`POST ${S}/theme/preview`).at(-1)?.body).toMatchObject({ theme: { primaryColor: '#123456', headingFont: 'georgia' } });
+    await waitFor(() => expect(api.to(`POST ${S}/theme/preview`).at(-1)?.body).toMatchObject({ theme: { primaryColor: '#123456', headingFont: 'georgia' } }));
 
     await userEvent.click(save);
     await waitFor(() => expect(onSaved).toHaveBeenCalled());

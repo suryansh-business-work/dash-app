@@ -2,7 +2,11 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
+import * as yup from 'yup';
+import { Form } from '../forms/Form.tsx';
+import { FormText } from '../forms/FormFields.tsx';
 import { MoreFields } from '../forms/MoreFields.tsx';
+import { useSchemaForm } from '../forms/useSchemaForm.ts';
 import { fieldGroups } from '../records/fieldGroups.ts';
 import { renderPage } from '../testing.tsx';
 import type { Field } from '../types.ts';
@@ -208,5 +212,29 @@ describe('a drawer above another', () => {
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
     expect(onClose).toHaveBeenCalledOnce();
     vi.restoreAllMocks();
+  });
+});
+
+describe('a saved form', () => {
+  function Note() {
+    const form = useSchemaForm(yup.object({ note: yup.string().required() }), { defaultValues: { note: '' }, onSubmit: () => {} });
+    return <Form form={form}><FormText name="note" label="Note" /><button type="submit">Save</button></Form>;
+  }
+
+  it('is no longer unsaved input of the drawer it is in', async () => {
+    const onClose = vi.fn();
+    renderPage(<DetailDrawer open title="Person" onClose={onClose}><Note /></DetailDrawer>);
+    await userEvent.type(screen.getByRole('textbox', { name: /Note/ }), 'Called');
+    await press('Save');
+    await press('Close');
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(screen.queryByText('Close without saving?')).not.toBeInTheDocument();
+  });
+});
+
+describe('MoreFields with a wrong field', () => {
+  it('turns its heading into an error that does not rely on colour', () => {
+    renderPage(<MoreFields title="Contact"><input aria-label="Email" aria-invalid="true" /></MoreFields>);
+    expect(screen.getByRole('button', { name: /Contact\s*Has errors/ })).toHaveAttribute('aria-expanded', 'true');
   });
 });

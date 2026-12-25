@@ -80,9 +80,8 @@ function PlanDialog({ plan, settings, onClose, onDone }: Readonly<{ plan: Plan |
       <Two>
         <FormSelect name="every" label="How often" options={EVERY} />
         <FormDate name="startDate" label="First invoice on" />
-        <FormDate name="endDate" label="Last day" hint="Empty: until you end it." />
       </Two>
-      <InvoiceFields settings={settings} rates={rateChoices(settings.rates, null)} lineHint="{month} becomes the month of the invoice." />
+      <InvoiceFields settings={settings} rates={rateChoices(settings.rates, null)} lineHint="{month} becomes the month of the invoice." days={<FormDate name="endDate" label="Last day" hint="Empty: until you end it." />} />
       <Comes to={draft} />
     </FormDialog>
   );

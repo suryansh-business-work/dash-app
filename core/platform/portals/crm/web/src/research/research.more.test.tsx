@@ -275,6 +275,7 @@ describe('Discovery dialog', () => {
     await userEvent.click(within(dialog).getByRole('combobox', { name: 'Lead type' }));
     await userEvent.click(await screen.findByRole('option', { name: types[1]!.label }));
     expect(within(dialog).getByText("None ticked: this lead type's default (social profiles).")).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'More options' }));
     await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Maps search' }));
     await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Social profiles' }));
     await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Maps search' }));
@@ -412,6 +413,9 @@ describe('Review queue extras', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Add candidate' }));
     const dialog = screen.getByRole('dialog', { name: 'Add candidate' });
     const fill = (label: string, value: string) => fireEvent.change(within(dialog).getByRole('textbox', { name: label }), { target: { value } });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Location' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Contact' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Source and notes' }));
     fill('Name', 'Red Cafe');
     fill('City', 'Pune');
     fill('Area', 'Baner');

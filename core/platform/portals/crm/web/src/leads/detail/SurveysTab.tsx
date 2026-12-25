@@ -4,7 +4,7 @@
  * shown once), and every generation in a table: source (Manual, Link, App), status, generated and submitted times.
  * A row opens its answers to fill or edit; a pending link can be revoked; an entry can be deleted (confirmed).
  */
-import { Empty, errorMessage, formatDateTime, Loading, notifyError, notifySuccess, OpenRow, Problem, ScrollBox, StatusChip, SurveyStepper, useApi, useConfirm, usePortal, type SurveyAnswers, type Tone } from '@dashapp/platform-ui';
+import { Empty, errorMessage, formatDateTime, Loading, notifyError, notifySuccess, OpenRow, Problem, ScrollBox, StatusChip, SurveyStepper, useApi, useConfirm, usePortal, type SurveyAnswers, type Tone, FormDrawer } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
@@ -48,27 +48,23 @@ function FillDialog({ survey, entry, onClose, onSave }: Readonly<{ survey: Surve
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   return (
-    <Dialog open onClose={busy ? undefined : onClose} fullWidth maxWidth="md" aria-labelledby="fill-title">
-      <DialogTitle id="fill-title">{survey.title}</DialogTitle>
-      <DialogContent dividers>
-        {survey.description && <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{survey.description}</Typography>}
-        <SurveyStepper
-          sections={toSections(survey.sections)}
-          progress={survey.progress}
-          answers={answers}
-          onChange={setAnswers}
-          disabled={busy}
-          submitLabel="Save answers"
-          onSubmit={async (a) => {
-            setBusy(true);
-            setProblem(null);
-            try { await onSave(a); } catch (e) { setProblem(errorMessage(e)); } finally { setBusy(false); }
-          }}
-        />
-        {problem && <Alert severity="error" sx={{ mt: 2 }}>{problem}</Alert>}
-      </DialogContent>
-      <DialogActions><Button color="inherit" onClick={onClose} disabled={busy}>Cancel</Button></DialogActions>
-    </Dialog>
+    <FormDrawer title={survey.title} width="md" onClose={onClose} onSubmit={(event) => event.preventDefault()} busy={busy} changed={JSON.stringify(answers) !== JSON.stringify(entry?.answers ?? {})}>
+      {survey.description && <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{survey.description}</Typography>}
+      <SurveyStepper
+        sections={toSections(survey.sections)}
+        progress={survey.progress}
+        answers={answers}
+        onChange={setAnswers}
+        disabled={busy}
+        submitLabel="Save answers"
+        onSubmit={async (a) => {
+          setBusy(true);
+          setProblem(null);
+          try { await onSave(a); } catch (e) { setProblem(errorMessage(e)); } finally { setBusy(false); }
+        }}
+      />
+      {problem && <Alert severity="error" sx={{ mt: 2 }}>{problem}</Alert>}
+    </FormDrawer>
   );
 }
 

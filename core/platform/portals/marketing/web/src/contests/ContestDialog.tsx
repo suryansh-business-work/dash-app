@@ -1,5 +1,5 @@
 /** The form of a contest, and of a template to start contests from. */
-import { FormDateTime, FormDialog, FormNumber, FormRows, FormSelect, FormSwitch, FormText, useApi, usePortal, useSchemaForm } from '@dashapp/platform-ui';
+import { FormDateTime, FormDialog, FormNumber, FormRows, FormSelect, FormSwitch, FormText, useApi, usePortal, useSchemaForm, MoreFields, t } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import MenuItem from '@mui/material/MenuItem';
@@ -97,55 +97,64 @@ export function ContestDialog({ contest = null, start, template, onClose, onDone
       {template && <FormText name="template" label="Name of the template" />}
       <FormText name="name" label="Name" hint="People see it at the top of the page" />
       <FormSelect name="kind" label="What it is" options={choices(KINDS)} disabled={locked} onChange={(kind) => form.reset({ ...typed({ ...newContest(kind), name: c.name, about: c.about, rules: c.rules }, c.template), startsAt: c.startsAt, endsAt: c.endsAt })} />
-      <FormText name="about" label="About" multiline minRows={2} />
 
       {locked && <Alert severity="info">People have taken part, so the questions and how somebody wins stay as they are. Copy the contest to change them.</Alert>}
       {!locked && c.kind !== 'draw' && <Questions kind={c.kind} questions={c.questions} />}
       {!locked && c.kind === 'rating' && <FormNumber name="scale" label="Most stars" hint="From 2 to 10" />}
 
-      {heading('Who wins')}
-      <Box sx={two}>
-        {!locked && <FormSelect name="winner" label="How somebody wins" options={choices(wins)} />}
-        {someone && <FormNumber name="winners" label="Places that win" hint="From 1 to 100" />}
-        {!locked && c.winner === 'score' && <FormSelect name="tie" label="Equal points" options={choices(TIES)} />}
-        {!locked && c.winner === 'draw' && c.kind === 'quiz' && <FormNumber name="drawFrom" label="Percent of the points to be in the draw" hint="0: everybody who answered all questions" />}
-      </Box>
-      {someone && (
-        <FormRows<Reward> name="rewards" label="Reward" newRow={newReward} addLabel="Add a reward">
-          {(nameOf) => (
-            <Stack spacing={2}>
-              <Box sx={two}>
-                <FormNumber name={nameOf('from')} label="From place" />
-                <FormNumber name={nameOf('to')} label="To place" />
-              </Box>
-              <FormText name={nameOf('title')} label="Reward" hint="A voucher, a product, a visit" />
-              <FormText name={nameOf('about')} label="More about it" multiline />
-            </Stack>
+      <MoreFields title={t('About')}>
+        <FormText name="about" label="About" multiline minRows={2} />
+      </MoreFields>
+      <MoreFields title={t('Who wins')}>
+        <Stack spacing={2.5}>
+          <Box sx={two}>
+            {!locked && <FormSelect name="winner" label="How somebody wins" options={choices(wins)} />}
+            {someone && <FormNumber name="winners" label="Places that win" hint="From 1 to 100" />}
+            {!locked && c.winner === 'score' && <FormSelect name="tie" label="Equal points" options={choices(TIES)} />}
+            {!locked && c.winner === 'draw' && c.kind === 'quiz' && <FormNumber name="drawFrom" label="Percent of the points to be in the draw" hint="0: everybody who answered all questions" />}
+          </Box>
+          {someone && (
+            <FormRows<Reward> name="rewards" label="Reward" newRow={newReward} addLabel="Add a reward">
+              {(nameOf) => (
+                <Stack spacing={2}>
+                  <Box sx={two}>
+                    <FormNumber name={nameOf('from')} label="From place" />
+                    <FormNumber name={nameOf('to')} label="To place" />
+                  </Box>
+                  <FormText name={nameOf('title')} label="Reward" hint="A voucher, a product, a visit" />
+                  <FormText name={nameOf('about')} label="More about it" multiline />
+                </Stack>
+              )}
+            </FormRows>
           )}
-        </FormRows>
-      )}
-
-      {heading('When')}
-      <Box sx={two}>
-        {!template && <FormDateTime name="startsAt" label="Opens" hint="Empty: as soon as it is started" />}
-        {!template && <FormDateTime name="endsAt" label="Closes" hint="Empty: when somebody ends it" />}
-        <FormNumber name="maxEntries" label="Most people who can enter" hint="0: no limit" />
-      </Box>
-
-      {heading('What people see')}
-      <Box sx={two}>
-        <FormSelect name="results" label="Counts and best places" options={choices(RESULTS)} />
-        {c.kind === 'quiz' && <FormSelect name="reveal" label="Right answers" options={choices(REVEAL)} />}
-      </Box>
-      <FormText name="thanks" label="Thanks" hint="Shown to who is done" />
-      <FormSwitch name="listed" label="Show it on the public list of contests" />
-
-      {heading('Taking part', 'Everybody gives a name and an email address. Others only see the name they pick, or their initials.')}
-      <FormText name="rules" label="Rules" hint="Who may enter, how winners are found and how prizes are handed over" multiline minRows={3} />
-      <FormText name="consent" label="What people agree to" hint="They tick it themselves; it is kept with their entry" multiline />
-      <FormText name="news" label="Ask to send news (optional)" hint="A second tick nobody has to set. Who does becomes a contact" multiline />
-      <FormSwitch name="checkEmail" label="Confirm each address with a code" hint="Without it somebody can take part again with another address" />
-      {['score', 'draw'].includes(c.winner) && <FormSwitch name="tellWinners" label="Tell the winners by email when they are published" />}
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('Dates and limits')}>
+        <Box sx={two}>
+          {!template && <FormDateTime name="startsAt" label="Opens" hint="Empty: as soon as it is started" />}
+          {!template && <FormDateTime name="endsAt" label="Closes" hint="Empty: when somebody ends it" />}
+          <FormNumber name="maxEntries" label="Most people who can enter" hint="0: no limit" />
+        </Box>
+      </MoreFields>
+      <MoreFields title={t('What people see')}>
+        <Stack spacing={2.5}>
+          <Box sx={two}>
+            <FormSelect name="results" label="Counts and best places" options={choices(RESULTS)} />
+            {c.kind === 'quiz' && <FormSelect name="reveal" label="Right answers" options={choices(REVEAL)} />}
+          </Box>
+          <FormText name="thanks" label="Thanks" hint="Shown to who is done" />
+          <FormSwitch name="listed" label="Show it on the public list of contests" />
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('Taking part')} description={t('Everybody gives a name and an email address. Others only see the name they pick, or their initials.')}>
+        <Stack spacing={2.5}>
+          <FormText name="rules" label="Rules" hint="Who may enter, how winners are found and how prizes are handed over" multiline minRows={3} />
+          <FormText name="consent" label="What people agree to" hint="They tick it themselves; it is kept with their entry" multiline />
+          <FormText name="news" label="Ask to send news (optional)" hint="A second tick nobody has to set. Who does becomes a contact" multiline />
+          <FormSwitch name="checkEmail" label="Confirm each address with a code" hint="Without it somebody can take part again with another address" />
+          {['score', 'draw'].includes(c.winner) && <FormSwitch name="tellWinners" label="Tell the winners by email when they are published" />}
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

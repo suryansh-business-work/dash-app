@@ -4,7 +4,7 @@
  * window that shows who is ringing the organization's number with Answered / Missed and a link to the lead.
  */
 import {
-  errorMessage, FloatingWindow, FormDialog, FormNumber, FormSelect, FormText, notifyError, notifySuccess, useApi, useOrgStream, usePortal, useSchemaForm,
+  errorMessage, FloatingWindow, FormDialog, FormNumber, FormSelect, FormText, notifyError, notifySuccess, useApi, useOrgStream, usePortal, useSchemaForm, MoreFields, t,
 } from '@dashapp/platform-ui';
 import PhoneInTalkOutlined from '@mui/icons-material/PhoneInTalkOutlined';
 import Alert from '@mui/material/Alert';
@@ -82,10 +82,14 @@ export function AiCallDialog({ target, onClose, onStarted }: Readonly<{ target: 
         <FormText name="to" label="Call to" required />
         <FormSelect name="prompt" label="Call prompt" none="None" options={promptOptions} />
         <Button size="small" sx={{ alignSelf: 'flex-start' }} onClick={() => setWriting(true)}>New call prompt</Button>
-        <FormSelect name="workflow" label="Call workflow" none="Every active workflow" options={workflowOptions} />
         <FormText name="goal" label="Goal of the call" multiline minRows={2} hint="What the AI should find out or agree; needed when no call prompt is picked." />
-        <FormText name="firstMessage" label="First sentence" hint="Optional: what the AI says when they pick up." />
-        <FormText name="voice" label="Voice id" hint="Optional: another voice for this call, by its id at the voice provider. Empty: the voice set in Integrations." />
+        <MoreFields title={t('More options')}>
+          <Stack spacing={2.5}>
+            <FormSelect name="workflow" label="Call workflow" none="Every active workflow" options={workflowOptions} />
+            <FormText name="firstMessage" label="First sentence" hint="Optional: what the AI says when they pick up." />
+            <FormText name="voice" label="Voice id" hint="Optional: another voice for this call, by its id at the voice provider. Empty: the voice set in Integrations." />
+          </Stack>
+        </MoreFields>
       </FormDialog>
       {writing && <CallPromptDialog prompt={null} onClose={() => setWriting(false)} onSaved={() => { setWriting(false); load(); }} />}
     </>

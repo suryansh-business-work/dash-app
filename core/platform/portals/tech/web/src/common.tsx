@@ -1,5 +1,5 @@
 /** Pieces every Tech page shares: loading and error states, empty lines, status chips and the module a page embeds. */
-import { DayBars, formatDateTime, ModuleSection, notifyError, notifySuccess, ScrollBox, Stat, StatusChip, useApi, useOrgStream, usePortal, type AnyForm, type RecordEvent, type Tone } from '@dashapp/platform-ui';
+import { DayBars, formatDateTime, ModuleSection, notifyError, notifySuccess, ScrollBox, Stat, StatusChip, useApi, useOrgStream, usePortal, type AnyForm, type RecordEvent, type Tone, MoreFields } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -12,6 +12,7 @@ import TableRow from '@mui/material/TableRow';
 import Typography from '@mui/material/Typography';
 import { useState, type ReactNode } from 'react';
 import type { Line, Mail } from './api.ts';
+import Stack from '@mui/material/Stack';
 
 export function Loading() {
   return (
@@ -245,3 +246,8 @@ export function localInput(iso: string | null | undefined): string {
 export const instant = (local: string) => (local ? new Date(local).toISOString() : '');
 
 export const message = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong. Try again.');
+
+/** A closed group of fields a form can be saved without. */
+export function More({ title, children, open }: Readonly<{ title: string; children: ReactNode; open?: boolean }>) {
+  return <MoreFields title={title} defaultExpanded={open}><Stack spacing={2.5}>{children}</Stack></MoreFields>;
+}

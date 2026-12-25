@@ -421,6 +421,7 @@ describe('Audiences, more', () => {
     await userEvent.type(within(dialog).getByLabelText('Search contacts'), 'zz');
     expect(await within(dialog).findByText('No one matches that search.')).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 

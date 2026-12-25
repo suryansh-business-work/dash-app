@@ -60,6 +60,7 @@ test('a device is added, given, taken back, edited and deleted', async () => {
   await click('Take back');
   await pick('The device is now', 'In repair');
   await click('Cancel');
+  await click('Yes, close');
   await click('Take back');
   await pick('The device is now', 'In repair');
   type('Note', 'Broken key');
@@ -111,6 +112,10 @@ test('seats and access are given until a day; members only see who has access', 
   expect(await screen.findByLabelText('Role')).toBeInTheDocument();
   await click('Cancel');
   await gone('Note who has access');
+  await click('Edit');
+  expect(screen.queryByRole('button', { name: 'More options' })).not.toBeInTheDocument();
+  await click('Cancel');
+  await gone('Edit application');
   await click('Close');
   await waitFor(() => expect(here()).toBe('/it-apps'));
 }, 30_000);

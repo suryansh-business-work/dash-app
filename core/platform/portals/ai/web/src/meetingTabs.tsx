@@ -1,5 +1,5 @@
 /** The tabs of a meeting: its notes, the action items, the words that were said, and what happened to it. */
-import { Card, Empty, FormDialog, FormRows, FormSwitch, FormText, notifySuccess, useApi, useDebounced, usePortal, useSchemaForm } from '@dashapp/platform-ui';
+import { Card, Empty, FormDialog, FormRows, FormSwitch, FormText, notifySuccess, useApi, useDebounced, usePortal, useSchemaForm, MoreFields, t } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -34,19 +34,25 @@ function NotesDialog({ meeting, notes, onDone, onClose }: Readonly<{ meeting: Me
   return (
     <FormDialog title={`Edit the notes of ${meeting.title}`} maxWidth="md" onClose={onClose} form={form}>
       <FormText name="summary" label="Summary" multiline minRows={4} />
-      <FormRows<ActionItem> name="actionItems" label="Action item" addLabel="Add an action item" max={60} newRow={() => ({ text: '', owner: '', due: '', done: false })}>
-        {(nameOf) => (
-          <Stack spacing={1.5}>
-            <FormText name={nameOf('text')} label="What needs doing" required />
-            <Stack direction={{ xs: 'column', sm: 'row' }} sx={{ gap: 1.5 }}>
-              <FormText name={nameOf('owner')} label="Who" />
-              <FormText name={nameOf('due')} label="By when" hint="As it was said, for example Monday" />
+      <MoreFields title={t('Action items')} defaultExpanded={notes.actionItems.length > 0}>
+        <FormRows<ActionItem> name="actionItems" label="Action item" addLabel="Add an action item" max={60} newRow={() => ({ text: '', owner: '', due: '', done: false })}>
+          {(nameOf) => (
+            <Stack spacing={1.5}>
+              <FormText name={nameOf('text')} label="What needs doing" required />
+              <Stack direction={{ xs: 'column', sm: 'row' }} sx={{ gap: 1.5 }}>
+                <FormText name={nameOf('owner')} label="Who" />
+                <FormText name={nameOf('due')} label="By when" hint="As it was said, for example Monday" />
+              </Stack>
+              <FormSwitch name={nameOf('done')} label="Done" />
             </Stack>
-            <FormSwitch name={nameOf('done')} label="Done" />
-          </Stack>
-        )}
-      </FormRows>
-      {NOTE_LISTS.map(([key, label]) => <FormText key={key} name={key} label={label} hint="One point to a line." multiline minRows={2} />)}
+          )}
+        </FormRows>
+      </MoreFields>
+      <MoreFields title={t('Points')} defaultExpanded={NOTE_LISTS.some(([key]) => notes[key].length > 0)}>
+        <Stack spacing={2.5}>
+          {NOTE_LISTS.map(([key, label]) => <FormText key={key} name={key} label={label} hint="One point to a line." multiline minRows={2} />)}
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

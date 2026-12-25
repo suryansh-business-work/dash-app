@@ -2,9 +2,10 @@
  * Writes a note, or changes one. A note for other people can wait for an owner or admin; it has to when the
  * organization wants that, or when somebody changes a note that is not theirs.
  */
-import { canManage, errorMessage, FormDialog, FormSelect, FormText, notifySuccess, rules, usePortal, useSchemaForm, y } from '@dashapp/platform-ui';
+import { canManage, errorMessage, FormDialog, FormSelect, FormText, notifySuccess, rules, usePortal, useSchemaForm, y, MoreFields, t } from '@dashapp/platform-ui';
 import Button from '@mui/material/Button';
 import FormControlLabel from '@mui/material/FormControlLabel';
+import Stack from '@mui/material/Stack';
 import Switch from '@mui/material/Switch';
 import { saveNote, suggestNote, type Note, type NoteInput, type Visibility } from './api.ts';
 import type { Option } from './common.tsx';
@@ -75,13 +76,17 @@ export function NoteForm({ note, draft, mayPublish, onClose, onSaved }: Readonly
         Read a file (text, Word, Excel, PowerPoint, PDF)
         <input hidden type="file" accept={READS} aria-label="File to read" onChange={(e) => void read(e.target.files?.[0])} />
       </Button>
-      <FormText name="folder" label="Folder" />
-      <FormText name="tags" label="Tags" hint="Separate tags with commas." />
       <FormSelect name="visibility" label="Who finds it" options={options} />
       {shared && (
         <FormControlLabel control={<Switch checked={waits} disabled={must} onChange={(e) => form.setValue('asks', e.target.checked)} />} label="Another owner or admin approves it first" />
       )}
       {waits && <FormText name="why" label="Why" hint="For the person who decides." slotProps={{ htmlInput: { maxLength: 500 } }} />}
+      <MoreFields title={t('Folder and tags')} defaultExpanded={Boolean(note?.folder || note?.tags.length)}>
+        <Stack spacing={2}>
+          <FormText name="folder" label="Folder" />
+          <FormText name="tags" label="Tags" hint="Separate tags with commas." />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

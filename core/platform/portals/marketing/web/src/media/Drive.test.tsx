@@ -113,6 +113,7 @@ describe('Browsing the Drive', () => {
     expect(within(d).getByText('menu.pdf is too big.', { exact: false })).toBeInTheDocument();
     expect(api.to(`POST ${D}/import`)[0].body).toEqual({ files: ['d1', 'p1'], folder: 'Brand/Logos', kind: 'logo', tags: ['drive'] });
     await userEvent.click(within(d).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await userEvent.click(screen.getByRole('checkbox', { name: 'Pick logo.png' }));
     await press('Take 1 file into the library');

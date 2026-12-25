@@ -108,6 +108,7 @@ describe('Learnings', () => {
     expect(preview.getByText('fr')).toBeInTheDocument();
     const dialog = await edit();
     expect(within(dialog).getByLabelText('Length (seconds)')).toHaveValue(null);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Description and picture' }));
     expect(within(dialog).getByRole('button', { name: 'Upload' })).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
     expect(await within(dialog).findByText('Add the video link or send a video')).toBeInTheDocument();
@@ -126,6 +127,8 @@ describe('Learnings', () => {
     });
     render('/o/acme?learning=l3');
     const dialog = await edit();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Description and picture' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Placement' }));
     expect(within(dialog).getByText('start.png')).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Replace' })).toBeInTheDocument();
     fireEvent.change(within(dialog).getByLabelText('Order'), { target: { value: '' } });
@@ -269,6 +272,7 @@ describe('Other languages', () => {
     const api = mockApi(routes);
     render('/o/acme?learning=l1');
     const dialog = within(await edit());
+    await userEvent.click(dialog.getByRole('button', { name: 'Chapters and languages' }));
     const rows = () => dialog.getByRole('group', { name: 'Other languages' });
     expect(within(rows()).getByText(/Video from your device: 120 seconds/)).toBeInTheDocument();
     expect(within(rows()).getByDisplayValue('https://cdn.example.com/hi.mp3')).toBeInTheDocument();
@@ -363,6 +367,7 @@ describe('Who may watch, where it belongs and chapters', () => {
     await userEvent.type(dialog.getByLabelText('Title'), 'Month end');
     await userEvent.type(dialog.getByLabelText('Video link'), 'https://cdn.example.com/month.mp4');
     await userEvent.type(dialog.getByLabelText('Length (seconds)'), '300');
+    await userEvent.click(dialog.getByRole('button', { name: 'Audience' }));
     expect(dialog.queryByLabelText('People (email addresses)')).not.toBeInTheDocument();
     await userEvent.click(dialog.getByLabelText('Who may watch'));
     await userEvent.click(await screen.findByRole('option', { name: 'Chosen people and roles' }));
@@ -370,6 +375,8 @@ describe('Who may watch, where it belongs and chapters', () => {
     expect(await dialog.findByText('Choose at least one person or role')).toBeInTheDocument();
     await userEvent.type(dialog.getByLabelText('People (email addresses)'), 'zed@acme.com{Enter}');
     await userEvent.click(dialog.getByLabelText('Members'));
+    await userEvent.click(dialog.getByRole('button', { name: 'Placement' }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Chapters and languages' }));
     await userEvent.click(dialog.getByLabelText('Area'));
     await userEvent.click(await screen.findByRole('option', { name: 'Finance' }));
     await userEvent.click(dialog.getByLabelText('Playlist'));
@@ -405,6 +412,8 @@ describe('Who may watch, where it belongs and chapters', () => {
     const api = mockApi(routes({ audience: 'chosen', audienceEmails: ['zed@acme.com'], audienceRoles: ['admin'], area: 'finance', playlist: 'p1', chapters: chaptersJson }));
     render('/o/acme?learning=l1');
     const dialog = within(await edit());
+    await userEvent.click(dialog.getByRole('button', { name: 'Audience' }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Chapters and languages' }));
     expect(dialog.getByText('zed@acme.com')).toBeInTheDocument();
     expect(dialog.getByLabelText('Admins')).toBeChecked();
     expect(dialog.getByDisplayValue('Welcome')).toBeInTheDocument();

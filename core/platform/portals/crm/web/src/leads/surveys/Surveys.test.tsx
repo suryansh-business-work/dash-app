@@ -114,6 +114,7 @@ describe('Lead surveys settings', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
     expect(await within(dialog).findByText('Give the survey a title.')).toBeInTheDocument();
     await userEvent.type(within(dialog).getByLabelText(/Title/), 'Host fit');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Presentation' }));
     await pick('Lead type', 'Partner', dialog);
     await userEvent.type(within(dialog).getByLabelText('Question'), 'Your name');
     await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Required' }));
@@ -158,6 +159,8 @@ describe('Lead surveys settings', () => {
     fireEvent.drop(question(1));
     fireEvent.dragStart(within(question(1)).getByTitle('Drag to move'), { dataTransfer });
     fireEvent.dragEnd(within(question(1)).getByTitle('Drag to move'));
+    await userEvent.click(within(editor).getByRole('button', { name: 'Presentation' }));
+    await userEvent.click(within(editor).getByRole('button', { name: 'After sending' }));
     await userEvent.type(within(editor).getByLabelText('Thank-you title (optional)'), 'See you');
     await userEvent.type(within(editor).getByLabelText('Button (optional)'), 'Our work');
     await userEvent.type(within(editor).getByLabelText('Link of the button'), 'https://green.test');

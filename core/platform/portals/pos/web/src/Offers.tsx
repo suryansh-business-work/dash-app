@@ -1,10 +1,10 @@
 /** Offers and counter-offers: a price put to somebody, their answer, and the agreement as a PDF once it is accepted. */
 import {
-  FormDialog, FormMoney, FormSelect, FormText, listQuery, moduleApi, notifySuccess, rules, StatusChip, useApi, useChoices, usePortal, useSchemaForm, withQuery, y,
-  type InferType, type RecordPage, type Tone,
+  FormDialog, FormMoney, FormSelect, FormText, listQuery, moduleApi, notifySuccess, rules, StatusChip, useApi, useChoices, usePortal, useSchemaForm, withQuery, y, type InferType, type RecordPage, type Tone, MoreFields, t,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
+import Stack from '@mui/material/Stack';
 import { useState } from 'react';
 import { Line, Lines, Loaded, money, named, Page, send, useDesk } from './common.tsx';
 
@@ -38,10 +38,14 @@ function NewOffer({ onClose, done }: Readonly<{ onClose: () => void; done: () =>
       <FormText name="title" label="What it is for" required />
       <FormSelect name="kind" label="Kind" options={kinds} required />
       <FormText name="party" label="Offered to" required />
-      <FormText name="partyEmail" label="Their email" />
       <FormMoney name="amount" label="Our price" required />
-      <FormText name="validUntil" label="Open until" hint="A date like 2026-12-31; empty for no limit" />
-      <FormText name="terms" label="Terms" multiline minRows={3} />
+      <MoreFields title={t('More options')}>
+        <Stack spacing={2}>
+          <FormText name="partyEmail" label="Their email" />
+          <FormText name="validUntil" label="Open until" hint="A date like 2026-12-31; empty for no limit" />
+          <FormText name="terms" label="Terms" multiline minRows={3} />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

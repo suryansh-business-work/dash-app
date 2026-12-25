@@ -118,6 +118,7 @@ describe('Outside sources', () => {
     d = await pick('MCP server tool');
     await userEvent.type(d.getByRole('textbox', { name: 'Name' }), 'Leads');
     await userEvent.type(d.getByRole('textbox', { name: 'Tool' }), 'list_leads');
+    await userEvent.click(d.getByRole('button', { name: 'More options' }));
     await userEvent.click(d.getByRole('textbox', { name: 'Arguments' }));
     await userEvent.paste('[1]');
     await userEvent.click(d.getByRole('button', { name: 'Save' }));

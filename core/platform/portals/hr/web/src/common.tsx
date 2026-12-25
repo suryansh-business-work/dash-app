@@ -1,8 +1,9 @@
 /** Pieces every HR page shares: who may act, loading and error states, filters. */
-import { canManage, Loading, Problem, usePortal, type FormOption } from '@dashapp/platform-ui';
+import { canManage, Loading, Problem, usePortal, type FormOption, MoreFields } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import MenuItem from '@mui/material/MenuItem';
+import Stack from '@mui/material/Stack';
 import TablePagination from '@mui/material/TablePagination';
 import TextField from '@mui/material/TextField';
 import type { ReactNode } from 'react';
@@ -74,4 +75,9 @@ export const peopleOptions = (people: Rec[]): FormOption[] => people.map((p) => 
 /** Two fields side by side on wide screens. */
 export function Row({ children }: Readonly<{ children: ReactNode }>) {
   return <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 1.5 }}>{children}</Box>;
+}
+
+/** A closed group of fields a form can be saved without. */
+export function More({ title, children, open }: Readonly<{ title: string; children: ReactNode; open?: boolean }>) {
+  return <MoreFields title={title} defaultExpanded={open}><Stack spacing={2.5}>{children}</Stack></MoreFields>;
 }

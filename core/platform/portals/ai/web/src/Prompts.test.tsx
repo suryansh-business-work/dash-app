@@ -86,6 +86,8 @@ describe('the prompt library', () => {
     expect(preview).toHaveTextContent('Write to {{name}}');
     type(dialog, 'Try name', 'Asha');
     expect(preview).toHaveTextContent('Write to Asha');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Category and status' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'More options' }));
     await choose(within(dialog), 'Turn', 'User: what is asked');
     await choose(within(dialog), 'Category', 'Sales');
     type(dialog, 'Tags', 'mail, , lead');

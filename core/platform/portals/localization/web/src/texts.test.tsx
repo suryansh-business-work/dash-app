@@ -333,7 +333,8 @@ describe('Your wording', () => {
     await press('Show what changes');
     expect(await screen.findByText('The first 200 are listed; all 201 change.')).toBeInTheDocument();
     await press('Cancel');
-    expect(screen.queryByRole('dialog')).toBeNull();
+    await press('Yes, close');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
   it('says why it could not load; members only look', async () => {

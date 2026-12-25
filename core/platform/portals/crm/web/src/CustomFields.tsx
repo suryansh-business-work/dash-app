@@ -6,7 +6,7 @@
  * where the form's built-in details show (`LeadForm`).
  */
 import {
-  ApiError, Card, FormCheckbox, FormDialog, FormField, FormSelect, FormText, notifyError, notifySuccess, ScrollBox, SectionHeader, useApi, useConfirm, usePortal, useSchemaForm,
+  ApiError, Card, FormCheckbox, FormDialog, FormField, FormSelect, FormText, notifyError, notifySuccess, ScrollBox, SectionHeader, useApi, useConfirm, usePortal, useSchemaForm, MoreFields, t,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
@@ -265,11 +265,15 @@ export function FieldDialog({ field, types, onClose, onSave }: Readonly<{ field:
         </>
       )}
       <FormField<Shown> name="leadTypes">{({ value, onChange, error }) => <TypesPicker label="Shown for" value={value} types={types} onChange={onChange} error={error} />}</FormField>
-      <FormText name="placeholder" label="Placeholder (optional)" />
-      <FormText name="defaultValue" label="Default value (optional)" hint={kind === 'select' && multi ? 'Option values, separated by commas' : undefined} />
-      <FormText name="hint" label="Hint (optional)" />
-      <FormCheckbox name="required" label="Required" />
-      <FormCheckbox name="active" label="Active" />
+      <MoreFields title={t('More options')}>
+        <Stack spacing={2.5}>
+          <FormText name="placeholder" label="Placeholder (optional)" />
+          <FormText name="defaultValue" label="Default value (optional)" hint={kind === 'select' && multi ? 'Option values, separated by commas' : undefined} />
+          <FormText name="hint" label="Hint (optional)" />
+          <FormCheckbox name="required" label="Required" />
+          <FormCheckbox name="active" label="Active" />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

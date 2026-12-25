@@ -1,15 +1,10 @@
 /** One document of one person: what they sent, the decision, and everything that happened to it. */
-import { Form, formatDate, formatDateTime, FormRadio, FormSubmit, FormText, KeyValues, notifySuccess, RevealNumber, useApi, usePortal, useSchemaForm } from '@dashapp/platform-ui';
+import { Form, formatDate, formatDateTime, FormRadio, FormSubmit, FormText, KeyValues, notifySuccess, RevealNumber, useApi, usePortal, useSchemaForm, DetailDrawer, t } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import Dialog from '@mui/material/Dialog';
-import DialogActions from '@mui/material/DialogActions';
-import DialogContent from '@mui/material/DialogContent';
-import DialogTitle from '@mui/material/DialogTitle';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import useMediaQuery from '@mui/material/useMediaQuery';
 import { useState } from 'react';
 import { Loading, Problem } from '../common.tsx';
 import { decide, fullNumber, paperPath, type Kind, type One } from './api.ts';
@@ -20,16 +15,11 @@ import { PaperStatus, WHAT } from './words.tsx';
 
 export function PaperDialog({ id, kinds, onClose }: Readonly<{ id: string; kinds: Kind[]; onClose: () => void }>) {
   const { org } = usePortal();
-  const small = useMediaQuery('(max-width:600px)');
   const { data, error, reload } = useApi<One>(paperPath(org.slug, id));
   return (
-    <Dialog open onClose={onClose} maxWidth="md" fullWidth fullScreen={small} aria-labelledby="paper-title">
-      <DialogTitle id="paper-title" sx={{ overflowWrap: 'anywhere' }}>{data ? `${data.label} of ${data.name || data.person}` : 'Document'}</DialogTitle>
-      <DialogContent dividers>
-        {data ? <Body one={data} kind={kinds.find((k) => k.key === data.kind && k.on)} reload={reload} /> : error ? <Problem error={error} retry={reload} /> : <Loading />}
-      </DialogContent>
-      <DialogActions><Button color="inherit" onClick={onClose}>Close</Button></DialogActions>
-    </Dialog>
+    <DetailDrawer open width="md" onClose={onClose} title={data ? `${data.label} of ${data.name || data.person}` : t('Document')}>
+      {data ? <Body one={data} kind={kinds.find((k) => k.key === data.kind && k.on)} reload={reload} /> : error ? <Problem error={error} retry={reload} /> : <Loading />}
+    </DetailDrawer>
   );
 }
 

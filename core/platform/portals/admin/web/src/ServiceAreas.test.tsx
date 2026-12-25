@@ -78,7 +78,8 @@ describe('Service areas', () => {
     await userEvent.click(dialog().getByRole('button', { name: 'Suggest zones with AI' }));
     expect(await dialog().findByText('AI is switched off for this organization.')).toBeInTheDocument();
     await userEvent.click(dialog().getByRole('button', { name: 'Cancel' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Edit zones: Head office' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit zones: Head office' }));
     expect(dialog().getByRole('button', { name: 'Suggest zones with AI' })).toBeDisabled();
     expect(dialog().getByText('Give the location a city first.')).toBeInTheDocument();
   });
@@ -110,7 +111,7 @@ describe('Service areas', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await userEvent.click(screen.getByRole('button', { name: 'See zones: Head office' }));
     expect(dialog().getByText('No zones yet.')).toBeInTheDocument();
-    await userEvent.click(dialog().getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(dialog().getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });

@@ -5,7 +5,7 @@
  * which answers every report about the same content, and write to the reporter or the owner. `?open=<id>` opens one.
  */
 import {
-  Card, formatDateTime, FormDialog, FormRadio, FormSwitch, FormText, KeyValues, LogView, notifySuccess, type PortalRecord, StatusChip, useApi, usePortal, useSchemaForm,
+  Card, formatDateTime, FormDialog, FormRadio, FormSwitch, FormText, KeyValues, LogView, notifySuccess, type PortalRecord, StatusChip, useApi, usePortal, useSchemaForm, MoreFields, t,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -70,18 +70,30 @@ export function ReportForm({ onClose, onSaved }: Readonly<{ onClose: () => void;
       </Row>
       <FormText name="contentUrl" label="Address of the content" />
       <FormText name="contentId" label="Content ID" hint="Its id in your app, when you know it." />
-      <FormText name="contentText" label="What it says" multiline minRows={2} />
-      <FormText name="contentImage" label="Address of a picture of it" />
-      <FormText name="details" label="What is wrong with it" multiline minRows={2} />
-      <Row>
-        <FormText name="ownerName" label="Whose content it is" />
-        <FormText name="ownerEmail" label="Their email" />
-        <FormText name="ownerId" label="Their account" />
-      </Row>
-      <Row>
-        <FormText name="reporterName" label="Who reported it" />
-        <FormText name="reporterEmail" label="Reporter’s email" hint="They get the number of the report." />
-      </Row>
+      <MoreFields title={t('More about the content')}>
+        <Stack spacing={2}>
+          <FormText name="contentText" label="What it says" multiline minRows={2} />
+          <FormText name="contentImage" label="Address of a picture of it" />
+          <FormText name="details" label="What is wrong with it" multiline minRows={2} />
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('Whose content it is')}>
+        <Stack spacing={2}>
+          <Row>
+            <FormText name="ownerName" label="Whose content it is" />
+            <FormText name="ownerEmail" label="Their email" />
+            <FormText name="ownerId" label="Their account" />
+          </Row>
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('Who reported it')}>
+        <Stack spacing={2}>
+          <Row>
+            <FormText name="reporterName" label="Who reported it" />
+            <FormText name="reporterEmail" label="Reporter’s email" hint="They get the number of the report." />
+          </Row>
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }
@@ -229,7 +241,7 @@ export function VerdictDialog({ report, onClose, onDone }: Readonly<{ report: Po
   const verdict = form.watch('verdict');
   return (
     <FormDialog
-      title={was ? 'Change the verdict' : 'Decide'} submitLabel={verdict === 'take-down' ? 'Take it down' : 'Keep it'} danger={verdict === 'take-down'}
+      title={was ? 'Change the verdict' : 'Decide'} submitLabel={verdict === 'take-down' ? 'Take it down' : 'Keep it'}
       description="It answers every report about the same content. Your app hears it and takes the content down or puts it back."
       onClose={onClose} form={form}
     >

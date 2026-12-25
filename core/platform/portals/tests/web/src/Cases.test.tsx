@@ -71,11 +71,13 @@ describe('Test cases', () => {
     open();
     await userEvent.click(screen.getByRole('button', { name: 'New test case' }));
     const dialog = await screen.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Planning' }));
     await userEvent.click(within(dialog).getByRole('combobox', { name: 'Assignee (optional)' }));
     await userEvent.click(await screen.findByRole('option', { name: /Ravi/ }));
     await userEvent.click(within(dialog).getByLabelText('Clear'));
     expect(within(dialog).getByRole('combobox', { name: 'Assignee (optional)' })).toHaveValue('');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await userEvent.click(await screen.findByText('Pay with a card'));
     expect(await screen.findByText('Before you start')).toBeInTheDocument();

@@ -4,7 +4,7 @@
  */
 import {
   type DataColumn, DataTable, formatDateTime, FormDialog, FormSelect, FormSwitch, FormText, notifyError, notifySuccess, StatusChip, type TableQuery, useChoices, useConfirm,
-  usePortal, useSchemaForm,
+  usePortal, useSchemaForm, MoreFields, t,
 } from '@dashapp/platform-ui';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlineOutlined';
@@ -132,11 +132,15 @@ export function CallPromptDialog({ prompt, onClose, onSaved }: Readonly<{ prompt
   return (
     <FormDialog title={prompt ? 'Edit Static Content' : ADD} submitLabel={prompt ? 'Save changes' : 'Add'} form={form} onClose={onClose}>
       <FormText name="name" label="Name" required autoFocus hint={'A short label, e.g. "Venue onboarding pitch"'} />
-      <FormText name="description" label="Description" hint="Optional — what this prompt is for" />
       <FormSelect name="language" label="Language" hint="Language the AI agent speaks" options={languages.offered(prompt?.language)} />
-      <FormSelect name="audience" label="For" hint="The lead type whose lead page shows it" options={audiences.offered(prompt?.audience)} />
       <FormText name="script" label="Static content" required multiline minRows={6} hint="The context/script the AI agent uses on the call" />
-      <FormSwitch name="active" label="Active" />
+      <MoreFields title={t('More options')}>
+        <Stack spacing={2.5}>
+          <FormText name="description" label="Description" hint="Optional — what this prompt is for" />
+          <FormSelect name="audience" label="For" hint="The lead type whose lead page shows it" options={audiences.offered(prompt?.audience)} />
+          <FormSwitch name="active" label="Active" />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

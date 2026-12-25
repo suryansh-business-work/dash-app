@@ -118,6 +118,7 @@ describe('The account of an employee', () => {
     open();
     for (const said of ['Admin was asked about their account.', 'Saved, but Admin was not asked about their account: They have no account']) {
       await userEvent.click(await screen.findByRole('button', { name: 'Record exit' }));
+      await pressIn('Reason and follow-up');
       expect(dialog().getByRole('checkbox', { name: 'Ask Admin to remove their account' })).toBeChecked();
       fireEvent.change(dialog().getByLabelText(/Last working day/), { target: { value: '2027-01-31' } });
       await pressIn('Record exit');
@@ -274,6 +275,7 @@ describe('Pay by rate and tax choices', () => {
     await userEvent.click(dialog().getByRole('switch', { name: 'Pays no income tax' }));
     expect(dialog().queryByLabelText('Own tax percentage')).not.toBeInTheDocument();
     await pressIn('Cancel');
+    await press('Yes, close');
     await closed();
   }, SLOW);
 

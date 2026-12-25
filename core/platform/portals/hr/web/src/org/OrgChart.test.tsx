@@ -104,7 +104,7 @@ describe('Org chart', () => {
     await pick(within(dialog()).getByLabelText('Employment'), 'Intern');
     await userEvent.type(within(dialog()).getByLabelText('Order'), '3');
     await userEvent.type(within(dialog()).getByLabelText('Responsibilities'), 'Answers tickets');
-    await userEvent.type(within(dialog()).getByLabelText('Notes'), 'Pilot');
+    await userEvent.type(within(dialog()).getByLabelText('Notes', { selector: 'input, textarea' }), 'Pilot');
     await press(dialog(), 'Save');
     await waitFor(() => expect(api.to(`PUT ${SEAT('s4')}`)).toHaveLength(1));
     expect(api.to(`PUT ${SEAT('s4')}`)[0]!.body).toEqual({ version: 5, values });

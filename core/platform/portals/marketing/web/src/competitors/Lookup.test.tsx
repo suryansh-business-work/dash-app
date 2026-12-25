@@ -1,5 +1,5 @@
 import { mockApi, renderPage } from '@dashapp/platform-ui/testing';
-import { screen, within } from '@testing-library/react';
+import { screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { definition, member, owner } from '../fixtures.ts';
 import { choose } from '../planner/fixtures.ts';
@@ -77,6 +77,7 @@ describe('looking up a public profile', () => {
     await userEvent.click(within(box).getByRole('button', { name: 'Look up' }));
     expect(await within(box).findByText('Connect a web search in the Integrations portal first.')).toBeInTheDocument();
     await userEvent.click(within(box).getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 });

@@ -1,11 +1,7 @@
 /** One day of a service on the calendar: its free times, closing some of them for visitors, and hours that differ only on that day. */
-import { Form, FormRows, FormSubmit, FormText, FormTime, notifySuccess, rules, useApi, useSchemaForm, y } from '@dashapp/platform-ui';
+import { Form, FormRows, FormSubmit, FormText, FormTime, notifySuccess, rules, useApi, useSchemaForm, y, DetailDrawer } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
-import Dialog from '@mui/material/Dialog';
-import DialogActions from '@mui/material/DialogActions';
-import DialogContent from '@mui/material/DialogContent';
-import DialogTitle from '@mui/material/DialogTitle';
 import MenuItem from '@mui/material/MenuItem';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
@@ -101,10 +97,8 @@ export function DayDialog({ service, resource, day, onClose, onChange }: Readonl
   const { api } = useDesk();
   const state = useApi<DayPage>(api('calendar/day', { service, day, resource }));
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-labelledby="day-title">
-      <DialogTitle id="day-title">{dayText(day)}</DialogTitle>
-      <DialogContent><Loaded state={state}>{(page) => <Day page={page} service={service} reload={() => { state.reload(); onChange(); }} />}</Loaded></DialogContent>
-      <DialogActions><Button color="inherit" onClick={onClose}>Done</Button></DialogActions>
-    </Dialog>
+    <DetailDrawer open onClose={onClose} title={dayText(day)}>
+      <Loaded state={state}>{(page) => <Day page={page} service={service} reload={() => { state.reload(); onChange(); }} />}</Loaded>
+    </DetailDrawer>
   );
 }

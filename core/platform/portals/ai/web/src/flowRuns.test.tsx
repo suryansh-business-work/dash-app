@@ -69,6 +69,7 @@ describe('Running a flow', () => {
     await userEvent.click(dialog.getByRole('button', { name: 'Run now' }));
     expect(await dialog.findByText('The flow is in test mode.')).toBeInTheDocument();
     await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 

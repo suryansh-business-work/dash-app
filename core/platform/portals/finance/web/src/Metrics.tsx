@@ -2,7 +2,7 @@
  * The figures behind the Startup dashboard: what each one means and how it is worked out, and the organization's own
  * figures (a survey's score, the size of the waiting list), entered month by month in a form of real fields.
  */
-import { Card, dates, DetailDrawer, formatMoney, FormDialog, FormNumber, FormSelect, FormText, PanelSection, useApi, useConfirm, usePortal, useSchemaForm } from '@dashapp/platform-ui';
+import { Card, dates, DetailDrawer, formatMoney, FormDialog, FormNumber, FormSelect, FormText, PanelSection, useApi, useConfirm, usePortal, useSchemaForm, MoreFields, t } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
@@ -103,11 +103,15 @@ function FigureDialog({ figure, onClose, onDone }: Readonly<{ figure: OwnFigure 
     <FormDialog form={form} title={figure ? `Change ${figure.label}` : 'Add a figure'} onClose={onClose}>
       <FormText name="label" label="Name" />
       <FormSelect name="unit" label="It is" options={UNITS} />
-      <FormText name="group" label="Group" hint="Where it stands on the dashboard, like Marketing or Product." />
-      <FormText name="meaning" label="What it tells" multiline minRows={2} />
-      <FormText name="formula" label="How it is worked out" />
       <FormText name="month" label="Month" type="month" slotProps={{ inputLabel: { shrink: true } }} onChange={(next) => form.setValue('value', valueIn(next))} />
       <FormNumber name="value" label="Value that month" hint="Empty takes the month's value away." />
+      <MoreFields title={t('About the figure')}>
+        <Stack spacing={2}>
+          <FormText name="group" label="Group" hint="Where it stands on the dashboard, like Marketing or Product." />
+          <FormText name="meaning" label="What it tells" multiline minRows={2} />
+          <FormText name="formula" label="How it is worked out" />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

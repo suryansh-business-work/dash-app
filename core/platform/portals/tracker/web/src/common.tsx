@@ -1,7 +1,7 @@
 /** What the Time Tracker's pages share: how times are written, the frame of a page with who may see it, periods and people. */
 import {
   Card, dates, dateTimeText, DownloadButton, Empty, Form, FormDate, formatPattern, FormSubmit, Loading, msg, numberText, Problem, SectionHeader, Stat, StatusChip, t, uiLanguage, uiLocale,
-  useApi, useFormScope, useOrgStream, usePolling, usePortal, useSchemaForm, useWatch, y, rules, type Tone,
+  useApi, useFormScope, useOrgStream, usePolling, usePortal, useSchemaForm, useWatch, y, rules, type Tone, MoreFields,
 } from '@dashapp/platform-ui';
 import Autocomplete from '@mui/material/Autocomplete';
 import MenuItem from '@mui/material/MenuItem';
@@ -227,3 +227,8 @@ export function Files({ path, query, name }: Readonly<{ path: string; query: Rec
 
 /** What the app on a computer does now; nobody home counts as offline. */
 export const StateOf = ({ online, state }: Readonly<{ online: boolean; state: string }>) => <Chip of={STATE} value={online ? state : 'offline'} />;
+
+/** A closed group of fields a form can be saved without. */
+export function More({ title, children, open }: Readonly<{ title: string; children: ReactNode; open?: boolean }>) {
+  return <MoreFields title={title} defaultExpanded={open}><Stack spacing={2.5}>{children}</Stack></MoreFields>;
+}

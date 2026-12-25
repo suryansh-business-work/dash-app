@@ -5,7 +5,7 @@
  */
 import {
   type ColumnFilter, errorMessage, type Field, fileUrl, FormCheckboxes, FormDialog, FormNumber, FormRecordInput, FormRows, FormSelect, FormTags, FormText, KeyValues, notifySuccess, type PortalRecord,
-  recordApi, type RecordPage, SectionHeader, useApi, useChoices, useConfirm, useFormField, usePortal, useSchemaForm,
+  recordApi, type RecordPage, SectionHeader, useApi, useChoices, useConfirm, useFormField, usePortal, useSchemaForm, MoreFields, t,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -316,42 +316,56 @@ export function LearningDialog({ learning, topics, playlists, onClose, onDone }:
         <FormSelect name="language" label="Language" size="small" options={LANGUAGES} />
       </Stack>
       <VideoSection held={str(v.videoFile) ? { bytes: num(v.videoBytes), width: num(v.videoWidth), height: num(v.videoHeight) } : null} />
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-        <FormNumber name="sortOrder" label="Order" size="small" />
-        <FormSelect name="status" label="Status" size="small" options={STATUSES} />
-      </Stack>
-      <FormText name="description" label="Description" size="small" multiline minRows={2} />
-      <WhoMayWatch />
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-        <FormSelect name="area" label="Area" size="small" none="No area" options={areas.offered(str(v.area))} />
-        <FormSelect name="playlist" label="Playlist" size="small" none="No playlist" options={playlists} />
-      </Stack>
-      <FormRows<ChapterRow>
-        name="chapters"
-        label="Chapters"
-        newRow={() => ({ time: '', title: '' })}
-        max={MOST_CHAPTERS}
-        addLabel="Add a chapter"
-        rowTitle={(_, i) => `Chapter ${i + 1}`}
-      >
-        {(nameOf) => (
+      <FormSelect name="status" label="Status" size="small" options={STATUSES} />
+      <MoreFields title={t('Description and picture')}>
+        <Stack spacing={2.5}>
+          <FormText name="description" label="Description" size="small" multiline minRows={2} />
+          <FormRecordInput field={THUMBNAIL} module="learnings" />
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('Audience')}>
+        <Stack spacing={2.5}>
+          <WhoMayWatch />
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('Placement')}>
+        <Stack spacing={2.5}>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-            <FormText name={nameOf('time')} label="Starts at" size="small" placeholder="1:05" />
-            <FormText name={nameOf('title')} label="Chapter title" size="small" />
+            <FormSelect name="area" label="Area" size="small" none="No area" options={areas.offered(str(v.area))} />
+            <FormSelect name="playlist" label="Playlist" size="small" none="No playlist" options={playlists} />
           </Stack>
-        )}
-      </FormRows>
-      <FormRows<VersionRow>
-        name="audioVersions"
-        label="Other languages"
-        newRow={() => ({ language: '', url: '', file: '', durationSec: '' })}
-        max={MOST_VERSIONS}
-        addLabel="Add a language"
-        rowTitle={(_, i) => `Language ${i + 1}`}
-      >
-        {(nameOf, index) => <OtherLanguage nameOf={nameOf} index={index} />}
-      </FormRows>
-      <FormRecordInput field={THUMBNAIL} module="learnings" />
+          <FormNumber name="sortOrder" label="Order" size="small" />
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('Chapters and languages')}>
+        <Stack spacing={2.5}>
+          <FormRows<ChapterRow>
+            name="chapters"
+            label="Chapters"
+            newRow={() => ({ time: '', title: '' })}
+            max={MOST_CHAPTERS}
+            addLabel="Add a chapter"
+            rowTitle={(_, i) => `Chapter ${i + 1}`}
+          >
+            {(nameOf) => (
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
+                <FormText name={nameOf('time')} label="Starts at" size="small" placeholder="1:05" />
+                <FormText name={nameOf('title')} label="Chapter title" size="small" />
+              </Stack>
+            )}
+          </FormRows>
+          <FormRows<VersionRow>
+            name="audioVersions"
+            label="Other languages"
+            newRow={() => ({ language: '', url: '', file: '', durationSec: '' })}
+            max={MOST_VERSIONS}
+            addLabel="Add a language"
+            rowTitle={(_, i) => `Language ${i + 1}`}
+          >
+            {(nameOf, index) => <OtherLanguage nameOf={nameOf} index={index} />}
+          </FormRows>
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

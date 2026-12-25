@@ -201,6 +201,7 @@ describe('Rate limits: every state', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Edit Login' }));
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByText('Edit Login')).toBeInTheDocument();
+    for (const name of ['Which requests it covers', 'Counting and blocking', 'Description and messages']) await userEvent.click(within(dialog).getByRole('button', { name }));
     await userEvent.click(within(dialog).getByRole('switch', { name: 'On' }));
     await userEvent.click(within(dialog).getByRole('switch', { name: 'Notify the team' }));
     await userEvent.click(within(dialog).getByLabelText('Mode'));
@@ -216,6 +217,7 @@ describe('Rate limits: every state', () => {
     expect(within(dialog).getByText('Too rude.')).toBeInTheDocument();
     expect(api.to(`PUT ${TECH}/rate-limits/rules/r1`)[0]?.body).toMatchObject({ enabled: false, notifyTeam: false, mode: 'monitor', methods: ['put'], burst: 2, version: 2 });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 

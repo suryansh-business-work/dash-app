@@ -1,8 +1,9 @@
 /** The dialogs of the IT register: a record of one of its lists, handing something over, taking it back, and a step of a request. */
 import {
-  FormAutocomplete, FormDate, FormDialog, FormRecordInput, FormSelect, FormText, initialFormValues, moduleApi, notifySuccess, type PortalRecord, recordApi, recordSchema, request, rules, send,
-  usePortal, useSchemaForm, y,
+  type Field, FormAutocomplete, FormDate, FormDialog, FormRecordInput, FormSelect, FormText, initialFormValues, moduleApi, notifySuccess, type PortalRecord, recordApi, recordSchema, request, rules, send,
+  usePortal, useSchemaForm, y, t,
 } from '@dashapp/platform-ui';
+import { More } from './common.tsx';
 import { itPath, useModule, usePeople, WORDS } from './it.ts';
 
 /** What the portal fills in itself. */
@@ -26,11 +27,19 @@ export function RecordForm({ module: id, record, onDone, onClose }: Done & Reado
       onDone();
     },
   });
+  const input = (f: Field) => (f.type === 'email'
+    ? <FormAutocomplete key={f.key} name={f.key} label={f.label} hint={f.help} required={f.required} options={people} freeSolo />
+    : <FormRecordInput key={f.key} field={f} module={id} />);
+  // A long form starts with what it cannot be saved without.
+  const first = fields.length < 6 ? fields : fields.filter((f) => f.required || f.key === module.titleField);
+  const rest = fields.filter((f) => !first.includes(f));
+  const dates = rest.filter((f) => f.type === 'date' || f.type === 'datetime');
+  const other = rest.filter((f) => !dates.includes(f));
   return (
     <FormDialog form={form} title={record ? `Edit ${module.singular.toLowerCase()}` : `New ${module.singular.toLowerCase()}`} submitLabel="Save" maxWidth="md" onClose={onClose}>
-      {fields.map((f) => (f.type === 'email'
-        ? <FormAutocomplete key={f.key} name={f.key} label={f.label} hint={f.help} required={f.required} options={people} freeSolo />
-        : <FormRecordInput key={f.key} field={f} module={id} />))}
+      {first.map(input)}
+      {dates.length > 0 && <More title={t('Dates')}>{dates.map(input)}</More>}
+      {other.length > 0 && <More title={t('More options')}>{other.map(input)}</More>}
     </FormDialog>
   );
 }

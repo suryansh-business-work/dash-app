@@ -63,6 +63,7 @@ describe('Newsletter', () => {
     await userEvent.type(within(screen.getByRole('dialog')).getByLabelText('Name'), 'Asha');
     expect(within(screen.getByRole('dialog')).getByLabelText('Name')).toHaveValue('Asha');
     await answer('Cancel');
+    await answer('Yes, close');
     await vi.waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 

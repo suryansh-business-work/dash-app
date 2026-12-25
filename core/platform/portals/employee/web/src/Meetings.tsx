@@ -1,7 +1,7 @@
 /** Meetings a note taker joined: send one to a Google Meet, read the notes, tick the action items given to me, and the standups. */
 import {
   Card, DataTable, DetailDrawer, FormCheckbox, FormDateTime, FormDialog, FormSelect, FormText, formatDateTime, KeyValues, SectionHeader, StatusChip, UrlTabs, useApi, useParam,
-  usePortal, useSchemaForm, type DataColumn,
+  usePortal, useSchemaForm, type DataColumn, t,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -12,7 +12,7 @@ import Link from '@mui/material/Link';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
-import { Loaded, Said, tried } from './common.tsx';
+import { Loaded, Said, tried, More } from './common.tsx';
 import {
   KINDS, kindLabel, LANGUAGES, meetingPath, meetingsPath, sendNoteTaker, sendSchema, STATUSES, tickItem, type ActionItem, type MeetingList, type MeetingPage, type MeetingRequest,
   type MeetingRow, type Person, type Standup,
@@ -44,11 +44,13 @@ function SendDialog({ people, onClose, onDone }: Readonly<{ people: Person[]; on
     >
       <FormText name="title" label="Meeting name" required autoFocus />
       <FormText name="meetUrl" label="Google Meet link" required placeholder="https://meet.google.com/abc-defg-hij" />
-      <FormDateTime name="scheduledAt" label="Starts" hint="Leave it empty and the note taker joins now." />
-      <FormSelect name="use" label="Kind of meeting" options={KINDS} />
-      <FormSelect name="language" label="Language" none="The organization's default" options={LANGUAGES} />
-      {people.length > 0 && <FormSelect name="about" label="Who it is about" none="Me" options={people.map((p) => ({ value: p.email, label: p.name || p.email }))} hint="Your managers and the person see it as theirs too." />}
       <FormCheckbox name="consent" label="Everyone in the meeting was told that it is recorded and written down." />
+      <More title={t('More options')}>
+        <FormDateTime name="scheduledAt" label="Starts" hint="Leave it empty and the note taker joins now." />
+        <FormSelect name="use" label="Kind of meeting" options={KINDS} />
+        <FormSelect name="language" label="Language" none="The organization's default" options={LANGUAGES} />
+        {people.length > 0 && <FormSelect name="about" label="Who it is about" none="Me" options={people.map((p) => ({ value: p.email, label: p.name || p.email }))} hint="Your managers and the person see it as theirs too." />}
+      </More>
     </FormDialog>
   );
 }

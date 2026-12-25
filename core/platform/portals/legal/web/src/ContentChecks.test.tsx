@@ -50,6 +50,7 @@ describe('Content checks', () => {
     expect(api.to(CHECK)[0]?.body).toEqual({ subject: '', text: 'Call 98765 43210' });
     await waitFor(() => expect(api.to(LIST).length).toBeGreaterThan(1));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 

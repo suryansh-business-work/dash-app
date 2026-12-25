@@ -109,7 +109,7 @@ export function ReviewDialog({ release, onClose, onDone }: Readonly<{ release: P
   return (
     <FormDialog
       form={form} title={`Review release for ${str(release.values.payee)}`} description={`Asked for ${formatMoney(requested)}${collected === null ? '' : `, collected ${formatMoney(collected)}`}.`}
-      submitLabel={approved ? 'Approve' : 'Reject'} danger={!approved} onClose={onClose}
+      submitLabel={approved ? 'Approve' : 'Reject'} onClose={onClose}
     >
       <FormSelect name="status" label="Decision" options={[{ value: 'approved', label: 'Approve' }, { value: 'rejected', label: 'Reject' }]} />
       {approved && <FormSelect name="approvalType" label="Release" options={[{ value: 'full', label: 'In full' }, { value: 'partial', label: 'In part' }]} />}
