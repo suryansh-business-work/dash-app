@@ -40,8 +40,10 @@ const split = (ask: string): [string, string] => [ask.slice(0, ask.indexOf(' '))
 function routesOf(id: Tenanted): string[] {
   const dir = join(import.meta.dirname, '../../../portals', id, 'server/src');
   return readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter((file) => file.endsWith('.rs') && !/(^|\/)tests(\/|\.rs)/.test(file)).flatMap((file) => {
-    const code = readFileSync(join(dir, file), 'utf8');
+    let code = readFileSync(join(dir, file), 'utf8');
     const under = (/let at = \|path: &str\| format!\("([^"]+)"\)/.exec(code)?.[1] ?? '').replaceAll('{{', '{').replaceAll('}}', '}');
+    // A router of one address may name it first.
+    code = code.replace(/\.route\(at,/g, `.route("${/let at = "([^"]+)"/.exec(code)?.[1] ?? ''}",`);
     return [...code.matchAll(/\.route\(\s*(&at\()?"([^"]*)"\)?,\s*([^\n]*)/g)].flatMap(([, at, path, does]) => {
       const methods = does!.includes('rules_route') ? ['get', 'put'] : [...does!.matchAll(/\b(get|post|put|patch|delete)\(/g)].map((m) => m[1]!);
       return methods.map((method) => `${method.toUpperCase()} ${at ? under.replace('{path}', path!) : path}`);

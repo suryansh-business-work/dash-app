@@ -32,7 +32,7 @@ const stops = [
 export const TEAM: Record<Tenanted, readonly Call[]> = {
   customers: [
     ['GET settings'], ['PUT settings', {}],
-    ['GET people/{customers}'],
+    ['GET people/{customers}'], ['GET people/{customers}/phones'],
     ['POST people/{customers}/notes', { text: 'x' }],
     ['POST people/{customers}/points', { points: 5, reason: 'x' }],
     ['POST people/{customers}/rewards', { reward: '{our.rewards}' }],
@@ -164,6 +164,8 @@ export const PUBLIC: Record<Tenanted, readonly Call[]> = {
     ['GET /reviews/{link-code}'], ['POST /reviews/{link-code}/count', { what: 'scans' }], ['POST /reviews/{link-code}/private', { text: 'x' }],
     ['GET /me/inbox'], ['GET /me/inbox/count'], ['POST /me/inbox/read', {}], ['POST /me/inbox/{inbox}/read', {}],
     ['POST /me/friends', { code: '{friend-code}' }],
+    ['GET /me/language'], ['PUT /me/language', { language: 'en' }], ['GET /me/visitor'],
+    ['PUT /me/push', { token: 'south-phone-'.repeat(4), platform: 'android', app: 'South' }], ['DELETE /me/push'],
     ['POST /me/contact/code', { contact: 'x@south.example' }], ['POST /me/contact', { contact: 'x@south.example', code: '000000' }, 422],
     ['GET /me/photo', undefined, 404], ['DELETE /me/photo'], ['POST /me/new-photo', {}, NO_FORM],
     ['GET /me/copy/my-data.json'],
