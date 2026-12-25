@@ -105,6 +105,7 @@
     "Only the MSG91 OTP connection reads a code out on the phone.",
     "Only the organization's owners and admins can change integrations.",
     "Only the organization's owners and admins, or the people they named for this kind of connection, can change it.",
+    "PayPal gave no page to pay on.",
     "Pick image, video, audio, pdf, folder or any.",
     "Pick reader, commenter or writer.",
     "Pictures and videos are given by their https address.",
