@@ -16,6 +16,7 @@ import Tooltip from '@mui/material/Tooltip';
 import { t } from '../i18n/texts.ts';
 import type { Field, Module } from '../types.ts';
 import { ChangeLogButton } from './ChangeLog.tsx';
+import { ImportButton } from './ImportList.tsx';
 
 export type ModuleView = 'table' | 'board';
 
@@ -69,6 +70,7 @@ export function ModuleToolbar({ module, query, onQuery, filters, onFilter, delet
         </ToggleButtonGroup>
       )}
       {listed !== undefined && <ChangeLogButton module={module} view={listed} />}
+      {listed !== undefined && !deleted && <ImportButton module={module} />}
       {onSelect && <Button color="inherit" startIcon={<Checklist />} onClick={onSelect}>{t('Select')}</Button>}
       {onCreate && <Button variant="contained" color="inherit" startIcon={<Add />} onClick={onCreate} disabled={deleted}>{t('New {{record}}', { record: module.singular.toLowerCase() })}</Button>}
     </Stack>

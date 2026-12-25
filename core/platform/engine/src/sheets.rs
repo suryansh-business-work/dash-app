@@ -84,6 +84,11 @@ fn cell_text(d: &Data) -> String {
 /// Reads the first sheet of a CSV, xlsx, xls or ods file. The first non-empty row is the header row; rows that
 /// are wholly empty are skipped. An error (for people) when it is not a sheet or cannot be read.
 pub fn read(bytes: &[u8], name: &str) -> Result<Sheet, String> {
+    read_up_to(bytes, name, MAX_ROWS)
+}
+
+/// [`read`] with a limit of its own.
+pub fn read_up_to(bytes: &[u8], name: &str, most: usize) -> Result<Sheet, String> {
     let zip = bytes.starts_with(b"PK\x03\x04");
     let ole = bytes.starts_with(&[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]);
     let mut rows: Vec<Vec<String>> = Vec::new();
@@ -106,7 +111,7 @@ pub fn read(bytes: &[u8], name: &str) -> Result<Sheet, String> {
             if cells.iter().all(String::is_empty) {
                 continue;
             }
-            if rows.len() > MAX_ROWS {
+            if rows.len() > most {
                 truncated = true;
                 break;
             }
@@ -137,7 +142,7 @@ pub fn read(bytes: &[u8], name: &str) -> Result<Sheet, String> {
             if cells.iter().all(String::is_empty) {
                 continue;
             }
-            if rows.len() > MAX_ROWS {
+            if rows.len() > most {
                 truncated = true;
                 break;
             }
@@ -176,7 +181,7 @@ fn delimiter(text: &str) -> u8 {
         .unwrap_or(b',')
 }
 
-fn normalize(s: &str) -> String {
+pub(crate) fn normalize(s: &str) -> String {
     s.chars()
         .filter(char::is_ascii_alphanumeric)
         .collect::<String>()
@@ -305,7 +310,7 @@ pub(crate) fn upload_routes() -> Router<AppState> {
     Router::new().route("/o/{org}/sheets/inspect", axum::routing::post(inspect))
 }
 
-fn file_error(message: impl Into<String>) -> ApiError {
+pub(crate) fn file_error(message: impl Into<String>) -> ApiError {
     let mut fields = FieldErrors::new();
     fields.insert("file".into(), message.into());
     ApiError::invalid(fields)
@@ -320,8 +325,29 @@ async fn inspect(
     mut multipart: Multipart,
 ) -> ApiResult<Json<Value>> {
     s.org(&headers, &org).await?;
+    let rows = q.get("rows").and_then(|r| r.parse::<usize>().ok());
+    // A first look counts as many rows as an import takes.
+    let most = rows.map_or(MAX_ROWS, |_| crate::imports::MOST);
+    let (mut sheet, _) = uploaded(&mut multipart, most).await?;
+    let email = email_column(&sheet);
+    if let Some(n) = rows {
+        sheet.rows.truncate(n);
+    }
+    Ok(Json(json!({
+        "sheet": sheet.sheet, "headers": sheet.headers, "rows": sheet.rows, "total": sheet.total,
+        "truncated": sheet.truncated, "emailColumn": email,
+    })))
+}
+
+/// The sheet sent in the part `file`, and the text of the part `how` that came with it ("" when there is none).
+pub(crate) async fn uploaded(multipart: &mut Multipart, most: usize) -> ApiResult<(Sheet, String)> {
     let bad = |e: axum::extract::multipart::MultipartError| ApiError::bad_request(e.body_text());
+    let (mut sheet, mut how) = (None, String::new());
     while let Some(mut part) = multipart.next_field().await.map_err(bad)? {
+        if part.name() == Some("how") {
+            how = part.text().await.map_err(bad)?;
+            continue;
+        }
         if part.name() != Some("file") {
             continue;
         }
@@ -340,17 +366,11 @@ async fn inspect(
         if bytes.is_empty() {
             return Err(file_error("This file is empty."));
         }
-        let mut sheet = read(&bytes, &name).map_err(file_error)?;
-        let email = email_column(&sheet);
-        if let Some(n) = q.get("rows").and_then(|r| r.parse::<usize>().ok()) {
-            sheet.rows.truncate(n);
-        }
-        return Ok(Json(json!({
-            "sheet": sheet.sheet, "headers": sheet.headers, "rows": sheet.rows, "total": sheet.total,
-            "truncated": sheet.truncated, "emailColumn": email,
-        })));
+        sheet = Some(read_up_to(&bytes, &name, most).map_err(file_error)?);
     }
-    Err(ApiError::bad_request("Send the file in a part named file."))
+    let sheet =
+        sheet.ok_or_else(|| ApiError::bad_request("Send the file in a part named file."))?;
+    Ok((sheet, how))
 }
 
 /// A record's value of one field as an export cell.

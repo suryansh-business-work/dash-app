@@ -191,6 +191,7 @@ pub fn router(state: AppState) -> Router {
         .merge(crate::access::routes())
         .merge(crate::tours::routes())
         .merge(crate::bulk::routes())
+        .merge(crate::imports::routes())
         .merge(crate::geo::routes())
         .merge(crate::sheets::routes())
         .merge(crate::sender::routes())
@@ -243,6 +244,7 @@ pub fn router(state: AppState) -> Router {
         .route("/o/{org}/files", post(files::upload))
         .merge(crate::sheets::upload_routes())
         .merge(crate::media::upload_routes())
+        .merge(crate::imports::upload_routes())
         .merge(own_uploads)
         .layer(DefaultBodyLimit::max(UPLOAD_LIMIT))
         .layer(RequestBodyLimitLayer::new(UPLOAD_LIMIT));

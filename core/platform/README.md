@@ -258,6 +258,9 @@ JSON bodies are limited to 256 KB and uploads to 25 MB (413 beyond). A value alr
 | GET | `/api/o/:org/files/:id` (members of the org; see Files) | the file, with its stored type, `X-Content-Type-Options: nosniff`, inline for images and PDF, attachment otherwise |
 | POST | `/api/o/:org/bulk-delete/:module` | 201 `Job` (Deleting many records) |
 | POST | `/api/o/:org/jobs/:id/undo` | 201 `Job` that brings the records back |
+| POST | `/api/o/:org/m/:module/import` multipart, parts `file` (CSV, XLSX, XLS or ODS) and `how` | 201 `Job` (Importing a list) |
+| GET | `/api/o/:org/m/:module/import-sample` | an Excel file with the list's columns and one example row |
+| GET | `/api/o/:org/jobs/:id/failed-rows` (whoever imported) | a CSV of the rows that did not go in, each with what is wrong |
 | GET | `/api/o/:org/changes/:module?record=&field=&action=&by=&page=&pageSize=` | `{ items: [{ id, record, title, action, by, at, fields: [{ field, old?, new?, hidden? }] }], total, page, pageSize }`, newest first (Change log) |
 | GET | `/api/o/:org/access?q=` (admin) | who may open the portal, how each is limited, and the pages to choose from |
 | PUT | `/api/o/:org/access/:email` `{ readOnly, pages }` (admin) | the saved limits (Read-only members and pages) |
@@ -536,6 +539,16 @@ records which deletes them one by one under the rules of a single delete (`befor
 events). Progress, Cancel and the failures are in the header of every portal. For 30 minutes after it ended
 `POST jobs/:id/undo` brings back what it deleted and nobody touched since; its starter or an admin, once.
 
+### Importing a list
+
+Every list whose records the generic API may write has an "Import" button (`engine/src/imports.rs`, `ImportButton`;
+`ModuleSection` shows it, a page of a portal's own can put it in its toolbar). The file has up to 50 000 rows. `how` is
+`{ mode: create|update|both, by, columns: { "0": "name" } }`: which field each column fills (counted from 0; every
+field but attachments, a link by the title of its record) and the field that says which record a row is (`""`: every row
+makes a new one). A background job takes the rows one by one through the same rules as the form, with the rights of the
+person who sent them; an empty cell changes nothing. Rows that could not go in download with their reason, and running the job again
+takes only those. The file is kept for two days.
+
 ### Boards
 
 A board is a dashboard without records, only headline numbers and charts, that can be shown on a TV and shared by a link.
@@ -788,7 +801,7 @@ A record's point (whoever may see the record): `GET /api/o/:org/m/:module/:id/ge
 
 | Method | Path | Answer |
 | --- | --- | --- |
-| POST | `/api/o/:org/sheets/inspect?rows=20` multipart, one part `file` (CSV, XLSX or XLS, up to 25 MB) | `{ sheet, headers: string[], rows: string[][], total, truncated, emailColumn: number \| null }`: the first sheet, cells as text (`emailColumn` is the column of email addresses, by header or by content); `rows` returns at most that many data rows (default all), `total` counts them up to 10 000 (`truncated` beyond); 422 `{ fields: { file } }` for another type or an unreadable file |
+| POST | `/api/o/:org/sheets/inspect?rows=20` multipart, one part `file` (CSV, XLSX or XLS, up to 25 MB) | `{ sheet, headers: string[], rows: string[][], total, truncated, emailColumn: number \| null }`: the first sheet, cells as text (`emailColumn` is the column of email addresses, by header or by content); `rows` returns at most that many data rows (default all), `total` counts them up to 10 000, with `rows` up to 50 000 (`truncated` beyond); 422 `{ fields: { file } }` for another type or an unreadable file |
 | GET | `/api/o/:org/m/:module/export?format=xlsx&q=&f.<field>=&sort=&dir=&deleted=` | the module's matching records as an `.xlsx` (or `format=csv`) download: one column per field (labels), links as titles, files as names, then Created and Updated; at most 10 000 rows (`X-Export-Truncated: 1` beyond) |
 
 **Throttled sending** (`:kind` is a sender the extension declares, such as `broadcast`):

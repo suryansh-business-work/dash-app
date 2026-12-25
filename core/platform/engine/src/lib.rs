@@ -32,6 +32,7 @@ pub mod film;
 pub mod geo;
 pub mod http;
 pub mod i18n;
+pub mod imports;
 pub mod internal;
 #[cfg(test)]
 mod it;
@@ -320,6 +321,7 @@ pub(crate) async fn connect_with(
             jobs::ensure_indexes(&db).await?;
             changes::ensure_indexes(&db).await?;
             bulk::ensure_indexes(&db).await?;
+            imports::ensure_indexes(&db).await?;
             ai::ensure_indexes(&db).await?;
             lookups::ensure_indexes(&db).await?;
             views::ensure_indexes(&db).await?;

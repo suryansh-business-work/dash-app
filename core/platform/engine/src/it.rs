@@ -13,6 +13,7 @@ mod cache;
 mod definitions;
 mod guards;
 mod i18n;
+mod imports;
 mod mcp;
 mod mcp_people;
 mod modes;

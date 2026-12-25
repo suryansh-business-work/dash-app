@@ -17,6 +17,8 @@ import { isJobActive, type Job } from './jobs.ts';
  */
 export const BULK_DELETE = 'bulk-delete';
 export const BULK_RESTORE = 'bulk-restore';
+/** Records of a list from a file (records/ImportList.tsx). */
+export const IMPORT_LIST = 'import-list';
 const UNDO_MS = 30 * 60_000;
 
 /** The records a selection stands for, as the server takes them. */
