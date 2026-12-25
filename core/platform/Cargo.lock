@@ -3340,11 +3340,13 @@ dependencies = [
  "axum",
  "dashapp-sdui",
  "futures",
+ "http-body-util",
  "mongodb",
  "portal-engine",
  "serde",
  "serde_json",
  "tokio",
+ "tower",
  "tracing",
 ]
 
@@ -3367,6 +3369,7 @@ dependencies = [
  "rand 0.10.5",
  "redis",
  "regex",
+ "reqwest",
  "rmcp",
  "rust_xlsxwriter",
  "schemars",

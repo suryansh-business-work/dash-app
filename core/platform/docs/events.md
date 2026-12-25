@@ -335,7 +335,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | Sends | What | Heard by |
 | --- | --- | --- |
 | `communications.announcements.*` | Announcements | Employee |
-| `communications.messages.*` | Messages | Admin, Analytics, Logs, AI, Integrations, CRM, Marketing, Website, Communications, Finance, Legal, Support, Tech, HR, Ecomm, Time Tracker, Bookings, Real Estate, Laundry, Salon, Customers, Dine, Fleet, Inventory |
+| `communications.messages.*` | Messages | Admin, Analytics, Logs, AI, Integrations, CRM, Marketing, Website, Communications, Finance, Legal, Support, Tech, HR, Employee, Ecomm, Time Tracker, Bookings, Real Estate, Laundry, Salon, Customers, Dine, Fleet, Inventory |
 | `communications.templates.*` | Templates |  |
 | `communications.fragments.*` | Email fragments |  |
 | `communications.preference-changes.*` | Mail preferences |  |
@@ -710,6 +710,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `hr.payroll-runs.created`, `.updated` | HR | Payroll runs | own code |
 | `hr.notices.created` | HR | Notices | own code |
 | `workflows.notices.created` | Workflows | App notices | own code |
+| `communications.messages.created` | Communications | Messages | own code |
 | `hr.attendance.created`, `.updated`, `.deleted` | HR | Attendance | own code |
 | `hr.checklists.created`, `.updated`, `.deleted` | HR | Checklists | own code |
 | `ai.meetings.created`, `.updated`, `.deleted` | AI | Meetings | own code |

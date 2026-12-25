@@ -176,6 +176,8 @@ export type Session = {
   apps: SessionApp[];
   superadmin: { name: string; url: string };
   website: string;
+  /** The bell with the notices of all portals is there (`shell/Bell.tsx`). */
+  bell?: boolean;
   logout: string;
   /** The tours this person took or put away. */
   tours?: string[];

@@ -1300,6 +1300,12 @@ no other portal's records.
 picture, with the portal's `FILES_TOKEN`, made from the AI portal's `FILES_KEY` in the same way. `ai.checks.updated` then
 holds a doubtful picture back: `files::lookup` no longer finds it, so no page shows it, and only owners and admins open it.
 
+**One bell in every portal.** The Employee portal keeps what a person should know (`portals/employee/server/src/notices.rs`):
+their leave and money, and every email that Communications got to send to a member of the organization, except letters to many
+and codes. Any portal shows them in its header and at `/o/<org>/my-notifications` (`ui/src/shell/Bell.tsx`): its server asks
+`/api/internal/o/{org}/notices` of Employee for the signed-in person (`engine/src/bell.rs`) with its `NOTICES_TOKEN`, made from
+Employee's `NOTICES_KEY` in the same way. Without a token there is no bell.
+
 So a new portal host goes live in two steps: add its DNS A record, then run the deploy workflow on `main`.
 Adding a portal: add it to `catalog/apps.json`, `portals/<id>/` (`npm run gen:web`, `node scripts/gen-servers.mjs`),
 the bake matrix, and `core/dashapp/deploy/tests/regression.sh` tells you every deploy file still to update.

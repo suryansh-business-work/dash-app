@@ -2,6 +2,7 @@
 import {
   Card, formatDateTime, NoticeBell, noticesChanged, orgApi, request, sectionPath, SectionHeader, StatusChip, useApi, useNoticesChanged, usePortal,
 } from '@dashapp/platform-ui';
+import CampaignIcon from '@mui/icons-material/CampaignOutlined';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import FormControlLabel from '@mui/material/FormControlLabel';
@@ -32,6 +33,8 @@ export function AlertsBell() {
   const { org } = usePortal();
   return (
     <NoticeBell<AlertsAnswer>
+      name="Alerts"
+      icon={CampaignIcon}
       path={alertsPath(org.slug)}
       read={(a) => ({
         unread: a.new,

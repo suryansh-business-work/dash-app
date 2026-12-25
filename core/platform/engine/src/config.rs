@@ -51,6 +51,10 @@ pub struct Config {
     pub records_token: Option<String>,
     /// This portal's own secret for the AI portal's look at its pictures ([`crate::file_checks`]).
     pub files_token: Option<String>,
+    /// This portal's own secret for asking the Employee portal about a person's notices ([`crate::bell`]).
+    pub notices_token: Option<String>,
+    /// Where the Employee portal is on the private network.
+    pub notices_url: String,
     pub static_dir: PathBuf,
     /// Development sign-in: every request is this platform admin (`PORTAL_DEV=1`).
     pub dev_user: Option<String>,
@@ -119,6 +123,8 @@ impl Config {
             internal_token: var("INTERNAL_TOKEN").filter(|t| t.len() >= 24),
             records_token: var("RECORDS_TOKEN").filter(|t| t.len() >= 24),
             files_token: var("FILES_TOKEN").filter(|t| t.len() >= 24),
+            notices_token: var("NOTICES_TOKEN").filter(|t| t.len() >= 24),
+            notices_url: crate::internal::address(crate::bell::HOME),
             static_dir: PathBuf::from(var("STATIC_DIR").unwrap_or_else(|| "web/dist".into())),
             dev_user: dev.then(|| {
                 var("DEV_USER")
@@ -169,6 +175,12 @@ impl Config {
                 crate::file_checks::TEST_KEY,
                 portal,
             )),
+            notices_token: Some(crate::internal::records_token(
+                crate::bell::TEST_KEY,
+                portal,
+            )),
+            // Nobody answers there; a test that needs the Employee portal gives another address.
+            notices_url: "http://127.0.0.1:9".into(),
             static_dir: PathBuf::from("missing-web"),
             dev_user: Some("dev@localhost".into()),
         }

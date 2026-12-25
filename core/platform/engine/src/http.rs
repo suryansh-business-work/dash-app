@@ -182,6 +182,7 @@ pub fn router(state: AppState) -> Router {
         .route("/o/{org}/staff", get(crate::staff::list))
         .merge(crate::internal::routes())
         .merge(crate::file_checks::routes())
+        .merge(crate::bell::routes())
         .merge(crate::jobs::routes())
         .merge(crate::ai::routes())
         .merge(crate::views::routes())
@@ -397,6 +398,7 @@ async fn session(State(s): State<AppState>, headers: HeaderMap) -> ApiResult<Jso
         "orgs": orgs,
         "stopped": tenancy::stopped_by_plan(&s.records.db, &user, &s.records.def.id, &s.portals()).await?,
         "apps": apps,
+        "bell": crate::bell::rings(&s.cfg),
         "superadmin": { "name": catalog().superadmin.name, "url": s.cfg.superadmin_url },
         "website": s.cfg.website_url,
         "tours": crate::tours::seen(&s.records, &user).await?,

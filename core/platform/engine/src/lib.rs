@@ -6,6 +6,7 @@ pub mod aggregate;
 pub mod ai;
 pub mod asks;
 pub mod auth;
+pub mod bell;
 pub mod blobs;
 pub mod boards;
 pub mod brand;

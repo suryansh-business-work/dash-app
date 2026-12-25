@@ -44,8 +44,8 @@ it('shows what needs somebody, with the page to open', async () => {
 it('rings in the header of every page, and the page of alerts follows what was seen there', async () => {
   const api = mockApi({ [`GET ${API}/alerts`]: answer, [`PUT ${API}/alerts`]: answer });
   renderPage(<><AlertsBell /><Alerts title="Alerts" /></>, { definition, session: member });
-  await userEvent.click(await screen.findByRole('button', { name: 'Notifications, 1 new' }));
-  const panel = within(await screen.findByRole('dialog', { name: 'Notifications' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Alerts, 1 new' }));
+  const panel = within(await screen.findByRole('dialog', { name: 'Alerts' }));
   expect(panel.getByRole('link', { name: /^Launch \(new\)\s*Not published: Too long/ })).toHaveAttribute('href', '/o/acme/posts?post=p1');
   expect(panel.getByRole('link', { name: /^Asha\s*New message ·/ })).toHaveAttribute('href', '/o/acme/inbox');
   expect(panel.getByRole('link', { name: 'See all notifications' })).toHaveAttribute('href', '/o/acme/alerts');

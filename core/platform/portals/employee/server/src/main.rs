@@ -8,6 +8,9 @@
 mod about_tests;
 mod attendance;
 mod bank;
+mod bell;
+#[cfg(test)]
+mod bell_tests;
 mod checklists;
 #[cfg(test)]
 mod desk_tests;

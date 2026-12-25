@@ -41,6 +41,16 @@ pub async fn ensure_indexes(records: &Records) -> Result<(), mongodb::error::Err
                 .options(ttl)
                 .build(),
         )
+        .await?;
+    // The bell of every portal asks for the newest of one person, often.
+    records
+        .db
+        .collection::<Document>("notices")
+        .create_index(
+            IndexModel::builder()
+                .keys(doc! { "orgId": 1, "values.to": 1, "createdAt": -1 })
+                .build(),
+        )
         .await
         .map(|_| ())
 }
@@ -52,7 +62,7 @@ pub fn link(portal: &str, org: &str, section: &str) -> String {
 
 #[derive(Debug, Clone)]
 pub struct Notice {
-    /// leave, salary, bank, target, expense, request, ticket, paper, growth, record, checklist, news, hr or workflow.
+    /// leave, salary, bank, target, expense, request, ticket, paper, growth, record, checklist, news, hr, workflow or portal.
     pub kind: &'static str,
     pub subject: String,
     pub text: String,

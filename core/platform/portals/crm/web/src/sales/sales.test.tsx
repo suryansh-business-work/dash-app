@@ -151,7 +151,7 @@ describe('the bell', () => {
     const at = '2026-12-20T10:00:00Z';
     const items = [{ id: 'r1', title: 'Send offer', detail: 'Due', at, unread: true, path: '/companies/c1' }];
     const { api } = open(DueBell, 'home', { [`GET ${CRM}/due`]: { items, unread: 1 }, [`PUT ${CRM}/due`]: { items: [], unread: 0 } });
-    await click('Notifications, 1 new');
+    await click('Reminders, 1 new');
     expect(await screen.findByRole('link', { name: /Send offer/ })).toHaveAttribute('href', '/o/acme/companies/c1');
     await click('Mark all as seen');
     await waitFor(() => expect(api.to(`PUT ${CRM}/due`)[0]?.body).toEqual({ at }));

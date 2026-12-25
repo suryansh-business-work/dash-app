@@ -147,19 +147,25 @@ for id in marketing uploads; do
   install -m 600 "platform/$id.env.tmp" "platform/$id.env"
   rm -f "platform/$id.env.tmp"
 done
+# tokens_from NAME HOLDER: every portal but the holder of <NAME>_KEY gets its own <NAME>_TOKEN, the HMAC-SHA256 of its id
+# with that key, so what one portal holds opens nothing at another.
+tokens_from() {
+  local key id
+  key=$(sed -n "s/^$1_KEY=//p" "platform/$2.env")
+  for id in $PORTALS; do
+    [ "$id" = "$2" ] && continue
+    grep -v "^$1_TOKEN=" "platform/$id.env" > "platform/$id.env.tmp" || true
+    printf '%s_TOKEN=%s\n' "$1" "$(printf %s "$id" | openssl dgst -sha256 -hmac "$key" -r | cut -d' ' -f1)" >> "platform/$id.env.tmp"
+    install -m 600 "platform/$id.env.tmp" "platform/$id.env"
+    rm -f "platform/$id.env.tmp"
+  done
+}
 # Records for apps with an organization's API key: the Developers portal holds RECORDS_KEY, every other portal only the
 # token made from it for that portal (HMAC-SHA256 of its id), so what one portal holds opens no other.
 if ! grep -q '^RECORDS_KEY=' platform/developers.env; then
   printf 'RECORDS_KEY=%s\n' "$(rand 48)" >> platform/developers.env
 fi
-records_key=$(sed -n 's/^RECORDS_KEY=//p' platform/developers.env)
-for id in $PORTALS; do
-  [ "$id" = developers ] && continue
-  grep -v '^RECORDS_TOKEN=' "platform/$id.env" > "platform/$id.env.tmp" || true
-  printf 'RECORDS_TOKEN=%s\n' "$(printf %s "$id" | openssl dgst -sha256 -hmac "$records_key" -r | cut -d' ' -f1)" >> "platform/$id.env.tmp"
-  install -m 600 "platform/$id.env.tmp" "platform/$id.env"
-  rm -f "platform/$id.env.tmp"
-done
+tokens_from RECORDS developers
 
 # The server tools (backups, restore, containers, commands) answer Tech alone: the same token in both files, nowhere else.
 # Their backups and audit log stay in /srv/dashapp-backups. STAGING_DATABASE=<compose project>/<service> in
@@ -181,14 +187,12 @@ rm -f platform/tech.env.tmp
 if ! grep -q '^FILES_KEY=' platform/ai.env; then
   printf 'FILES_KEY=%s\n' "$(rand 48)" >> platform/ai.env
 fi
-files_key=$(sed -n 's/^FILES_KEY=//p' platform/ai.env)
-for id in $PORTALS; do
-  [ "$id" = ai ] && continue
-  grep -v '^FILES_TOKEN=' "platform/$id.env" > "platform/$id.env.tmp" || true
-  printf 'FILES_TOKEN=%s\n' "$(printf %s "$id" | openssl dgst -sha256 -hmac "$files_key" -r | cut -d' ' -f1)" >> "platform/$id.env.tmp"
-  install -m 600 "platform/$id.env.tmp" "platform/$id.env"
-  rm -f "platform/$id.env.tmp"
-done
+tokens_from FILES ai
+# The bell of every portal: Employee keeps the notices and holds NOTICES_KEY, every other portal its own token made from it.
+if ! grep -q '^NOTICES_KEY=' platform/employee.env; then
+  printf 'NOTICES_KEY=%s\n' "$(rand 48)" >> platform/employee.env
+fi
+tokens_from NOTICES employee
 # Integrations seals provider keys with AES-256-GCM. Losing this key means reconnecting every provider.
 if ! grep -q '^INTEGRATIONS_KEY=' platform/integrations.env; then
   printf 'INTEGRATIONS_KEY=%s\n' "$(openssl rand -base64 32)" >> platform/integrations.env
