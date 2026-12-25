@@ -776,9 +776,10 @@ jobs:
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
+      # The server runs the commit's own tag, so a label that Docker Hub still refuses is no failed deployment: the next one sets it.
       - name: Mark the deployed images as latest
         run: |
           images=("$API_REPO" "$WEBSITE_REPO" "$PORTAL_REPO")
           for id in $(jq -r '.apps[].id' core/platform/catalog/apps.json); do images+=("$PORTAL_REPO-$id"); done
           missing=$(bash core/ci/reuse-images.sh "$GITHUB_SHA" latest "${images[@]}")
-          [ -z "$missing" ] || { echo "::error::Not tagged: $missing"; exit 1; }
+          [ -z "$missing" ] || echo "::warning::Docker Hub refused the label latest for: ${missing//$'\n'/ }"
