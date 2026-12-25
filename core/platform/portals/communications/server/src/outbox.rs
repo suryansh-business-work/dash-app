@@ -274,7 +274,7 @@ async fn queue(
     let channel = text(values, "channel");
     let category = text(values, "category");
     let optional = rules::is_optional_category(&category);
-    if optional && matches!(channel.as_str(), "email" | "whatsapp") {
+    if optional && rules::PREFERENCE_CHANNELS.contains(&channel.as_str()) {
         let changes = routes::changes(records, org).await?;
         match rules::still_wanted(&changes, &channel, &text(values, "recipient"), &category) {
             None => {}

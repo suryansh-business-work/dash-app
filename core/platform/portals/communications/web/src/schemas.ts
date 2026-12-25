@@ -3,6 +3,7 @@
  * check, so a save they would refuse is caught here first.
  */
 import { dates, rules, y } from '@dashapp/platform-ui';
+import type { PreferenceChannel } from './api.ts';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 /** The longest text a long field keeps. */
@@ -39,8 +40,8 @@ export const REQUIRED = ['authentication', 'billing', 'legal', 'transactional'] 
 export const lookupSchema = y.object({ email: oneEmail('Enter one valid email address').lowercase() });
 export const preferenceSchema = y.object({
   email: oneEmail('Enter one valid email address'),
-  channel: y.string<'email' | 'whatsapp'>().defined(),
-  phone: y.string().trim().default('').when('channel', { is: 'whatsapp', then: (s) => s.test('phone', 'Enter the WhatsApp number this is about', (v) => /^0*[1-9]\d{6,14}$/.test(v.replace(/\D/g, ''))) }),
+  channel: y.string<PreferenceChannel>().defined(),
+  phone: y.string().trim().default('').when('channel', { is: 'email', otherwise: (s) => s.test('phone', 'Enter the number this is about', (v) => /^0*[1-9]\d{6,14}$/.test(v.replace(/\D/g, ''))) }),
   name: rules.text(),
   category: y.string().required('Choose a category').when('subscribed', {
     is: false, then: (s) => s.oneOf(OPTIONAL, 'This kind of email is sent whatever the preference says, so it cannot be switched off'),

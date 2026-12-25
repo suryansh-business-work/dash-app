@@ -269,7 +269,7 @@ Every route needs a member of the organization in this portal.
 | `POST email/render` | `{ body, subject, fragment, footerNote, vars }`: the HTML through the fragment, with errors and warnings. With `design` (blocks) or `mjml` instead of `body` it also answers the `body` they make; 422 says which block, or what in the MJML, is wrong. |
 | `POST email/templates/{id}/test` | `{ to, vars }`: one address only (422 otherwise); queues `[Test] subject` with origin `test`. |
 | `POST email/send` | `{ template, to, vars, language }`: queues the email, or logs it skipped (template off, opted out) or failed (no template, no address, render error, over 10,000 characters). |
-| `POST preferences` | Records a change; a WhatsApp one needs the `phone` it is about, required categories cannot be switched off, a mangled ref is dropped. |
+| `POST preferences` | Records a change; a WhatsApp or SMS one needs the `phone` it is about, required categories cannot be switched off, a mangled ref is dropped. |
 | `GET preferences/summary?days=&channel=` | Opt-outs and opt-ins by category and source over 1 to 365 days (default 30). |
 | `GET preferences/person?email=&channel=` | One person's categories today and their changes, newest first. |
 | `GET otp/analytics?start=&end=&today=` | Per-day OTP counts and totals; the window is checked (field errors). |

@@ -32,6 +32,8 @@ export type TemplateUsage = {
 export type Rendered = { html: string; subject: string; errors: string[]; warnings: string[]; variables: string[]; wrapped: boolean };
 export type RenderInput = { design?: Design; mjml?: string; body: string; subject: string; fragment: string | null; footerNote: string; vars: Record<string, string> };
 
+export type PreferenceChannel = 'email' | 'whatsapp' | 'sms';
+
 export type CategoryRow = { category: string; opted_out_now: number; opt_outs: number; opt_ins: number };
 export type PreferenceSummary = {
   range_days: number;
@@ -54,7 +56,7 @@ export type PreferenceInput = {
   phone: string;
   name: string;
   category: string;
-  channel: 'email' | 'whatsapp';
+  channel: PreferenceChannel;
   subscribed: boolean;
   origin: string;
   reason: string;

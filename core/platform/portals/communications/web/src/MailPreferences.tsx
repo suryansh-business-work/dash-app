@@ -1,5 +1,5 @@
 /**
- * Mail preferences: who switched which kind of email (or WhatsApp message) off, from where and why; one person's
+ * Mail preferences: who switched which kind of email (or WhatsApp message, or SMS) off, from where and why; one person's
  * preferences today; and a change recorded by hand for someone who asked by phone or reply.
  */
 import {
@@ -18,7 +18,7 @@ import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
-import { personPath, preferenceSummaryPath, recordChange, type PersonPreferences, type PreferenceSummary } from './api.ts';
+import { personPath, preferenceSummaryPath, recordChange, type PersonPreferences, type PreferenceChannel, type PreferenceSummary } from './api.ts';
 import { BucketBars, categoryLabel, count, DaysPicker, Empty, Loading, Problem } from './common.tsx';
 import { lookupSchema, OPTIONAL, preferenceSchema, REQUIRED } from './schemas.ts';
 
@@ -27,7 +27,7 @@ const REASONS: Record<string, string> = {
 };
 const ORIGINS: Record<string, string> = { app: 'App', website: 'Website', portal: 'Portal', email: 'Email link', whatsapp: 'WhatsApp', import: 'Import', unrecorded: 'Not recorded' };
 
-function ChangeDialog({ org, channel, initialEmail, onClose, onSaved }: Readonly<{ org: string; channel: 'email' | 'whatsapp'; initialEmail: string; onClose: () => void; onSaved: () => void }>) {
+function ChangeDialog({ org, channel, initialEmail, onClose, onSaved }: Readonly<{ org: string; channel: PreferenceChannel; initialEmail: string; onClose: () => void; onSaved: () => void }>) {
   const form = useSchemaForm(preferenceSchema, {
     defaultValues: { email: initialEmail, phone: '', name: '', category: 'marketing', channel, subscribed: false, origin: 'portal', reason: '', ref: '', note: '', confirm: false },
     onSubmit: async (values) => {
@@ -44,7 +44,7 @@ function ChangeDialog({ org, channel, initialEmail, onClose, onSaved }: Readonly
       onClose={onClose}
     >
       <FormText name="email" label="Email" type="email" required />
-      {channel === 'whatsapp' && <FormText name="phone" label="WhatsApp number" type="tel" required hint="WhatsApp messages to this number obey the change." />}
+      {channel !== 'email' && <FormText name="phone" label={channel === 'sms' ? 'Phone number' : 'WhatsApp number'} type="tel" required hint={channel === 'sms' ? 'SMS to this number obey the change.' : 'WhatsApp messages to this number obey the change.'} />}
       <FormText name="name" label="Name" />
       <FormSelect name="category" label="Category" options={[...OPTIONAL.map((c) => ({ value: c, label: categoryLabel(c) })), ...REQUIRED.map((c) => ({ value: c, label: `${categoryLabel(c)} (always sent)` }))]} />
       <FormSwitch name="subscribed" label={subscribed ? 'Receives this kind of email' : 'Switched off'} />
@@ -92,7 +92,7 @@ export function MailPreferences({ title }: Readonly<{ title: string }>) {
   const { org, definition } = usePortal();
   const module = definition.modules.find((m) => m.id === 'preference-changes')!;
   const [days, setDays] = useState(30);
-  const [channel, setChannel] = useState<'email' | 'whatsapp'>('email');
+  const [channel, setChannel] = useState<PreferenceChannel>('email');
   const [person, setPerson] = useState<string | null>(null);
   const lookup = useSchemaForm(lookupSchema, { defaultValues: { email: '' }, onSubmit: ({ email }) => setPerson(email) });
   const [recording, setRecording] = useState(false);
@@ -107,9 +107,10 @@ export function MailPreferences({ title }: Readonly<{ title: string }>) {
         description={module.description}
         actions={(
           <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap' }}>
-            <ToggleButtonGroup size="small" exclusive value={channel} onChange={(_, v: 'email' | 'whatsapp' | null) => v && setChannel(v)} aria-label="Channel">
+            <ToggleButtonGroup size="small" exclusive value={channel} onChange={(_, v: PreferenceChannel | null) => v && setChannel(v)} aria-label="Channel">
               <ToggleButton value="email">Email</ToggleButton>
               <ToggleButton value="whatsapp">WhatsApp</ToggleButton>
+              <ToggleButton value="sms">SMS</ToggleButton>
             </ToggleButtonGroup>
             <DaysPicker value={days} options={[30, 90, 365]} onChange={setDays} />
             <Button variant="contained" onClick={() => setRecording(true)}>Record a change</Button>

@@ -374,7 +374,7 @@ pub fn clamp_preference_days(input: Option<i64>) -> i64 {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Change {
     pub email: String,
-    /// The digits of the number a WhatsApp change is about ("" when it has none).
+    /// The digits of the number a WhatsApp or SMS change is about ("" when it has none).
     pub phone: String,
     pub category: String,
     pub channel: String,
@@ -451,8 +451,16 @@ fn same_phone(a: &str, b: &str) -> bool {
     !short.is_empty() && (long == short || (short.len() >= 10 && long.ends_with(short)))
 }
 
-/// Has `to` switched messages of `category` off on `channel`? Required categories never read a preference, and only
-/// email and WhatsApp have preferences.
+/// The channels people have preferences for.
+pub const PREFERENCE_CHANNELS: [&str; 3] = ["email", "whatsapp", "sms"];
+
+/// The channel of a preference that was asked for; email when it is none of them.
+pub fn preference_channel(asked: &str) -> &'static str {
+    let known = PREFERENCE_CHANNELS.iter().find(|c| **c == asked.trim());
+    known.unwrap_or(&"email")
+}
+
+/// Has `to` switched messages of `category` off on `channel`? Required categories never read a preference.
 pub fn blocked(changes: &[Change], channel: &str, to: &str, category: &str) -> bool {
     if !is_optional_category(category) {
         return false;
@@ -466,7 +474,7 @@ pub fn blocked(changes: &[Change], channel: &str, to: &str, category: &str) -> b
                 && c.category == category
                 && match channel {
                     "email" => c.email == email,
-                    "whatsapp" => same_phone(&c.phone, &phone),
+                    "whatsapp" | "sms" => same_phone(&c.phone, &phone),
                     _ => false,
                 }
         })
@@ -496,10 +504,10 @@ pub fn still_wanted(
 
 /// Why a message nobody wants is not sent.
 pub fn opted_out_reason(channel: &str, category: &str) -> String {
-    let kind = if channel == "whatsapp" {
-        "WhatsApp messages"
-    } else {
-        "email"
+    let kind = match channel {
+        "whatsapp" => "WhatsApp messages",
+        "sms" => "SMS",
+        _ => "email",
     };
     format!("Opted out of {category} {kind}")
 }
@@ -1460,6 +1468,19 @@ mod tests {
         assert!(!blocked(&changes, "whatsapp", "", "marketing"));
         assert!(!blocked(&changes, "whatsapp", "+919876543210", "billing"));
         assert!(!blocked(&changes, "email", "asha@x.com", "marketing"));
+        // SMS to the same number is a choice of its own.
+        assert!(!blocked(&changes, "sms", "+919876543210", "marketing"));
+        let mut no_sms = wa("98765 43210", false, 10);
+        no_sms.channel = "sms".into();
+        assert!(blocked(&[no_sms], "sms", "+919876543210", "marketing"));
+        assert_eq!(
+            opted_out_reason("sms", "marketing"),
+            "Opted out of marketing SMS"
+        );
+        assert_eq!(
+            ["sms", "fax", ""].map(preference_channel),
+            ["sms", "email", "email"]
+        );
         // The latest change wins, whichever way the number was written.
         changes.push(wa("+91 98765 43210", true, 20));
         assert!(!blocked(&changes, "whatsapp", "9876543210", "marketing"));

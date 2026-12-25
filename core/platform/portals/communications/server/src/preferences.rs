@@ -51,12 +51,12 @@ pub fn category_text(category: &str) -> (&'static str, &'static str) {
 pub struct ChangeInput {
     /// The person's email address.
     pub email: String,
-    /// The number a WhatsApp change is about.
+    /// The number a WhatsApp or SMS change is about.
     pub phone: String,
     pub name: String,
     /// marketing, service, notification or support (the others are always sent).
     pub category: String,
-    /// email (default) or whatsapp.
+    /// email (default), whatsapp or sms.
     pub channel: String,
     /// false is an opt-out, true an opt-in.
     pub subscribed: bool,
@@ -86,12 +86,10 @@ pub async fn record(
     if email.is_none() {
         errors.insert("email".into(), "Enter one valid email address".into());
     }
-    let whatsapp = b.channel == "whatsapp";
-    if whatsapp && rules::phone_digits(&b.phone).is_empty() {
-        errors.insert(
-            "phone".into(),
-            "Enter the WhatsApp number this is about".into(),
-        );
+    let channel = rules::preference_channel(&b.channel);
+    let by_phone = channel != "email";
+    if by_phone && rules::phone_digits(&b.phone).is_empty() {
+        errors.insert("phone".into(), "Enter the number this is about".into());
     }
     let category = b.category.trim();
     if !rules::is_preference_category(category) {
@@ -118,11 +116,11 @@ pub async fn record(
     };
     put("email", &email);
     put("name", &b.name);
-    if whatsapp {
+    if by_phone {
         put("phone", &b.phone);
     }
     put("category", category);
-    put("channel", if whatsapp { "whatsapp" } else { "email" });
+    put("channel", channel);
     put(
         "origin",
         if b.origin.is_empty() {
@@ -146,10 +144,10 @@ pub async fn record(
             records,
             org,
             &email,
-            if whatsapp {
-                "WhatsApp messages"
-            } else {
-                "emails"
+            match channel {
+                "whatsapp" => "WhatsApp messages",
+                "sms" => "SMS",
+                _ => "emails",
             },
             &[(category.to_owned(), b.subscribed)],
             actor,

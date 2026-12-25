@@ -314,14 +314,14 @@ struct ChangeArgs {
 #[serde(default, deny_unknown_fields)]
 struct PersonArgs {
     email: String,
-    /// email (default) or whatsapp.
+    /// email (default), whatsapp or sms.
     channel: String,
 }
 
 #[derive(Default, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 struct SummaryArgs {
-    /// email (default) or whatsapp.
+    /// email (default), whatsapp or sms.
     channel: String,
     days: Option<i64>,
 }
@@ -333,14 +333,6 @@ struct OtpArgs {
     start: String,
     /// Last day, YYYY-MM-DD (at most 31 days later).
     end: String,
-}
-
-fn channel(asked: &str) -> &'static str {
-    if asked == "whatsapp" {
-        "whatsapp"
-    } else {
-        "email"
-    }
 }
 
 fn today() -> String {
@@ -507,7 +499,7 @@ fn reads() -> Vec<McpTool> {
                     &call.state.records,
                     &call.org,
                     &a.email,
-                    channel(&a.channel),
+                    rules::preference_channel(&a.channel),
                 )
                 .await
             },
@@ -516,8 +508,13 @@ fn reads() -> Vec<McpTool> {
             "get_preference_summary",
             "How many people switched messages off or back on over the last days, by category and reason.",
             |call: ToolCall, a: SummaryArgs| async move {
-                routes::summary_of(&call.state.records, &call.org, channel(&a.channel), a.days)
-                    .await
+                routes::summary_of(
+                    &call.state.records,
+                    &call.org,
+                    rules::preference_channel(&a.channel),
+                    a.days,
+                )
+                .await
             },
         ),
         McpTool::read(
