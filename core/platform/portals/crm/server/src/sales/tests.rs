@@ -164,8 +164,8 @@ async fn a_lead_becomes_a_contact_a_company_and_a_deal() {
         (&v["account"], &v["person"], &v["lead"]),
         (&made["company"]["id"], &made["contact"]["id"], &json!(lead))
     );
-    let path = format!("/m/contacts/{}", id(&made["contact"]));
-    let asha = c.raw_ok(&c.member, Method::GET, &path, None).await;
+    let theirs = format!("/m/contacts/{}", id(&made["contact"]));
+    let asha = c.raw_ok(&c.member, Method::GET, &theirs, None).await;
     assert_eq!(asha["values"]["origin"], "Lead: Blue Cafe");
     assert_eq!(
         (&v["value"], &v["name"], &v["company"]),

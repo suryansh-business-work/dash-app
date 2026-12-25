@@ -100,6 +100,15 @@ describe('an organization\'s own fields', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
+  it('says beside the choices what is wrong with them', async () => {
+    const fields = { 'fields.1.options': 'Two choices have the same name.' };
+    page({ [`GET ${OWN}`]: { items: [deals] }, [`PUT ${OWN}/deals`]: { status: 422, body: { error: 'Check the highlighted fields.', fields } } });
+    const dialog = await edit('Deals');
+    await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    const choices = within(dialog.getByRole('group', { name: 'Size' })).getByRole('group', { name: 'Choices' });
+    expect(await within(choices).findByRole('alert')).toHaveTextContent('Two choices have the same name.');
+  });
+
   it('stands a field that lost its choices, or is of a kind it does not know', async () => {
     const odd = { ...contacts, fields: [{ key: 'ownA', label: 'Bare', type: 'select' as const, used: 0 }, { key: 'ownB', label: 'Stars', type: 'tags' as const, used: 0 }] };
     page({ [`GET ${OWN}`]: { items: [odd] } });
