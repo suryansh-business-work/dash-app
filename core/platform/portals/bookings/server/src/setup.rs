@@ -64,6 +64,8 @@ pub struct Settings {
     pub whatsapp: bool,
     /// Who hears about new, moved and cancelled bookings besides the person booked.
     pub team_email: String,
+    /// Other systems may book with an API key of the organization.
+    pub partner_api: bool,
     /// How far ahead repeating events are added.
     pub series_days: i64,
     pub version: i64,
@@ -94,6 +96,7 @@ impl Default for Settings {
             reminders: vec![24, 2],
             whatsapp: false,
             team_email: none(),
+            partner_api: false,
             series_days: 60,
             version: 0,
         }

@@ -154,7 +154,7 @@ function Pay({ b, change }: Part) {
   };
   return (
     <Block title="Payment">
-      <KeyValues items={[['Price', money(b.price)], ['Discount', b.discount > 0 && money(b.discount)], ['Paid', money(b.paid)], ['Given back', b.refunded > 0 && money(b.refunded)]]} />
+      <KeyValues items={[['Price', money(b.price)], ['Cleaning fee in it', b.fee > 0 && money(b.fee)], ['Discount', b.discount > 0 && money(b.discount)], ['Paid', money(b.paid)], ['Given back', b.refunded > 0 && money(b.refunded)]]} />
       {open && owed > 0 && !b.waitTeam && (
         <>
           {on && <div><Button variant="contained" color="inherit" disabled={busy} onClick={() => void online()}>{busy ? 'Opening the payment page…' : `Pay ${money(b.owed)} online`}</Button></div>}

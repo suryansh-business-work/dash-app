@@ -3190,6 +3190,7 @@ dependencies = [
  "futures",
  "mongodb",
  "portal-engine",
+ "reqwest",
  "schemars",
  "serde",
  "serde_json",

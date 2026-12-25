@@ -134,34 +134,45 @@ fn service_json(setup: &Setup, s: &Rec, crew: Crew) -> Value {
     json!({
         "id": s.id, "name": v.s("name"), "category": v.s("category"), "description": v.s("description"),
         "image": v.get("image").map_or(&Value::Null, |i| &i["id"]), "duration": v.n("duration"), "lengths": choice, "seats": v.n("seats"),
-        "maxGuests": v.n("maxGuests").max(1), "price": amount(v.cents("price")), "perPerson": v.on("perPerson"),
+        "maxGuests": v.n("maxGuests").max(1), "price": amount(v.cents("price")), "fee": amount(v.cents("fee")), "perPerson": v.on("perPerson"),
         "payment": v.s("payment"), "approval": v.on("approval"), "place": v.s("place"), "online": v.on("online"),
         "timeZone": plan.zone.name, "people": people, "questions": asks(v), "policy": policy_json(&setup.policy(v.s("policy"))),
         "until": plan.zone.day(plan.window().1 - DAY),
     })
 }
 
+/// The services on the page.
+pub async fn services(cx: Cx<'_>, setup: &Setup) -> ApiResult<Vec<Value>> {
+    let shown = doc! { "values.active": true, "values.public": true };
+    let order = doc! { "values.position": 1, "values.name": 1 };
+    let all = cx.find("services", shown, order).await?;
+    let mut crews = Crew::all(cx).await?;
+    Ok(all
+        .iter()
+        .map(|x| service_json(setup, x, crews.remove(&x.id).unwrap_or_default()))
+        .collect())
+}
+
 async fn facts(State(st): State<AppState>, Path(org): Path<String>, h: HeaderMap) -> Answer {
     let who = visitor();
     let (cx, setup) = enter(&st, &h, &org, &who, LOOK).await?;
     let s = &setup.settings;
-    let shown = doc! { "values.active": true, "values.public": true };
-    let services = cx
-        .find(
-            "services",
-            shown,
-            doc! { "values.position": 1, "values.name": 1 },
-        )
-        .await?;
-    let mut crews = Crew::all(cx).await?;
-    let services: Vec<Value> = services
-        .iter()
-        .map(|x| service_json(&setup, x, crews.remove(&x.id).unwrap_or_default()))
-        .collect();
+    let services = services(cx, &setup).await?;
     let options = |module: &str| -> Vec<Value> {
         let all = cx.r.offered(&org, module, "category");
         all.iter()
             .map(|(value, label)| json!({ "value": value, "label": label }))
+            .collect()
+    };
+    // A facility the organization took off its list still shows where a place has it.
+    let known = cx.r.choices(&org, "places", "facilities");
+    let facilities = |p: &Rec| -> Vec<&str> {
+        let has = p.v.get("facilities").and_then(Value::as_array);
+        let has = |value: &str| has.is_some_and(|all| all.iter().any(|f| f == value));
+        known
+            .iter()
+            .filter(|(value, _)| has(value))
+            .map(|(_, label)| label.as_str())
             .collect()
     };
     let places: Vec<Value> = setup
@@ -170,7 +181,7 @@ async fn facts(State(st): State<AppState>, Path(org): Path<String>, h: HeaderMap
         .filter(|p| p.v.on("active"))
         .map(|p| {
             let t = |k: &str| p.v.s(k).to_owned();
-            json!({ "id": p.id, "name": t("name"), "address": t("address"), "city": t("city"), "phone": t("phone"), "map": t("map"), "directions": t("directions") })
+            json!({ "id": p.id, "name": t("name"), "address": t("address"), "city": t("city"), "phone": t("phone"), "map": t("map"), "directions": t("directions"), "facilities": facilities(p) })
         })
         .collect();
     let logo = tenancy::logo(&cx.r.db, &org).await?.is_some();
@@ -310,9 +321,14 @@ async fn slots(
 ) -> Answer {
     let who = visitor();
     let (cx, setup) = enter(&st, &h, &org, &who, LOOK).await?;
-    let service = on_page(cx, "services", &q.service).await?;
-    let plan = Plan::new(&setup, &service, Crew::of(cx, &service.id).await?).lasting(q.minutes);
-    times(cx, &plan, &q).await.map(Json)
+    slots_of(cx, &setup, &q.service, &q).await.map(Json)
+}
+
+/// The free times of a service that is on the page.
+pub async fn slots_of(cx: Cx<'_>, setup: &Setup, id: &str, q: &Days) -> ApiResult<Value> {
+    let service = on_page(cx, "services", id).await?;
+    let plan = Plan::new(setup, &service, Crew::of(cx, &service.id).await?).lasting(q.minutes);
+    times(cx, &plan, q).await
 }
 
 /// The free times of some days, each with its price.
@@ -658,7 +674,7 @@ pub async fn my_json(cx: Cx<'_>, setup: &Setup, b: &Booking) -> ApiResult<Value>
         "number": v.s("number"), "kind": v.s("kind"), "what": v.s("what"), "service": v.s("service"), "event": v.s("event"), "ticketType": v.s("ticketType"),
         "startsAt": v.s("startsAt"), "endsAt": v.s("endsAt"), "timeZone": v.s("timeZone"), "place": v.s("place"), "with": with,
         "name": v.s("name"), "email": v.s("email"), "phone": v.s("phone"), "guests": guests, "status": v.s("status"),
-        "price": amount(v.cents("price")), "discount": amount(v.cents("discount")), "paid": amount(v.cents("paid")),
+        "price": amount(v.cents("price")), "discount": amount(v.cents("discount")), "fee": amount(d.fee), "paid": amount(v.cents("paid")),
         "refunded": amount(v.cents("refunded")), "refundDue": amount(v.cents("refundDue")), "payment": v.s("payment"),
         "owed": amount(b.owed()), "holdUntil": v.s("holdUntil"), "payNote": setup.settings.pay_note, "payLink": notices::pay_link(setup, b), "payPage": online::state(cx, setup, b).await?,
         "waitTeam": d.wait_team, "canCancel": open, "back": amount(back), "canMove": open && v.n("moves") < d.policy.moves,

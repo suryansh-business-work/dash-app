@@ -108,7 +108,7 @@ function About({ e }: Readonly<{ e: EventPage }>) {
         {v.image && <img src={fileUrl(org, v.image.id)} alt="" style={{ maxWidth: 320, width: '100%', borderRadius: 4 }} />}
         <KeyValues items={[
           ['Category', v.category && category.label(v.category)], ['Place', e.place], ['Led by', e.leader], ['Room', e.room], ['Booking closes', when(v.closesAt, v.timeZone)],
-          ['People it needs', e.plan.minGuests > 0 && e.plan.minGuests], ['Interested', v.interested], ['On the booking page', e.plan.public ? <Link key="page" href={e.page} target="_blank" rel="noopener noreferrer">{e.page}</Link> : 'No'],
+          ['People it needs', e.plan.minGuests > 0 && e.plan.minGuests], ['Costs', e.plan.cost > 0 && money(e.plan.cost)], ['Not paid for by bookings yet', e.plan.cost > e.worth && money(e.plan.cost - e.worth)], ['Interested', v.interested], ['On the booking page', e.plan.public ? <Link key="page" href={e.page} target="_blank" rel="noopener noreferrer">{e.page}</Link> : 'No'],
           ['Who finds it', e.plan.public && e.plan.unlisted && 'Only people with the link'],
           ['Repeats', v.series && <Link key="series" component="button" onClick={() => open('series', `/${v.series}`)}>See all dates</Link>],
           ['Why it was cancelled', v.status === 'cancelled' && [v.cancelReason && reason.label(v.cancelReason), v.cancelNote].filter(Boolean).join('. ')],

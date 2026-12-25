@@ -117,9 +117,10 @@ describe('the settings', () => {
     type(/^Headline/, 'Book your hour');
     click('2 days', 'checkbox');
     click('Dark', 'radio');
+    click('Other systems may book with an API key', 'switch');
     click('Save settings');
     expect(await screen.findByText('The settings are saved.')).toBeInTheDocument();
-    expect(api.to(PUT)[0]!.body).toMatchObject({ headline: 'Book your hour', look: 'dark', reminders: [24, 5, 48], holdMinutes: 60, version: 3 });
+    expect(api.to(PUT)[0]!.body).toMatchObject({ headline: 'Book your hour', look: 'dark', partnerApi: true, reminders: [24, 5, 48], holdMinutes: 60, version: 3 });
     expect(api.to(PUT)[0]!.body).not.toHaveProperty('usedName');
     expect(api.to(`GET ${API}/settings`).length).toBeGreaterThan(1);
   });

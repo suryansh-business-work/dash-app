@@ -199,9 +199,11 @@ async fn visitors_write_to_the_team_and_take_their_tickets() {
     let place = w
         .add(
             "places",
-            json!({ "name": "Baixa", "address": "Rua Augusta 1", "directions": "Second floor" }),
+            json!({ "name": "Baixa", "address": "Rua Augusta 1", "directions": "Second floor", "facilities": ["wifi", "step-free"] }),
         )
         .await;
+    let shown = w.see("").await["places"][0]["facilities"].clone();
+    assert_eq!(shown, json!(["Wi-Fi", "Step-free access"]));
     let class = w
         .service(
             "Yoga",

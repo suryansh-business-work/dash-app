@@ -681,7 +681,7 @@ async fn repeating_events_are_added_ahead() {
 async fn a_small_event_shows_the_money_that_would_go_back() {
     let w = World::new().await;
     let e = w
-        .open_event(json!({ "payment": "before", "price": 30, "minGuests": 3 }))
+        .open_event(json!({ "payment": "before", "price": 30, "minGuests": 3, "cost": 100.5 }))
         .await;
     let mine = ok(w.book("a@x.test", json!({ "event": e })).await);
     let id = booking_id(&w, &mine["number"]).await;
@@ -694,6 +694,25 @@ async fn a_small_event_shows_the_money_that_would_go_back() {
     let day = w.get("bookings/today").await;
     let one = &day["atRisk"][0];
     assert_eq!((&one["missing"], &one["held"]), (&json!(1), &json!(30.0)));
+    assert_eq!(
+        (&one["cost"], &one["shortfall"]),
+        (&json!(100.5), &json!(40.5)),
+        "both bookings count, paid or not"
+    );
+    // What it costs is the team's to know: no page, no other portal and no screen says it.
+    assert_eq!(w.values("events", &e).await.cents("cost"), 10_050);
+    let page = w.see(&format!("/events/{e}")).await;
+    assert!(!page.to_string().contains("100.5"), "{page}");
+    let told = w.h.told("bookings.events.created").await;
+    assert!(!json!(told).to_string().contains("100.5"));
+    let below = w
+        .boss(
+            Method::POST,
+            "bookings/events",
+            json!({ "title": "X", "start": format!("{}T10:00", monday()), "minutes": 60, "seats": 5, "cost": -1 }),
+        )
+        .await;
+    assert!(field(&below, "cost").contains("from 0"));
     assert_eq!(day["heldAtRisk"], json!(30.0));
     w.h.drop().await;
 }

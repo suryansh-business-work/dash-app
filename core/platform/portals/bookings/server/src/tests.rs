@@ -7,9 +7,11 @@ mod chat;
 mod event;
 mod hourly;
 mod links;
+mod meetings;
 mod money;
 mod online;
 mod page;
+mod partner;
 mod salon;
 mod team;
 mod tickets;
@@ -62,7 +64,11 @@ pub fn monday() -> String {
 
 impl World {
     pub async fn new() -> Self {
-        let h = Harness::with_ext(DEFINITION, true, true, Some(Arc::new(Bookings))).await;
+        Self::with(Bookings::default()).await
+    }
+
+    pub async fn with(ext: Bookings) -> Self {
+        let h = Harness::with_ext(DEFINITION, true, true, Some(Arc::new(ext))).await;
         h.send(org_event(ORG, 1, "Aurora Studio")).await;
         h.send(org_event("other", 1, "Other")).await;
         h.send(member_event(ORG, BOSS, "owner", &["bookings"], 1))

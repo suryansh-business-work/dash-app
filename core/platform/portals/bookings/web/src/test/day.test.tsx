@@ -1,8 +1,10 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import encodeQR from 'qr';
 import type { Calendar } from '../api.ts';
 import { CalendarPage, drawn } from '../CalendarPage.tsx';
 import { CheckIn } from '../CheckIn.tsx';
 import { custom } from '../custom.tsx';
+import { QrReader } from '../qrReader.ts';
 import { Today } from '../Today.tsx';
 import portal from '../../../portal.json';
 import { API, click, eventRow, from, here, open, pick, press, row, today, type } from './fixtures.tsx';
@@ -25,13 +27,13 @@ describe('today', () => {
   it('shows who comes and what needs somebody', async () => {
     show(today({
       visits: [row({ guests: 2 }), row({ id: 'b2', name: 'Olaf', with: null })], events: [eventRow()], pending: [row({ id: 'b3', name: 'Zoe', status: 'pending' })], refunds: [row({ id: 'b4', name: 'Max', refundDue: 15, status: 'cancelled' })],
-      atRisk: [eventRow({ id: 'e2', title: 'Pilates', held: 45 }), eventRow({ id: 'e3', title: 'Spin' })], heldAtRisk: 45, load: [{ id: 'r1', name: 'Ben', used: 10, open: 40 }, { id: 'r2', name: 'Studio', used: 0, open: 0 }],
+      atRisk: [eventRow({ id: 'e2', title: 'Pilates', held: 45, shortfall: 70 }), eventRow({ id: 'e3', title: 'Spin' })], heldAtRisk: 45, load: [{ id: 'r1', name: 'Ben', used: 10, open: 40 }, { id: 'r2', name: 'Studio', used: 0, open: 0 }],
     }));
     expect(await screen.findByText(/^10:00.am · Haircut · 2 people · with Ben$/i)).toBeInTheDocument();
     expect(screen.getByRole('progressbar', { name: 'Ben: 25% booked' })).toBeInTheDocument();
     expect(screen.getByRole('progressbar', { name: 'Studio: 0% booked' })).toBeInTheDocument();
     expect(screen.getByText(/15.* to give back$/)).toBeInTheDocument();
-    expect(screen.getByText(/^3 of 5 needed \(2 more\), decided.* · .*45.* would go back$/)).toBeInTheDocument();
+    expect(screen.getByText(/^3 of 5 needed \(2 more\), decided.* · .*45.* would go back · .*70.* short of its costs$/)).toBeInTheDocument();
     expect(screen.getByText('Paid for events with too few people')).toBeInTheDocument();
     click('Pilates');
     expect(here()).toBe('/events/e2');
@@ -79,6 +81,48 @@ describe('the calendar', () => {
     await pick('Place', 'Main Street');
     await waitFor(() => expect(Object.fromEntries(api.to(`GET ${API}/calendar`).at(-1)!.query)).toMatchObject({ resource: 'r1', place: 'p1' }));
     expect(await screen.findByText(/^Each time is the one on the clock/)).toBeInTheDocument();
+  });
+});
+
+describe('the reader for browsers without one', () => {
+  const CODE = 'AAAA2222BBBB3333';
+  /** A picture with a ticket's code in it, or a white one. */
+  const drawnAt = (code: string) => (_x: number, _y: number, width: number, height: number) => {
+    const rows = code ? encodeQR(code, 'raw', { border: 4 }) : [[false]];
+    const data = new Uint8ClampedArray(width * height * 4).fill(255);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        if (rows[Math.floor((y * rows.length) / height)]![Math.floor((x * rows.length) / width)]) data.set([0, 0, 0], (y * width + x) * 4);
+      }
+    }
+    return { data };
+  };
+  const film = (videoWidth: number, videoHeight: number) => ({ videoWidth, videoHeight }) as HTMLVideoElement;
+  const paper = (code: string) => vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage: vi.fn(), getImageData: drawnAt(code) } as never);
+
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+  it('finds a code in the picture of the camera', async () => {
+    paper(CODE);
+    expect(await new QrReader().detect(film(1200, 1200))).toEqual([{ rawValue: CODE }]);
+  });
+
+  it('finds nothing where there is nothing', async () => {
+    paper('');
+    expect(await new QrReader().detect(film(320, 240))).toEqual([]);
+    expect(await new QrReader().detect(film(0, 0))).toEqual([]);
+    expect(await new QrReader().detect(film(320, 0))).toEqual([]);
+  });
+
+  it('is used at the door', async () => {
+    paper(CODE);
+    vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { mediaDevices: { getUserMedia: () => Promise.resolve({ getTracks: () => [] }) } }));
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+    for (const side of ['videoWidth', 'videoHeight'] as const) vi.spyOn(HTMLVideoElement.prototype, side, 'get').mockReturnValue(400);
+    const { api } = open(CheckIn, 'check-in', { [`GET ${API}/today`]: today(), [`POST ${API}/check-in`]: { status: 409, body: { error: 'This ticket was used already.' } } });
+    click('Use the camera');
+    expect(await screen.findByText(/used already/)).toBeInTheDocument();
+    expect(api.to(`POST ${API}/check-in`)[0]!.body).toEqual({ code: CODE, event: '' });
   });
 });
 
@@ -179,6 +223,14 @@ describe('at the door', () => {
       click('Close the camera');
       await act(async () => opened({ getTracks: () => [{ stop }] }));
       expect(stop).toHaveBeenCalledTimes(1);
+    });
+
+    it('says when its own reader cannot start', async () => {
+      camera(() => Promise.resolve({ getTracks: () => [{ stop }] }));
+      vi.stubGlobal('BarcodeDetector', class { constructor() { throw new Error('no'); } });
+      show(ida);
+      click('Use the camera');
+      expect(await screen.findByText(/^The camera could not be opened/)).toBeInTheDocument();
     });
 
     it('says when it may not be used', async () => {
