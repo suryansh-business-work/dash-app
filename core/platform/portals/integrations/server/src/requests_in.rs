@@ -81,6 +81,8 @@ pub fn allowed(portal: &str, kind: &str) -> bool {
                     "dns.domains" | "dns.records" | "dns.save" | "dns.delete"
                 ) || STORE_WORK.contains(&kind)
             }
+            // Website points an address of a site at this platform; it never deletes what is there.
+            "website" => matches!(kind, "dns.domains" | "dns.records" | "dns.save"),
             "intel" => matches!(
                 kind,
                 "gmail.search"
