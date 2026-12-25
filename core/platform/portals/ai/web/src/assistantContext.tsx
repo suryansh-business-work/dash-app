@@ -1,6 +1,6 @@
 /** What the assistant is told with a question: which sources, the notes of the admins, and a look at the whole text. */
 import {
-  Card, CodeBlock, Form, FormDateTime, FormDialog, FormSelect, FormSubmit, FormSwitch, FormText, StatusChip, useConfirm, usePortal, useSchemaForm,
+  Card, CodeBlock, Form, FormDateTime, FormDialog, FormSelect, FormSubmit, FormSwitch, FormText, StatusChip, useConfirm, usePortal, useSchemaForm, MoreFields, t,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
@@ -38,11 +38,19 @@ function NoteDialog({ note, onDone, onClose }: Readonly<{ note: Note | null; onD
     <FormDialog title={note ? 'Change the note' : 'New note'} maxWidth="md" onClose={onClose} form={form}>
       <FormText name="title" label="Title" />
       <FormText name="body" label="What the assistant should know or do" multiline minRows={5} />
-      <FormSelect name="audience" label="For questions of" options={choices(audiences)} hint={AUDIENCE_HELP} slotProps={SEVERAL} />
-      <FormText name="priority" label="Priority" hint="0 to 100. The highest stays when there is too much to send." slotProps={DECIMAL} />
-      <FormDateTime name="startsAt" label="From" />
-      <FormDateTime name="endsAt" label="Until" />
-      <FormSwitch name="enabled" label="In use" />
+      <MoreFields title={t('Dates')} defaultExpanded={Boolean(start.startsAt || start.endsAt)}>
+        <Stack spacing={2.5}>
+          <FormDateTime name="startsAt" label="From" />
+          <FormDateTime name="endsAt" label="Until" />
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('More options')}>
+        <Stack spacing={2.5}>
+          <FormSelect name="audience" label="For questions of" options={choices(audiences)} hint={AUDIENCE_HELP} slotProps={SEVERAL} />
+          <FormText name="priority" label="Priority" hint="0 to 100. The highest stays when there is too much to send." slotProps={DECIMAL} />
+          <FormSwitch name="enabled" label="In use" />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

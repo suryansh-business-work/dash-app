@@ -4,7 +4,7 @@
  */
 import {
   type DataColumn, formatDate, FormDate, FormDialog, FormSelect, FormText, listQuery, moduleApi, ModuleDataTable, notifySuccess, type PortalRecord, type RecordPage, SectionHeader, t, useApi,
-  usePortal, useSchemaForm, withQuery,
+  usePortal, useSchemaForm, withQuery, MoreFields,
 } from '@dashapp/platform-ui';
 import Button from '@mui/material/Button';
 import MenuItem from '@mui/material/MenuItem';
@@ -140,14 +140,22 @@ export function CreateKeyDialog({ today, onClose, onCreated }: Readonly<{ today:
   return (
     <FormDialog title="Create API key" description="Name the key after what uses it. With no scopes picked, the key may only read." submitLabel="Create key" busyLabel="Creating…" onClose={onClose} form={form}>
       <FormText name="name" label="Name" required autoFocus hint="Such as CI deploys or the billing sync." />
-      <FormSelect name="client" label="API client" hint="Optional. A suspended client stops its keys, and a key never may more than its client.">
-        <MenuItem value="">None</MenuItem>
-        {(clients.data?.items ?? []).map((c) => <MenuItem key={c.id} value={c.id}>{str(c.values.name)}</MenuItem>)}
-      </FormSelect>
       <ScopePicker />
-      <RecordAccessPicker />
-      <FormDate name="expiresOn" label="Expires" min={today} hint="Leave empty for a key that does not expire." />
-      <FormText name="notes" label="Notes" multiline minRows={2} />
+      <MoreFields title={t('Limits and access')}>
+        <Stack spacing={2.5}>
+          <FormSelect name="client" label="API client" hint="Optional. A suspended client stops its keys, and a key never may more than its client.">
+            <MenuItem value="">None</MenuItem>
+            {(clients.data?.items ?? []).map((c) => <MenuItem key={c.id} value={c.id}>{str(c.values.name)}</MenuItem>)}
+          </FormSelect>
+          <RecordAccessPicker />
+          <FormDate name="expiresOn" label="Expires" min={today} hint="Leave empty for a key that does not expire." />
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('More options')}>
+        <Stack spacing={2.5}>
+          <FormText name="notes" label="Notes" multiline minRows={2} />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

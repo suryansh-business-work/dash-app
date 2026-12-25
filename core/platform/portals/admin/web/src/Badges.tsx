@@ -4,7 +4,7 @@
  * give a badge by hand here; the ones with a rule are given by themselves, or at once with "Check now".
  */
 import {
-  Card, errorMessage, fileUrl, FormDialog, FormSelect, FormStaff, FormSwitch, FormText, notifyError, notifySuccess, SectionHeader, StatusChip, useApi, usePortal, useSchemaForm, type PortalRecord,
+  Card, errorMessage, fileUrl, FormDialog, FormSelect, FormStaff, FormSwitch, FormText, notifyError, notifySuccess, SectionHeader, StatusChip, useApi, usePortal, useSchemaForm, type PortalRecord, MoreFields, t,
 } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -169,13 +169,17 @@ export function BadgeDialog({ badge, onClose, onDone }: Readonly<{ badge: Portal
   return (
     <FormDialog title={badge ? 'Edit badge' : 'New badge'} submitLabel={badge ? 'Save' : 'Add badge'} disabled={uploading} form={form} onClose={onClose}>
       <FormText name="title" label="Title" />
-      <FormText name="description" label="Description" multiline minRows={2} />
       <FormSelect name="condition" label="Earned by" options={Object.entries(CONDITIONS).map(([value, c]) => ({ value, label: c.label }))} />
       {rule?.threshold && <FormText name="threshold" label={rule.threshold} slotProps={{ htmlInput: { inputMode: 'numeric' } }} />}
       {rule?.needs === 'role' && <FormSelect name="role" label="Role" options={optionsOf(roles.data?.items, 'name')} />}
       {rule?.needs === 'category' && <FormSelect name="category" label="Category" options={optionsOf(categories.data?.items, 'name')} />}
-      <FormSwitch name="active" label="Members can earn it" />
-      <PicturesField name="image" label="Image" module="badges" onBusy={setUploading} />
+      <MoreFields title={t('More options')}>
+        <Stack spacing={2}>
+          <FormText name="description" label="Description" multiline minRows={2} />
+          <FormSwitch name="active" label="Members can earn it" />
+          <PicturesField name="image" label="Image" module="badges" onBusy={setUploading} />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

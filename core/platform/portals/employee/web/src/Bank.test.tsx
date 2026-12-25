@@ -1,5 +1,5 @@
 import { mockApi, record, renderPage } from '@dashapp/platform-ui/testing';
-import { fireEvent, screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Bank } from './Bank.tsx';
@@ -126,7 +126,8 @@ describe('Bank account', () => {
     expect(await within(dialog).findByText('The file is too large.')).toBeInTheDocument();
     expect(within(dialog).getByText('Upload proof (image or PDF)')).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(api.to(`POST ${ME}/bank-changes`)).toHaveLength(0);
   });
 

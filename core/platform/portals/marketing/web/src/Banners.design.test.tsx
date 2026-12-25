@@ -105,6 +105,8 @@ describe('The banner editor with logos, a sticker and free placement', () => {
     vi.stubGlobal('Image', FakeImage);
     vi.stubGlobal('XMLHttpRequest', FakeXhr);
     const { api, dialog } = await openNew();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Pictures' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Button and layout' }));
     await userEvent.type(within(dialog).getByLabelText(/^Name/), 'Spring sale');
     await userEvent.type(within(dialog).getByLabelText(/^Headline/), 'Spring sale is on');
     await userEvent.type(within(dialog).getByLabelText(/^Button text/), 'Shop now');
@@ -142,6 +144,7 @@ describe('The banner editor with logos, a sticker and free placement', () => {
     renderPage(<Banners title="Banners" />, { definition, session: member });
     await userEvent.click((await screen.findAllByRole('button', { name: 'Edit' }))[0]!);
     let dialog = screen.getByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Button and layout' }));
     expect(within(dialog).getByRole('slider', { name: 'Headline across' })).toHaveValue('30');
     expect(within(dialog).getByRole('slider', { name: 'Headline down' })).toHaveValue('40');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
@@ -155,6 +158,7 @@ describe('The banner editor with logos, a sticker and free placement', () => {
 
   it('drafts the words and the look with AI, and says when it cannot', async () => {
     const { api, dialog } = await openNew({ [`POST ${API}/banners/design`]: { status: 502, body: { error: 'The AI is busy' } } });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Button and layout' }));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Draft with AI' }));
     const ask = within(dialog).getByRole('button', { name: 'Suggest words and look' });
     expect(ask).toBeDisabled();
@@ -179,7 +183,7 @@ describe('The banner editor with logos, a sticker and free placement', () => {
     expect(within(dialog).getByLabelText('Size')).toHaveTextContent('Story 1080×1920');
     expect(within(dialog).getByLabelText('Look')).toHaveTextContent('Night');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Draft with AI' }));
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await userEvent.click(within(dialog).getAllByRole('button', { name: 'Close' }).at(-1)!);
     expect(within(dialog).getByRole('button', { name: 'Draft with AI' })).toBeInTheDocument();
   });
 });

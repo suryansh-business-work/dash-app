@@ -1,12 +1,12 @@
 /** "New run": which cases, where, until when and who runs them. */
 import {
   FormDate, FormDialog, FormField, FormSelect, FormStaff, FormText, listQuery, moduleApi, notifySuccess, orgApi, type PortalRecord, type RecordPage, request, useApi, useChoices,
-  usePortal, useSchemaForm, withQuery,
+  usePortal, useSchemaForm, withQuery, t,
 } from '@dashapp/platform-ui';
 import Autocomplete from '@mui/material/Autocomplete';
 import TextField from '@mui/material/TextField';
 import { textOf, type ManualRun } from './api.ts';
-import { projectOptions, useProjects, type Option } from './common.tsx';
+import { projectOptions, useProjects, type Option, More } from './common.tsx';
 import { newRunSchema } from './schemas.ts';
 
 const WHAT = [{ value: 'all', label: 'Every case of the project' }, { value: 'plan', label: 'The cases of a plan' }, { value: 'cases', label: 'Cases I choose' }];
@@ -78,9 +78,13 @@ export function NewRunDialog({ project: first = '', again, onStarted, onClose }:
           )}
         </>
       )}
-      <RunFields environments={environments.offered(old('environment'))} />
-      <FormStaff name="assignee" label="Who runs every case (optional)" hint="Leave it empty to keep each case's own assignee." />
-      <FormText name="notes" label="Notes (optional)" multiline minRows={2} />
+      <More title={t('Environment, version and due day')}>
+        <RunFields environments={environments.offered(old('environment'))} />
+      </More>
+      <More title={t('Assignee and notes')}>
+        <FormStaff name="assignee" label="Who runs every case (optional)" hint="Leave it empty to keep each case's own assignee." />
+        <FormText name="notes" label="Notes (optional)" multiline minRows={2} />
+      </More>
     </FormDialog>
   );
 }

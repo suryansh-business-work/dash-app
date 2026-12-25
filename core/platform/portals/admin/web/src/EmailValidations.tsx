@@ -21,6 +21,7 @@ import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
 import { useCallback, useMemo, useState } from 'react';
+import { Viewer } from './Viewer.tsx';
 import { bool, CHECK_LABELS, checkEmail, logPath, revalidate, statsPath, str, type Check, type EmailStats, type LogPage, type Validation } from './api.ts';
 import { Empty, Loading, Problem, useManager } from './common.tsx';
 import { usePortalNames } from './people.tsx';
@@ -250,17 +251,8 @@ export function CheckDialog({ onClose, onDone }: Readonly<{ onClose: () => void;
 function ResultDialog({ result, canRecheck, onClose, onDone }: Readonly<{ result: { record: PortalRecord; checks: Check[] }; canRecheck: boolean; onClose: () => void; onDone: (v: Validation) => void }>) {
   const { org } = usePortal();
   const v = result.record.values;
-  return (
-    <FormDialog
-      title={str(v.email)}
-      submitLabel={canRecheck ? 'Check again' : 'Close'}
-      busyLabel="Checking…"
-      onClose={onClose}
-      onSubmit={async () => {
-        if (!canRecheck) return onClose();
-        onDone(await revalidate(org.slug, result.record.id));
-      }}
-    >
+  const found = (
+    <>
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
         <Verdict value={v.verdict} />
         <Typography variant="caption" color="text.secondary">{formatDateTime(result.record.createdAt)}</Typography>
@@ -280,6 +272,18 @@ function ResultDialog({ result, canRecheck, onClose, onDone }: Readonly<{ result
           </TableBody>
         </Table>
       </ScrollBox>
+    </>
+  );
+  if (!canRecheck) return <Viewer title={str(v.email)} onClose={onClose}>{found}</Viewer>;
+  return (
+    <FormDialog
+      title={str(v.email)}
+      submitLabel="Check again"
+      busyLabel="Checking…"
+      onClose={onClose}
+      onSubmit={async () => onDone(await revalidate(org.slug, result.record.id))}
+    >
+      {found}
     </FormDialog>
   );
 }

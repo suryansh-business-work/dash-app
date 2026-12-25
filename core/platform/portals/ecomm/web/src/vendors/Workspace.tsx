@@ -1,5 +1,5 @@
 /** The seller's workspace once the shop approved them: the figures, their orders, products and what they ask for, their places, their own courier and gateway, and leaving. */
-import { Card, formatMoney, FormDialog, FormSelect, FormSwitch, FormText, notifySuccess, rules, UrlTabs, useApi, useConfirm, useSchemaForm, y, type DataColumn } from '@dashapp/platform-ui';
+import { Card, formatMoney, FormDialog, FormSelect, FormSwitch, FormText, notifySuccess, rules, UrlTabs, useApi, useConfirm, useSchemaForm, y, type DataColumn, MoreFields, t } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
@@ -174,9 +174,13 @@ function PlaceDialog({ place, onSaved, onClose }: Readonly<{ place?: Place; onSa
     <FormDialog title={place ? `Change ${place.name}` : 'Add a place'} submitLabel="Send to the shop" form={form} onClose={onClose}
       description="Where you keep what you sell and send it from. The shop approves a place before anything is delivered from it.">
       <FormText name="name" label="Name of the place" size="small" required />
-      <FormText name="email" label="Email for pick-up notices" size="small" />
       <FormAddress name="address" group="Who hands the parcels over, and where" />
-      <FormText name="pincodes" label="Postal codes you deliver to" size="small" multiline minRows={3} hint="One per line. Left empty, you deliver everywhere." />
+      <MoreFields title={t('More options')}>
+        <Stack spacing={2.5}>
+          <FormText name="email" label="Email for pick-up notices" size="small" />
+          <FormText name="pincodes" label="Postal codes you deliver to" size="small" multiline minRows={3} hint="One per line. Left empty, you deliver everywhere." />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

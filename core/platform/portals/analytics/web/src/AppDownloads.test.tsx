@@ -98,6 +98,7 @@ describe('AppDownloads', () => {
     await userEvent.upload(dialog.getByLabelText('File of downloads'), broken);
     await toast('The file is gone');
     await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
     await gone();
   });
 

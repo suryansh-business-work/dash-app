@@ -1,4 +1,4 @@
-import { canManage, FormCheckbox, FormDialog, FormSelect, FormText, rules, StaffPicker, useFormField, usePortal, useSchemaForm, y } from '@dashapp/platform-ui';
+import { canManage, FormCheckbox, FormDialog, FormSelect, FormText, rules, StaffPicker, useFormField, usePortal, useSchemaForm, y, MoreFields, t } from '@dashapp/platform-ui';
 import Chip from '@mui/material/Chip';
 import Stack from '@mui/material/Stack';
 import type { DashboardDraft } from './api.ts';
@@ -54,18 +54,26 @@ export function DashboardForm({ title, draft, onSave, onClose }: Props) {
   return (
     <FormDialog title={title} form={form} onClose={onClose}>
       <FormText name="name" label="Name" autoFocus required />
-      <FormText name="description" label="Description" multiline minRows={2} />
-      <FormSelect name="days" label="Opens with" options={lengths.map((d) => ({ value: String(d), label: `Last ${d} days` }))} />
-      <FormSelect name="compare" label="Compared with" options={COMPARED} />
-      <FormSelect name="sharing" label="Who can open it" options={SHARING} hint="Nobody sees a figure of a portal they cannot open: its card says so instead." />
-      {form.watch('sharing') === 'people' && <People />}
-      {canManage(session, org) && (
-        <>
-          <FormSelect name="mail.every" label="Mail it" none="Not on a schedule" options={EVERY} hint="At the hour set under Analytics mails." />
-          <FormText name="mail.recipients" label="Mailed to" hint="Email addresses, separated by commas. They get every figure on it." />
-          <FormCheckbox name="mail.summary" label="Start the mail with a few sentences by AI" />
-        </>
-      )}
+      <MoreFields title={t('Description and period')}>
+        <Stack spacing={2}>
+          <FormText name="description" label="Description" multiline minRows={2} />
+          <FormSelect name="days" label="Opens with" options={lengths.map((d) => ({ value: String(d), label: `Last ${d} days` }))} />
+          <FormSelect name="compare" label="Compared with" options={COMPARED} />
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('Sharing and mail')}>
+        <Stack spacing={2}>
+          <FormSelect name="sharing" label="Who can open it" options={SHARING} hint="Nobody sees a figure of a portal they cannot open: its card says so instead." />
+          {form.watch('sharing') === 'people' && <People />}
+          {canManage(session, org) && (
+            <>
+              <FormSelect name="mail.every" label="Mail it" none="Not on a schedule" options={EVERY} hint="At the hour set under Analytics mails." />
+              <FormText name="mail.recipients" label="Mailed to" hint="Email addresses, separated by commas. They get every figure on it." />
+              <FormCheckbox name="mail.summary" label="Start the mail with a few sentences by AI" />
+            </>
+          )}
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

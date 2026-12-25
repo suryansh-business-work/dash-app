@@ -24,6 +24,7 @@ test('a person claims time once, also when the answer got lost', async () => {
   });
   expect(await screen.findByText('You have not claimed any time yet.')).toBeInTheDocument();
   click('New claim');
+  click('Start time, project and task');
   await screen.findByRole('combobox', { name: 'Project' });
   expect(screen.getByText('Without one it counts for Inside.')).toBeInTheDocument();
   type(/^Minutes/, '45');

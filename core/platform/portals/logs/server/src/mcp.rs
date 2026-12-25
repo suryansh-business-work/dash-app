@@ -107,6 +107,14 @@ struct ErrorBug {
     description: String,
 }
 
+#[derive(Deserialize, schemars::JsonSchema)]
+#[schemars(crate = "portal_engine::mcp::schemars")]
+#[serde(deny_unknown_fields)]
+struct ImportFile {
+    /// The file's content as JSON.
+    file: serde_json::Value,
+}
+
 fn error_tools() -> Vec<McpTool> {
     vec![
         McpTool::read(
@@ -152,6 +160,13 @@ pub fn tools() -> Vec<McpTool> {
 
 fn log_tools() -> Vec<McpTool> {
     vec![
+        McpTool::write(
+            "import_logs",
+            "Add the logs of an exported JSON file (the object or list in `file`); logs that are here already are skipped.",
+            |c: ToolCall, a: ImportFile| async move {
+                crate::routes::take_in(&c.state.records, &c.org, &c.actor.email, &a.file).await
+            },
+        ),
         McpTool::read(
             "search_logs",
             "Logs of the apps, messages or payments by words and filters, newest first, with how many there are and, for payments, what they add up to",

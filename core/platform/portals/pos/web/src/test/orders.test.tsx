@@ -116,6 +116,7 @@ describe('an order', () => {
     await pick(/^Item/, /Cake.*not served now/);
     expect(screen.queryByRole('combobox', { name: /^Size/ })).not.toBeInTheDocument();
     fireEvent.click((await dialog()).getByRole('button', { name: 'Cancel' }));
+    await press('Yes, close');
     await press('Change');
     type(/^How many/, '0');
     fireEvent.click((await dialog()).getByRole('button', { name: 'Save' }));

@@ -246,6 +246,7 @@ describe('Dynamic fields page', () => {
     expect(within(dialog).getByLabelText('Option 1 value')).toHaveValue('loud-music');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Add option' }));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Remove option 2' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'More options' }));
     await userEvent.type(within(dialog).getByLabelText('Default value (optional)'), 'loud-music');
     await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Required' }));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));

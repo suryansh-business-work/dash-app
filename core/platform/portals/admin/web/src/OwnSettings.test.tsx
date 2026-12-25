@@ -147,6 +147,7 @@ describe('The address book', () => {
     const api = mockApi({ [`GET ${BOOK}`]: book([work]), [`PUT ${BOOK}/a2`]: book([{ ...work, lat: 26.85, lng: 80.95 }]) });
     draw(<MyAddressBook email="owner@acme.com" />);
     await userEvent.click(await screen.findByRole('button', { name: 'Change Work' }));
+    await userEvent.click(dialog().getByRole('button', { name: 'Pin on a map' }));
     await userEvent.click(dialog().getByRole('button', { name: 'Use where I am now' }));
     expect(await screen.findByText('This browser cannot tell where you are. Type the pin yourself.')).toBeInTheDocument();
     const places: Array<[(p: { coords: { latitude: number; longitude: number } }) => void, () => void]> = [];

@@ -109,6 +109,7 @@ describe('my documents', () => {
     await userEvent.click(await d.findByRole('button', { name: 'Take off a.png' }));
     expect(d.queryByText('a.png')).toBeNull();
     await userEvent.click(d.getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 

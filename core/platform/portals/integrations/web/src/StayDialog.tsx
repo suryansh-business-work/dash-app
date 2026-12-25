@@ -1,7 +1,9 @@
-/** The dialogs with a form that stay open to show what came of it: a test, an upload, a request. */
-import { FormProblem, FormScope, type AnyForm } from '@dashapp/platform-ui';
-import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Link, Stack, useMediaQuery, type Theme } from '@mui/material';
-import { useId, type ReactNode } from 'react';
+/** The drawers with a form that stay open to show what came of it: a test, an upload, a request. */
+import { FormProblem, FormScope, t, useDiscardGuard, type AnyForm } from '@dashapp/platform-ui';
+import { Alert, Box, Button, Drawer, Link, Stack, Typography } from '@mui/material';
+import { useId, type FormEvent, type ReactNode } from 'react';
+
+const WIDTHS = { xs: 480, sm: 560 };
 
 type Props = Readonly<{
   form: AnyForm;
@@ -21,27 +23,31 @@ type Props = Readonly<{
   children: ReactNode;
 }>;
 
-export function StayDialog({ form, title, submitLabel, busyLabel, closeLabel = 'Close', done, busy, actions, maxWidth = 'xs', onClose, children }: Props) {
+export function StayDialog({ form, title, submitLabel, busyLabel, closeLabel = t('Close'), done, busy, actions, maxWidth = 'xs', onClose, children }: Props) {
   const id = useId();
-  const phone = useMediaQuery((theme: Theme) => theme.breakpoints.down('sm'));
+  const guard = useDiscardGuard(onClose);
   const waiting = form.busy || Boolean(busy);
-  const paper = { component: 'form', noValidate: true, onSubmit: form.submit };
+  const close = () => { if (!waiting) void guard.close(); };
+  // Sent: what was typed is with the server, so leaving loses nothing.
+  const send = async (event: FormEvent) => { if (await form.submit(event) === null) guard.saved(); };
   return (
     <FormScope value={form}>
-      <Dialog open onClose={waiting ? undefined : onClose} fullWidth maxWidth={maxWidth} fullScreen={phone} aria-labelledby={id} slotProps={{ paper: paper as object }}>
-        <DialogTitle id={id} component={typeof title === 'string' ? 'h2' : 'div'}>{title}</DialogTitle>
-        <DialogContent>
-          <Stack spacing={2} sx={{ pt: 0.5 }}>
+      <Drawer anchor="right" open onClose={close} sx={{ zIndex: (theme) => theme.zIndex.modal }} slotProps={{ paper: { role: 'dialog', 'aria-modal': true, 'aria-labelledby': id, sx: { width: '100%', maxWidth: WIDTHS[maxWidth] } } as object }}>
+        <Box component="form" noValidate onSubmit={(event: FormEvent) => void send(event)} {...guard.watch} sx={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
+          <Box id={id} sx={{ px: { xs: 2, sm: 3 }, py: 1.5, borderBottom: 1, borderColor: 'divider', flexShrink: 0, overflowWrap: 'anywhere' }}>
+            {typeof title === 'string' ? <Typography variant="h2" component="h2">{title}</Typography> : title}
+          </Box>
+          <Stack spacing={2} sx={{ flex: 1, minHeight: 0, overflowY: 'auto', p: { xs: 2, sm: 3 }, '& > *': { flexShrink: 0 } }}>
             {children}
             <FormProblem problem={form.problem} />
           </Stack>
-        </DialogContent>
-        <DialogActions>
-          <Button color="inherit" onClick={onClose} disabled={waiting}>{closeLabel}</Button>
-          {actions}
-          {!done && <Button type="submit" variant="contained" disabled={waiting}>{form.busy ? busyLabel : submitLabel}</Button>}
-        </DialogActions>
-      </Dialog>
+          <Stack direction="row" sx={{ px: { xs: 2, sm: 3 }, py: 1.5, gap: 1, justifyContent: 'flex-end', flexWrap: 'wrap', borderTop: 1, borderColor: 'divider', flexShrink: 0 }}>
+            <Button color="inherit" onClick={close} disabled={waiting}>{closeLabel}</Button>
+            {actions}
+            {!done && <Button type="submit" variant="contained" disabled={waiting}>{form.busy ? busyLabel : submitLabel}</Button>}
+          </Stack>
+        </Box>
+      </Drawer>
     </FormScope>
   );
 }

@@ -62,7 +62,7 @@ describe('Employee profile', () => {
     await save();
     expect(within(dialog()).getByText('This field is required')).toBeInTheDocument();
     await userEvent.type(name, 'Asha R.');
-    await userEvent.type(within(dialog()).getByLabelText('Emergency contact'), 'Raj 9876543210');
+    await userEvent.type(within(dialog()).getByLabelText('Emergency contact', { selector: 'input, textarea' }), 'Raj 9876543210');
     await save();
     await vi.waitFor(() => expect(api.to(`POST ${HR}/employees/e1/personal`)).toHaveLength(1));
     expect(api.to(`POST ${HR}/employees/e1/personal`)[0]!.body).toEqual({ name: 'Asha R.', emergencyContact: 'Raj 9876543210' });

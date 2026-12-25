@@ -1,6 +1,6 @@
 /** The forms of the payroll rules: a pay type, a deduction, a tax table. */
-import { FormAutocomplete, FormDialog, FormMoney, FormNumber, FormRows, FormSelect, FormSwitch, FormTags, FormText, useFormScope, useSchemaForm } from '@dashapp/platform-ui';
-import { Row } from '../common.tsx';
+import { FormAutocomplete, FormDialog, FormMoney, FormNumber, FormRows, FormSelect, FormSwitch, FormTags, FormText, useFormScope, useSchemaForm, t } from '@dashapp/platform-ui';
+import { More, Row } from '../common.tsx';
 import { picks } from '../labels.ts';
 import { BASE, BASIS, BASIS_HINT, HOW, payTypeSchema, ROUNDING, saveRule, schemeSchema, tableSchema, typed, type PayRules, type PayType, type Scheme, type TaxTable } from './rules.ts';
 
@@ -65,21 +65,27 @@ export function SchemeDialog({ org, rules, entry: e, onClose, onDone }: Base<Sch
       </Row>
       {base === 'lines' && <FormTags name="lines" label="Earnings that count" required hint="The names of the pay lines. Press Enter after each." />}
       <Shares />
-      <Row>
-        <FormMoney name="ceiling" label="Count wages up to" hint="What is above it is left out. Empty: all of it." />
-        <FormMoney name="limit" label="Only for wages up to" hint="Who earns more pays nothing. Empty: everyone." />
-      </Row>
-      <Row>
-        <FormAutocomplete name="countries" label="Countries" multiple options={rules.countries} hint="Empty: everywhere." />
-        <FormAutocomplete name="employmentTypes" label="Employment types" multiple options={rules.employmentTypes} hint="Empty: all of them." />
-      </Row>
-      <Row>
-        <FormText name="from" label="First month" placeholder="YYYY-MM" hint="Empty: always." />
-        <FormText name="until" label="Last month" placeholder="YYYY-MM" hint="Empty: without an end." />
-      </Row>
-      <FormSelect name="rounding" label="Rounded" options={picks(ROUNDING)} />
-      <FormSwitch name="beforeTax" label="The employee’s share comes off before income tax" />
-      <FormSwitch name="active" label="In use" />
+      <More title={t('Wage limits')}>
+        <Row>
+          <FormMoney name="ceiling" label="Count wages up to" hint="What is above it is left out. Empty: all of it." />
+          <FormMoney name="limit" label="Only for wages up to" hint="Who earns more pays nothing. Empty: everyone." />
+        </Row>
+      </More>
+      <More title={t('Who and when it applies to')}>
+        <Row>
+          <FormAutocomplete name="countries" label="Countries" multiple options={rules.countries} hint="Empty: everywhere." />
+          <FormAutocomplete name="employmentTypes" label="Employment types" multiple options={rules.employmentTypes} hint="Empty: all of them." />
+        </Row>
+        <Row>
+          <FormText name="from" label="First month" placeholder="YYYY-MM" hint="Empty: always." />
+          <FormText name="until" label="Last month" placeholder="YYYY-MM" hint="Empty: without an end." />
+        </Row>
+      </More>
+      <More title={t('More options')}>
+        <FormSelect name="rounding" label="Rounded" options={picks(ROUNDING)} />
+        <FormSwitch name="beforeTax" label="The employee’s share comes off before income tax" />
+        <FormSwitch name="active" label="In use" />
+      </More>
     </FormDialog>
   );
 }
@@ -101,13 +107,15 @@ export function TableDialog({ org, rules, entry: e, onClose, onDone }: Base<TaxT
       <FormRows name="slabs" label="Slabs" rowTitle={(_, i) => `Slab ${i + 1}`} addLabel="Add slab" newRow={() => ({ upTo: '', percent: '' })} min={1} max={20}>
         {(nameOf) => <Row>{upTo(nameOf('upTo'), 'Income up to')}<FormNumber name={nameOf('percent')} label="Tax (%)" slotProps={ANY_STEP} /></Row>}
       </FormRows>
-      <FormMoney name="standardDeduction" label="Taken off the income first" hint="An amount everybody may earn without tax." />
-      <Row>
-        <FormMoney name="rebateLimit" label="Rebate up to an income of" hint="Empty: no rebate." />
-        <FormMoney name="rebateMax" label="Most tax that is waived" />
-      </Row>
-      <FormNumber name="cess" label="Surcharge on the tax (%)" slotProps={ANY_STEP} />
-      <FormSwitch name="active" label="In use" />
+      <More title={t('Relief, surcharge and use')}>
+        <FormMoney name="standardDeduction" label="Taken off the income first" hint="An amount everybody may earn without tax." />
+        <Row>
+          <FormMoney name="rebateLimit" label="Rebate up to an income of" hint="Empty: no rebate." />
+          <FormMoney name="rebateMax" label="Most tax that is waived" />
+        </Row>
+        <FormNumber name="cess" label="Surcharge on the tax (%)" slotProps={ANY_STEP} />
+        <FormSwitch name="active" label="In use" />
+      </More>
     </FormDialog>
   );
 }

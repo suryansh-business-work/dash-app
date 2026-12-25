@@ -58,6 +58,7 @@ describe('the records a key may use', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Create key' }));
     const dialog = screen.getByRole('dialog');
     await userEvent.type(within(dialog).getByLabelText(/Name/), 'Shop app');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Limits and access' }));
     await choose(await within(dialog).findByRole('combobox', { name: 'Add a portal' }), 'CRM');
     await choose(within(dialog).getByRole('combobox', { name: 'CRM' }), 'Read and change');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create key' }));

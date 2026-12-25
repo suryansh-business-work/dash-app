@@ -69,6 +69,7 @@ describe('Meetings', () => {
     const d = await dialog('Send a note taker');
     fill(d, /Meeting name/, 'Review');
     fill(d, /Google Meet link/, 'https://meet.google.com/abc-defg-hij?authuser=1');
+    await userEvent.click(within(d).getByRole('button', { name: 'Time, kind and language' }));
     fireEvent.change(within(d).getByLabelText('Starts'), { target: { value: '2999-01-01T10:00' } });
     await userEvent.click(within(d).getByRole('combobox', { name: /Kind of meeting/ }));
     await userEvent.click(await screen.findByRole('option', { name: 'Interview' }));

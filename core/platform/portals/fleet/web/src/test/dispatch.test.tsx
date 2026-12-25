@@ -98,7 +98,7 @@ describe('one delivery', () => {
     await gone();
     expect(api.to(`POST ${API}/stops/s2`).at(-1)!.body).toMatchObject({ status: 'done', method: 'upi', collected: 250 });
 
-    screen.getAllByRole('button', { name: 'It failed' })[1]!.click();
+    (await screen.findAllByRole('button', { name: 'It failed' }))[1]!.click();
     await screen.findByRole('dialog');
     type(/^Why/, 'Nobody home');
     within(screen.getByRole('dialog')).getByRole('button', { name: 'It failed' }).click();
@@ -108,7 +108,7 @@ describe('one delivery', () => {
     await click('It is delivered');
     await click('Cancel');
     await gone();
-    screen.getAllByRole('button', { name: 'It failed' })[0]!.click();
+    (await screen.findAllByRole('button', { name: 'It failed' }))[0]!.click();
     await click('Cancel');
     await gone();
     await click('Call it off');

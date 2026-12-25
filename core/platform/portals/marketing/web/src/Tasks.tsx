@@ -1,5 +1,5 @@
 /** Tasks: what waits for the person who looks, with the post or profile it is about, and everybody's under the second tab. */
-import { FormDate, FormDialog, formatDate, FormStaff, FormText, listQuery, moduleApi, ModuleSection, notifySuccess, notifyWarning, SectionHeader, sectionPath, useApi, usePortal, useSchemaForm, withQuery, type PortalRecord } from '@dashapp/platform-ui';
+import { FormDate, FormDialog, formatDate, FormStaff, FormText, listQuery, moduleApi, ModuleSection, notifySuccess, notifyWarning, SectionHeader, sectionPath, useApi, usePortal, useSchemaForm, withQuery, type PortalRecord, MoreFields, t } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Checkbox from '@mui/material/Checkbox';
@@ -166,11 +166,15 @@ function HandWorkDialog({ me, onClose, onDone }: Readonly<{ me: string; onClose:
         {Object.entries(HAND).map(([k, [label]]) => <MenuItem key={k} value={k}>{label}</MenuItem>)}
       </TextField>
       <FormText name="title" label="Title" />
-      <FormRecord name="channel" module="channels" label="Account" none="No account" />
-      <FormText name="link" label="Link (optional)" hint="The story, post or profile it is about." />
-      <FormText name="steps" label="Steps" multiline minRows={3} />
       <FormStaff name="assignee" label="Who does it" />
-      <FormDate name="due" label="Due day (optional)" />
+      <MoreFields title={t('More options')}>
+        <Stack spacing={2.5}>
+          <FormRecord name="channel" module="channels" label="Account" none="No account" />
+          <FormText name="link" label="Link (optional)" hint="The story, post or profile it is about." />
+          <FormText name="steps" label="Steps" multiline minRows={3} />
+          <FormDate name="due" label="Due day (optional)" />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

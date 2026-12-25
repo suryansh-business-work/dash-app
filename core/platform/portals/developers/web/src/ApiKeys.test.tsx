@@ -82,6 +82,7 @@ describe('API keys', () => {
     const dialog = screen.getByRole('dialog');
     await userEvent.type(within(dialog).getByLabelText(/Name/), ' CI key ');
     await userEvent.click(await within(dialog).findByLabelText('Send events'));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Limits and access' }));
     await userEvent.click(within(dialog).getByRole('combobox', { name: /API client/ }));
     await userEvent.click(await screen.findByRole('option', { name: 'Billing sync' }));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create key' }));
@@ -137,6 +138,7 @@ describe('API keys', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create key' }));
     expect(await within(dialog).findByText('Pick scopes your plan allows.')).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
     await vi.waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 

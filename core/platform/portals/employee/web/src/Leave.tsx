@@ -2,7 +2,7 @@
  * Leave: my requests with my balances, asking for leave (the days it costs shown as you pick the dates), taking a
  * request back, and, for a manager, the team's leave.
  */
-import { Card, dates, errorMessage, formatDate, FormDate, FormDialog, FormSelect, FormText, ScrollBox, SectionHeader, useApi, useChoices, useDebounced, usePortal, UrlTabs, useSchemaForm } from '@dashapp/platform-ui';
+import { Card, dates, errorMessage, formatDate, FormDate, FormDialog, FormSelect, FormText, ScrollBox, SectionHeader, useApi, useChoices, useDebounced, usePortal, UrlTabs, useSchemaForm, t } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
@@ -16,7 +16,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import type { FieldOption, PortalRecord } from '@dashapp/platform-ui';
 import { AnswerDialog } from './AnswerDialog.tsx';
 import { applyLeave, cancelLeave, decideTeamLeave, mePath, minePath, num, previewLeave, str, teamPath, type Me, type Mine, type Preview, type Team } from './api.ts';
-import { BalanceTable, daysText, Empty, HALF_DAYS, Loading, NoRecord, Problem, Status } from './common.tsx';
+import { BalanceTable, daysText, Empty, HALF_DAYS, Loading, NoRecord, Problem, Status, More } from './common.tsx';
 import { leaveSchema } from './schemas.ts';
 
 /** Pending leave, and approved leave that has not started, can be taken back here; anything else only by HR. */
@@ -298,7 +298,9 @@ export function ApplyLeaveDialog({ me, onClose, onDone }: Readonly<{ me: Me; onC
       )}
       {problem && <Alert severity="warning">{problem}</Alert>}
       <FormText name="summary" label="Reason" hint="A few words, such as a family wedding." />
-      <FormText name="handover" label="Handover notes" multiline minRows={2} />
+      <More title={t('Handover')}>
+        <FormText name="handover" label="Handover notes" multiline minRows={2} />
+      </More>
     </FormDialog>
   );
 }

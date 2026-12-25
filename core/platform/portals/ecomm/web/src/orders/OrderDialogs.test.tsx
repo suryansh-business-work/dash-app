@@ -136,6 +136,7 @@ test('changes the contact and adds a billing address; the server names what is w
   const { api, box } = await start(order({ actions: { contact: true } }), 'Edit details', { [`POST ${ONE}/contact`]: { status: 422, body: { error: 'Look again.', fields: { 'delivery.city': 'Too long.' } } } });
   type('Email', 'nope', box);
   type('City', 'Mumbai', within(box).getByRole('group', { name: 'Delivery address' }));
+  click('Billing and notes', box);
   fireEvent.click(within(box).getByLabelText('Bill to the same address'));
   type('City', 'Delhi', within(box).getByRole('group', { name: 'Billing address' }));
   click('Save', box);

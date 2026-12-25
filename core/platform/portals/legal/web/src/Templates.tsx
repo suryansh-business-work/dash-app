@@ -2,7 +2,7 @@
  * Templates: wording with {{variables}} that documents and contracts start from. Using one asks for a value for each
  * variable and opens the record it made.
  */
-import { FormDialog, FormSwitch, FormText, LogView, notifySuccess, plainTextOf, type PortalRecord, sectionPath, usePortal, useSchemaForm } from '@dashapp/platform-ui';
+import { FormDialog, FormSwitch, FormText, LogView, notifySuccess, plainTextOf, type PortalRecord, sectionPath, usePortal, useSchemaForm, MoreFields, t } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
@@ -80,17 +80,15 @@ export function TemplateForm({ template, onClose, onSaved }: Readonly<{ template
         <FormText name="title" label="Name" />
         <OptionField module="templates" field="makes" />
       </Row>
-      {form.watch('makes') === 'contract' ? (
-        <OptionField module="templates" field="contractType" />
-      ) : (
-        <Row>
-          <FormText name="documentType" label="Document type" />
-          <OptionField module="templates" field="category" />
-        </Row>
-      )}
-      <FormText name="description" label="When to use it" multiline minRows={2} />
+      {form.watch('makes') !== 'contract' && <FormText name="documentType" label="Document type" />}
       <FormWording name="content" label="Wording" help="Write what changes each time as {{Customer name}}. {{today}} and {{organization}} fill themselves." />
-      <FormSwitch name="active" label="In use" />
+      <MoreFields title={t('More options')}>
+        <Stack spacing={2}>
+          {form.watch('makes') === 'contract' ? <OptionField module="templates" field="contractType" /> : <OptionField module="templates" field="category" />}
+          <FormText name="description" label="When to use it" multiline minRows={2} />
+          <FormSwitch name="active" label="In use" />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

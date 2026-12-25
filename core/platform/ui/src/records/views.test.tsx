@@ -303,6 +303,8 @@ describe('RecordDialog', () => {
     expect(onClose).not.toHaveBeenCalled();
     release(new Response(JSON.stringify(record({ name: 'Slow' })), { status: 201 }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument());
+    // No ConfirmProvider here: the browser's own box asks.
+    vi.stubGlobal('confirm', vi.fn(() => true));
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
@@ -331,5 +333,14 @@ describe('RecordDialog', () => {
     const wider: Module = { ...deals, fields: [...deals.fields, { key: 'note', label: 'Note', type: 'longtext' }] };
     rerender(<RecordDialog org="acme" module={wider} record={existing} apps={apps} onSaved={vi.fn()} onClose={vi.fn()} />);
     expect(screen.getByRole('textbox', { name: 'Note (optional)' })).toHaveValue('');
+  });
+});
+
+describe('RecordDialog of a long record', () => {
+  const long: Module = { ...deals, writes: 'extension', fields: [...deals.fields, ...['a', 'b', 'c', 'd', 'e', 'f'].map((key) => ({ key, label: key.toUpperCase(), type: 'text' as const }))] };
+
+  it('shows every group open while the record is only read', () => {
+    render(<RecordDialog org="acme" module={long} record={null} apps={apps} onSaved={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.getByRole('button', { name: /Other details/ })).toHaveAttribute('aria-expanded', 'true');
   });
 });

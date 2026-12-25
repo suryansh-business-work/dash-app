@@ -68,7 +68,9 @@ describe('build and release', () => {
     await screen.findByRole('dialog');
     fireEvent.click(screen.getByLabelText(/^Everyone/));
     expect(screen.queryByLabelText(/^Percent/)).not.toBeInTheDocument();
-    await cancelled();
+    await answer('Cancel');
+    await answer('Yes, close');
+    await gone();
     screen.getAllByRole('button', { name: 'Release' })[0]!.click();
     await screen.findByRole('dialog');
     expect(screen.queryByLabelText(/^Percent/)).not.toBeInTheDocument();

@@ -111,7 +111,7 @@ describe('Leads table, page tools', () => {
     dialog = await screen.findByRole('dialog', { name: 'Import leads' });
     expect(await within(dialog).findByText('Step 1 of 3: File')).toBeInTheDocument();
     expect(within(dialog).getByText('Choose a file')).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    fireEvent.keyDown(dialog, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
     api.set(`GET ${CRM}/leads/import-fields`, { status: 500, body: { error: 'Import is down' } });

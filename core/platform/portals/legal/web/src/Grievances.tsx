@@ -2,7 +2,7 @@
  * Grievance tickets: complaints raised with the grievance officer, logged with who raised them and how, and moved
  * from received to in review to resolved or rejected by an owner or admin, with the resolution on record.
  */
-import { formatDateTime, FormDialog, FormText, KeyValues, LogView, type PortalRecord, StatusChip, usePortal, useSchemaForm } from '@dashapp/platform-ui';
+import { formatDateTime, FormDialog, FormText, KeyValues, LogView, type PortalRecord, StatusChip, usePortal, useSchemaForm, MoreFields, t } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
@@ -63,10 +63,14 @@ export function GrievanceForm({ onClose, onSaved }: Readonly<{ onClose: () => vo
         <FormText name="email" label="Email" />
         <FormText name="phone" label="Phone" hint={form.watch('raisedVia') === 'email' && 'Optional for grievances that came by email.'} />
       </Row>
-      <FormText name="address" label="Address" multiline minRows={2} />
-      <FormText name="supportTicketRef" label="Support ticket reference" />
       <FormText name="subject" label="Subject" />
       <FormText name="description" label="Description" multiline minRows={4} />
+      <MoreFields title={t('More options')}>
+        <Stack spacing={2}>
+          <FormText name="address" label="Address" multiline minRows={2} />
+          <FormText name="supportTicketRef" label="Support ticket reference" />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

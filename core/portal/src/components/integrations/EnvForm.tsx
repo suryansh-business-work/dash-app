@@ -1,5 +1,5 @@
 import { Alert, Box, Button, Stack } from '@mui/material';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { fieldsFor, isSecret, type EnvKey, type IntegrationDef } from '../../../server/catalog/index.ts';
 import type { IntegrationState } from '../../../server/integrations.ts';
@@ -10,10 +10,10 @@ import { fieldErrors } from '../login/submitError.ts';
 import { basePath, ENV_LABEL, initialValues, type Target } from './api.ts';
 import { DynamicFields } from './DynamicFields.tsx';
 
-type Props = Readonly<{ def: IntegrationDef; target: Target; state: IntegrationState; env: EnvKey; onChange: (state: IntegrationState) => void }>;
+type Props = Readonly<{ def: IntegrationDef; target: Target; state: IntegrationState; env: EnvKey; onChange: (state: IntegrationState) => void; onDirty?: (dirty: boolean) => void }>;
 
 /** The settings form for one environment of one integration. */
-export function EnvForm({ def, target, state, env, onChange }: Props) {
+export function EnvForm({ def, target, state, env, onChange, onDirty }: Props) {
   const override = target.scope === 'app';
   const fields = fieldsFor(def, target.scope);
   const saved = state.envs[env];
@@ -23,6 +23,11 @@ export function EnvForm({ def, target, state, env, onChange }: Props) {
     resolver: checkWith(integrationForm(def, target.scope, override)),
     values: initialValues(def, fields, saved, override),
   });
+
+  useEffect(() => {
+    onDirty?.(isDirty);
+    return () => onDirty?.(false);
+  }, [isDirty, onDirty]);
 
   const save = handleSubmit(async (values) => {
     setStatus(null);

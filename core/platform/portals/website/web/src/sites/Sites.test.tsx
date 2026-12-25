@@ -235,6 +235,7 @@ describe('Sites', () => {
     await userEvent.type(within(dialog).getByLabelText(/^Name/), 'Acme');
     expect(within(dialog).getByLabelText(/^Key( |$)/)).toHaveValue('shop');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
     await vi.waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
@@ -280,6 +281,7 @@ describe('Sites', () => {
     await userEvent.type(within(dialog).getByLabelText(/^Name/), 'Footer');
     expect(within(dialog).getByLabelText(/^Key( |$)/)).toHaveValue('ft');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
     await vi.waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(api.calls.filter((c) => c.method === 'POST')).toHaveLength(0);
 

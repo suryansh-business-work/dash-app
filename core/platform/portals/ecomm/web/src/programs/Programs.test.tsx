@@ -103,8 +103,10 @@ describe('gift cards', () => {
     expect(await within(box).findByText('Not in the past.')).toBeInTheDocument();
     expect(api.to(POST)[0]!.body).toMatchObject({ card: { amount: '250', quantity: 2, design: null, sendOn: null }, method: '', reference: '' });
     api.set(POST, { cards: [] });
+    expect(within(box).getByRole('button', { name: /^Delivery and design\s*Has errors/ })).toHaveAttribute('aria-expanded', 'true');
     await pick(/^Design/, 'cake', 'Cake', box);
     type(/^Send it on/, '2026-12-24', box);
+    click('Payment', box);
     await choose('Paid by', 'Cash', box);
     type('Payment reference', 'TX1', box);
     click('Make the gift cards', box);
@@ -362,7 +364,7 @@ describe('postal codes', () => {
 
     fireEvent.click(screen.getByText('411001'));
     const change = await dialog();
-    expect(within(change).getByRole('heading')).toHaveTextContent('Change 411001');
+    expect(within(change).getByRole('heading', { level: 2 })).toHaveTextContent('Change 411001');
     expect(within(change).queryByLabelText(/^Postal codes/)).not.toBeInTheDocument();
     fireEvent.click(within(change).getByLabelText('The shop delivers there'));
     click('Save', change);
@@ -388,7 +390,8 @@ describe('postal codes', () => {
     click('Import', box);
     expect(await within(box).findByText('Row 3, ?: Enter a postal code.')).toBeInTheDocument();
     expect(within(box).getByText('Row 4, no code: Enter a postal code.')).toBeInTheDocument();
-    click('Close', box);
+    // The button below the form, not the one in the drawer's corner.
+    fireEvent.click(within(box).getAllByRole('button', { name: 'Close' }).at(-1)!);
     await gone();
     expect(api.to(IMPORT)).toHaveLength(2);
     api.set(IMPORT, { added: 1, changed: 0, problems: [] });

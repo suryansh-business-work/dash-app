@@ -1,8 +1,9 @@
 /** The form of a test case: its details, and its steps as rows of "what to do" and "what should happen". */
 import {
   type Field, FieldInput, FormDialog, FormRecordInput, FormRows, FormStaff, FormText, moduleApi, notifySuccess, type PortalRecord, recordApi, request, useChoices, usePortal,
-  useSchemaForm,
+  useSchemaForm, t,
 } from '@dashapp/platform-ui';
+import { More } from './common.tsx';
 import { caseSchema } from './schemas.ts';
 
 type Value = Parameters<typeof FieldInput>[0]['value'];
@@ -23,6 +24,9 @@ export const stepsText = (steps: readonly Step[]): string => {
   const line = (text: string) => text.split(/\s+/).join(' ').trim();
   return steps.map((s) => [line(s.action), line(s.expected)]).filter(([a, e]) => a || e).map(([a, e]) => (e ? `${a} => ${e}` : a)).join('\n');
 };
+
+const BELONGS = ['suite', 'caseType', 'stage', 'area', 'environment'];
+const PLANNING = ['assignee', 'dueDate', 'estimateMinutes', 'tags'];
 
 /** `start` is what a new case begins with (the project in view). */
 export function CaseDialog({ record, steps: first = [], start = {}, onSaved, onClose }: Readonly<{
@@ -51,11 +55,12 @@ export function CaseDialog({ record, steps: first = [], start = {}, onSaved, onC
   const input = (field: Field) => (field.key === 'assignee'
     ? <FormStaff key={field.key} name="assignee" label="Assignee (optional)" />
     : <FormRecordInput key={field.key} field={field} module="cases" link={record?.refs?.[field.key]} />);
-  const after = fields.findIndex((f) => f.key === 'preconditions') + 1;
-
+  const needed = fields.filter((f) => f.required);
+  const grouped = (keys: readonly string[]) => fields.filter((f) => !f.required && keys.includes(f.key)).map(input);
+  const others = fields.filter((f) => !f.required && !BELONGS.includes(f.key) && !PLANNING.includes(f.key));
   return (
     <FormDialog form={form} title={record ? 'Edit test case' : 'New test case'} maxWidth="md" submitLabel="Save case" onClose={onClose}>
-      {fields.slice(0, after).map(input)}
+      {needed.map(input)}
       <FormRows name="steps" label="Steps" newRow={() => NEW_STEP} rowTitle={(_, i) => `Step ${i + 1}`} addLabel="Add step" max={100} reorderable>
         {(nameOf) => (
           <>
@@ -64,7 +69,9 @@ export function CaseDialog({ record, steps: first = [], start = {}, onSaved, onC
           </>
         )}
       </FormRows>
-      {fields.slice(after).map(input)}
+      <More title={t('Where it belongs')}>{grouped(BELONGS)}</More>
+      <More title={t('Planning')}>{grouped(PLANNING)}</More>
+      <More title={t('More options')}>{others.map(input)}</More>
     </FormDialog>
   );
 }

@@ -160,6 +160,7 @@ describe('DNS records at the provider', () => {
     await press(confirm, 'Delete it');
     expect(await screen.findByText('That record is already gone.')).toBeInTheDocument();
     await userEvent.click(within(confirm).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
     await gone();
   });
 

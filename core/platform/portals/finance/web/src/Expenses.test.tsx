@@ -128,6 +128,7 @@ describe('Expenses', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Mark paid' }));
     expect(await within(dialog).findByText('Pick the day it was paid.')).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(api.to(`POST ${FIN}/expenses/e2/paid`)).toHaveLength(0);
   }, 20_000);

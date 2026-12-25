@@ -323,6 +323,7 @@ describe('sharing a meeting', () => {
     expect(await within(dialog).findByText('Share with 20 people at most.')).toBeInTheDocument();
     expect(api.to(SHARE)).toHaveLength(0);
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 

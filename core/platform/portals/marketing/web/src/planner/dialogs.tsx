@@ -1,6 +1,6 @@
 /** The planner's dialogs: changing many posts, stopping publishing, the settings, and ideas from the AI. */
 import {
-  FormAutocomplete, FormDateTime, FormDialog, FormField, FormNumber, FormRows, FormSelect, FormSwitch, FormText, FormTime, notifySuccess, notifyWarning, useChoices, usePortal, useSchemaForm,
+  FormAutocomplete, FormDateTime, FormDialog, FormField, FormNumber, FormRows, FormSelect, FormSwitch, FormText, FormTime, notifySuccess, notifyWarning, useChoices, usePortal, useSchemaForm, MoreFields, t,
 } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -97,42 +97,55 @@ export function SettingsDialog({ planner, onClose, onDone }: Close & Readonly<{ 
   return (
     <FormDialog title="Planner settings" maxWidth="md" onClose={onClose} form={form}>
       <FormSwitch name="approvalRequired" label="Members send posts for approval; only owners and admins publish" />
-      <FormText name="voice" label="How your captions sound" hint="The AI writes like this: friendly, short, no slang." multiline />
-      <FormText name="parameters" label="What the AI checks" hint="One a line." multiline minRows={3} />
-      <FormNumber name="minScore" label="Lowest good score" hint="From 0 to 100. Posts below it are marked." />
-      <FormSwitch name="autoCheck" label="Check a post with AI by itself after it was saved" />
-      <FormText name="labels" label="Labels" hint="One a line. People can still type others." multiline />
-      <FormField<Record<string, string>> name="labelColors">
-        {({ value, onChange, error }) => <LabelColors names={entries(form.watch('labels'))} colors={value} onChange={onChange} error={error} />}
-      </FormField>
-      <Typography variant="h3" component="h3">Posts a week</Typography>
-      <FormField<Record<string, string>> name="goals">
-        {({ value, onChange, error }) => (
-          <>
-            <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(3, 1fr)' } }}>
-              {networks.map((n) => <TextField key={n.value} label={n.label} type="number" value={value[n.value] ?? ''} onChange={(e) => onChange({ ...value, [n.value]: e.target.value })} error={Boolean(error)} />)}
+      <MoreFields title={t('AI checks')}>
+        <Stack spacing={2.5}>
+          <FormText name="voice" label="How your captions sound" hint="The AI writes like this: friendly, short, no slang." multiline />
+          <FormText name="parameters" label="What the AI checks" hint="One a line." multiline minRows={3} />
+          <FormNumber name="minScore" label="Lowest good score" hint="From 0 to 100. Posts below it are marked." />
+          <FormSwitch name="autoCheck" label="Check a post with AI by itself after it was saved" />
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('Post labels')}>
+        <Stack spacing={2.5}>
+          <FormText name="labels" label="Labels" hint="One a line. People can still type others." multiline />
+          <FormField<Record<string, string>> name="labelColors">
+            {({ value, onChange, error }) => <LabelColors names={entries(form.watch('labels'))} colors={value} onChange={onChange} error={error} />}
+          </FormField>
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('Posts a week')}>
+        <FormField<Record<string, string>> name="goals">
+          {({ value, onChange, error }) => (
+            <>
+              <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(3, 1fr)' } }}>
+                {networks.map((n) => <TextField key={n.value} label={n.label} type="number" value={value[n.value] ?? ''} onChange={(e) => onChange({ ...value, [n.value]: e.target.value })} error={Boolean(error)} />)}
+              </Box>
+              {error && <Typography variant="body2" color="error" role="alert">{error}</Typography>}
+            </>
+          )}
+        </FormField>
+      </MoreFields>
+      <MoreFields title={t('Posting times')}>
+        <FormRows name="times" label="Posting times" newRow={() => ({ weekday: '1', time: '10:00', network: '' })} addLabel="Add a time" max={70}>
+          {(nameOf, i) => (
+            <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, 1fr)' } }}>
+              <FormSelect name={nameOf('weekday')} label={`Day ${i + 1}`} options={WEEKDAYS.map((label, d) => ({ value: String(d + 1), label }))} />
+              <FormTime name={nameOf('time')} label={`Time ${i + 1}`} />
+              <FormSelect name={nameOf('network')} label={`Network ${i + 1}`} none="Every network" options={networks} />
             </Box>
-            {error && <Typography variant="body2" color="error" role="alert">{error}</Typography>}
-          </>
-        )}
-      </FormField>
-      <FormRows name="times" label="Posting times" newRow={() => ({ weekday: '1', time: '10:00', network: '' })} addLabel="Add a time" max={70}>
-        {(nameOf, i) => (
-          <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, 1fr)' } }}>
-            <FormSelect name={nameOf('weekday')} label={`Day ${i + 1}`} options={WEEKDAYS.map((label, d) => ({ value: String(d + 1), label }))} />
-            <FormTime name={nameOf('time')} label={`Time ${i + 1}`} />
-            <FormSelect name={nameOf('network')} label={`Network ${i + 1}`} none="Every network" options={networks} />
-          </Box>
-        )}
-      </FormRows>
-      <FormRows name="hashtagGroups" label="Hashtag groups" newRow={() => ({ name: '', tags: '' })} addLabel="Add a group">
-        {(nameOf, i) => (
-          <Box sx={two}>
-            <FormText name={nameOf('name')} label={`Group name ${i + 1}`} />
-            <FormText name={nameOf('tags')} label={`Hashtags ${i + 1}`} />
-          </Box>
-        )}
-      </FormRows>
+          )}
+        </FormRows>
+      </MoreFields>
+      <MoreFields title={t('Hashtag groups')}>
+        <FormRows name="hashtagGroups" label="Hashtag groups" newRow={() => ({ name: '', tags: '' })} addLabel="Add a group">
+          {(nameOf, i) => (
+            <Box sx={two}>
+              <FormText name={nameOf('name')} label={`Group name ${i + 1}`} />
+              <FormText name={nameOf('tags')} label={`Hashtags ${i + 1}`} />
+            </Box>
+          )}
+        </FormRows>
+      </MoreFields>
     </FormDialog>
   );
 }

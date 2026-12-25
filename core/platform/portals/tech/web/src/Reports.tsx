@@ -4,7 +4,7 @@
  */
 import {
   DetailDrawer, fileUrl, type FileValue, Form, formatDateTime, FormDialog, FormRecordInput, FormSelect, FormSubmit, FormText, KeyValues, type Module, moduleApi, ModuleDataTable,
-  notifySuccess, PanelSection, recordApi, recordSchema, request, SectionHeader, useConfirm, useParam, usePortal, useSchemaForm,
+  notifySuccess, PanelSection, recordApi, recordSchema, request, SectionHeader, useConfirm, useParam, usePortal, useSchemaForm, t,
 } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -14,7 +14,7 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useRef, useState } from 'react';
 import { makeFromReport, moveReport, reportPath, reportSummaryPath, str, type ReportDetail, type ReportSummary } from './api.ts';
-import { Empty, History, Loaded, Stats, Status, useAct } from './common.tsx';
+import { Empty, History, Loaded, Stats, Status, useAct, More } from './common.tsx';
 import { REPORT_STATES, reportMoveSchema, SEVERITIES } from './schemas.ts';
 
 const LIVE = ['status-reports'];
@@ -136,7 +136,10 @@ function NewReport({ module, onClose, onDone }: Readonly<{ module: Module; onClo
   });
   return (
     <FormDialog form={form} title="Report a problem" submitLabel="Report" onClose={onClose}>
-      {fields.map((f) => <FormRecordInput key={f.key} field={f} module={module.id} />)}
+      {fields.filter((f) => f.required).map((f) => <FormRecordInput key={f.key} field={f} module={module.id} />)}
+      <More title={t('Where it happened and what you saw')} open>
+        {fields.filter((f) => !f.required).map((f) => <FormRecordInput key={f.key} field={f} module={module.id} />)}
+      </More>
     </FormDialog>
   );
 }

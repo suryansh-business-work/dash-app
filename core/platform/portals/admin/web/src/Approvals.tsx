@@ -16,6 +16,7 @@ import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
 import { useMemo, useRef, useState } from 'react';
+import { Viewer } from './Viewer.tsx';
 import { cancelAccess, decideApproval, details, files, list, pageIn, raiseApproval, str, withdrawApproval, type Decision } from './api.ts';
 import { useManager } from './common.tsx';
 import { WhyDialog } from './MemberDialogs.tsx';
@@ -233,13 +234,13 @@ export function ReviewDialog({ approval, canDecide, onClose, onDone }: Readonly<
 
   if (!pending || !canDecide || aboutMe) {
     return (
-      <FormDialog title={str(v.title)} submitLabel="Close" onClose={onClose} onSubmit={onClose}>
+      <Viewer title={str(v.title)} onClose={onClose}>
         {body}
         {pending && aboutMe && <Alert severity="info">This request is about your own access. Another owner or admin has to decide it.</Alert>}
         {canDecide && !aboutMe && v.accessStatus === 'planned' && (
           <Button variant="outlined" color="inherit" onClick={() => setTakingBack(true)} sx={{ alignSelf: 'flex-start', minHeight: 44 }}>Take this change back</Button>
         )}
-      </FormDialog>
+      </Viewer>
     );
   }
 
@@ -248,7 +249,6 @@ export function ReviewDialog({ approval, canDecide, onClose, onDone }: Readonly<
       title={str(v.title)}
       submitLabel={deny ? 'Deny request' : 'Approve request'}
       busyLabel={deny ? 'Denying…' : 'Approving…'}
-      danger={deny}
       form={form}
       onClose={onClose}
     >

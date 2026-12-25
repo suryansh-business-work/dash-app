@@ -6,7 +6,7 @@
  */
 import {
   Card, Empty, errorMessage, FormCheckbox, FormDialog, FormNumber, FormSelect, FormSwitch, FormText, Loading, notifyError, notifySuccess, Problem, SectionHeader, StatusChip, useApi,
-  sectionPath, useConfirm, useFormScope, usePortal, useSchemaForm,
+  sectionPath, useConfirm, useFormScope, usePortal, useSchemaForm, MoreFields, t,
 } from '@dashapp/platform-ui';
 import AddOutlined from '@mui/icons-material/AddOutlined';
 import ArrowDownward from '@mui/icons-material/ArrowDownward';
@@ -109,14 +109,18 @@ function SurveyEditor({ survey, copy = false, onClose, onSaved }: Readonly<{ sur
     <>
       <FormDialog title={survey && !copy ? 'Edit survey' : 'New survey'} maxWidth="md" form={form} onClose={onClose}>
         <FormText name="title" label="Title" required />
-        <FormText name="description" label="Description (optional)" multiline minRows={2} />
-        <FormText name="cover" label="Cover picture address (optional)" hint="A wide picture above the survey, for example a public link from Uploads." />
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-          <FormSelect name="category" label="Lead type" none="Every type" fullWidth={false} sx={{ minWidth: 200 }} options={types} />
-          <FormText name="subCategory" label="Category (optional)" />
-          <FormSwitch name="active" label="Active" />
-          <FormSwitch name="progress" label="Progress bar" />
-        </Stack>
+        <MoreFields title={t('Presentation')}>
+          <Stack spacing={2.5}>
+            <FormText name="description" label="Description (optional)" multiline minRows={2} />
+            <FormText name="cover" label="Cover picture address (optional)" hint="A wide picture above the survey, for example a public link from Uploads." />
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+              <FormSelect name="category" label="Lead type" none="Every type" fullWidth={false} sx={{ minWidth: 200 }} options={types} />
+              <FormText name="subCategory" label="Category (optional)" />
+              <FormSwitch name="active" label="Active" />
+              <FormSwitch name="progress" label="Progress bar" />
+            </Stack>
+          </Stack>
+        </MoreFields>
         <Typography variant="subtitle2">Questions</Typography>
         {questions.map((_, i) => (
           <QuestionRow key={i} index={i} count={questions.length} onMove={(to) => put(moved(questions, i, to))} onRemove={() => put(questions.filter((_q, j) => j !== i))}
@@ -128,12 +132,15 @@ function SurveyEditor({ survey, copy = false, onClose, onSaved }: Readonly<{ sur
           <Box sx={{ flexGrow: 1 }} />
           <Button size="small" color="inherit" disabled={steps.length === 0} onClick={() => setPreviewing(true)}>Preview</Button>
         </Stack>
-        <Typography variant="subtitle2">After sending</Typography>
-        <FormText name="thanksTitle" label="Thank-you title (optional)" />
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-          <FormText name="thanksButton" label="Button (optional)" />
-          <FormText name="thanksLink" label="Link of the button" />
-        </Stack>
+        <MoreFields title={t('After sending')}>
+          <Stack spacing={2.5}>
+            <FormText name="thanksTitle" label="Thank-you title (optional)" />
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+              <FormText name="thanksButton" label="Button (optional)" />
+              <FormText name="thanksLink" label="Link of the button" />
+            </Stack>
+          </Stack>
+        </MoreFields>
       </FormDialog>
       {previewing && <SurveyPreview title={title} description={form.watch('description')} cover={form.watch('cover').trim()} progress={form.watch('progress')} steps={steps} onClose={() => setPreviewing(false)} />}
     </>

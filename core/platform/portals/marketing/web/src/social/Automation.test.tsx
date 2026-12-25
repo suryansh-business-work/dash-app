@@ -163,6 +163,7 @@ describe('Keyword rules', () => {
     await userEvent.type(screen.getByRole('textbox', { name: /^Name/ }), 'Prices');
     await tag('price');
     await userEvent.type(screen.getByRole('textbox', { name: /^Answer/ }), 'See our list');
+    await press('More options');
     await userEvent.click(await screen.findByRole('checkbox', { name: 'acme.t (Threads)' }));
     await press('Save');
     await closed();

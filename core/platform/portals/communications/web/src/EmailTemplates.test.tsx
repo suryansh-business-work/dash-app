@@ -253,6 +253,7 @@ describe('Email templates', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Send test' }));
     expect(await within(dialog).findByText('That address opted out of email.')).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 

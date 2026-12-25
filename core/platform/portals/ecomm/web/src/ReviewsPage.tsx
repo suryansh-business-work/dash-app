@@ -1,5 +1,5 @@
 /** The Reviews section: what customers say, shown only after someone checked it, with the shop's answer. */
-import { Card, Empty, formatDate, FormDialog, FormRecordInput, FormSelect, FormSwitch, FormText, listQuery, moduleApi, notifySuccess, request, rules, SectionHeader, StatusChip, UrlTabs, useApi, useConfirm, useDebounced, usePortal, useSchemaForm, withQuery, y, type PortalRecord, type RecordPage } from '@dashapp/platform-ui';
+import { Card, Empty, formatDate, FormDialog, FormRecordInput, FormSelect, FormSwitch, FormText, listQuery, moduleApi, notifySuccess, request, rules, SectionHeader, StatusChip, UrlTabs, useApi, useConfirm, useDebounced, usePortal, useSchemaForm, withQuery, y, type PortalRecord, type RecordPage, MoreFields, t } from '@dashapp/platform-ui';
 import Add from '@mui/icons-material/Add';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -101,10 +101,14 @@ function AddReview({ onSaved, onClose }: Readonly<{ onSaved: () => void; onClose
     <FormDialog title="Add a review" submitLabel="Add the review" form={form} onClose={onClose}>
       <FormRecordInput field={{ ...product, required: true }} />
       <FormText name="reviewer" label="Customer’s name" size="small" required />
-      <FormText name="email" label="Email" size="small" type="email" hint="With an order of this product it is marked as bought." />
       <FormSelect name="rating" label="Rating" size="small" options={['5', '4', '3', '2', '1'].map((n) => ({ value: n, label: `${n} of 5` }))} />
-      <FormText name="comment" label="What they say" size="small" multiline minRows={2} />
-      <FormSwitch name="show" label="Show it at once" />
+      <MoreFields title={t('More options')}>
+        <Stack spacing={2.5}>
+          <FormText name="email" label="Email" size="small" type="email" hint="With an order of this product it is marked as bought." />
+          <FormText name="comment" label="What they say" size="small" multiline minRows={2} />
+          <FormSwitch name="show" label="Show it at once" />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

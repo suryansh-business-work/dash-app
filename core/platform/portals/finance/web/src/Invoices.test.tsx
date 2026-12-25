@@ -126,6 +126,7 @@ describe('Invoices', () => {
     await waitFor(() => expect(api.to(`POST ${I}/preview`)).not.toHaveLength(0));
     expect(await within(form).findByText('Fill in the lines to see the total.')).toBeInTheDocument();
     await press(form, 'Cancel');
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
     await gone('New invoice');
     expect(api.to(`POST ${I}`)).toHaveLength(0);
   });

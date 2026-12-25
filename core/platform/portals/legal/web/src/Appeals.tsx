@@ -4,7 +4,7 @@
  * a denial always says why.
  */
 import {
-  formatDate, formatDateTime, FormDate, FormDialog, FormNumber, FormRadio, FormText, KeyValues, LogView, type PortalRecord, StatusChip, usePortal, useSchemaForm,
+  formatDate, formatDateTime, FormDate, FormDialog, FormNumber, FormRadio, FormText, KeyValues, LogView, type PortalRecord, StatusChip, usePortal, useSchemaForm, MoreFields, t,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
@@ -70,18 +70,26 @@ export function AppealForm({ onClose, onSaved }: Readonly<{ onClose: () => void;
         <FormText name="appellantName" label="Name" />
         <FormText name="appellantEmail" label="Email" />
       </Row>
-      <Row>
-        <FormText name="account" label="Account" />
-        <OptionField module="appeals" field="accountType" />
-      </Row>
-      <Row>
-        <OptionField module="appeals" field="action" label="Action taken" />
-        <FormNumber name="points" label="Points taken away" />
-        <FormDate name="actionDate" label="Date of the action" />
-      </Row>
-      <FormText name="remark" label="Remark given with the action" />
       <OptionField module="appeals" field="reason" />
       <FormText name="message" label="Why it should be reversed" multiline minRows={3} hint={left(form.watch('message'))} />
+      <MoreFields title={t('Account details')}>
+        <Stack spacing={2}>
+          <Row>
+            <FormText name="account" label="Account" />
+            <OptionField module="appeals" field="accountType" />
+          </Row>
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('Action taken')}>
+        <Stack spacing={2}>
+          <Row>
+            <OptionField module="appeals" field="action" label="Action taken" />
+            <FormNumber name="points" label="Points taken away" />
+            <FormDate name="actionDate" label="Date of the action" />
+          </Row>
+          <FormText name="remark" label="Remark given with the action" />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }
@@ -145,7 +153,6 @@ export function DecisionDialog({ appeal, onClose, onDecided }: Readonly<{ appeal
       title="Decide appeal"
       description="The decision is final: an appeal is decided once."
       submitLabel={denied ? 'Deny appeal' : 'Accept appeal'}
-      danger={denied}
       onClose={onClose}
       form={form}
     >

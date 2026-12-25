@@ -7,9 +7,9 @@ import { useParam } from '../hooks.ts';
 import { t } from '../i18n/texts.ts';
 import { RecordDialog } from '../records/RecordDialog.tsx';
 import type { PortalRecord } from '../types.ts';
+import { OPEN_RECORD } from './OpenRecord.ts';
 
-/** The name of the address part that opens a record on any page: `?openRecord=<module>:<id>` (a result of the global search). */
-export const OPEN_RECORD = 'openRecord';
+export { OPEN_RECORD };
 
 /** Opens the record the address names above whatever page is open, so a search result lands on the record itself. */
 export function RecordOpener() {

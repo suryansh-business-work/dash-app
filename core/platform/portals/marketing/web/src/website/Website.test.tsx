@@ -132,6 +132,7 @@ describe('the list', () => {
       expect(within(form).getByLabelText('Name')).toHaveValue(name);
     }
     await press('Cancel');
+    await press('Yes, close');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   }, 60_000);
 });

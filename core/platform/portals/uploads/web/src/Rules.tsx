@@ -111,6 +111,7 @@ function SurfaceForm({ rules, view, onSaved }: Readonly<{ rules: SurfaceRules; v
           description="New uploads follow them at once. Files that are already here stay as they are."
           submitLabel="Save rules"
           maxWidth="xs"
+          danger
           onClose={() => setSaving(false)}
           form={form}
         >

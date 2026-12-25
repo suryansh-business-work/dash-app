@@ -1,5 +1,5 @@
 /** What happens by itself after a campaign: steps for the people who opened it, did not, clicked, or were not reached. */
-import { canManage, Card, formatDateTime, FormDialog, FormNumber, FormSelect, FormText, useApi, useConfirm, usePortal, useSchemaForm } from '@dashapp/platform-ui';
+import { canManage, Card, formatDateTime, FormDialog, FormNumber, FormSelect, FormText, useApi, useConfirm, usePortal, useSchemaForm, MoreFields, t } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
@@ -82,7 +82,9 @@ function StepDialog({ campaign, onClose, onDone }: Readonly<{ campaign: string; 
         <>
           <FormText name="title" label="Notification title" />
           <FormText name="body" label="Notification text" multiline />
-          <FormText name="link" label="Link (optional)" />
+          <MoreFields title={t('More options')}>
+            <FormText name="link" label="Link (optional)" />
+          </MoreFields>
         </>
       )}
     </FormDialog>

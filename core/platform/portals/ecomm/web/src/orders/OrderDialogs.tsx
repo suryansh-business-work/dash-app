@@ -1,6 +1,7 @@
 /** What can be done with an order: each action is one small dialog. */
-import { formatMoney, FormDialog, FormSwitch, FormText, moneyLabel, notifySuccess, request, rules, useChoices, useSchemaForm, y } from '@dashapp/platform-ui';
+import { formatMoney, FormDialog, FormSwitch, FormText, moneyLabel, notifySuccess, request, rules, useChoices, useSchemaForm, y, MoreFields, t } from '@dashapp/platform-ui';
 import Typography from '@mui/material/Typography';
+import Stack from '@mui/material/Stack';
 import { NO_ADDRESS, num, parcelsOf, text, yes, type Order } from '../api.ts';
 import { addressSchema, AskDialog, FormAddress, isEmptyAddress, Row, useShop, type Answers, type Ask } from '../common.tsx';
 import { ORIGINAL, useMethods } from '../programs/Answers.tsx';
@@ -145,9 +146,13 @@ function ContactDialog({ order, onSaved, onClose }: Props) {
       </Row>
       <Typography variant="subtitle2">Delivery address</Typography>
       <FormAddress name="delivery" group="Delivery address" />
-      <FormSwitch name="same" label="Bill to the same address" />
-      {!form.watch('same') && <FormAddress name="billing" group="Billing address" />}
-      <FormText name="note" label="Note" size="small" multiline minRows={2} />
+      <MoreFields title={t('Billing and notes')} defaultExpanded={!form.watch('same')}>
+        <Stack spacing={2.5}>
+          <FormSwitch name="same" label="Bill to the same address" />
+          {!form.watch('same') && <FormAddress name="billing" group="Billing address" />}
+          <FormText name="note" label="Note" size="small" multiline minRows={2} />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

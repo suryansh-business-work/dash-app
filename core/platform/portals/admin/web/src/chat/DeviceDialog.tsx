@@ -1,5 +1,5 @@
 /** Choosing and trying the microphone, the camera and the speaker, before a call or during one. */
-import { errorMessage, FormDialog, notifyError, t } from '@dashapp/platform-ui';
+import { errorMessage, notifyError, t } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import LinearProgress from '@mui/material/LinearProgress';
@@ -8,6 +8,7 @@ import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Viewer } from '../Viewer.tsx';
 import { type Choice, type Devices, keepChoice, listDevices, openMedia, playThrough, readChoice } from './devices.ts';
 import { meter } from './recorder.ts';
 
@@ -109,7 +110,7 @@ export function DeviceDialog({ onClose, onChanged }: Readonly<{ onClose: () => v
     ? <Button size="small" onClick={stop}>{t('Stop the test')}</Button>
     : <Button size="small" onClick={() => void tryOut(run)}>{label}</Button>);
   return (
-    <FormDialog title={t('Microphone, camera and speaker')} submitLabel={t('Close')} onSubmit={async () => onClose()} onClose={onClose}>
+    <Viewer title={t('Microphone, camera and speaker')} onClose={onClose}>
       <Typography variant="body2" color="text.secondary">{t('Kept in this browser and used for every call.')}</Typography>
       <Pick label={t('Microphone')} value={choice.microphone} devices={devices.microphone} onChange={choose('microphone')}>
         <Box>{button('microphone', t('Test the microphone'), hear)}</Box>
@@ -124,6 +125,6 @@ export function DeviceDialog({ onClose, onChanged }: Readonly<{ onClose: () => v
       <Pick label={t('Speaker')} value={choice.speaker} devices={devices.speaker} onChange={choose('speaker')}>
         <Box>{button('speaker', t('Play a sound'), play)}</Box>
       </Pick>
-    </FormDialog>
+    </Viewer>
   );
 }

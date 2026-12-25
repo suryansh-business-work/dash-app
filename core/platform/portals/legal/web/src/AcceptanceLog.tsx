@@ -4,8 +4,7 @@
  * have to accept.
  */
 import {
-  Card, formatDateTime, FormDialog, FormSelect, FormText, KeyValues, listQuery, LogView, moduleApi, type PortalRecord, type RecordPage, StatusChip, useApi, usePortal,
-  useSchemaForm, withQuery,
+  Card, formatDateTime, FormDialog, FormSelect, FormText, KeyValues, listQuery, LogView, moduleApi, type PortalRecord, type RecordPage, StatusChip, useApi, usePortal, useSchemaForm, withQuery, MoreFields, t,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -76,9 +75,13 @@ export function AcceptanceForm({ consent = false, onClose, onSaved }: Readonly<{
         options={options.map((p) => ({ value: p.id, label: str(p.values.title) }))} hint={published.data && options.length === 0 ? 'Nothing is published yet.' : undefined}
       />
       {!consent && <OptionField module="acceptances" field="method" />}
-      <OptionField module="acceptances" field="surface" />
       {form.watch('method') === 'consent' && <FormText name="signedName" label="Signed as" hint="The name the consent was signed with." />}
-      <FormText name="organization" label="Organization" />
+      <MoreFields title={t('More options')}>
+        <Stack spacing={2}>
+          <OptionField module="acceptances" field="surface" />
+          <FormText name="organization" label="Organization" />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

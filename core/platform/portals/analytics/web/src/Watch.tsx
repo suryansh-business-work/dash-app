@@ -1,4 +1,5 @@
-import { FormDialog, FormSelect, FormText, moduleApi, notifySuccess, request, rules, usePortal, useSchemaForm, y } from '@dashapp/platform-ui';
+import { FormDialog, FormSelect, FormText, moduleApi, notifySuccess, request, rules, usePortal, useSchemaForm, y, MoreFields, t } from '@dashapp/platform-ui';
+import Stack from '@mui/material/Stack';
 import { emails } from './emails.ts';
 import { useModule } from './Shared.tsx';
 
@@ -36,7 +37,11 @@ export function WatchDialog({ title, watched, onClose }: Readonly<{ title: strin
       <FormText name="threshold" label="Line" hint={form.watch('condition').endsWith('-by') ? 'The change in % against the period before.' : 'In the same unit as the figure.'} slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
       <FormSelect name="days" label="Measured over" options={options('days')} />
       <FormText name="recipients" label="Who is mailed" hint="Email addresses, separated by commas." />
-      <FormText name="slackChannel" label="Slack channel" placeholder="#sales" hint="Told there too, with the Slack that is connected under Integrations." />
+      <MoreFields title={t('More options')}>
+        <Stack spacing={2}>
+          <FormText name="slackChannel" label="Slack channel" placeholder="#sales" hint="Told there too, with the Slack that is connected under Integrations." />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

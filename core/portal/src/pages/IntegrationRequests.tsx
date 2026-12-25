@@ -1,9 +1,6 @@
 import Add from '@mui/icons-material/Add';
 import OpenInNew from '@mui/icons-material/OpenInNew';
-import {
-  Alert, Button, Card, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Link, MenuItem, Skeleton, Stack, Table, TableBody, TableCell,
-  TableContainer, TableHead, TableRow, TextField, ToggleButton, ToggleButtonGroup, Typography,
-} from '@mui/material';
+import { Alert, Button, Card, Chip, Link, MenuItem, Skeleton, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import { useState, type FormEvent } from 'react';
 import { GROUPS } from '../../server/catalog/index.ts';
 import type { RequestStatus, RequestView } from '../../server/platform/requests.ts';
@@ -11,6 +8,7 @@ import { api, ApiError, useApi } from '../api.ts';
 import { Page } from '../components/Page.tsx';
 import { REQUESTS_CHANGED_EVENT } from '../components/Sidebar.tsx';
 import { formatDate, formatDateTime } from '../dates.tsx';
+import { FormDrawer } from '../components/FormDrawer.tsx';
 
 const STATUSES: Array<{ value: RequestStatus; label: string; color: 'warning' | 'info' | 'primary' | 'success' | 'default' }> = [
   { value: 'requested', label: 'Requested', color: 'warning' },
@@ -43,30 +41,24 @@ function AnswerDialog({ request, onClose, onSaved }: Readonly<{ request: Request
   };
 
   return (
-    <Dialog open onClose={() => !busy && onClose()} fullWidth maxWidth="sm" aria-labelledby="answer-title">
-      <form onSubmit={(event) => void submit(event)}>
-        <DialogTitle id="answer-title">{request.title}</DialogTitle>
-        <DialogContent dividers>
-          <Stack spacing={2.5}>
-            <Typography variant="body2" color="text.secondary">
-              {request.orgName} · {groupName(request.group)} · asked by {request.requestedBy || 'unknown'} on {formatDateTime(request.createdAt)}
-            </Typography>
-            {request.website && <Link href={request.website} target="_blank" rel="noopener noreferrer" sx={{ display: 'flex', alignItems: 'center', gap: 0.5, fontSize: 14 }}>{request.website} <OpenInNew sx={{ fontSize: 14 }} /></Link>}
-            {request.details && <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{request.details}</Typography>}
-            <TextField select label="Status" value={status} onChange={(event) => setStatus(event.target.value as RequestStatus)}>
-              {STATUSES.map((item) => <MenuItem key={item.value} value={item.value}>{item.label}</MenuItem>)}
-            </TextField>
-            <TextField label="Response" value={response} onChange={(event) => setResponse(event.target.value)} multiline minRows={3}
-              helperText={request.orgId ? 'Shown to the organization in its Integrations portal.' : 'A note for super-admins.'} slotProps={{ htmlInput: { maxLength: 5000 } }} />
-            {error && <Alert severity="error">{error}</Alert>}
-          </Stack>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={onClose} disabled={busy}>Cancel</Button>
-          <Button type="submit" variant="contained" disabled={busy}>{busy ? 'Saving…' : request.orgId ? 'Save and notify' : 'Save'}</Button>
-        </DialogActions>
-      </form>
-    </Dialog>
+    <FormDrawer
+      title={request.title} onClose={onClose} onSubmit={(event) => void submit(event)} busy={busy} validate changed={status !== request.status || response !== request.response}
+      actions={<Button type="submit" variant="contained" disabled={busy}>{busy ? 'Saving…' : request.orgId ? 'Save and notify' : 'Save'}</Button>}
+    >
+      <Stack spacing={2.5}>
+        <Typography variant="body2" color="text.secondary">
+          {request.orgName} · {groupName(request.group)} · asked by {request.requestedBy || 'unknown'} on {formatDateTime(request.createdAt)}
+        </Typography>
+        {request.website && <Link href={request.website} target="_blank" rel="noopener noreferrer" sx={{ display: 'flex', alignItems: 'center', gap: 0.5, fontSize: 14 }}>{request.website} <OpenInNew sx={{ fontSize: 14 }} /></Link>}
+        {request.details && <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{request.details}</Typography>}
+        <TextField select label="Status" value={status} onChange={(event) => setStatus(event.target.value as RequestStatus)}>
+          {STATUSES.map((item) => <MenuItem key={item.value} value={item.value}>{item.label}</MenuItem>)}
+        </TextField>
+        <TextField label="Response" value={response} onChange={(event) => setResponse(event.target.value)} multiline minRows={3}
+          helperText={request.orgId ? 'Shown to the organization in its Integrations portal.' : 'A note for super-admins.'} slotProps={{ htmlInput: { maxLength: 5000 } }} />
+        {error && <Alert severity="error">{error}</Alert>}
+      </Stack>
+    </FormDrawer>
   );
 }
 
@@ -95,30 +87,24 @@ function AddDialog({ onClose, onAdded }: Readonly<{ onClose: () => void; onAdded
   };
 
   return (
-    <Dialog open onClose={() => !busy && onClose()} fullWidth maxWidth="sm" aria-labelledby="add-request-title">
-      <form onSubmit={(event) => void submit(event)}>
-        <DialogTitle id="add-request-title">Add request</DialogTitle>
-        <DialogContent dividers>
-          <Stack spacing={2.5}>
-            <TextField label="Integration" value={title} onChange={(event) => setTitle(event.target.value)} required autoFocus placeholder="For example Zoho Mail"
-              error={!!errors.title} helperText={errors.title ?? ' '} slotProps={{ htmlInput: { maxLength: 200 } }} />
-            <TextField select label="Group" value={group} onChange={(event) => setGroup(event.target.value)} error={!!errors.group} helperText={errors.group ?? ' '}>
-              {GROUPS.map((item) => <MenuItem key={item.id} value={item.id}>{item.name}</MenuItem>)}
-              <MenuItem value="other">Other</MenuItem>
-            </TextField>
-            <TextField label="Website" value={website} onChange={(event) => setWebsite(event.target.value)} placeholder="https://"
-              error={!!errors.website} helperText={errors.website ?? 'Optional: the provider’s site or API docs.'} />
-            <TextField label="Details" value={details} onChange={(event) => setDetails(event.target.value)} multiline minRows={3}
-              error={!!errors.details} helperText={errors.details ?? 'Optional: what it is needed for.'} slotProps={{ htmlInput: { maxLength: 5000 } }} />
-            {error && <Alert severity="error">{error}</Alert>}
-          </Stack>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={onClose} disabled={busy}>Cancel</Button>
-          <Button type="submit" variant="contained" disabled={busy}>{busy ? 'Adding…' : 'Add request'}</Button>
-        </DialogActions>
-      </form>
-    </Dialog>
+    <FormDrawer
+      title="Add request" onClose={onClose} onSubmit={(event) => void submit(event)} busy={busy} validate
+      actions={<Button type="submit" variant="contained" disabled={busy}>{busy ? 'Adding…' : 'Add request'}</Button>}
+    >
+      <Stack spacing={2.5}>
+        <TextField label="Integration" value={title} onChange={(event) => setTitle(event.target.value)} required autoFocus placeholder="For example Zoho Mail"
+          error={!!errors.title} helperText={errors.title ?? ' '} slotProps={{ htmlInput: { maxLength: 200 } }} />
+        <TextField select label="Group" value={group} onChange={(event) => setGroup(event.target.value)} error={!!errors.group} helperText={errors.group ?? ' '}>
+          {GROUPS.map((item) => <MenuItem key={item.id} value={item.id}>{item.name}</MenuItem>)}
+          <MenuItem value="other">Other</MenuItem>
+        </TextField>
+        <TextField label="Website" value={website} onChange={(event) => setWebsite(event.target.value)} placeholder="https://"
+          error={!!errors.website} helperText={errors.website ?? 'Optional: the provider’s site or API docs.'} />
+        <TextField label="Details" value={details} onChange={(event) => setDetails(event.target.value)} multiline minRows={3}
+          error={!!errors.details} helperText={errors.details ?? 'Optional: what it is needed for.'} slotProps={{ htmlInput: { maxLength: 5000 } }} />
+        {error && <Alert severity="error">{error}</Alert>}
+      </Stack>
+    </FormDrawer>
   );
 }
 

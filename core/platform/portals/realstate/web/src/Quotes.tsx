@@ -1,6 +1,6 @@
 /** Cost sheets: what a unit costs a buyer on a payment plan, line by line, with discounts that may wait for an owner. */
 import {
-  Card, DownloadButton, Form, FormCheckboxes, FormMoney, FormSelect, FormSubmit, FormText, listQuery, moduleApi, useApi, usePortal, useSchemaForm, withQuery, y,
+  Card, DownloadButton, Form, FormCheckboxes, FormMoney, FormRecordInput, FormSelect, FormSubmit, FormText, listQuery, moduleApi, useApi, usePortal, useSchemaForm, withQuery, y,
   type InferType, type RecordPage,
 } from '@dashapp/platform-ui';
 import Button from '@mui/material/Button';
@@ -44,8 +44,10 @@ type Ask = InferType<typeof quoteSchema>;
 function NewQuote() {
   const desk = useDesk('quotes');
   const units = useOptions('units', 'number');
-  const buyers = useOptions('buyers');
   const plans = useOptions('plans');
+  // The buyer the address names, to show by name.
+  const buyers = useOptions('buyers');
+  const from = buyers.find((b) => b.value === desk.query.get('buyer'));
   const [preview, setPreview] = useState<Preview | null>(null);
   const form = useSchemaForm(quoteSchema, {
     defaultValues: { unit: desk.query.get('unit') ?? '', buyer: desk.query.get('buyer') ?? '', plan: '', discount: '', discountReason: '', leaveOut: [] as string[] },
@@ -65,7 +67,7 @@ function NewQuote() {
         <Card title="What and for whom">
           <Form form={form} label="New cost sheet">
             <FormSelect name="unit" label="Unit" options={units} required />
-            <FormSelect name="buyer" label="Buyer" options={buyers} none="" />
+            <FormRecordInput field={{ key: 'buyer', label: 'Buyer', type: 'ref', module: 'buyers' }} link={from && { id: from.value, title: from.label, deleted: false }} />
             <FormSelect name="plan" label="Payment plan" options={plans} none="" />
             <FormMoney name="discount" label="Discount" />
             <FormText name="discountReason" label="Why the discount" />

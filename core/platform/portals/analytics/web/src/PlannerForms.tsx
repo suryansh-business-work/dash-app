@@ -1,4 +1,4 @@
-import { FormAutocomplete, FormDialog, FormNumber, FormRows, FormSelect, FormSwitch, FormText, notifySuccess, orgCurrency, request, rules, usePortal, useSchemaForm, useWatch, y, type AnyForm } from '@dashapp/platform-ui';
+import { FormAutocomplete, FormDialog, FormNumber, FormRows, FormSelect, FormSwitch, FormText, notifySuccess, orgCurrency, request, rules, usePortal, useSchemaForm, useWatch, y, type AnyForm, MoreFields, t } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
 import { analyticsApi } from './api.ts';
@@ -103,7 +103,6 @@ export function ModelDialog({ model, from, onClose, onSaved }: Readonly<{ model?
       description="Plans that are saved keep the model they were made with, so a change here never changes them."
     >
       <FormText name="name" label="Name" />
-      <FormText name="description" label="What it answers" multiline minRows={2} />
       <FormRows name="inputs" label="Input" addLabel="Add an input" newRow={newInput} min={1} max={20} reorderable>
         {(nameOf) => (
           <Stack spacing={1.5}>
@@ -133,9 +132,18 @@ export function ModelDialog({ model, from, onClose, onSaved }: Readonly<{ model?
           </Stack>
         )}
       </FormRows>
-      <FormRows name="charts" label="Chart" addLabel="Add a chart" newRow={newChart} max={6} reorderable>
-        {(nameOf, index) => <ChartFields form={form} nameOf={nameOf} index={index} />}
-      </FormRows>
+      <MoreFields title={t('Charts')} defaultExpanded={Boolean(start?.charts?.length)}>
+        <Stack spacing={2}>
+          <FormRows name="charts" label="Chart" addLabel="Add a chart" newRow={newChart} max={6} reorderable>
+            {(nameOf, index) => <ChartFields form={form} nameOf={nameOf} index={index} />}
+          </FormRows>
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('Description')}>
+        <Stack spacing={2}>
+          <FormText name="description" label="What it answers" multiline minRows={2} />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

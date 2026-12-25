@@ -5,6 +5,7 @@ import { monoFont } from '../../theme.ts';
 import { AccessResultView } from './AccessResultView.tsx';
 import { slugFromName, type AccessResult, type Catalog, type CatalogApp, type Org } from './shared.tsx';
 import { SETUP_MIN_MS, WorkspaceSetup } from './WorkspaceSetup.tsx';
+import { FormDrawer } from '../FormDrawer.tsx';
 
 type Props = Readonly<{ open: boolean; onClose: () => void; onCreated: (org: Org) => void }>;
 type Created = Org & { access?: AccessResult };
@@ -100,54 +101,49 @@ export function NewOrgDialog({ open, onClose, onCreated }: Props) {
   const adminReady = !withAdmin || (adminName.trim() !== '' && adminEmail.trim() !== '');
   if (busy) return <WorkspaceSetup open={open} orgName={name} apps={apps} />;
   return (
-    <Dialog open={open} onClose={close} fullWidth maxWidth="sm" aria-labelledby="new-org-title">
-      <form onSubmit={(event) => void submit(event)} noValidate>
-        <DialogTitle id="new-org-title">New organization</DialogTitle>
-        <DialogContent>
-          <Stack spacing={1.5} sx={{ pt: 0.5 }}>
-            {formError && <Alert severity="error">{formError}</Alert>}
+    <FormDrawer
+      title="New organization" open={open} onClose={close} onSubmit={(event) => void submit(event)}
+      changed={[name, slug, adminName, adminEmail].some(Boolean)}
+      actions={<Button type="submit" variant="contained" disabled={busy || !name.trim() || !slug || !adminReady}>{busy ? 'Creating…' : 'Create'}</Button>}
+    >
+      <Stack spacing={1.5} sx={{ pt: 0.5 }}>
+        {formError && <Alert severity="error">{formError}</Alert>}
+        <TextField
+          label="Name" autoFocus required value={name} error={!!errors.name} helperText={errors.name}
+          onChange={(event) => {
+            setName(event.target.value);
+            if (!slugEdited) setSlug(slugFromName(event.target.value));
+          }}
+        />
+        <TextField
+          label="Address" required value={slug} error={!!errors.slug}
+          helperText={errors.slug ?? `Portals open it at <portal>.dashapp.cloud/o/${slug || 'address'}. Lowercase letters, digits and dashes.`}
+          onChange={(event) => {
+            setSlug(event.target.value.toLowerCase());
+            setSlugEdited(true);
+          }}
+          slotProps={{ htmlInput: { spellCheck: false, autoComplete: 'off', maxLength: 40, style: { fontFamily: monoFont } } }}
+        />
+        <Divider />
+        <FormControlLabel control={<Checkbox checked={withAdmin} onChange={(_, v) => setWithAdmin(v)} />} label="Add its owner or admin now" />
+        {withAdmin && (
+          <>
+            <Typography variant="body2" color="text.secondary">They get an account with a temporary password and can open every portal of this organization and the DashApp app.</Typography>
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
+              <TextField label="Their name" required fullWidth value={adminName} error={!!errors['admin.name']} helperText={errors['admin.name']} onChange={(e) => setAdminName(e.target.value)} />
+              <TextField select label="Role" value={adminRole} onChange={(e) => setAdminRole(e.target.value as 'owner' | 'admin')} sx={{ minWidth: 140 }}>
+                <MenuItem value="owner">Owner</MenuItem>
+                <MenuItem value="admin">Admin</MenuItem>
+              </TextField>
+            </Stack>
             <TextField
-              label="Name" autoFocus required value={name} error={!!errors.name} helperText={errors.name}
-              onChange={(event) => {
-                setName(event.target.value);
-                if (!slugEdited) setSlug(slugFromName(event.target.value));
-              }}
+              label="Their email" type="email" required value={adminEmail} error={!!errors['admin.email']} helperText={errors['admin.email']}
+              onChange={(e) => setAdminEmail(e.target.value)} slotProps={{ htmlInput: { autoComplete: 'off', spellCheck: false } }}
             />
-            <TextField
-              label="Address" required value={slug} error={!!errors.slug}
-              helperText={errors.slug ?? `Portals open it at <portal>.dashapp.cloud/o/${slug || 'address'}. Lowercase letters, digits and dashes.`}
-              onChange={(event) => {
-                setSlug(event.target.value.toLowerCase());
-                setSlugEdited(true);
-              }}
-              slotProps={{ htmlInput: { spellCheck: false, autoComplete: 'off', maxLength: 40, style: { fontFamily: monoFont } } }}
-            />
-            <Divider />
-            <FormControlLabel control={<Checkbox checked={withAdmin} onChange={(_, v) => setWithAdmin(v)} />} label="Add its owner or admin now" />
-            {withAdmin && (
-              <>
-                <Typography variant="body2" color="text.secondary">They get an account with a temporary password and can open every portal of this organization and the DashApp app.</Typography>
-                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-                  <TextField label="Their name" required fullWidth value={adminName} error={!!errors['admin.name']} helperText={errors['admin.name']} onChange={(e) => setAdminName(e.target.value)} />
-                  <TextField select label="Role" value={adminRole} onChange={(e) => setAdminRole(e.target.value as 'owner' | 'admin')} sx={{ minWidth: 140 }}>
-                    <MenuItem value="owner">Owner</MenuItem>
-                    <MenuItem value="admin">Admin</MenuItem>
-                  </TextField>
-                </Stack>
-                <TextField
-                  label="Their email" type="email" required value={adminEmail} error={!!errors['admin.email']} helperText={errors['admin.email']}
-                  onChange={(e) => setAdminEmail(e.target.value)} slotProps={{ htmlInput: { autoComplete: 'off', spellCheck: false } }}
-                />
-                <FormControlLabel control={<Checkbox checked={sendEmail} onChange={(_, v) => setSendEmail(v)} />} label="Email the login details" />
-              </>
-            )}
-          </Stack>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={close} disabled={busy}>Cancel</Button>
-          <Button type="submit" variant="contained" disabled={busy || !name.trim() || !slug || !adminReady}>{busy ? 'Creating…' : 'Create'}</Button>
-        </DialogActions>
-      </form>
-    </Dialog>
+            <FormControlLabel control={<Checkbox checked={sendEmail} onChange={(_, v) => setSendEmail(v)} />} label="Email the login details" />
+          </>
+        )}
+      </Stack>
+    </FormDrawer>
   );
 }

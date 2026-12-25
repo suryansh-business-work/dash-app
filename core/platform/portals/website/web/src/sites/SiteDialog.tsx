@@ -1,5 +1,5 @@
 /** A site's settings: its name and domains, collections, header and footer, how it looks in search and shared links. */
-import { FormDialog, FormField, FormSelect, FormSwitch, FormText, useSchemaForm } from '@dashapp/platform-ui';
+import { FormDialog, FormField, FormSelect, FormSwitch, FormText, useSchemaForm, MoreFields, t } from '@dashapp/platform-ui';
 import Checkbox from '@mui/material/Checkbox';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import Stack from '@mui/material/Stack';
@@ -52,39 +52,52 @@ export function SiteDialog({ site, onClose, onSaved }: Readonly<{ site: Rec | nu
         }} />
         <FormText name="key" label="Key" hint="Used in the site's API address" required disabled={!!site && SLUG.test(txt(site, 'key'))} />
       </Row>
-      <FormText name="domains" label="Domains" hint="example.com, www.example.com. A domain belongs to one site." />
-      <FormSwitch name="active" label="Site is live" />
-
-      <Typography variant="subtitle2" component="h3">Collections</Typography>
-      {COLLECTIONS.map(([c, label, path]) => (
-        <Stack key={c} direction="row" sx={{ alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-          <FormControlLabel sx={{ minWidth: 170 }} label={label} control={<Checkbox checked={collections.includes(c)} onChange={(e) => form.setValue('collections', e.target.checked ? [...collections, c] : collections.filter((x) => x !== c))} />} />
-          {collections.includes(c) && <div style={{ flex: '1 1 180px' }}><FormText name={path} label={`${label} address`} /></div>}
+      <MoreFields title={t('Web address and status')}>
+        <Stack spacing={2.5}>
+          <FormText name="domains" label="Domains" hint="example.com, www.example.com. A domain belongs to one site." />
+          <FormSwitch name="active" label="Site is live" />
         </Stack>
-      ))}
-
-      {site && <Chrome site={site} />}
-
-      <Typography variant="subtitle2" component="h3">Languages</Typography>
-      <Typography variant="body2" color="text.secondary">Every page also opens in each language, at an address like /de-at. Visitors choose at the end of the page.</Typography>
-      <Row>
-        <FormText name="language" label="Written in" hint="A short code like en or hi. Empty is English." />
-        <FormText name="markets" label="Also shown in" hint="hi, de-at, ar" />
-      </Row>
-      <FormSwitch name="autoTranslate" label="Let AI translate new texts by itself (uses AI credit)" />
-
-      <Typography variant="subtitle2" component="h3">Search and shared links</Typography>
-      <Typography variant="body2" color="text.secondary">What a page shows when it has no words or picture of its own.</Typography>
-      <Row><FormText name="seoTitle" label="SEO title" /><FormText name="seoDescription" label="SEO description" /></Row>
-      <ShareFields />
-      <FormImage name="faviconUrl" label="Favicon address" />
-      <Row>
-        <FormSelect name="twitterCard" label="Card on X" options={choices(CARDS)} none="Small picture (default)" />
-        <FormText name="keywords" label="Keywords" />
-      </Row>
-      <FormText name="jsonLd" label="Structured data (JSON-LD)" multiline minRows={3} slotProps={MONO} />
-      <FormSwitch name="hideFromSearch" label="Hide the whole site from search engines" />
-      <FormText name="blockedPaths" label="Paths search engines should skip" hint="/thank-you, /internal" />
+      </MoreFields>
+      <MoreFields title={t('Collections')}>
+        <Stack spacing={2.5}>
+          {COLLECTIONS.map(([c, label, path]) => (
+            <Stack key={c} direction="row" sx={{ alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+              <FormControlLabel sx={{ minWidth: 170 }} label={label} control={<Checkbox checked={collections.includes(c)} onChange={(e) => form.setValue('collections', e.target.checked ? [...collections, c] : collections.filter((x) => x !== c))} />} />
+              {collections.includes(c) && <div style={{ flex: '1 1 180px' }}><FormText name={path} label={`${label} address`} /></div>}
+            </Stack>
+          ))}
+        </Stack>
+      </MoreFields>
+      {site && (
+        <MoreFields title={t('Header and footer')}>
+          <Chrome site={site} />
+        </MoreFields>
+      )}
+      <MoreFields title={t('Languages')}>
+        <Stack spacing={2.5}>
+          <Typography variant="body2" color="text.secondary">Every page also opens in each language, at an address like /de-at. Visitors choose at the end of the page.</Typography>
+          <Row>
+            <FormText name="language" label="Written in" hint="A short code like en or hi. Empty is English." />
+            <FormText name="markets" label="Also shown in" hint="hi, de-at, ar" />
+          </Row>
+          <FormSwitch name="autoTranslate" label="Let AI translate new texts by itself (uses AI credit)" />
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('Search and shared links')}>
+        <Stack spacing={2.5}>
+          <Typography variant="body2" color="text.secondary">What a page shows when it has no words or picture of its own.</Typography>
+          <Row><FormText name="seoTitle" label="SEO title" /><FormText name="seoDescription" label="SEO description" /></Row>
+          <ShareFields />
+          <FormImage name="faviconUrl" label="Favicon address" />
+          <Row>
+            <FormSelect name="twitterCard" label="Card on X" options={choices(CARDS)} none="Small picture (default)" />
+            <FormText name="keywords" label="Keywords" />
+          </Row>
+          <FormText name="jsonLd" label="Structured data (JSON-LD)" multiline minRows={3} slotProps={MONO} />
+          <FormSwitch name="hideFromSearch" label="Hide the whole site from search engines" />
+          <FormText name="blockedPaths" label="Paths search engines should skip" hint="/thank-you, /internal" />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }
@@ -110,12 +123,9 @@ function Chrome({ site }: Readonly<{ site: Rec }>) {
     );
   };
   return (
-    <>
-      <Typography variant="subtitle2" component="h3">Header and footer</Typography>
-      <Row>
-        {choice('header', 'Header', 'On top of every page', components.error?.message)}
-        {choice('footer', 'Footer', 'At the end of every page')}
-      </Row>
-    </>
+    <Row>
+      {choice('header', 'Header', 'On top of every page', components.error?.message)}
+      {choice('footer', 'Footer', 'At the end of every page')}
+    </Row>
   );
 }

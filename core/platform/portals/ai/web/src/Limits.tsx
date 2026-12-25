@@ -1,5 +1,5 @@
 import {
-  type AnySchema, Card, FormDialog, FormSelect, FormStaff, FormSwitch, FormText, SectionHeader, StaffPicker, Stat, useApi, usePortal, useSchemaForm,
+  type AnySchema, Card, FormDialog, FormSelect, FormStaff, FormSwitch, FormText, SectionHeader, StaffPicker, Stat, useApi, usePortal, useSchemaForm, MoreFields, t,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -145,7 +145,12 @@ function ActionDialog({ open, onDone, onClose }: Readonly<{ open: Open; onDone: 
       )}
       {open.action === 'reset'
         ? <Typography variant="body2" color="text.secondary">The custom limit and this period&apos;s extra go. A switch-off stays until it is lifted.</Typography>
-        : <FormText name="note" label="Note" />}
+        : open.action !== 'set' && <FormText name="note" label="Note" />}
+      {open.action === 'set' && (
+        <MoreFields title={t('More options')}>
+          <FormText name="note" label="Note" />
+        </MoreFields>
+      )}
     </FormDialog>
   );
 }

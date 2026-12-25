@@ -1,18 +1,13 @@
 /** One request: what they sent, what was said, the checks before a yes, and the answer. */
-import { errorMessage, Form, FormRadio, formatDateTime, FormSelect, FormSubmit, FormText, KeyValues, notifyError, notifySuccess, useApi, usePortal, useSchemaForm, useWatch } from '@dashapp/platform-ui';
+import { errorMessage, Form, FormRadio, formatDateTime, FormSelect, FormSubmit, FormText, KeyValues, notifyError, notifySuccess, useApi, usePortal, useSchemaForm, useWatch, DetailDrawer, t } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Checkbox from '@mui/material/Checkbox';
-import Dialog from '@mui/material/Dialog';
-import DialogActions from '@mui/material/DialogActions';
-import DialogContent from '@mui/material/DialogContent';
-import DialogTitle from '@mui/material/DialogTitle';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import Link from '@mui/material/Link';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import useMediaQuery from '@mui/material/useMediaQuery';
 import { useState, type ReactNode } from 'react';
 import { Loading, Problem } from '../common.tsx';
 import { act, casePath, type Act, type Review } from './api.ts';
@@ -27,19 +22,14 @@ const DID: Record<string, string> = {
 
 export function ReviewDialog({ id, onClose, onOpen }: Readonly<{ id: string; onClose: () => void; onOpen: (id: string) => void }>) {
   const { org } = usePortal();
-  const small = useMediaQuery('(max-width:600px)');
   const { data, error, reload } = useApi<Review>(casePath(org.slug, id));
   const [newer, setNewer] = useState<Review | null>(null);
   const one = newer?.id === id ? newer : data?.id === id ? data : null;
   const send = async (body: Omit<Act, 'version'>) => setNewer(await act(org.slug, id, { ...body, version: one!.version }));
   return (
-    <Dialog open onClose={onClose} maxWidth="md" fullWidth fullScreen={small} aria-labelledby="review-title">
-      <DialogTitle id="review-title" sx={{ overflowWrap: 'anywhere' }}>{one ? `${one.number} ${one.title}` : 'Request'}</DialogTitle>
-      <DialogContent dividers>
-        {!one ? (error ? <Problem error={error} retry={reload} /> : <Loading />) : <Body key={one.id} one={one} send={send} onOpen={onOpen} />}
-      </DialogContent>
-      <DialogActions><Button color="inherit" onClick={onClose}>Close</Button></DialogActions>
-    </Dialog>
+    <DetailDrawer open width="md" onClose={onClose} title={one ? `${one.number} ${one.title}` : t('Request')}>
+      {!one ? (error ? <Problem error={error} retry={reload} /> : <Loading />) : <Body key={one.id} one={one} send={send} onOpen={onOpen} />}
+    </DetailDrawer>
   );
 }
 

@@ -4,8 +4,7 @@
  * then nobody renames, hides or deletes it.
  */
 import {
-  ActionButton, Card, errorMessage, fileUrl, FormDialog, FormSwitch, FormText, KeyValues, notifyError, notifySuccess, SectionHeader, StatusChip, TreeEditor, useApi, usePortal, useSchemaForm,
-  type PortalRecord, type TreeNode,
+  ActionButton, Card, errorMessage, fileUrl, FormDialog, FormSwitch, FormText, KeyValues, notifyError, notifySuccess, SectionHeader, StatusChip, TreeEditor, useApi, usePortal, useSchemaForm, type PortalRecord, type TreeNode, MoreFields, t,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
@@ -192,13 +191,21 @@ export function CategoryDialog({ level, parent, category, onClose, onDone }: Rea
     >
       {locked && <Alert severity="info">This category is locked: its name and whether it is shown stay as they are.</Alert>}
       <FormText name="name" label="Name" disabled={locked} />
-      <FormText name="description" label="Description" multiline minRows={2} />
-      <IconField name="icon" label="Icon" help="Type to find one, or paste the address of an image." />
-      <IconField name="iconDark" label="Icon on dark" help="Left empty, the same icon is used." />
-      <FormText name="sortOrder" label="Order" slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
-      <FormSwitch name="active" label="Shown to members" disabled={locked} />
-      <PicturesField name="image" label="Image" module="categories" onBusy={setUploading} />
-      <PicturesField name="gallery" label="Gallery" module="categories" upTo={GALLERY_MAX} onBusy={setUploading} />
+      <MoreFields title={t('Icons and pictures')} defaultExpanded={Boolean(category && (v.icon || v.image || v.gallery))}>
+        <Stack spacing={2}>
+          <IconField name="icon" label="Icon" help="Type to find one, or paste the address of an image." />
+          <IconField name="iconDark" label="Icon on dark" help="Left empty, the same icon is used." />
+          <PicturesField name="image" label="Image" module="categories" onBusy={setUploading} />
+          <PicturesField name="gallery" label="Gallery" module="categories" upTo={GALLERY_MAX} onBusy={setUploading} />
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('More options')}>
+        <Stack spacing={2}>
+          <FormText name="description" label="Description" multiline minRows={2} />
+          <FormText name="sortOrder" label="Order" slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
+          <FormSwitch name="active" label="Shown to members" disabled={locked} />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

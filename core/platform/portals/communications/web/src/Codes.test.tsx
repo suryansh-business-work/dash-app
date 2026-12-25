@@ -58,6 +58,7 @@ describe('sending a code', () => {
     await userEvent.click(form.getByRole('button', { name: 'Send' }));
     expect(email).toHaveAccessibleDescription('Enter one valid email address');
     await userEvent.click(form.getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(api.to(SEND)).toHaveLength(0);
   });
@@ -77,6 +78,7 @@ describe('the rules of codes', () => {
     expect(digits).toHaveAccessibleDescription('Enter a whole number from 4 to 8.');
     await userEvent.clear(digits);
     await userEvent.type(digits, '8');
+    await userEvent.click(form.getByRole('button', { name: 'WhatsApp template' }));
     await userEvent.type(form.getByRole('textbox', { name: /WhatsApp template/ }), 'login_code');
     await userEvent.click(form.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Saved. Codes sent from now on follow these rules.')).toBeInTheDocument();
@@ -114,6 +116,7 @@ describe('the page of the rules', () => {
     page(admin);
     await userEvent.click(await screen.findByRole('button', { name: 'Change the rules' }));
     const form = await dialog('Code rules');
+    await userEvent.click(form.getByRole('button', { name: 'WhatsApp template' }));
     await userEvent.type(form.getByRole('textbox', { name: /WhatsApp template/ }), 'login_code');
     api.set(`GET ${RULES}`, { ...rules, version: 1, rules: { ...rules.rules, template: 'login_code' } });
     await userEvent.click(form.getByRole('button', { name: 'Save' }));

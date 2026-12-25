@@ -89,6 +89,7 @@ describe('Subscribers', () => {
     await userEvent.click(d.getByRole('button', { name: 'Send the emails' }));
     expect(await d.findByText('Use from 1 to 150 characters.')).toBeInTheDocument();
     await userEvent.click(d.getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Tell them: Gold' }));
     await userEvent.clear(within(await screen.findByRole('dialog')).getByLabelText(/Subject/));
     await userEvent.type(within(screen.getByRole('dialog')).getByLabelText(/Subject/), 'Gold!');

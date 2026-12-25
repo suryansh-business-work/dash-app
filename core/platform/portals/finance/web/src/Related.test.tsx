@@ -51,6 +51,7 @@ describe('RelatedField', () => {
   it('offers every name in use before a type is chosen', async () => {
     mockApi({});
     page(record({ description: 'Cab' }, { id: 'l1' }));
+    await userEvent.click(screen.getByRole('button', { name: 'What it was spent on' }));
     await userEvent.click(await field());
     expect(await screen.findAllByRole('option')).toHaveLength(3);
     await userEvent.type(await field(), '{Escape}{Escape}');

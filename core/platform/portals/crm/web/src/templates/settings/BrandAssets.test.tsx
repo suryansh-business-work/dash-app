@@ -192,6 +192,7 @@ describe('Logos & Images, every path', () => {
     // The error stays in the dialog, not on the page.
     expect(screen.getAllByText('Someone else changed this image.')).toHaveLength(1);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 

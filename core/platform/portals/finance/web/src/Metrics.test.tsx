@@ -50,9 +50,11 @@ describe('MetricsDrawer', () => {
     expect(await within(add).findByText('This name is taken.')).toBeInTheDocument();
     expect(api.to(`PUT ${path}`)[0]?.body).toEqual({ key: '', label: 'NPS', unit: 'number', group: '', meaning: '', formula: '', month, value: null });
     await userEvent.click(within(add).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add a figure', hidden: true })).not.toBeInTheDocument());
     await closed();
     api.set(`PUT ${path}`, figures);
-    await userEvent.click(within(drawer).getByRole('button', { name: 'Change NPS' }));
+    await userEvent.click(await within(drawer).findByRole('button', { name: 'Change NPS' }));
     const change = await screen.findByRole('dialog', { name: 'Change NPS' });
     expect(within(change).getByLabelText('Value that month')).toHaveValue(42);
     fireEvent.change(within(change).getByLabelText('Month'), { target: { value: '2020-01' } });

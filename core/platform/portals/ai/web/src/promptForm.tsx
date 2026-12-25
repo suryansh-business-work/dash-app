@@ -1,5 +1,5 @@
 /** Writing a prompt: its placeholders and length while typing, and what an AI feature needs to stay in it. */
-import { Card, FormDialog, FormSelect, FormText, type PortalRecord, StatusChip, usePortal, useSchemaForm } from '@dashapp/platform-ui';
+import { Card, FormDialog, FormSelect, FormText, type PortalRecord, StatusChip, usePortal, useSchemaForm, MoreFields, t } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
@@ -88,11 +88,6 @@ export function PromptDialog({ record, required = [], onDone, onClose }: Props) 
       <FormText name="title" label="Title" required />
       {!record && admin && <FormSelect name="kind" label="Who uses it" options={[{ value: 'library', label: 'People, from the library' }, { value: 'feature', label: 'An AI feature, by its key' }]} />}
       {!record && feature && <FormText name="key" label="Key" hint="What the feature reads it by, e.g. support.reply.system" />}
-      <Stack direction={{ xs: 'column', sm: 'row' }} sx={{ gap: 2 }}>
-        <FormSelect name="category" label="Category" options={categories.offered(category)} />
-        <FormSelect name="role" label="Turn" options={[{ value: 'system', label: 'System: rules for the model' }, { value: 'user', label: 'User: what is asked' }]} />
-        <FormSelect name="status" label="Status" options={[{ value: 'draft', label: 'Draft' }, { value: 'approved', label: 'Approved' }]} />
-      </Stack>
       <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'repeat(2, minmax(0, 1fr))' }, alignItems: 'start' }}>
         <Stack spacing={1}>
           <FormText name="prompt" label="Prompt" hint="Write {{placeholders}} for the parts filled in on each call." required multiline minRows={8} />
@@ -100,11 +95,22 @@ export function PromptDialog({ record, required = [], onDone, onClose }: Props) 
         </Stack>
         <LivePreview text={prompt} />
       </Box>
-      <FormText name="description" label="What it is for" multiline minRows={2} />
-      <Stack direction={{ xs: 'column', sm: 'row' }} sx={{ gap: 2 }}>
-        <FormText name="model" label="Best with" hint="A model id, e.g. gpt-4o-mini" />
-        <FormText name="tags" label="Tags" hint="Separated by commas" />
-      </Stack>
+      <MoreFields title={t('Category and status')}>
+        <Stack direction={{ xs: 'column', sm: 'row' }} sx={{ gap: 2 }}>
+          <FormSelect name="category" label="Category" options={categories.offered(category)} />
+          <FormSelect name="role" label="Turn" options={[{ value: 'system', label: 'System: rules for the model' }, { value: 'user', label: 'User: what is asked' }]} />
+          <FormSelect name="status" label="Status" options={[{ value: 'draft', label: 'Draft' }, { value: 'approved', label: 'Approved' }]} />
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('More options')}>
+        <Stack spacing={2.5}>
+          <FormText name="description" label="What it is for" multiline minRows={2} />
+          <Stack direction={{ xs: 'column', sm: 'row' }} sx={{ gap: 2 }}>
+            <FormText name="model" label="Best with" hint="A model id, e.g. gpt-4o-mini" />
+            <FormText name="tags" label="Tags" hint="Separated by commas" />
+          </Stack>
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

@@ -1,8 +1,8 @@
 /** The employee forms' field groups (personal, job, bank), shared by the hire wizard and the profile dialogs. */
-import { FormDate, FormNumber, FormSelect, FormText, listQuery, moduleApi, useApi, useChoices, useFormScope, withQuery, type AnyForm } from '@dashapp/platform-ui';
-import { useRef } from 'react';
+import { FormDate, FormNumber, FormSelect, FormText, listQuery, moduleApi, useApi, useChoices, useFormScope, withQuery, type AnyForm, t } from '@dashapp/platform-ui';
+import { useRef, type ReactNode } from 'react';
 import { hrApi, parseJson, useEvery, type Rec, type SettingsAnswer } from '../api.ts';
-import { asChoices, Row } from '../common.tsx';
+import { asChoices, More, Row } from '../common.tsx';
 import { PersonPicker } from './PersonPicker.tsx';
 import type { TemplateLine } from './template.ts';
 
@@ -44,24 +44,31 @@ export function useFollowing(form: AnyForm, name: string, from: (day: string) =>
 
 export function PersonalFields() {
   const genders = useChoices('employees', 'gender');
+  const gender = useFormScope().watch('gender');
   return (
     <>
       <FormText name="name" label="Name" required />
-      <Row>
-        <FormText name="phone" label="Phone" type="tel" />
-        <FormText name="personalEmail" label="Personal email" type="email" />
-      </Row>
-      <Row>
-        <FormDate name="dateOfBirth" label="Date of birth" />
-        <FormSelect name="gender" label="Gender" options={genders.offered(useFormScope().watch('gender'))} none="Not given" />
-      </Row>
-      <FormText name="address" label="Address" multiline minRows={2} />
-      <FormText name="permanentAddress" label="Permanent address" hint="When it is another one." multiline minRows={2} />
-      <Row>
-        <FormText name="contactName" label="Emergency contact" hint="Who to call, by name." />
-        <FormText name="contactRelation" label="Relation" hint="Such as brother or friend." />
-      </Row>
-      <FormText name="contactPhone" label="Emergency phone" type="tel" />
+      <More title={t('Contact and address')}>
+        <Row>
+          <FormText name="phone" label="Phone" type="tel" />
+          <FormText name="personalEmail" label="Personal email" type="email" />
+        </Row>
+        <FormText name="address" label="Address" multiline minRows={2} />
+        <FormText name="permanentAddress" label="Permanent address" hint="When it is another one." multiline minRows={2} />
+      </More>
+      <More title={t('About them')}>
+        <Row>
+          <FormDate name="dateOfBirth" label="Date of birth" />
+          <FormSelect name="gender" label="Gender" options={genders.offered(gender)} none="Not given" />
+        </Row>
+      </More>
+      <More title={t('Emergency contact')}>
+        <Row>
+          <FormText name="contactName" label="Emergency contact" hint="Who to call, by name." />
+          <FormText name="contactRelation" label="Relation" hint="Such as brother or friend." />
+        </Row>
+        <FormText name="contactPhone" label="Emergency phone" type="tel" />
+      </More>
     </>
   );
 }
@@ -72,43 +79,54 @@ const Listed = ({ names, ...props }: Readonly<{ name: string; label: string; nam
 );
 
 export type JobLists = Readonly<{ managers: Rec[]; departments: string[]; locations: string[] }>;
-type JobProps = JobLists & Readonly<{ withEmail?: boolean; withJoinDate?: boolean; onJoined?: (day: string) => void }>;
+type JobProps = JobLists & Readonly<{
+  withEmail?: boolean; withJoinDate?: boolean; onJoined?: (day: string) => void;
+  /** More of the form's fields that are shown at once. */
+  children?: ReactNode;
+}>;
 
-export function JobFields({ managers, departments, locations, withEmail, withJoinDate, onJoined }: JobProps) {
+export function JobFields({ managers, departments, locations, withEmail, withJoinDate, onJoined, children }: JobProps) {
   const employment = useChoices('employees', 'employmentType');
+  const employmentType = useFormScope().watch('employmentType');
   return (
     <>
       {withEmail && <FormText name="email" label="Work email" type="email" required hint="They open the Employee portal with this email." />}
       <FormText name="jobTitle" label="Job title" required />
       <Row>
-        <Listed name="department" label="Department" names={departments} />
-        <Listed name="location" label="Work location" names={locations} />
-      </Row>
-      <Row>
-        <PersonPicker name="managerId" label="Reports to" people={managers} empty="Nobody" />
-        <FormSelect name="employmentType" label="Employment type" options={employment.offered(useFormScope().watch('employmentType'))} />
-      </Row>
-      <Row>
+        <FormSelect name="employmentType" label="Employment type" options={employment.offered(employmentType)} />
         {withJoinDate && <FormDate name="joinDate" label="Date of joining" required onChange={onJoined} />}
-        <FormDate name="probationEndDate" label="Probation ends" />
       </Row>
-      <FormNumber name="noticePeriodDays" label="Notice period (days)" hint="Defaults from HR settings." />
+      {children}
+      <More title={t('Team and place')}>
+        <Row>
+          <Listed name="department" label="Department" names={departments} />
+          <Listed name="location" label="Work location" names={locations} />
+        </Row>
+        <PersonPicker name="managerId" label="Reports to" people={managers} empty="Nobody" />
+      </More>
+      <More title={t('Probation and notice')}>
+        <FormDate name="probationEndDate" label="Probation ends" />
+        <FormNumber name="noticePeriodDays" label="Notice period (days)" hint="Defaults from HR settings." />
+      </More>
     </>
   );
 }
 
 /** `at` is where the form keeps them ("bank." in the hire). */
-export const BankFields = ({ at = '' }: Readonly<{ at?: string }>) => (
+export const BankFields = ({ at = '', children }: Readonly<{ at?: string; children?: ReactNode }>) => (
   <>
     <FormText name={`${at}accountName`} label="Account holder name" />
     <Row>
       <FormText name={`${at}accountNumber`} label="Account number" />
       <FormText name={`${at}ifsc`} label="Bank code" hint="IFSC, sort code, routing number, SWIFT or IBAN." />
     </Row>
-    <FormText name={`${at}bankName`} label="Bank name" />
-    <Row>
-      <FormText name={`${at}pan`} label="Tax ID" hint="PAN, SSN, TIN or VAT number." />
-      <FormText name={`${at}uan`} label="Social security number" hint="UAN, National Insurance or pension number." />
-    </Row>
+    {children}
+    <More title={t('Bank name and tax IDs')}>
+      <FormText name={`${at}bankName`} label="Bank name" />
+      <Row>
+        <FormText name={`${at}pan`} label="Tax ID" hint="PAN, SSN, TIN or VAT number." />
+        <FormText name={`${at}uan`} label="Social security number" hint="UAN, National Insurance or pension number." />
+      </Row>
+    </More>
   </>
 );

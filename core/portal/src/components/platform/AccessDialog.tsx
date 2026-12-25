@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react';
 import { api, ApiError } from '../../api.ts';
 import { AccessResultView } from './AccessResultView.tsx';
 import type { AccessResult, Member } from './shared.tsx';
+import { FormDrawer } from '../FormDrawer.tsx';
 
 type Props = Readonly<{ slug: string; orgName: string; member: Member | null; onClose: () => void; onDone: () => void }>;
 
@@ -47,35 +48,30 @@ export function AccessDialog({ slug, orgName, member, onClose, onDone }: Props) 
   }
 
   return (
-    <Dialog open onClose={busy ? undefined : onClose} fullWidth maxWidth="sm" aria-labelledby="access-title">
-      <form onSubmit={(event) => void submit(event)} noValidate>
-        <DialogTitle id="access-title">{member ? `Send login details to ${member.email}` : `Give admin access to ${orgName}`}</DialogTitle>
-        <DialogContent>
-          <Stack spacing={1.5} sx={{ pt: 0.5 }}>
-            <Typography variant="body2" color="text.secondary">
-              They can open every portal of {orgName} and the DashApp app. Someone new gets an account with a temporary password.
-            </Typography>
-            {formError && <Alert severity="error">{formError}</Alert>}
-            {!member && (
-              <TextField label="Name" autoFocus value={name} error={!!errors.name} helperText={errors.name ?? 'Shown in the email and on their account.'} onChange={(e) => setName(e.target.value)} />
-            )}
-            <TextField
-              label="Email" type="email" required value={email} disabled={member !== null} error={!!errors.email} helperText={errors.email}
-              onChange={(e) => setEmail(e.target.value)} slotProps={{ htmlInput: { autoComplete: 'off', spellCheck: false } }}
-            />
-            <TextField select label="Role" value={role} onChange={(e) => setRole(e.target.value as 'owner' | 'admin')}>
-              <MenuItem value="owner">Owner</MenuItem>
-              <MenuItem value="admin">Admin</MenuItem>
-            </TextField>
-            <FormControlLabel control={<Checkbox checked={sendEmail} onChange={(_, v) => setSendEmail(v)} />} label="Email the login details" />
-            <FormControlLabel control={<Checkbox checked={resetPassword} onChange={(_, v) => setResetPassword(v)} />} label="Set a new temporary password if they already have an account" />
-          </Stack>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={onClose} disabled={busy}>Cancel</Button>
-          <Button type="submit" variant="contained" disabled={busy || !email.trim()}>{busy ? 'Giving access…' : member ? 'Send' : 'Give access'}</Button>
-        </DialogActions>
-      </form>
-    </Dialog>
+    <FormDrawer
+      title={member ? `Send login details to ${member.email}` : `Give admin access to ${orgName}`} onClose={onClose} onSubmit={(event) => void submit(event)} busy={busy}
+      changed={name !== '' || email !== (member?.email ?? '')}
+      actions={<Button type="submit" variant="contained" disabled={busy || !email.trim()}>{busy ? 'Giving access…' : member ? 'Send' : 'Give access'}</Button>}
+    >
+      <Stack spacing={1.5} sx={{ pt: 0.5 }}>
+        <Typography variant="body2" color="text.secondary">
+          They can open every portal of {orgName} and the DashApp app. Someone new gets an account with a temporary password.
+        </Typography>
+        {formError && <Alert severity="error">{formError}</Alert>}
+        {!member && (
+          <TextField label="Name" autoFocus value={name} error={!!errors.name} helperText={errors.name ?? 'Shown in the email and on their account.'} onChange={(e) => setName(e.target.value)} />
+        )}
+        <TextField
+          label="Email" type="email" required value={email} disabled={member !== null} error={!!errors.email} helperText={errors.email}
+          onChange={(e) => setEmail(e.target.value)} slotProps={{ htmlInput: { autoComplete: 'off', spellCheck: false } }}
+        />
+        <TextField select label="Role" value={role} onChange={(e) => setRole(e.target.value as 'owner' | 'admin')}>
+          <MenuItem value="owner">Owner</MenuItem>
+          <MenuItem value="admin">Admin</MenuItem>
+        </TextField>
+        <FormControlLabel control={<Checkbox checked={sendEmail} onChange={(_, v) => setSendEmail(v)} />} label="Email the login details" />
+        <FormControlLabel control={<Checkbox checked={resetPassword} onChange={(_, v) => setResetPassword(v)} />} label="Set a new temporary password if they already have an account" />
+      </Stack>
+    </FormDrawer>
   );
 }

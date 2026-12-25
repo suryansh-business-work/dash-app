@@ -6,7 +6,7 @@
  */
 import {
   type BulkAction, Card, type ColumnFilter, type DataColumn, errorMessage, type FileValue, Form, formatDateTime, FormDialog, FormNumber, FormSelect, FormStaff, FormSubmit, FormText, KeyValues,
-  notify, notifySuccess, type PortalRecord, SectionHeader, StaffPicker, type TableSelection, useApi, useChoices, useOrgStream, usePortal, useSchemaForm,
+  notify, notifySuccess, type PortalRecord, SectionHeader, StaffPicker, type TableSelection, useApi, useChoices, useOrgStream, usePortal, useSchemaForm, MoreFields, t,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -164,18 +164,26 @@ export function NewTicketDialog({ onClose, onDone }: Readonly<{ onClose: () => v
     <FormDialog form={form} title="New ticket" submitLabel="Open ticket" onClose={onClose}>
       <FormText name="subject" label="Subject" size="small" />
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-        <CustomerPicker />
-        <FormText name="email" label="Customer email" size="small" />
-        <FormText name="phone" label="Phone" size="small" />
-      </Stack>
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-        <FormSelect name="channel" label="Channel" size="small" options={CHANNELS} />
         <FormSelect name="category" label="Category" size="small" options={categories.offered(form.watch('category'))} />
         <FormSelect name="priority" label="Priority" size="small" options={PRIORITIES} />
       </Stack>
       <FormRich name="description" label="Message" />
       <Attach module="ticket-replies" />
-      <FormStaff name="assignee" label="Assign to" hint="Leave empty to keep it in the queue." />
+      <MoreFields title={t('Customer')} defaultExpanded>
+        <Stack spacing={2.5}>
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
+            <CustomerPicker />
+            <FormText name="email" label="Customer email" size="small" />
+            <FormText name="phone" label="Phone" size="small" />
+          </Stack>
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('More options')}>
+        <Stack spacing={2.5}>
+          <FormSelect name="channel" label="Channel" size="small" options={CHANNELS} />
+          <FormStaff name="assignee" label="Assign to" hint="Leave empty to keep it in the queue." />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

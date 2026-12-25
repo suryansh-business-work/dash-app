@@ -63,6 +63,9 @@ describe('Survey tab', () => {
     await pick('Survey', 'Venue fit · business / cafe');
     await userEvent.click(screen.getByRole('button', { name: 'Fill manually' }));
     dialog = await screen.findByRole('dialog', { name: 'Venue fit' });
+    // Enter in a field submits the drawer's form: nothing is saved that way.
+    fireEvent.submit(dialog.querySelector('form')!);
+    expect(dialog).toBeInTheDocument();
     expect(within(dialog).getByText('About the venue')).toBeInTheDocument();
     fireEvent.change(within(dialog).getByLabelText('Seats'), { target: { value: '40' } });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save answers' }));

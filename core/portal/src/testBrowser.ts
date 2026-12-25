@@ -84,7 +84,8 @@ export async function openBrowser() {
     sends: (method: string, path: string, body: unknown) => waitFor(() => assert.deepEqual(sent.at(-1), { method, path, body })),
     /** Where the address bar is. */
     address: () => at,
-    close: () => vite.close(),
+    // An open drawer or dialog holds its focus with a timer, which would keep the process running.
+    close: () => { cleanup(); return vite.close(); },
     /** Shows one component on a clean page, with what the server answers from now on. */
     show: async (file: string, name: string, props: object = {}, { answers = {}, url = '/' }: { answers?: Replies; url?: string } = {}) => {
       cleanup();

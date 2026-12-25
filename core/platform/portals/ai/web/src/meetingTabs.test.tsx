@@ -284,6 +284,7 @@ describe('who spoke in a meeting', () => {
     expect(await within(dialog).findByText(/60/)).toBeInTheDocument();
     expect(api.to(RENAME)).toHaveLength(0);
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 

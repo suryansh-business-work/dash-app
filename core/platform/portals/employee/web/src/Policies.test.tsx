@@ -19,6 +19,12 @@ const wording = (p: Paper, over: Partial<PaperText> = {}): PaperText => ({
 const text = (p: Policy, content = 'Lock your screen.\nAlways.'): PolicyText => ({ ...p, content, contentHash: 'h1' });
 const page = (at = '/o/acme/policies') => renderPage(<Policies title="Policies and papers" />, { definition, session: member, path: at });
 
+/** A panel with an inline form still asks after it was sent: answer it when it does. */
+const discardTyped = async () => {
+  const yes = screen.queryByRole('button', { name: 'Yes, close' });
+  if (yes) await userEvent.click(yes);
+};
+
 describe('Policies and papers', () => {
   afterEach(() => vi.useRealTimers());
 
@@ -47,6 +53,7 @@ describe('Policies and papers', () => {
     expect(await d.findByText(`You accepted it on ${formatDateTime(done.acceptedAt)} as Asha Rao.`)).toBeInTheDocument();
     expect(api.to(`POST ${P}/a/accept`)[1]!.body).toEqual({ contentHash: 'h1', signedName: 'Asha Rao' });
     await userEvent.click(d.getByRole('button', { name: 'Close' }));
+    await discardTyped();
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(await screen.findByText('Accepted')).toBeInTheDocument();
     expect(screen.queryByText(/waits for you/)).not.toBeInTheDocument();
@@ -124,6 +131,7 @@ describe('Policies and papers', () => {
     await act(() => vi.advanceTimersByTimeAsync(6000));
     await waitFor(() => expect(d.queryByText(/Legal confirms it soon/)).not.toBeInTheDocument());
     await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(d.getByRole('button', { name: 'Close' }));
+    await discardTyped();
     expect(await screen.findByRole('button', { name: 'Read' })).toBeInTheDocument();
   });
 

@@ -315,6 +315,7 @@ describe('Upload through storage', () => {
     expect(await screen.findByText('This file is too large.')).toBeInTheDocument();
     expect(onDone).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
     expect(onClose).toHaveBeenCalledOnce();
   });
 

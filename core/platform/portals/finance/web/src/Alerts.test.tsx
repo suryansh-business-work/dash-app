@@ -106,6 +106,7 @@ describe('Alerts', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(within(dialog).queryByText('Slack is not connected.')).not.toBeInTheDocument());
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
     await gone();
   });
 

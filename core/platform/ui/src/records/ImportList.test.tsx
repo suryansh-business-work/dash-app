@@ -96,6 +96,7 @@ describe('ImportButton', () => {
     expect(await screen.findByText('Import at most 50,000 rows at once. Split the file.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Import 50,000 rows' })).toBeDisabled();
     await answer('Cancel');
+    await click('Yes, close');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 

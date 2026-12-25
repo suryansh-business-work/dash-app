@@ -34,6 +34,7 @@ describe('Targets', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Send to HR' }));
     expect(await within(dialog).findByText('Say what you achieved')).toBeInTheDocument();
     fireEvent.change(within(dialog).getByLabelText('How much is done'), { target: { value: 80 } });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Achievements' }));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Add an achievement' }));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Send to HR' }));
     expect(await within(dialog).findByText('Name it')).toBeInTheDocument();

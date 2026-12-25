@@ -41,6 +41,7 @@ describe('Company setup', () => {
     await userEvent.click(dialog().getByRole('combobox', { name: /^Department/ }));
     expect(screen.queryByRole('option', { name: 'Old desk' })).not.toBeInTheDocument();
     await userEvent.click(await screen.findByRole('option', { name: 'Tech' }));
+    await userEvent.click(dialog().getByRole('button', { name: 'More options' }));
     await userEvent.type(dialog().getByRole('textbox', { name: /Lowest pay/ }), '500');
     await userEvent.type(dialog().getByRole('spinbutton', { name: /Seats planned/ }), '2');
     await userEvent.click(dialog().getByRole('button', { name: 'Save' }));
@@ -58,6 +59,7 @@ describe('Company setup', () => {
     const api = mockApi({ ...routes, [`PUT ${HR}/setup/location/l1`]: {}, [`PUT ${HR}/setup/shift/s1`]: {}, [`PUT ${HR}/setup/employment-type/intern`]: {} });
     company('location');
     await userEvent.click(await screen.findByRole('button', { name: 'Edit Pune' }));
+    await userEvent.click(dialog().getByRole('button', { name: 'More options' }));
     expect(dialog().getByRole('combobox', { name: 'Time zone' })).toHaveValue('Asia/Kolkata');
     await pick('Country', 'United States');
     await userEvent.click(dialog().getByRole('switch', { name: 'In use' }));

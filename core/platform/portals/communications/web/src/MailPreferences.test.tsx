@@ -75,6 +75,7 @@ describe('Mail preferences', () => {
     expect(api.to(`POST ${API}/preferences`)).toHaveLength(0);
     await userEvent.click(within(dialog).getByLabelText(/Category/));
     await userEvent.click(await screen.findByRole('option', { name: 'Marketing' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'More options' }));
     await userEvent.click(within(dialog).getByLabelText(/Reason/));
     await userEvent.click(await screen.findByRole('option', { name: 'Too many emails' }));
     await userEvent.click(within(dialog).getByRole('checkbox', { name: /Send the person a message/ }));

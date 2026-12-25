@@ -159,5 +159,6 @@ test('when the tools cannot be read, a chosen portal offers none', async () => {
   await pick('Portal', 'CRM');
   expect(screen.queryByRole('checkbox')).toBeNull();
   click('Cancel');
+  fireEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 });

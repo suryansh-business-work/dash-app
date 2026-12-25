@@ -567,6 +567,13 @@
           "search": true
         },
         {
+          "key": "crmRecord",
+          "label": "CRM record",
+          "type": "url",
+          "fromCrm": true,
+          "help": "Filled when the buyer is picked from the CRM. A buyer typed in here is added to the CRM too."
+        },
+        {
           "key": "stage",
           "label": "Stage",
           "type": "select",

@@ -1,5 +1,6 @@
 /** What the team does with one booking, each in a dialog of its own. */
-import { FormDialog, FormMoney, FormPhone, FormSelect, FormText, notifySuccess, rules, useChoices, useSchemaForm, y, type InferType } from '@dashapp/platform-ui';
+import { FormDialog, FormMoney, FormPhone, FormSelect, FormText, notifySuccess, rules, useChoices, useSchemaForm, y, type InferType, MoreFields, t } from '@dashapp/platform-ui';
+import Stack from '@mui/material/Stack';
 import type { AnySchema } from '@dashapp/platform-ui';
 import { useState } from 'react';
 import type { Booking } from '../api.ts';
@@ -174,10 +175,20 @@ export function EditBooking(props: DialogProps) {
     <FormDialog title="Change the booking" form={form} onClose={onClose}>
       <FormText name="name" label="Name" required />
       <FormPhone name="phone" label="Phone" />
-      <FormText name="link" label="Link to join online" type="url" hint="With a new link they get a message." />
-      <FormText name="teamNote" label="Note of the team" multiline minRows={2} hint="Visitors never see it." />
-      {b.guests.length > 1 && b.guests.map((g, i) => <FormText key={g.code} name={`names.${i}.name`} label={`Name on ticket ${i + 1}`} />)}
-      {b.invitesMost > 0 && <FormInvites most={b.invitesMost} />}
+      {(b.guests.length > 1 || b.invitesMost > 0) && (
+        <MoreFields title={t('Guests')}>
+          <Stack spacing={2}>
+            {b.guests.length > 1 && b.guests.map((g, i) => <FormText key={g.code} name={`names.${i}.name`} label={`Name on ticket ${i + 1}`} />)}
+            {b.invitesMost > 0 && <FormInvites most={b.invitesMost} />}
+          </Stack>
+        </MoreFields>
+      )}
+      <MoreFields title={t('Link and team note')}>
+        <Stack spacing={2}>
+          <FormText name="link" label="Link to join online" type="url" hint="With a new link they get a message." />
+          <FormText name="teamNote" label="Note of the team" multiline minRows={2} hint="Visitors never see it." />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

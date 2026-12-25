@@ -41,6 +41,8 @@ test('makes a link, shows it once and copies it', async () => {
   const api = setup({ [MAKE]: { status: 422, body: { error: 'Check the form.', fields: { title: 'Use other words.' } } } });
   await screen.findByText('Event photos');
   click('New upload link');
+  click('Limits');
+  click('More options');
   type('Files in all', '500');
   for (const name of ['Images', 'Documents']) fireEvent.click(screen.getByRole('checkbox', { name }));
   click('Make the link');

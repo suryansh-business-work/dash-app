@@ -9,6 +9,7 @@ mod ai;
 mod analytics;
 mod fmt;
 mod lists;
+mod mcp;
 mod mirror;
 mod partners;
 mod razorpay;
@@ -109,6 +110,10 @@ impl Extension for Client {
             .merge(partners::area::router())
             .merge(partners::gigs::router())
             .merge(partners::banners::router())
+    }
+
+    fn mcp_tools(self: Arc<Self>) -> Vec<portal_engine::mcp::McpTool> {
+        mcp::tools(&self)
     }
 
     fn public_routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {

@@ -3,6 +3,7 @@
 //! write the records themselves.
 
 use crate::api_campaigns as campaigns;
+use crate::api_outreach::{EnrollInput, enroll_into};
 use crate::campaigns::{ByHand, Settings};
 use crate::engagement::{self, Note};
 use crate::util::{DAY_MS, day_key, now_ms};
@@ -198,9 +199,60 @@ async fn dashboard(call: ToolCall, a: RangeArgs) -> ApiResult<Value> {
     campaigns::dashboard(records, &call.org, &or(a.from, 29), &or(a.to, 0), tz).await
 }
 
+/// Who goes into an outreach sequence.
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "portal_engine::mcp::schemars")]
+#[serde(deny_unknown_fields)]
+struct EnrollArgs {
+    /// The sequence's id (a `sequences` record).
+    sequence_id: String,
+    /// Contact ids; leave empty to choose by audience, stage or city.
+    #[serde(default)]
+    contacts: Vec<String>,
+    /// An audience id; the sequence's own when none is named.
+    #[serde(default)]
+    audience: Option<String>,
+    /// Only contacts in this stage.
+    #[serde(default)]
+    stage: Option<String>,
+    /// Only contacts whose city contains this.
+    #[serde(default)]
+    city: Option<String>,
+}
+
+async fn enroll(call: ToolCall, a: EnrollArgs, dry_run: bool) -> ApiResult<Value> {
+    let input = EnrollInput {
+        contacts: a.contacts,
+        audience: a.audience,
+        stage: a.stage,
+        city: a.city,
+        dry_run,
+        tz: None,
+    };
+    let by = &call.actor.email;
+    enroll_into(&call.state.records, &call.org, &a.sequence_id, &input, by).await
+}
+
+fn outreach() -> Vec<McpTool> {
+    vec![
+        McpTool::read(
+            "preview_sequence_enrollment",
+            "How many contacts would be put in an outreach sequence, and how many are in it already or left out. Changes nothing.",
+            |c: ToolCall, a: EnrollArgs| enroll(c, a, true),
+        ),
+        McpTool::write(
+            "enroll_in_sequence",
+            "Puts contacts in an outreach sequence, so its messages start going out to them. Read preview_sequence_enrollment first.",
+            |c: ToolCall, a: EnrollArgs| enroll(c, a, false),
+        )
+        .confirmed(),
+    ]
+}
+
 pub fn tools() -> Vec<McpTool> {
     let mut out = reads();
     out.extend(writes());
+    out.extend(outreach());
     out
 }
 

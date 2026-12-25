@@ -1,5 +1,5 @@
 /** Pieces every Employee page shares: loading and error states, the "no record yet" state, labels and balances. */
-import { errorMessage, notifyError, ScrollBox, StatusChip, type Tone } from '@dashapp/platform-ui';
+import { errorMessage, notifyError, ScrollBox, StatusChip, type Tone, MoreFields } from '@dashapp/platform-ui';
 import Paper from '@mui/material/Paper';
 import Table from '@mui/material/Table';
 import TableBody from '@mui/material/TableBody';
@@ -12,6 +12,7 @@ import type { Balance } from './api.ts';
 
 // Loading, error and empty states are the shared kit's; re-exported so the pages keep importing them from here.
 import { Empty, Loading, Problem } from '@dashapp/platform-ui';
+import Stack from '@mui/material/Stack';
 
 export { Empty, Loading, Problem };
 
@@ -134,4 +135,9 @@ export function BalanceTable({ balances }: Readonly<{ balances: Balance[] }>) {
       </Table>
     </ScrollBox>
   );
+}
+
+/** A closed group of fields a form can be saved without. */
+export function More({ title, children, open }: Readonly<{ title: string; children: ReactNode; open?: boolean }>) {
+  return <MoreFields title={title} defaultExpanded={open}><Stack spacing={2.5}>{children}</Stack></MoreFields>;
 }

@@ -90,6 +90,7 @@ describe('The signing of a record', () => {
     expect(await screen.findByText('This person has already signed')).toBeInTheDocument();
     expect(screen.getByText('Between 1 and 90 days')).toBeInTheDocument();
     await userEvent.click(within(last()).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 

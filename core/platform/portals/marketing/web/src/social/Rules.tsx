@@ -1,5 +1,5 @@
 /** Keyword rules: somebody writes one of these words, and gets this answer. */
-import { canManage, FormCheckboxes, FormDialog, FormRadio, FormSwitch, FormTags, FormText, StatusChip, useApi, useConfirm, usePortal, useSchemaForm } from '@dashapp/platform-ui';
+import { canManage, FormCheckboxes, FormDialog, FormRadio, FormSwitch, FormTags, FormText, StatusChip, useApi, useConfirm, usePortal, useSchemaForm, MoreFields, t } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Paper from '@mui/material/Paper';
@@ -72,17 +72,17 @@ function RuleForm({ rule, onClose, onDone }: Readonly<{ rule: Rule | null; onClo
     <FormDialog title={rule ? 'Change the rule' : 'Add a rule'} submitLabel="Save" maxWidth="sm" onClose={onClose} form={form}>
       <FormText name="name" label="Name" hint="Only your team sees it" />
       <FormRadio name="trigger" label="When" options={choices(TRIGGERS)} />
-      {trigger !== 'welcome' && (
-        <>
-          <FormTags name="words" label="Words" hint="Type a word or short phrase and press Enter. Big and small letters are the same." />
-          <FormSwitch name="exact" label="Only when they write nothing else" />
-        </>
-      )}
+      {trigger !== 'welcome' && <FormTags name="words" label="Words" hint="Type a word or short phrase and press Enter. Big and small letters are the same." />}
       {trigger === 'comment' && <FormRadio name="action" label="Then" options={choices(ACTIONS)} />}
       <FormText name="text" label="Answer" hint="{name}, {first_name}, {handle} and {business} are filled in." multiline minRows={3} />
-      {all.length > 1 && <FormCheckboxes name="accounts" label="Only for these accounts" hint="None picked: for all that are switched on in the settings" options={all.map((a) => ({ value: a.connection, label: `${accountName(a)} (${networkName(a.network)})` }))} />}
-      <FormSwitch name="approve" label="Ask a person before it goes out" />
-      <FormSwitch name="on" label="This rule works" />
+      <MoreFields title={t('More options')}>
+        <Stack spacing={2.5}>
+          {trigger !== 'welcome' && <FormSwitch name="exact" label="Only when they write nothing else" />}
+          {all.length > 1 && <FormCheckboxes name="accounts" label="Only for these accounts" hint="None picked: for all that are switched on in the settings" options={all.map((a) => ({ value: a.connection, label: `${accountName(a)} (${networkName(a.network)})` }))} />}
+          <FormSwitch name="approve" label="Ask a person before it goes out" />
+          <FormSwitch name="on" label="This rule works" />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

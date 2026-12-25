@@ -2969,6 +2969,7 @@
         "type": "customer",
         "notes": "Laundry customer"
       }
-    }
+    },
+    {"on": "realstate.buyers.created", "when": [{"field": "crmRecord", "op": "eq", "value": null}], "action": "create", "module": "contacts", "set": {"name": "$title", "email": "$values.email", "phone": "$values.phone", "type": "prospect", "notes": "Real estate buyer"}}
   ]
 }

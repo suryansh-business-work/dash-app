@@ -1,7 +1,7 @@
 /** Writing a post once for several networks: its own words for each, a picture, hashtags, the AI, and when it goes out. */
 import {
   ApiError, errorMessage, fileUrl, formatDateTime, formatValue, FormAutocomplete, FormDateTime, FormDialog, FormField, FormSelect, FormTags, FormText, ImageLibrary, listQuery, moduleApi, notifyWarning, useApi, usePortal,
-  useSchemaForm, withQuery, type LibraryImage,
+  useSchemaForm, withQuery, type LibraryImage, MoreFields, t,
 } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -138,19 +138,25 @@ export function Composer({ planner, start, onClose, onDone, onChecked }: Readonl
       )}
       <Picture address={values.media} field={<FormText name="media" label="Image or video address" hint="A public address the network can read." />} onPicked={(address, shows) => { set('media', address); if (shows && !form.getValues('alt')) set('alt', shows); }} />
       {values.media && <FormText name="alt" label="What the picture shows" hint="Alt text, for people who do not see the picture." multiline />}
-      <Picture
-        pick="Add one from the media library"
-        address={values.more}
-        field={<FormText name="more" label="More images and videos" multiline minRows={2} hint="One address a line. Several make a carousel where the network takes one." />}
-        onPicked={(address) => set('more', address && [values.more.trimEnd(), address].filter(Boolean).join('\n'))}
-      />
-      <FormText name="comment" label="First comment" multiline hint="Written under the post once it is out, for example with a link or hashtags." />
-      {picked.some((p) => p.network === 'instagram') && <FormTags name="collaborators" label="Made together with (Instagram)" hint="Up to 3 accounts, for example acme.cafe. They have to accept. A story has none." />}
-      <Box sx={two}>
-        <FormText name="link" label="Link" />
-        <FormRecord name="campaign" module="campaigns" label="Campaign" none="No campaign" />
-      </Box>
-      <FormAutocomplete name="labels" label="Labels" multiple freeSolo options={planner.settings.labels.map((l) => ({ value: l, label: l }))} hint="Pick one, or type a new one and press Enter." />
+      <MoreFields title={t('More pictures and videos')}>
+        <Picture
+          pick="Add one from the media library"
+          address={values.more}
+          field={<FormText name="more" label="More images and videos" multiline minRows={2} hint="One address a line. Several make a carousel where the network takes one." />}
+          onPicked={(address) => set('more', address && [values.more.trimEnd(), address].filter(Boolean).join('\n'))}
+        />
+      </MoreFields>
+      <MoreFields title={t('More options')}>
+        <Stack spacing={2.5}>
+          <FormText name="comment" label="First comment" multiline hint="Written under the post once it is out, for example with a link or hashtags." />
+          {picked.some((p) => p.network === 'instagram') && <FormTags name="collaborators" label="Made together with (Instagram)" hint="Up to 3 accounts, for example acme.cafe. They have to accept. A story has none." />}
+          <Box sx={two}>
+            <FormText name="link" label="Link" />
+            <FormRecord name="campaign" module="campaigns" label="Campaign" none="No campaign" />
+          </Box>
+          <FormAutocomplete name="labels" label="Labels" multiple freeSolo options={planner.settings.labels.map((l) => ({ value: l, label: l }))} hint="Pick one, or type a new one and press Enter." />
+        </Stack>
+      </MoreFields>
       {rules.length > 0 && (
         <Box component="section" aria-label="How it looks on each network" sx={two}>
           {rules.map((r) => <Preview key={r.id} rule={r} values={values} />)}

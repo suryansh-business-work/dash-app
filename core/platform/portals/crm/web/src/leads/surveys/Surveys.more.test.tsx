@@ -47,6 +47,7 @@ describe('Lead surveys settings, editing', () => {
     await userEvent.click(await screen.findByRole('option', { name: 'Section' }));
     fireEvent.change(within(section).getByLabelText('Section title'), { target: { value: 'Extra' } });
     fireEvent.change(within(within(dialog).getByRole('group', { name: 'Question 1' })).getByLabelText('Help text (optional)'), { target: { value: 'Be brief' } });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Presentation' }));
     fireEvent.change(within(dialog).getByLabelText('Description (optional)'), { target: { value: 'New words' } });
     fireEvent.change(within(dialog).getByLabelText('Category (optional)'), { target: { value: 'Bar' } });
     await userEvent.click(within(dialog).getByRole('switch', { name: 'Active' }));
@@ -113,6 +114,7 @@ describe('Lead surveys settings, editing', () => {
     expect(await screen.findByText('business / Cafe · 3 questions in 2 steps')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'New survey' }));
     const dialog = await screen.findByRole('dialog', { name: 'New survey' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Presentation' }));
     await pick('Lead type', 'Every type', dialog);
     unmount();
     mockApi({ [`GET ${CRM}/surveys`]: { status: 500, body: { error: 'Surveys are down' } } });

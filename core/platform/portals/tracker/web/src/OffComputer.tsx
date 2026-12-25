@@ -4,7 +4,6 @@ import {
   useApi, useConfirm, usePortal, useSchemaForm, y,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
-import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Table from '@mui/material/Table';
 import TableBody from '@mui/material/TableBody';
@@ -14,7 +13,7 @@ import TableRow from '@mui/material/TableRow';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { api, makeClaim, withdrawClaim, type Choices, type Claim, type Me, type MyClaims } from './api.ts';
-import { claimWork, ClaimStatus, Frame, hours, isTracked, Loaded, MINUTE, useFresh } from './common.tsx';
+import { claimWork, ClaimStatus, Frame, hours, isTracked, Loaded, MINUTE, useFresh, More } from './common.tsx';
 import { NoAccess } from './NoAccess.tsx';
 
 /** The most minutes of a day anybody can claim (the server's rule). */
@@ -52,16 +51,16 @@ function ClaimDialog({ mine, onClose, onDone }: Readonly<{ mine: MyClaims; onClo
   return (
     <FormDialog title={t('New claim')} description={t('It counts as soon as it was approved.')} submitLabel={t('Send')} busyLabel={t('Sending…')} form={form} onClose={onClose}>
       <FormDate name="day" label={t('Day')} required />
-      <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { sm: '1fr 1fr' } }}>
-        <FormTime name="from" label={t('From')} hint={t('Optional')} />
-        <FormNumber name="minutes" label={t('Minutes')} required />
-      </Box>
+      <FormNumber name="minutes" label={t('Minutes')} required />
       <FormSelect name="reason" label={t('Reason')} options={mine.reasons} required />
-      {projects.data && projects.data.projects.length > 0 && (
-        <FormSelect name="project" label={t('Project')} none={t('No project')} hint={fallback && t('Without one it counts for {{project}}.', { project: fallback })} options={projects.data.projects.map((p) => ({ value: p.id, label: p.client ? `${p.name} (${p.client})` : p.name }))} />
-      )}
-      {tasks.length > 0 && <FormSelect name="task" label={t('Task')} none={t('No task')} options={tasks.map((x) => ({ value: x.id, label: x.mine ? t('{{title}} (yours)', { title: x.title }) : x.title }))} />}
       <FormText name="note" label={t('What did you do?')} multiline minRows={2} required />
+      <More title={t('Start time, project and task')}>
+        <FormTime name="from" label={t('From')} hint={t('Optional')} />
+        {projects.data && projects.data.projects.length > 0 && (
+          <FormSelect name="project" label={t('Project')} none={t('No project')} hint={fallback && t('Without one it counts for {{project}}.', { project: fallback })} options={projects.data.projects.map((p) => ({ value: p.id, label: p.client ? `${p.name} (${p.client})` : p.name }))} />
+        )}
+        {tasks.length > 0 && <FormSelect name="task" label={t('Task')} none={t('No task')} options={tasks.map((x) => ({ value: x.id, label: x.mine ? t('{{title}} (yours)', { title: x.title }) : x.title }))} />}
+      </More>
     </FormDialog>
   );
 }

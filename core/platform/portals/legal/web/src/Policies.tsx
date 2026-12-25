@@ -4,7 +4,7 @@
  * everyone who accepted it can be told.
  */
 import {
-  formatDateTime, FormAutocomplete, FormDate, FormDialog, FormNumber, FormSwitch, FormText, LogView, type PortalRecord, useApi, useFormScope, usePortal, useSchemaForm,
+  formatDateTime, FormAutocomplete, FormDate, FormDialog, FormNumber, FormSwitch, FormText, LogView, type PortalRecord, useApi, useFormScope, usePortal, useSchemaForm, MoreFields, t,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -178,30 +178,38 @@ export function PolicyForm({ policy, consent, onClose, onSaved }: Readonly<{ pol
         <FormText name="slug" label="Slug" hint="The address of the policy: lowercase words joined by hyphens." onChange={() => setSlugTouched(true)} />
         {!consent && <OptionField module="policies" field="category" />}
       </Row>
-      <Row>
-        <OptionField module="policies" field="status" />
-        <FormAutocomplete name="policyType" label="Type" freeSolo options={POLICY_TYPES.map((value) => ({ value, label: value }))} />
-        <FormText name="revision" label="Revision" />
-      </Row>
-      <Row>
-        <FormDate name="effectiveDate" label="Effective date" />
-        <FormDate name="nextReview" label="Next review" />
-        <FormNumber name="sortOrder" label="Order" />
-      </Row>
-      <Row>
-        <FormText name="owner" label="Owner" />
-        <FormText name="ownerEmail" label="Owner's email" type="email" hint="They are told, with the alert addresses, two weeks before the next review and once it is late." />
-      </Row>
-      <FormText name="url" label="Published at (link)" />
-      <Row>
-        <OptionField module="policies" field="audience" />
-        <OptionField module="policies" field="classification" />
-      </Row>
-      <Typography variant="body2" color="text.secondary">{AUDIENCE[str(form.watch('audience'))]}</Typography>
+      <OptionField module="policies" field="status" />
       <FormSwitch name="requiresAcceptance" label="People must accept it" />
       <FormWording name="content" label={consent ? 'Consent text' : 'Content'} />
       {manager && rewordsPublished(form.watch('content')) && <SmallFixField asks={form.watch('requiresAcceptance')} />}
       {policy && isReworded(form.watch('content')) && manager && form.watch('status') === 'published' && !form.watch('smallFix') && <NotifyField policy={policy} />}
+      <MoreFields title={t('Classification')}>
+        <Stack spacing={2}>
+          <Row>
+            <FormAutocomplete name="policyType" label="Type" freeSolo options={POLICY_TYPES.map((value) => ({ value, label: value }))} />
+            <FormText name="revision" label="Revision" />
+          </Row>
+          <Row>
+            <OptionField module="policies" field="audience" />
+            <OptionField module="policies" field="classification" />
+          </Row>
+          <Typography variant="body2" color="text.secondary">{AUDIENCE[str(form.watch('audience'))]}</Typography>
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('Dates and owner')}>
+        <Stack spacing={2}>
+          <Row>
+            <FormDate name="effectiveDate" label="Effective date" />
+            <FormDate name="nextReview" label="Next review" />
+            <FormNumber name="sortOrder" label="Order" />
+          </Row>
+          <Row>
+            <FormText name="owner" label="Owner" />
+            <FormText name="ownerEmail" label="Owner's email" type="email" hint="They are told, with the alert addresses, two weeks before the next review and once it is late." />
+          </Row>
+          <FormText name="url" label="Published at (link)" />
+        </Stack>
+      </MoreFields>
     </FormDialog>
       {view === 'people' && policy && (
         <Dialog open onClose={() => setView(null)} fullWidth maxWidth="md" aria-labelledby="people-title">

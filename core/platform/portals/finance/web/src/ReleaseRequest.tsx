@@ -3,9 +3,7 @@
  * Finance approves all of it at once (or each payee alone, from the lists), and keeps the bills with each payee.
  */
 import {
-  DetailDrawer, errorMessage, FieldInput, formatDate, formatDateTime, FormDate, formatMoney, FormDialog, FormMoney, FormRows, FormSelect, FormText, KeyValues, notifyError, notifySuccess, PanelSection, rules, useApi, useChoices, useFormScope,
-  usePortal, useSchemaForm, y,
-  type FileValue, type PortalRecord,
+  DetailDrawer, errorMessage, FieldInput, formatDate, formatDateTime, FormDate, formatMoney, FormDialog, FormMoney, FormRows, FormSelect, FormText, KeyValues, notifyError, notifySuccess, PanelSection, rules, useApi, useChoices, useFormScope, usePortal, useSchemaForm, y, type FileValue, type PortalRecord, MoreFields, t,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -44,14 +42,18 @@ export function AskDialog({ onClose, onDone }: Readonly<{ onClose: () => void; o
   return (
     <FormDialog form={form} title="Ask for releases" description="One request for everyone who is paid together. Each payee becomes a release of their own." submitLabel="Ask for them" maxWidth="md" onClose={onClose}>
       <FormText name="title" label="Name of the request" hint={'Like "Workshops in December".'} />
-      <Two>
-        <FormDate name="periodStart" label="Period from" />
-        <FormDate name="periodEnd" label="Period to" />
-      </Two>
-      <FormText name="terms" label="Agreed terms" hint="What the payees agreed to, in a few lines." multiline minRows={2} />
       <FormRows name="rows" label="Payees" newRow={blank} min={1} max={100} addLabel="Add a payee" rowTitle={(r, i) => r.payee || `Payee ${i + 1}`}>
         {(nameOf) => <PayeeFields nameOf={nameOf} kinds={kinds.offered()} />}
       </FormRows>
+      <MoreFields title={t('Period and terms')}>
+        <Stack spacing={2}>
+          <Two>
+            <FormDate name="periodStart" label="Period from" />
+            <FormDate name="periodEnd" label="Period to" />
+          </Two>
+          <FormText name="terms" label="Agreed terms" hint="What the payees agreed to, in a few lines." multiline minRows={2} />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }
@@ -62,25 +64,37 @@ function PayeeFields({ nameOf, kinds }: Readonly<{ nameOf: (field: string) => st
     <Stack spacing={2}>
       <Two>
         <FormText name={nameOf('payee')} label="Payee" />
-        <FormText name={nameOf('payeeEmail')} label="Payee email" />
         <FormSelect name={nameOf('kind')} label="Payee type" options={kinds} />
-        <FormText name={nameOf('description')} label="For" />
-        <FormMoney name={nameOf('collected')} label="Collected" hint="What their work brought in, when you know it." />
         {parts.length > 0
           ? <TextField label="Amount" value={formatMoney(sumOf(parts))} helperText="The parts together." disabled fullWidth />
           : <FormMoney name={nameOf('amount')} label="Amount" />}
-        <FormMoney name={nameOf('gross')} label="Earned" hint="Before commission and tax. They see it in their statement." />
-        <FormMoney name={nameOf('commission')} label="Commission" hint="Empty: the partner’s own share, or your default when it is on. 0 keeps nothing." />
-        <FormMoney name={nameOf('tax')} label="Tax kept back" />
       </Two>
-      <FormRows name={nameOf('breakdown')} label="Parts" newRow={(): PartDraft => ({ label: '', amount: '' })} addLabel="Add a part" rowTitle={(_, i) => `Part ${i + 1}`}>
-        {(part) => (
+      <MoreFields title={t('Contact and description')}>
+        <Stack spacing={2}>
           <Two>
-            <FormText name={part('label')} label="Part" />
-            <FormMoney name={part('amount')} label="Part amount" hint="Below 0 for a deduction." />
+            <FormText name={nameOf('payeeEmail')} label="Payee email" />
+            <FormText name={nameOf('description')} label="For" />
           </Two>
-        )}
-      </FormRows>
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('How the amount is made up')}>
+        <Stack spacing={2}>
+          <Two>
+            <FormMoney name={nameOf('collected')} label="Collected" hint="What their work brought in, when you know it." />
+            <FormMoney name={nameOf('gross')} label="Earned" hint="Before commission and tax. They see it in their statement." />
+            <FormMoney name={nameOf('commission')} label="Commission" hint="Empty: the partner’s own share, or your default when it is on. 0 keeps nothing." />
+            <FormMoney name={nameOf('tax')} label="Tax kept back" />
+          </Two>
+          <FormRows name={nameOf('breakdown')} label="Parts" newRow={(): PartDraft => ({ label: '', amount: '' })} addLabel="Add a part" rowTitle={(_, i) => `Part ${i + 1}`}>
+            {(part) => (
+              <Two>
+                <FormText name={part('label')} label="Part" />
+                <FormMoney name={part('amount')} label="Part amount" hint="Below 0 for a deduction." />
+              </Two>
+            )}
+          </FormRows>
+        </Stack>
+      </MoreFields>
     </Stack>
   );
 }

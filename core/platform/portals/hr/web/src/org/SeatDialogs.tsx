@@ -1,9 +1,9 @@
 /** The dialogs of one seat: its details, what it pays, its scorecard and taking it away. */
-import { FormDialog, formatMoney, FormNumber, FormRadio, FormRows, FormSelect, FormText, useChoices, useFormScope, useSchemaForm, y } from '@dashapp/platform-ui';
+import { FormDialog, formatMoney, FormNumber, FormRadio, FormRows, FormSelect, FormText, useChoices, useFormScope, useSchemaForm, y, t } from '@dashapp/platform-ui';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { createRecord, num, text, updateRecord, type Rec } from '../api.ts';
-import { Row } from '../common.tsx';
+import { Row, More } from '../common.tsx';
 import { KPI_EVERY, PAY_EVERY, PAY_KIND, picks, SEAT_KIND, SEAT_STATUS } from '../labels.ts';
 import { PersonPicker } from '../people/PersonPicker.tsx';
 import { EMPTY_SEAT, emptyKpi, emptyKra, emptyPay, ORG_LIMITS as L, paySchema, scorecardSchema, seatSchema, weightOf, type KraValues, type SeatPayValues, type SeatValues } from './schemas.ts';
@@ -34,22 +34,28 @@ export function SeatDialog({ org, structure, seat, parent, people, onClose, onDo
   return (
     <FormDialog title={seat ? 'Edit seat' : 'Add seat'} submitLabel={seat ? 'Save' : 'Add seat'} form={form} onClose={onClose}>
       <FormText name="title" label="Title" required />
-      <Row>
-        <FormSelect name="kind" label="Kind" options={picks(SEAT_KIND)} />
-        <FormSelect name="status" label="Status" options={picks(SEAT_STATUS)} />
-      </Row>
       <PersonPicker name="person" label="Person" people={people} empty="Nobody yet" />
       {!person && <FormText name="incomingName" label="Who is joining" hint="Someone hired for this seat who is not on record yet." />}
-      <Row>
-        <FormText name="department" label="Department" />
-        <FormSelect name="employmentType" label="Employment" none="Not set" options={employment.offered(employmentType)} />
-      </Row>
-      <Row>
-        <FormNumber name="monthlyCost" label="Monthly cost" disabled={paid} hint={paid ? 'Worked out from the pay of this seat.' : undefined} />
-        <FormNumber name="sortOrder" label="Order" hint="Lower numbers come first." />
-      </Row>
-      <FormText name="responsibilities" label="Responsibilities" multiline minRows={2} />
-      <FormText name="notes" label="Notes" multiline minRows={2} />
+      <More title={t('Role')}>
+        <Row>
+          <FormSelect name="kind" label="Kind" options={picks(SEAT_KIND)} />
+          <FormSelect name="status" label="Status" options={picks(SEAT_STATUS)} />
+        </Row>
+        <Row>
+          <FormText name="department" label="Department" />
+          <FormSelect name="employmentType" label="Employment" none="Not set" options={employment.offered(employmentType)} />
+        </Row>
+      </More>
+      <More title={t('Cost and order')}>
+        <Row>
+          <FormNumber name="monthlyCost" label="Monthly cost" disabled={paid} hint={paid ? 'Worked out from the pay of this seat.' : undefined} />
+          <FormNumber name="sortOrder" label="Order" hint="Lower numbers come first." />
+        </Row>
+      </More>
+      <More title={t('Notes')}>
+        <FormText name="responsibilities" label="Responsibilities" multiline minRows={2} />
+        <FormText name="notes" label="Notes" multiline minRows={2} />
+      </More>
     </FormDialog>
   );
 }

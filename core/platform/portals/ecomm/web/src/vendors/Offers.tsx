@@ -1,5 +1,5 @@
 /** The commission offers (the shop asks less commission for a while, from every seller or from some) and the terms sellers agree to. */
-import { Card, Form, FormCheckboxes, FormDialog, FormSubmit, FormSwitch, FormText, notifySuccess, rules, useApi, useConfirm, useSchemaForm, y } from '@dashapp/platform-ui';
+import { Card, Form, FormCheckboxes, FormDialog, FormSubmit, FormSwitch, FormText, notifySuccess, rules, useApi, useConfirm, useSchemaForm, y, MoreFields, t } from '@dashapp/platform-ui';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
@@ -36,11 +36,15 @@ function OfferDialog({ offer, onSaved, onClose }: Readonly<{ offer?: Offer; onSa
     <FormDialog title={offer ? `Change ${offer.name}` : 'Add a commission offer'} submitLabel="Save" form={form} onClose={onClose}>
       <FormText name="name" label="Name" size="small" hint="Such as Launch month." required />
       <FormText name="commission" label="Commission while it holds, in percent" size="small" hint="It only lowers the commission, never raises it." required />
-      <FormText name="from" label="First day" size="small" hint="Empty: from now on. Such as 2026-03-01." />
-      <FormText name="until" label="Last day" size="small" hint="Empty: no end." />
       <FormSwitch name="all" label="For every seller" />
       {!form.watch('all') && <FormCheckboxes name="vendors" label="Only these sellers" row={false} options={(sellers.data?.items ?? []).map((s) => ({ value: s.id, label: s.name }))} />}
-      <FormSwitch name="active" label="The offer is on" />
+      <MoreFields title={t('More options')}>
+        <Stack spacing={2.5}>
+          <FormText name="from" label="First day" size="small" hint="Empty: from now on. Such as 2026-03-01." />
+          <FormText name="until" label="Last day" size="small" hint="Empty: no end." />
+          <FormSwitch name="active" label="The offer is on" />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

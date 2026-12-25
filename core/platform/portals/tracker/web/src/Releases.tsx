@@ -9,7 +9,7 @@ import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import { useState } from 'react';
 import { deleteRelease, saveRelease, type Release, type ReleaseFile, type ReleaseInput } from './api.ts';
-import { Loaded, moment } from './common.tsx';
+import { Loaded, moment, More } from './common.tsx';
 import { ARCH, SYSTEMS, versionOrder } from './systems.ts';
 
 const VERSION = /^\d{1,6}\.\d{1,6}\.\d{1,6}$/;
@@ -48,11 +48,11 @@ function ReleaseDialog({ release, onClose, onDone }: Readonly<{ release: Release
   return (
     <FormDialog title={release ? t('Version {{version}}', { version: number }) : t('New version')} form={form} onClose={onClose} maxWidth="md">
       {release?.auto && <Alert severity="info">{t('The build put these files on the server, so the version is published by itself. Saving it here writes a version of your own that takes its place: add notes, ask for a minimum version, or take it back.')}</Alert>}
-      <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { sm: '1fr 1fr' } }}>
-        <FormText name="version" label={t('Version')} required />
+      <FormText name="version" label={t('Version')} required />
+      <More title={t('Update rules and notes')}>
         <FormText name="minimumVersion" label={t('Oldest version that may record')} hint={t('Older apps have to update first. Empty: all may.')} />
-      </Box>
-      <FormText name="notes" label={t('What is new')} multiline minRows={3} />
+        <FormText name="notes" label={t('What is new')} multiline minRows={3} />
+      </More>
       <FormRows name="files" label={t('File')} addLabel={t('Add a file')} newRow={newFile} max={12}>
         {(nameOf) => (
           <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { sm: '1fr 1fr' } }}>

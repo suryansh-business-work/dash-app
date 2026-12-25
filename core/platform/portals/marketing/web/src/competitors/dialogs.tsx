@@ -1,6 +1,7 @@
 /** Forms of the competitors: who they are, and what their public pages show on a day. */
-import { FormDate, FormDialog, FormNumber, FormRows, FormSelect, FormText, usePortal, useSchemaForm } from '@dashapp/platform-ui';
+import { FormDate, FormDialog, FormNumber, FormRows, FormSelect, FormText, usePortal, useSchemaForm, MoreFields, t } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
+import Stack from '@mui/material/Stack';
 import { choices, NETWORKS, today } from '../common.tsx';
 import { competitorSchema, figuresSchema } from '../schemas.ts';
 import { saveCompetitor, saveFigures, type Competitor, type Detail, type FiguresInput } from './api.ts';
@@ -17,10 +18,6 @@ export function CompetitorDialog({ competitor, own, onClose, onDone }: Readonly<
   return (
     <FormDialog title={competitor ? `Edit ${competitor.name}` : title} onClose={onClose} form={form}>
       <FormText name="name" label="Name" />
-      <FormText name="website" label="Website" hint="The web search counts its pages" />
-      <FormText name="place" label="City or area" hint="Helps the places search find the right one" />
-      <FormText name="category" label="Category" />
-      {competitor && <FormSelect name="status" label="Status" options={choices({ active: 'Active', paused: 'Paused', archived: 'Archived' })} hint="Paused ones do not refresh by themselves; archived ones are not compared." />}
       <FormRows name="accounts" label="Account" addLabel="Add an account" newRow={() => ({ network: 'instagram', handle: '' })} max={12}>
         {(nameOf, i) => (
           <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: { xs: '1fr', sm: '1fr 2fr' } }}>
@@ -29,7 +26,17 @@ export function CompetitorDialog({ competitor, own, onClose, onDone }: Readonly<
           </Box>
         )}
       </FormRows>
-      <FormText name="note" label="Note" multiline />
+      <MoreFields title={t('Details')}>
+        <Stack spacing={2.5}>
+          <FormText name="website" label="Website" hint="The web search counts its pages" />
+          <FormText name="place" label="City or area" hint="Helps the places search find the right one" />
+          <FormText name="category" label="Category" />
+          {competitor && <FormSelect name="status" label="Status" options={choices({ active: 'Active', paused: 'Paused', archived: 'Archived' })} hint="Paused ones do not refresh by themselves; archived ones are not compared." />}
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('Notes')} defaultExpanded={Boolean(competitor?.note)}>
+        <FormText name="note" label="Note" multiline />
+      </MoreFields>
     </FormDialog>
   );
 }

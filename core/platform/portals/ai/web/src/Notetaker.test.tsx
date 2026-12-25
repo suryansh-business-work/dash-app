@@ -171,6 +171,7 @@ describe('scheduling a meeting', () => {
     await userEvent.click(within(dialog()).getByRole('button', { name: 'Schedule' }));
     expect(await within(dialog()).findByText('Choose the date and time.')).toBeInTheDocument();
     type(dialog(), /^Starts at/, '2026-12-30T10:30');
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'More options' }));
     await userEvent.click(within(dialog()).getByRole('combobox', { name: 'Language' }));
     await userEvent.click(screen.getByRole('option', { name: 'English' }));
     await userEvent.click(within(dialog()).getByRole('combobox', { name: 'Kind of meeting' }));

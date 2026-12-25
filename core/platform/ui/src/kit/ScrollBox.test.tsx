@@ -23,6 +23,13 @@ const observe = () => vi.stubGlobal('ResizeObserver', class {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('ScrollBox', () => {
+  it('counts no control of a disabled group as a way in', () => {
+    observe();
+    layout({ scrollHeight: 300 });
+    render(<ScrollBox label="Record"><fieldset disabled><button type="button" tabIndex={0}>More</button><div tabIndex={0}>Stage</div></fieldset></ScrollBox>);
+    expect(screen.getByRole('group', { name: 'Record' })).toHaveAttribute('tabindex', '0');
+  });
+
   it('is a named tab stop only while there is something to scroll', () => {
     observe();
     layout({ scrollWidth: 300 });

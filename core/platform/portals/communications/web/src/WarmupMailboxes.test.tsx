@@ -166,7 +166,8 @@ describe('warm-up mailboxes', () => {
     await userEvent.type(dialog.getByLabelText('Most emails a day'), '101');
     await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
     expect(await dialog.findByText('Use 0 to 100 emails a day, or leave it empty.')).toBeInTheDocument();
-    await answerDialog('Cancel');
+    await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    await answerDialog('Yes, close');
   });
 
   describe('adding one', () => {

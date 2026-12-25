@@ -335,6 +335,7 @@ describe('Send a test, by channel', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Post' }));
     expect(await screen.findByText('Provider unreachable')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
     expect(onClose).toHaveBeenCalledOnce();
   });
 

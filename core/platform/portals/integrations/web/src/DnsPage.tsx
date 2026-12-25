@@ -1,4 +1,4 @@
-import { FormDialog, FormSelect, FormSwitch, FormText, SectionHeader, errorMessage, notifySuccess, useApi, useConfirm, usePortal, useSchemaForm } from '@dashapp/platform-ui';
+import { FormDialog, FormSelect, FormSwitch, FormText, SectionHeader, errorMessage, notifySuccess, useApi, useConfirm, usePortal, useSchemaForm, MoreFields, t } from '@dashapp/platform-ui';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import { Alert, Box, Button, CircularProgress, IconButton, MenuItem, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material';
@@ -46,9 +46,13 @@ function RecordDialog({ org, connection, domain, record, cloudflare, onClose, on
       <FormSelect name="type" label="Type" options={TYPES} />
       <FormText name="name" label="Name" required hint="@ for the domain itself, or like www." />
       <FormText name="content" label="Points to or says" required />
-      <FormText name="ttl" label="TTL (seconds)" hint="1 is automatic; otherwise 30 to 86400." />
       {form.watch('type') === 'MX' && <FormText name="priority" label="Priority" required hint="Lower numbers are tried first, like 10." />}
-      {cloudflare && ['A', 'AAAA', 'CNAME'].includes(form.watch('type')) && <FormSwitch name="proxied" label="Send traffic through Cloudflare" />}
+      <MoreFields title={t('Advanced options')}>
+        <Stack spacing={2.5}>
+          <FormText name="ttl" label="TTL (seconds)" hint="1 is automatic; otherwise 30 to 86400." />
+          {cloudflare && ['A', 'AAAA', 'CNAME'].includes(form.watch('type')) && <FormSwitch name="proxied" label="Send traffic through Cloudflare" />}
+        </Stack>
+      </MoreFields>
       {preview && <Preview preview={preview} />}
     </FormDialog>
   );

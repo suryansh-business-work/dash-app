@@ -3,7 +3,7 @@
  * late. A booking gets its pieces only when they are free on its days (the server counts), and "Mark back" closes the
  * rental like the Rented items page does.
  */
-import { Card, formatDate, formatMoney, FormDialog, FormMoney, FormNumber, FormSwitch, FormText, notifySuccess, SectionHeader, StatusChip, useApi, usePortal, useSchemaForm, type PortalRecord } from '@dashapp/platform-ui';
+import { Card, formatDate, formatMoney, FormDialog, FormMoney, FormNumber, FormSwitch, FormText, notifySuccess, SectionHeader, StatusChip, useApi, usePortal, useSchemaForm, type PortalRecord, MoreFields, t } from '@dashapp/platform-ui';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import { useState } from 'react';
@@ -110,10 +110,18 @@ function ThingDialog({ thing, onClose, onDone }: Readonly<{ thing?: PortalRecord
       <FormNumber name="stock" label="How many there are" hint="Count those that are out too." />
       <FormMoney name="rentPerDay" label="Rent a day" hint="For one piece." />
       <FormMoney name="deposit" label="Deposit" hint="For one piece." />
-      <FormText name="owner" label="Owner" hint="The supplier it belongs to. Leave empty for your own." />
-      <FormText name="ownerEmail" label="Owner's email" />
-      <FormText name="notes" label="Notes" multiline minRows={2} />
-      <FormSwitch name="paused" label="Not for rent at the moment" />
+      <MoreFields title={t('Who it belongs to')}>
+        <Stack spacing={2}>
+          <FormText name="owner" label="Owner" hint="The supplier it belongs to. Leave empty for your own." />
+          <FormText name="ownerEmail" label="Owner's email" />
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('More options')}>
+        <Stack spacing={2}>
+          <FormText name="notes" label="Notes" multiline minRows={2} />
+          <FormSwitch name="paused" label="Not for rent at the moment" />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

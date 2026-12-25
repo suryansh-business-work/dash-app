@@ -2,8 +2,9 @@
  * Writes an invoice draft, new or again: who it is for, its lines and terms. The server prices it while it is typed
  * (rates, discounts and rounding are its work), and it stays a draft without a number until it is issued.
  */
-import { FormDate, FormDialog, formatMoney, FormNumber, FormRows, FormSelect, FormSwitch, FormText, KeyValues, moneyLabel, useApi, useDebounced, usePortal, useSchemaForm, type PortalRecord } from '@dashapp/platform-ui';
+import { FormDate, FormDialog, formatMoney, FormNumber, FormRows, FormSelect, FormSwitch, FormText, KeyValues, moneyLabel, useApi, useDebounced, usePortal, useSchemaForm, type PortalRecord, MoreFields, t } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
+import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useEffect, useState, type ReactNode } from 'react';
 import { jsonList, str } from './api.ts';
@@ -59,19 +60,7 @@ export function InvoiceFields({ settings, rates, days, lineHint }: Readonly<{ se
   const states = settings.gstStates.map((s) => ({ value: s.code, label: `${s.name} (${s.code})` }));
   return (
     <>
-      <Two>
-        <FormText name="customer" label="Customer" />
-        <FormText name="customerEmail" label="Customer email" type="email" hint="Where the invoice and its reminders go." />
-        <FormText name="customerPhone" label="Customer phone" />
-        <FormText name="customerTaxId" label={`Customer ${settings.taxLabel}`} />
-      </Two>
-      <FormText name="billingAddress" label="Billing address" multiline minRows={2} />
-      <Two>
-        <FormText name="reference" label="Reference" hint="An order or purchase number." />
-        <FormText name="paymentUrl" label="Payment link" hint="A page where the customer pays." />
-        {days}
-        {states.length > 0 && <FormSelect name="placeOfSupply" label="Place of supply" none="From the customer's GST number, or your own state" hint="In your own state the tax is CGST and SGST, in another one IGST." options={states} />}
-      </Two>
+      <FormText name="customer" label="Customer" />
       <FormRows name="items" label="Lines" newRow={newLine} min={1} max={100} addLabel="Add line" reorderable>
         {(nameOf) => (
           <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: '2fr 1fr 1fr 1fr 1fr 1.4fr' }, '& > :first-of-type': { gridColumn: { xs: '1 / -1', sm: 'auto' } } }}>
@@ -86,8 +75,32 @@ export function InvoiceFields({ settings, rates, days, lineHint }: Readonly<{ se
         )}
       </FormRows>
       <FormSwitch name="taxInclusive" label="Prices include tax" />
-      <FormText name="terms" label="Terms" hint="Empty: the terms from the invoice settings." multiline minRows={2} />
-      <FormText name="notes" label="Notes to the customer" multiline minRows={2} />
+      <MoreFields title={t('Customer details')}>
+        <Stack spacing={2}>
+          <Two>
+            <FormText name="customerEmail" label="Customer email" type="email" hint="Where the invoice and its reminders go." />
+            <FormText name="customerPhone" label="Customer phone" />
+            <FormText name="customerTaxId" label={`Customer ${settings.taxLabel}`} />
+          </Two>
+          <FormText name="billingAddress" label="Billing address" multiline minRows={2} />
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('Dates and payment')}>
+        <Stack spacing={2}>
+          <Two>
+            <FormText name="reference" label="Reference" hint="An order or purchase number." />
+            <FormText name="paymentUrl" label="Payment link" hint="A page where the customer pays." />
+            {days}
+            {states.length > 0 && <FormSelect name="placeOfSupply" label="Place of supply" none="From the customer's GST number, or your own state" hint="In your own state the tax is CGST and SGST, in another one IGST." options={states} />}
+          </Two>
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('Terms and notes')}>
+        <Stack spacing={2}>
+          <FormText name="terms" label="Terms" hint="Empty: the terms from the invoice settings." multiline minRows={2} />
+          <FormText name="notes" label="Notes to the customer" multiline minRows={2} />
+        </Stack>
+      </MoreFields>
     </>
   );
 }

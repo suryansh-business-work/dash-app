@@ -5,7 +5,7 @@
  */
 import {
   Card, check, Form, FormDate, FormDialog, FormNumber, FormSelect, FormSubmit, FormSwitch, FormText, ScrollBox, SectionHeader, StatusChip, useApi, useConfirm, usePortal,
-  useSchemaForm,
+  useSchemaForm, t,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
@@ -24,7 +24,7 @@ import {
   createFlag, deleteFlag, evaluateFlags, exportFlags, flagsPath, importFlags, list, num, previewImport, str, toggleFlag, updateFlag,
   type Decision, type FlagRow, type PlanRow,
 } from './api.ts';
-import { Empty, Loading, message, Problem, Rows as PlainTable, Status } from './common.tsx';
+import { Empty, Loading, message, Problem, Rows as PlainTable, Status, More } from './common.tsx';
 import { ENVIRONMENT_LABELS, ENVIRONMENTS, evaluateSchema, flagSchema } from './schemas.ts';
 
 type Rows = { items: FlagRow[] };
@@ -239,17 +239,21 @@ export function FlagDialog({ flag, groups, onClose, onDone }: Readonly<{ flag: F
     <FormDialog form={form} title={flag ? `Edit ${str(flag.values.key)}` : 'New feature flag'} submitLabel={flag ? 'Save' : 'Create'} onClose={onClose}>
       <FormText name="key" label="Key" hint={flag ? 'A flag’s key cannot change.' : 'What the code checks, such as new-checkout.'} disabled={Boolean(flag)} />
       <FormText name="name" label="Name" />
-      <FormText name="description" label="Description" multiline minRows={2} />
       <FormSwitch name="enabled" label="On" />
-      <FormSelect name="group" label="Group" none="No group" options={groups.map((g) => ({ value: g.id, label: `${str(g.values.name)} (${str(g.values.key)})` }))} />
-      <FormNumber name="rolloutPercent" label="Rollout %" hint="The share of signed-in people who get it." />
-      <FormSelect name="environments" label="Environments" hint="Leave empty for every environment." options={ENVIRONMENT_OPTIONS} slotProps={{ select: { multiple: true } }} />
-      <FormText name="includeEmails" label="Always on for" hint="One email per line." multiline minRows={2} />
-      <FormText name="includeDomains" label="Always on for domains" hint="Such as example.com, separated by commas." />
-      <FormText name="excludeEmails" label="Always off for" hint="Wins over everything else." multiline minRows={2} />
-      <FormText name="owner" label="Owner" />
-      <FormDate name="removeBy" label="Remove by" />
-      <FormSwitch name="protected" label="Protected: only owners and admins change or delete it" />
+      <More title={t('Who gets it')}>
+        <FormSelect name="group" label="Group" none="No group" options={groups.map((g) => ({ value: g.id, label: `${str(g.values.name)} (${str(g.values.key)})` }))} />
+        <FormNumber name="rolloutPercent" label="Rollout %" hint="The share of signed-in people who get it." />
+        <FormSelect name="environments" label="Environments" hint="Leave empty for every environment." options={ENVIRONMENT_OPTIONS} slotProps={{ select: { multiple: true } }} />
+        <FormText name="includeEmails" label="Always on for" hint="One email per line." multiline minRows={2} />
+        <FormText name="includeDomains" label="Always on for domains" hint="Such as example.com, separated by commas." />
+        <FormText name="excludeEmails" label="Always off for" hint="Wins over everything else." multiline minRows={2} />
+      </More>
+      <More title={t('Description and ownership')}>
+        <FormText name="description" label="Description" multiline minRows={2} />
+        <FormText name="owner" label="Owner" />
+        <FormDate name="removeBy" label="Remove by" />
+        <FormSwitch name="protected" label="Protected: only owners and admins change or delete it" />
+      </More>
     </FormDialog>
   );
 }

@@ -36,6 +36,7 @@ describe('Templates', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'New template' }));
     fireEvent.change(within(last()).getByLabelText('Name'), { target: { value: 'Offer letter' } });
     fireEvent.change(within(last()).getByLabelText('Document type'), { target: { value: 'Offer Letter' } });
+    await userEvent.click(within(last()).getByRole('button', { name: 'More options' }));
     await userEvent.click(within(last()).getByRole('combobox', { name: /Document category/ }));
     await userEvent.click(await screen.findByRole('option', { name: 'Employment and HR' }));
     await userEvent.click(within(last()).getByRole('combobox', { name: /Makes a/ }));

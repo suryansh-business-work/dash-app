@@ -1,6 +1,7 @@
 /** Adds or changes an entry of a setup list; its fields come from `lists.ts`. */
-import { FormAutocomplete, FormDialog, FormMoney, FormNumber, FormSwitch, FormText, FormTime, useSchemaForm } from '@dashapp/platform-ui';
+import { FormAutocomplete, FormDialog, FormMoney, FormNumber, FormSwitch, FormText, FormTime, useSchemaForm, t } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
+import { More } from '../common.tsx';
 import { isNamed, saveEntry, schemaOf, startOf, type Entry, type Field, type List, type Sources } from './lists.ts';
 
 const WIDE = new Set(['area', 'switch']);
@@ -30,15 +31,24 @@ export function EntryDialog({ org, list, entry, choices, onClose, onDone }: Prop
       onDone();
     },
   });
+  const hasActive = list.kind !== 'employment-type';
+  // A short form shows all it asks; a long one starts with what it cannot be saved without.
+  const short = list.fields.length + Number(named) + Number(hasActive) < 6;
+  const first = short ? list.fields : list.fields.filter((f) => f.required);
+  const rest = list.fields.filter((f) => !first.includes(f));
+  const grid = (fields: readonly Field[]) => (
+    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))' }, gap: 2 }}>
+      {fields.map((f) => (
+        <Box key={f.key} sx={WIDE.has(f.holds) ? { gridColumn: '1 / -1' } : undefined}><Input field={f} choices={choices} kept={String(start[f.key])} /></Box>
+      ))}
+    </Box>
+  );
+  const active = hasActive && <FormSwitch name="active" label="In use" hint="Off: it stays where it is set and is not offered for anything new." />;
   return (
     <FormDialog title={entry ? `Edit ${entry.name}` : `New ${list.one}`} submitLabel="Save" busyLabel="Saving…" maxWidth="md" form={form} onClose={onClose}>
       {named && <FormText name="name" label="Name" required autoFocus={!entry} />}
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))' }, gap: 2 }}>
-        {list.fields.map((f) => (
-          <Box key={f.key} sx={WIDE.has(f.holds) ? { gridColumn: '1 / -1' } : undefined}><Input field={f} choices={choices} kept={String(start[f.key])} /></Box>
-        ))}
-      </Box>
-      {list.kind !== 'employment-type' && <FormSwitch name="active" label="In use" hint="Off: it stays where it is set and is not offered for anything new." />}
+      {first.length > 0 && grid(first)}
+      {short ? active : <More title={t('More options')}>{grid(rest)}{active}</More>}
     </FormDialog>
   );
 }

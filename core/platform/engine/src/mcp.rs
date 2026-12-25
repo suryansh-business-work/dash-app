@@ -296,6 +296,7 @@ impl Rule {
                 name,
                 "create_record"
                     | "update_record"
+                    | "restore_record"
                     | "delete_record"
                     | "delete_records"
                     | "save_org_list"
@@ -327,17 +328,20 @@ impl Rule {
 const WITHOUT_ORG: [&str; 2] = ["list_organizations", "whoami"];
 
 /// The engine's tools that are made like an extension's: the same in every portal.
-fn every_portals() -> Vec<McpTool> {
+fn every_portals(def: &crate::def::PortalDef) -> Vec<McpTool> {
     let mut all = crate::jobs::mcp_tools();
     all.extend(crate::access::mcp_tools());
     all.extend(crate::boards::mcp_tools());
+    if def.modules.iter().any(|m| m.own_fields) {
+        all.extend(crate::own_fields::mcp_tools());
+    }
     all
 }
 
 /// Every tool of this portal, for the MCP portal's catalogue.
 pub(crate) fn catalogue(records: &crate::records::Records) -> Result<Value, String> {
     let mut ext_tools = extension_tools(records.ext.as_ref())?;
-    ext_tools.extend(every_portals());
+    ext_tools.extend(every_portals(&records.def));
     let row = |name: &str, about: &str, schema: &Map<String, Value>, rule: Rule, generic: bool| {
         json!({ "name": name, "description": about, "inputSchema": schema, "kind": rule.kind(),
             "managers": rule.managers, "generic": generic })
@@ -472,6 +476,16 @@ pub struct UpdateArgs {
     pub values: Map<String, Value>,
     /// The record's current version, from get_record. The change fails if it changed since.
     pub expected_version: i64,
+    pub reason: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RestoreArgs {
+    pub org: String,
+    pub module: String,
+    /// Id of the deleted record.
+    pub id: String,
     pub reason: String,
 }
 
@@ -682,7 +696,7 @@ impl PortalMcp {
     pub fn new(state: AppState) -> Result<Self, String> {
         let mut ext_tools = extension_tools(state.records.ext.as_ref())?;
         let own = ext_tools.len();
-        ext_tools.extend(every_portals());
+        ext_tools.extend(every_portals(&state.records.def));
         let mut tool_router = Self::tool_router();
         for t in &ext_tools {
             tool_router.add_route(t.route()?);
@@ -1301,6 +1315,39 @@ impl PortalMcp {
         )
         .await;
         json_result(&json!({ "deleted": a.id }))
+    }
+
+    #[tool(
+        description = "Bring back a deleted record (record_changes shows what was deleted). Needs a reason. Ask the user first."
+    )]
+    async fn restore_record(
+        &self,
+        Parameters(a): Parameters<RestoreArgs>,
+    ) -> Result<CallToolResult, McpError> {
+        let why = reason(&a.reason)?.to_owned();
+        crate::http::generic_write(&self.state.records, &a.module).map_err(api)?;
+        self.known_org(&a.org).await?;
+        let current = self
+            .visible(&a.org, &a.module, &a.id)
+            .await?
+            .ok_or_else(|| McpError::resource_not_found("No such record.".to_owned(), None))?;
+        let values = current.values.clone();
+        self.prepare(&a.org, &a.module, WriteKind::Restore, Some(current), values)
+            .await?;
+        let r = outcome(
+            self.state
+                .records
+                .set_deleted(&a.org, &a.module, &a.id, false, None, &self.actor())
+                .await
+                .map_err(api)?,
+        )?;
+        self.audit(
+            "restore_record",
+            json!({ "org": a.org, "module": a.module, "id": a.id, "reason": why }),
+            "restored",
+        )
+        .await;
+        json_result(&shown(&self.state.records, &a.module, &r))
     }
 
     #[tool(

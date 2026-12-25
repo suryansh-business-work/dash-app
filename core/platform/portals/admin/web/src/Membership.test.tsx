@@ -175,7 +175,8 @@ describe('Membership plans, more cases', () => {
     await userEvent.type(within(dialog).getByLabelText('Name'), 'Very important');
     expect(within(dialog).getByLabelText('Key')).toHaveValue('vip');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
   it('deletes a plan, or keeps it on cancel', async () => {

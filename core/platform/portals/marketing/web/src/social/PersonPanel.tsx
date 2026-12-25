@@ -1,5 +1,5 @@
 /** Who is behind a chat: AI's verdict, the contact they are, what was sent, and when they opened our links. */
-import { DetailDrawer, FormDialog, formatValue, FormSwitch, FormText, KeyValues, notifySuccess, PanelSection, ScoreRing, StatusChip, useApi, usePortal, useSchemaForm } from '@dashapp/platform-ui';
+import { DetailDrawer, FormDialog, formatValue, FormSwitch, FormText, KeyValues, notifySuccess, PanelSection, ScoreRing, StatusChip, useApi, usePortal, useSchemaForm, MoreFields, t } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Link from '@mui/material/Link';
@@ -158,13 +158,21 @@ function ContactDialog({ person: { chat }, onClose, onDone }: Ask) {
   return (
     <FormDialog title="Make a contact" description="What AI found in the chat is filled in. Check it before you save." submitLabel="Save contact" onClose={onClose} form={form}>
       <FormText name="name" label="Name" autoFocus />
-      <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } }}>
-        <FormText name="email" label="Email" />
-        <FormText name="phone" label="Phone" />
-        <FormText name="company" label="Company" />
-        <FormText name="city" label="City" />
-      </Box>
-      <PassOn done={chat.passedOn > 0} />
+      <MoreFields title={t('Contact')} defaultExpanded={Boolean(j?.email || j?.phone)}>
+        <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } }}>
+          <FormText name="email" label="Email" />
+          <FormText name="phone" label="Phone" />
+        </Box>
+      </MoreFields>
+      <MoreFields title={t('Company')} defaultExpanded={Boolean(j?.company || j?.city)}>
+        <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } }}>
+          <FormText name="company" label="Company" />
+          <FormText name="city" label="City" />
+        </Box>
+      </MoreFields>
+      <MoreFields title={t('Pass on as a lead')}>
+        <PassOn done={chat.passedOn > 0} />
+      </MoreFields>
     </FormDialog>
   );
 }

@@ -209,6 +209,7 @@ describe('Profile dialogs', () => {
     open('/o/acme?employee=e1');
     await action('Record exit');
     setDate(within(dialog()).getByLabelText(/Last working day/), '2026-12-31');
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Reason and follow-up' }));
     await userEvent.click(within(dialog()).getByRole('checkbox', { name: 'Eligible for rehire' }));
     await save('Record exit');
     await vi.waitFor(() => expect(api.to(`POST ${HR}/employees/e1/exit`)).toHaveLength(1));

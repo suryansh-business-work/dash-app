@@ -3,7 +3,7 @@
  * a file with everything Admin holds about them. Nobody else gets these tabs, and the server refuses everybody else too.
  */
 import {
-  Card, DownloadButton, Empty, errorMessage, FormDialog, FormText, FormSwitch, Loading, notifyError, notifySuccess, Problem, StatusChip, useApi, useConfirm, usePortal, useSchemaForm,
+  Card, DownloadButton, Empty, errorMessage, FormDialog, FormText, FormSwitch, Loading, notifyError, notifySuccess, Problem, StatusChip, useApi, useConfirm, usePortal, useSchemaForm, MoreFields, t,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
@@ -199,23 +199,35 @@ function AddressDialog({ email, address, onClose, onSaved }: Readonly<{ email: s
     <FormDialog title={address ? 'Change this address' : 'Add an address'} description="Only you see your addresses." submitLabel="Save address" form={form} onClose={onClose}>
       <PlaceSearch onPick={filled} />
       <FormText name="label" label="Name of the address" hint="Home, Work, Mum's flat. Empty means Home." />
-      <FormText name="name" label="Who receives things here (optional)" />
-      <FormText name="phone" label="Phone of that person (optional)" hint="With the country code." />
       <FormText name="line1" label="House and street" />
-      <FormText name="line2" label="More of the address (optional)" />
-      <FormText name="landmark" label="A place close by (optional)" />
       <FormText name="city" label="City" />
-      <FormText name="state" label="State (optional)" />
-      <FormText name="postalCode" label="Postal code (optional)" />
-      <FormText name="country" label="Country (optional)" />
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>
-        <FormText name="lat" label="Pin: latitude (optional)" slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
-        <FormText name="lng" label="Pin: longitude (optional)" slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
-      </Stack>
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-        <Button size="small" variant="outlined" color="inherit" onClick={here}>Use where I am now</Button>
-        {shown && <Link href={mapLink(lat, lng)} target="_blank" rel="noopener noreferrer" variant="body2">See the pin on a map</Link>}
-      </Stack>
+      <MoreFields title={t('More about the address')} defaultExpanded={Boolean(address)}>
+        <Stack spacing={2}>
+          <FormText name="line2" label="More of the address (optional)" />
+          <FormText name="landmark" label="A place close by (optional)" />
+          <FormText name="state" label="State (optional)" />
+          <FormText name="postalCode" label="Postal code (optional)" />
+          <FormText name="country" label="Country (optional)" />
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('Who receives things there')} defaultExpanded={Boolean(address?.name || address?.phone)}>
+        <Stack spacing={2}>
+          <FormText name="name" label="Who receives things here (optional)" />
+          <FormText name="phone" label="Phone of that person (optional)" hint="With the country code." />
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('Pin on a map')} defaultExpanded={Boolean(address?.lat)}>
+        <Stack spacing={2}>
+          <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>
+            <FormText name="lat" label="Pin: latitude (optional)" slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
+            <FormText name="lng" label="Pin: longitude (optional)" slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
+          </Stack>
+          <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+            <Button size="small" variant="outlined" color="inherit" onClick={here}>Use where I am now</Button>
+            {shown && <Link href={mapLink(lat, lng)} target="_blank" rel="noopener noreferrer" variant="body2">See the pin on a map</Link>}
+          </Stack>
+        </Stack>
+      </MoreFields>
       <FormSwitch name="isDefault" label="The address to offer first" />
     </FormDialog>
   );

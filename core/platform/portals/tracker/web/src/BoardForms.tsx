@@ -1,13 +1,15 @@
 /** The dialogs of the board: a task with everything about it, the columns of a project, a sprint, and what becomes of a finished one. */
 import {
-  FormCheckbox, FormDate, FormDialog, type FormOption, FormRecordInput, FormRows, FormSelect, FormStaff, FormText, initialFormValues, moduleApi, msg, notifySuccess, orgApi, type PortalRecord,
+  type Field, FormCheckbox, FormDate, FormDialog, type FormOption, FormRecordInput, FormRows, FormSelect, FormStaff, FormText, initialFormValues, moduleApi, msg, notifySuccess, orgApi, type PortalRecord,
   recordApi, recordSchema, request, rules, t, tn, usePortal, useSchemaForm, y,
 } from '@dashapp/platform-ui';
+import { More } from './common.tsx';
 import type { Board, Column, Sprint } from './tickets.ts';
 
 /** What the portal fills in itself; the board and the buttons change these. */
 const OURS = ['key', 'status'];
 const PEOPLE = ['assignee', 'reporter'];
+const PLANNING = ['column', 'sprint', 'milestone', 'epic', 'points', 'estimateHours', 'dueDate'];
 
 /** A new task, or everything about one. Sprint, milestone, epic and column are those of its project only. */
 export function TaskForm({ board, record, start = {}, onSaved, onClose }: Readonly<{
@@ -32,12 +34,21 @@ export function TaskForm({ board, record, start = {}, onSaved, onClose }: Readon
       notifySuccess(t('Task saved.'));
     },
   });
+  const input = (f: Field) => {
+    if (own[f.key]) return <FormSelect key={f.key} name={f.key} label={f.label} hint={f.help} options={own[f.key]} none={t('None')} />;
+    return PEOPLE.includes(f.key) ? <FormStaff key={f.key} name={f.key} label={f.label} hint={f.help} /> : <FormRecordInput key={f.key} field={f} module="tasks" />;
+  };
+  const first = fields.filter((f) => f.required || f.key === module.titleField);
+  const rest = fields.filter((f) => !first.includes(f));
+  const planning = rest.filter((f) => PLANNING.includes(f.key));
+  const people = rest.filter((f) => PEOPLE.includes(f.key));
+  const other = rest.filter((f) => !planning.includes(f) && !people.includes(f));
   return (
     <FormDialog form={form} title={record ? t('Edit task') : t('New task')} maxWidth="md" submitLabel={t('Save')} onClose={onClose}>
-      {fields.map((f) => {
-        if (own[f.key]) return <FormSelect key={f.key} name={f.key} label={f.label} hint={f.help} options={own[f.key]} none={t('None')} />;
-        return PEOPLE.includes(f.key) ? <FormStaff key={f.key} name={f.key} label={f.label} hint={f.help} /> : <FormRecordInput key={f.key} field={f} module="tasks" />;
-      })}
+      {first.map(input)}
+      {people.length > 0 && <More title={t('People')}>{people.map(input)}</More>}
+      {planning.length > 0 && <More title={t('Planning')}>{planning.map(input)}</More>}
+      {other.length > 0 && <More title={t('More options')}>{other.map(input)}</More>}
     </FormDialog>
   );
 }

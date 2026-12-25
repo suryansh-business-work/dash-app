@@ -2,7 +2,7 @@
  * Membership: the plans members can join (price, billing, a badge, a colour) and the benefits table that compares
  * them, one row per benefit and one column per plan. A plan's key names its column, so it cannot change later.
  */
-import { Card, DataTable, formatMoney, FormDialog, FormSelect, FormSwitch, FormText, moneyLabel, SectionHeader, StatusChip, t, useApi, usePortal, useSchemaForm, type DataColumn, type PortalRecord } from '@dashapp/platform-ui';
+import { Card, DataTable, formatMoney, FormDialog, FormSelect, FormSwitch, FormText, moneyLabel, SectionHeader, StatusChip, t, useApi, usePortal, useSchemaForm, type DataColumn, type PortalRecord, MoreFields } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
@@ -128,22 +128,28 @@ export function PlanDialog({ plan, nextOrder, onClose, onDone }: Readonly<{ plan
     <FormDialog title={plan ? 'Edit plan' : 'New plan'} submitLabel={plan ? 'Save' : 'Add plan'} form={form} onClose={onClose}>
       <FormText name="name" label="Name" onChange={(name) => !keyTouched && form.setValue('key', keyOf(name).slice(0, 40))} />
       <FormText name="key" label="Key" disabled={Boolean(plan)} hint="Names the plan’s column in the benefits table; it cannot change later." onChange={() => setKeyTouched(true)} />
-      <FormText name="tagline" label="Tagline" />
       <Stack {...pair}>
         <FormText name="price" label={moneyLabel('Price ({currency})')} slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
         <FormSelect name="billing" label="Billing" options={Object.entries(BILLING).map(([value, label]) => ({ value, label }))} />
       </Stack>
-      <FormText name="priceLabel" label="Price label" hint="Shown instead of the price, e.g. “499 a month”" />
-      <FormText name="priceNote" label="Price note" />
-      <Stack {...pair}>
-        <FormText name="badgeLabel" label="Badge" />
-        <FormText name="accentColor" label="Colour" placeholder="#5B3DF5" />
-      </Stack>
-      <Stack {...pair}>
-        <FormText name="ctaLabel" label="Button text" />
-        <FormText name="sortOrder" label="Order" slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
-      </Stack>
-      <FormSwitch name="active" label="Shown to people" />
+      <MoreFields title={t('How it is shown')}>
+        <Stack spacing={2}>
+          <FormText name="tagline" label="Tagline" />
+          <FormText name="priceLabel" label="Price label" hint="Shown instead of the price, e.g. “499 a month”" />
+          <FormText name="priceNote" label="Price note" />
+          <Stack {...pair}>
+            <FormText name="badgeLabel" label="Badge" />
+            <FormText name="accentColor" label="Colour" placeholder="#5B3DF5" />
+          </Stack>
+          <FormText name="ctaLabel" label="Button text" />
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('More options')}>
+        <Stack spacing={2}>
+          <FormText name="sortOrder" label="Order" slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
+          <FormSwitch name="active" label="Shown to people" />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

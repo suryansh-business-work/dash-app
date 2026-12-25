@@ -439,6 +439,7 @@ describe('manual logs', () => {
     expect(await screen.findByText('Write something in the log before saving.')).toBeInTheDocument();
     expect(api.to(`POST ${CRM}/leads/l1/notes`)).toHaveLength(0);
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Delete' }, { timeout: 10_000 }));
     const dialog = await screen.findByRole('dialog', { name: 'Delete this log?' });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));

@@ -3,7 +3,7 @@
  * stats, request, plan and failures, and the dialog that starts one.
  */
 import {
-  formatDateTime, FormAutocomplete, FormCheckboxes, FormDialog, FormNumber, FormSelect, FormSwitch, FormText, type Job, StatusChip, type Tone, usePolling, useSchemaForm,
+  formatDateTime, FormAutocomplete, FormCheckboxes, FormDialog, FormNumber, FormSelect, FormSwitch, FormText, type Job, StatusChip, type Tone, usePolling, useSchemaForm, MoreFields, t,
 } from '@dashapp/platform-ui';
 import Accordion from '@mui/material/Accordion';
 import AccordionDetails from '@mui/material/AccordionDetails';
@@ -37,18 +37,24 @@ export function DiscoveryFields({ data, leadType }: Readonly<{ data: DiscoveryLi
     <>
       <FormSelect name="leadType" label="Lead type" options={types} />
       <FormAutocomplete name="city" label="City" required freeSolo options={data.cities.map((c) => ({ value: c, label: c }))} hint="Cities already in your leads are suggested" />
-      <FormText name="area" label="Area or locality" />
-      <FormText name="category" label="Category" hint="What kind of business, e.g. cafe" />
-      <FormText name="keywords" label="Keywords" hint="More words to search for, separated by commas" />
-      <Stack direction="row" spacing={1}>
-        <FormNumber name="targetCount" label="How many leads" required hint="1 to 100" />
-        <FormNumber name="minScore" label="Minimum score" hint="Optional; else only qualified ones count" />
-      </Stack>
-      <FormCheckboxes
-        name="sources" label="Where to look" options={Object.entries(SOURCE_NAMES).map(([value, label]) => ({ value, label }))}
-        hint={`None ticked: this lead type's default (${defaults.map((d) => SOURCE_NAMES[d] ?? d).join(' and ') || 'social profiles'}).`}
-      />
-      <FormSwitch name="aiEvidence" label="Read evidence with AI (quotes kept only when they are on the page)" />
+      <FormNumber name="targetCount" label="How many leads" required hint="1 to 100" />
+      <MoreFields title={t('Search details')}>
+        <Stack spacing={2.5}>
+          <FormText name="area" label="Area or locality" />
+          <FormText name="category" label="Category" hint="What kind of business, e.g. cafe" />
+          <FormText name="keywords" label="Keywords" hint="More words to search for, separated by commas" />
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('More options')}>
+        <Stack spacing={2.5}>
+          <FormNumber name="minScore" label="Minimum score" hint="Optional; else only qualified ones count" />
+          <FormCheckboxes
+            name="sources" label="Where to look" options={Object.entries(SOURCE_NAMES).map(([value, label]) => ({ value, label }))}
+            hint={`None ticked: this lead type's default (${defaults.map((d) => SOURCE_NAMES[d] ?? d).join(' and ') || 'social profiles'}).`}
+          />
+          <FormSwitch name="aiEvidence" label="Read evidence with AI (quotes kept only when they are on the page)" />
+        </Stack>
+      </MoreFields>
     </>
   );
 }

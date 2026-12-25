@@ -354,3 +354,21 @@ async fn the_event_log_never_keeps_a_full_account_number() {
     }
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn an_ai_app_imports_a_logs_file() {
+    let w = world().await;
+    let mut mcp = w.h.mcp().await;
+    let ask = json!({ "org": ORG, "reason": "From the old server", "file": file() });
+    let first = mcp.call("import_logs", ask.clone()).await.unwrap();
+    assert_eq!(first, json!({ "created": 2, "skipped": 0 }));
+    assert!(
+        mcp.call(
+            "import_logs",
+            json!({ "org": ORG, "reason": "Bad", "file": {} })
+        )
+        .await
+        .is_err()
+    );
+    w.h.drop().await;
+}

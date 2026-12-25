@@ -228,6 +228,7 @@ describe('Models', () => {
     await userEvent.type(within(second).getByLabelText('Formula'), 'x * 2');
     expect(within(dialog).getByText('Start with a small letter, then small letters, digits and _')).toBeInTheDocument();
     await rewrite(within(first).getByLabelText('Name in formulas'), 'seats');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Charts' }));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Add a chart' }));
     const chart = within(dialog).getByRole('group', { name: 'Chart 1' });
     await userEvent.type(within(chart).getByLabelText('Title'), 'A year');

@@ -203,6 +203,7 @@ describe('Agents', () => {
     const api = open(owner, { [`POST ${API}/agents`]: working });
     await userEvent.click((await screen.findAllByRole('button', { name: 'Edit' }))[0]!);
     const dialog = await screen.findByRole('dialog', { name: 'Edit Studio helper' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Schedule' }));
     expect(within(dialog).getByRole('checkbox', { name: 'Monday' })).toBeChecked();
     expect(within(dialog).getByRole('checkbox', { name: 'Tuesday' })).not.toBeChecked();
     expect(within(dialog).getByLabelText('Name')).toHaveValue('Studio helper');

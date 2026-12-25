@@ -1,6 +1,6 @@
 /** The articles the assistant answers from: written here, with every earlier text kept. */
 import {
-  DetailDrawer, FormDialog, FormSelect, FormText, SectionHeader, StatusChip, type Tone, useConfirm, useDebounced, useParam, usePortal, useSchemaForm,
+  DetailDrawer, FormDialog, FormSelect, FormText, SectionHeader, StatusChip, type Tone, useConfirm, useDebounced, useParam, usePortal, useSchemaForm, MoreFields, t,
 } from '@dashapp/platform-ui';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
@@ -33,11 +33,15 @@ function Editor({ article, title, onDone, onClose }: Readonly<{ article: Article
       description="The assistant answers from published articles. Write facts, not orders: what stands here is read as information."
     >
       <FormText name="title" label="Title" />
-      <FormText name="topic" label="Topic" hint="For example Leave, Prices or Delivery." />
-      <FormText name="tags" label="Other words people use for it" hint="Separated by commas." />
-      <FormSelect name="audience" label="Who may read it" options={choices(audiences)} hint={AUDIENCE_HELP} slotProps={SEVERAL} />
       <FormSelect name="status" label="Status" options={choices(STATUSES)} />
       <FormText name="body" label="Text" multiline minRows={12} />
+      <MoreFields title={t('Topic and audience')}>
+        <Stack spacing={2.5}>
+          <FormText name="topic" label="Topic" hint="For example Leave, Prices or Delivery." />
+          <FormText name="tags" label="Other words people use for it" hint="Separated by commas." />
+          <FormSelect name="audience" label="Who may read it" options={choices(audiences)} hint={AUDIENCE_HELP} slotProps={SEVERAL} />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

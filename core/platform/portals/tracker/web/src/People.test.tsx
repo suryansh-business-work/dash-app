@@ -27,6 +27,7 @@ test('an owner gives somebody access, with days of their own', async () => {
   await screen.findByRole('dialog');
   await choose(/^Person/, 'Ida Moe');
   await choose(/^Who manages/, 'Olaf Bee');
+  click('Hours, days and note');
   type('Minutes expected a day', '240');
   click('Working days of their own', 'switch');
   for (const day of screen.getAllByRole('checkbox').slice(2, 5)) fireEvent.click(day);

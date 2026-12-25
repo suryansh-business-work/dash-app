@@ -1,5 +1,5 @@
 /** Pieces every shop page shares: who may act, addresses inside a section, forms, the product picker, photos and timelines. */
-import { canManage, Card, Empty, errorMessage, fileUrl, formatDateTime, formatMoney, FormDialog, FormField, FormSelect, FormSwitch, FormText, KeyValues, listQuery, Loading, moduleApi, msg, notifyError, notifySuccess, orgApi, Problem, type RecordPage, rules, sectionPath, StatusChip, t, useApi, useChoices, useDebounced, usePortal, useSchemaForm, withQuery, y } from '@dashapp/platform-ui';
+import { canManage, Card, Empty, errorMessage, fileUrl, formatDateTime, formatMoney, FormDialog, FormField, FormSelect, FormSwitch, FormText, KeyValues, listQuery, Loading, moduleApi, msg, notifyError, notifySuccess, orgApi, Problem, type RecordPage, rules, sectionPath, StatusChip, t, useApi, useChoices, useDebounced, usePortal, useSchemaForm, withQuery, y, MoreFields } from '@dashapp/platform-ui';
 import ImageOutlined from '@mui/icons-material/ImageOutlined';
 import Autocomplete from '@mui/material/Autocomplete';
 import Avatar from '@mui/material/Avatar';
@@ -202,14 +202,25 @@ export function AskDialog({ title, description, asks, start = {}, submitLabel, d
     },
   });
   const values = form.watch();
+  const shown = asks.filter((a) => !a.when || a.when(values));
+  // A long list keeps what must be filled in on top; a short one is shown whole.
+  const long = shown.length >= 6;
+  const main = long ? shown.filter((a) => a.required) : shown;
+  const extra = long ? shown.filter((a) => !a.required) : [];
+  const field = ({ key, label, help, required, kind, options }: Ask) => {
+    const common = { name: key, label, hint: help };
+    if (kind === 'switch') return <FormSwitch key={key} {...common} />;
+    if (kind === 'choice') return <FormSelect key={key} size="small" {...common} required={required} options={options} none={required ? undefined : 'Not set'} />;
+    return <FormText key={key} size="small" {...common} required={required} multiline={kind === 'long'} minRows={kind === 'long' ? 2 : undefined} type={kind === 'day' ? 'date' : undefined} slotProps={kind === 'day' ? { inputLabel: { shrink: true } } : undefined} />;
+  };
   return (
     <FormDialog title={title} description={description} submitLabel={submitLabel} danger={danger} form={form} onClose={onClose}>
-      {asks.filter((a) => !a.when || a.when(values)).map(({ key, label, help, required, kind, options }) => {
-        const common = { name: key, label, hint: help };
-        if (kind === 'switch') return <FormSwitch key={key} {...common} />;
-        if (kind === 'choice') return <FormSelect key={key} size="small" {...common} required={required} options={options} none={required ? undefined : 'Not set'} />;
-        return <FormText key={key} size="small" {...common} required={required} multiline={kind === 'long'} minRows={kind === 'long' ? 2 : undefined} type={kind === 'day' ? 'date' : undefined} slotProps={kind === 'day' ? { inputLabel: { shrink: true } } : undefined} />;
-      })}
+      {main.map(field)}
+      {extra.length > 0 && (
+        <MoreFields title={t('More options')}>
+          <Stack spacing={2.5}>{extra.map(field)}</Stack>
+        </MoreFields>
+      )}
     </FormDialog>
   );
 }

@@ -194,6 +194,7 @@ describe('Social posts', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Planner settings' });
     const field = (label: string) => within(dialog).getByLabelText(label);
     const write = (label: string, value: string) => fireEvent.change(field(label), { target: { value } });
+    for (const name of ['AI checks', 'Post labels', 'Posts a week', 'Posting times', 'Hashtag groups']) await press(name, dialog);
     await press('Save', dialog);
     for (const text of Object.values(fields)) expect(await within(dialog).findByText(text)).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('switch', { name: /approval/ }));

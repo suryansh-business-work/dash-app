@@ -6,7 +6,7 @@
  */
 import {
   fileUrl, FormDialog, FormSelect, FormText, listQuery, moduleApi, SectionHeader, uploadFile, useApi, useParam, usePortal, useSchemaForm, withQuery,
-  type FileValue, type PortalRecord,
+  type FileValue, type PortalRecord, MoreFields, t,
 } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -298,18 +298,26 @@ function Editor({ banner, media, mediaProblem, onClose, onSaved }: Readonly<{ ba
           <FormSelect name="size" label="Size" hint={SIZES[shown.size]!.hint} options={Object.entries(SIZES).map(([value, s]) => ({ value, label: `${s.label} ${s.width}×${s.height}` }))} />
           <FormSelect name="style" label="Look" options={Object.entries(LOOKS).map(([value, { label }]) => ({ value, label }))} />
           <FormText name="headline" label="Headline" hint={`${shown.headline.length}/60`} required />
-          <FormText name="ctaText" label="Button text" hint="Optional, such as Book now" />
           {mediaProblem && <Typography variant="body2" color="error">Could not load the media library: {mediaProblem.message}</Typography>}
-          {pictures('background', 'Background picture')}
-          {pictures('photo', 'Photo')}
-          {pictures('logo', 'Logo')}
-          {pictures('logo2', 'Second logo')}
-          {pictures('logo3', 'Third logo')}
-          {pictures('sticker', 'Sticker')}
-          <FormSelect name="placement" label="Layout" options={choices({ auto: 'Automatic', free: 'Free: place each part' })} />
-          {shown.placement === 'auto' && <FormSelect name="textAt" label="Text sits" options={choices({ top: 'At the top', middle: 'In the middle', bottom: 'At the bottom' })} />}
-          {free && <PlaceParts parts={parts} free={free} onMove={(part, axis, value) => setPlaced({ ...hand, [part]: { ...hand[part]!, [axis]: value } })} />}
-          <FormSelect name="status" label="Status" options={choices({ draft: 'Draft', ready: 'Ready', posted: 'Posted' })} />
+          <MoreFields title={t('Pictures')}>
+            <Stack spacing={2.5}>
+              {pictures('background', 'Background picture')}
+              {pictures('photo', 'Photo')}
+              {pictures('logo', 'Logo')}
+              {pictures('logo2', 'Second logo')}
+              {pictures('logo3', 'Third logo')}
+              {pictures('sticker', 'Sticker')}
+            </Stack>
+          </MoreFields>
+          <MoreFields title={t('Button and layout')}>
+            <Stack spacing={2.5}>
+              <FormText name="ctaText" label="Button text" hint="Optional, such as Book now" />
+              <FormSelect name="placement" label="Layout" options={choices({ auto: 'Automatic', free: 'Free: place each part' })} />
+              {shown.placement === 'auto' && <FormSelect name="textAt" label="Text sits" options={choices({ top: 'At the top', middle: 'In the middle', bottom: 'At the bottom' })} />}
+              {free && <PlaceParts parts={parts} free={free} onMove={(part, axis, value) => setPlaced({ ...hand, [part]: { ...hand[part]!, [axis]: value } })} />}
+              <FormSelect name="status" label="Status" options={choices({ draft: 'Draft', ready: 'Ready', posted: 'Posted' })} />
+            </Stack>
+          </MoreFields>
         </Stack>
         <Box sx={{ flex: 1, minWidth: 260 }}>
           <Typography variant="overline" color="text.secondary">Preview</Typography>

@@ -227,6 +227,8 @@ describe('Feature flags: every state', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await userEvent.click(within(within(table).getByText('new-cart').closest('tr')!).getByRole('button', { name: 'Edit' }));
     dialog = screen.getByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Who gets it' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Description and ownership' }));
 
     await userEvent.click(within(dialog).getByLabelText('Group'));
     const listbox = await screen.findByRole('listbox');

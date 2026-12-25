@@ -1,6 +1,6 @@
 /** Agents: what each works for and when, letting one work now, and the drafts they leave for a person to change and approve. */
 import {
-  Card, formatDateTime, FormCheckboxes, FormDateTime, FormDialog, FormNumber, FormSelect, FormSwitch, FormText, KeyValues, SectionHeader, sectionPath, useApi, useConfirm, usePortal, useSchemaForm,
+  Card, formatDateTime, FormCheckboxes, FormDateTime, FormDialog, FormNumber, FormSelect, FormSwitch, FormText, KeyValues, SectionHeader, sectionPath, useApi, useConfirm, usePortal, useSchemaForm, MoreFields, t,
 } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -124,13 +124,19 @@ function AgentDialog({ agent, onClose, onDone }: Readonly<{ agent: Agent | null;
       <FormCheckboxes name="can" label="What it may do" options={choices(AGENT_CAN)} />
       <FormCheckboxes name="networks" label="Networks of its posts and answers" options={choices(NETWORKS)} hint="Needed when it writes posts or answers." />
       {can.includes('email') && <FormRecord name="audience" module="audiences" label="Who its emails are for" hint="The audience list of the campaigns it drafts." />}
-      <Box sx={two}>
-        <FormNumber name="most" label="Most drafts of each kind in one run" hint="1 to 10." />
-        <FormSelect name="hour" label="Starts at" options={HOURS} hint="The hour on your organization's clock." />
-      </Box>
-      <FormCheckboxes name="days" label="Days it works" options={choices(DAYS)} hint="Leave them all empty for an agent that only works when you run it." />
-      <FormSwitch name="on" label="Works by itself on those days" />
-      <FormText name="reviewer" label="Who decides its drafts" hint="An email address. Empty means any owner or admin." />
+      <MoreFields title={t('Schedule')}>
+        <Stack spacing={2.5}>
+          <Box sx={two}>
+            <FormNumber name="most" label="Most drafts of each kind in one run" hint="1 to 10." />
+            <FormSelect name="hour" label="Starts at" options={HOURS} hint="The hour on your organization's clock." />
+          </Box>
+          <FormCheckboxes name="days" label="Days it works" options={choices(DAYS)} hint="Leave them all empty for an agent that only works when you run it." />
+          <FormSwitch name="on" label="Works by itself on those days" />
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('More options')}>
+        <FormText name="reviewer" label="Who decides its drafts" hint="An email address. Empty means any owner or admin." />
+      </MoreFields>
     </FormDialog>
   );
 }

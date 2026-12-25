@@ -110,6 +110,7 @@ impl Extension for Crm {
     fn mcp_tools(self: Arc<Self>) -> Vec<portal_engine::mcp::McpTool> {
         let mut tools = Vec::new();
         tools.extend(leads::mcp::tools());
+        tools.extend(sales::convert::mcp_tools());
         tools.extend(quality::mcp::tools(self.clone()));
         tools.extend(templates::mcp_tools());
         tools.extend(data::mcp_tools());

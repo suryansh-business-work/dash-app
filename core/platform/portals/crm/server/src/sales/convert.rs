@@ -16,6 +16,7 @@ use axum::{Json, Router};
 use mongodb::bson::doc;
 use portal_engine::error::ApiResult;
 use portal_engine::http::AppState;
+use portal_engine::mcp::{McpTool, ToolCall};
 use portal_engine::records::{Actor, RecordView, Records};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -259,6 +260,47 @@ async fn convert_route(
     convert(&state.records, &org, &id, &body, &user.email)
         .await
         .map(Json)
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct LeadArg {
+    /// The lead's id.
+    id: String,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+struct ConvertArgs {
+    /// The lead's id.
+    id: String,
+    #[serde(flatten)]
+    what: Convert,
+}
+
+pub fn mcp_tools() -> Vec<McpTool> {
+    vec![
+        McpTool::read(
+            "crm_preview_lead_conversion",
+            "What converting a lead would make (company, contact, deal) and which of them are there already.",
+            |call: ToolCall, a: LeadArg| async move {
+                preview(&call.state.records, &call.org, &a.id).await
+            },
+        ),
+        McpTool::write(
+            "crm_convert_lead",
+            "Converts a lead into a company (none for a private customer), a contact and, with withDeal, a deal. Records that exist are linked, not made twice. Read crm_preview_lead_conversion first.",
+            |call: ToolCall, a: ConvertArgs| async move {
+                convert(
+                    &call.state.records,
+                    &call.org,
+                    &a.id,
+                    &a.what,
+                    &call.actor.email,
+                )
+                .await
+            },
+        ),
+    ]
 }
 
 pub fn router() -> Router<AppState> {

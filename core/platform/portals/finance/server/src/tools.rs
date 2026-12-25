@@ -832,6 +832,15 @@ fn money_tools(sealer: &Sealer) -> Vec<McpTool> {
         change!("save_rental_item", Thing, rental_desk::save_thing, "Adds a thing for rent to the rental desk, or changes it: its name, how many there are, the rent a day and the deposit. Give every field: one left out goes back to empty."),
         decision!("close_rental", Close, rentals::close, "Closes a rental (outcome: returned, damaged or released), works out the deposit, starts giving it back and tells the renter and the owner."),
         decision!("refund_rental_again", Again, rentals::refund_again, "Asks again for the deposit back of a closed rental whose refund was dropped."),
+        decision!("refund_failed_payment", Settle, routes::do_failed_refund, "Pays back the money of an approved failed-payment case (reference: the bank's, note: what was done)."),
+        McpTool::write(
+            "send_rental_terms",
+            "Emails a rental's terms to the person who rents (`id` is the rental's).",
+            |c: ToolCall, a: Id| async move {
+                rentals::send_terms(&c.state.records, &c.org, &c.actor.email, &a.id).await
+            },
+        )
+        .confirmed(),
         decision!("set_rental_payment", PaidWith, rentals::set_payment, "Says which payment a rental was paid with, so its deposit can go back the same way."),
     ]
 }

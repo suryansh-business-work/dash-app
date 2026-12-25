@@ -1,15 +1,12 @@
 /** One email conversation with a lead: every email in it, oldest first, and an answer that stays in the same conversation. */
 import {
-  errorMessage, Form, FormFile, formatDateTime, FormSubmit, FormText, Loading, notifyError, notifySuccess, plainTextOf, Problem, useApi, usePortal, useSchemaForm, type FileValue,
+  errorMessage, Form, FormFile, formatDateTime, FormSubmit, FormText, Loading, notifyError, notifySuccess, plainTextOf, Problem, useApi, usePortal, useSchemaForm, type FileValue, t,
 } from '@dashapp/platform-ui';
 import Button from '@mui/material/Button';
-import Dialog from '@mui/material/Dialog';
-import DialogActions from '@mui/material/DialogActions';
-import DialogContent from '@mui/material/DialogContent';
-import DialogTitle from '@mui/material/DialogTitle';
 import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
+import { SidePanel } from '../../shared/SidePanel.tsx';
 import { answerSchema } from '../../schemas.ts';
 import { AiWrite } from '../../shared/AiWrite.tsx';
 import { conversationPath, idsOf, sendEmail, type CommLog, type Conversation } from './api.ts';
@@ -57,19 +54,19 @@ export function ConversationDialog({ log, onClose, onSent }: Readonly<{ log: Com
   const { org } = usePortal();
   const { data, error, reload } = useApi<Conversation>(conversationPath(org.slug, log.id));
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="md" aria-labelledby="conversation">
-      <DialogTitle id="conversation" sx={{ overflowWrap: 'anywhere' }}>{log.subject || '(no subject)'}</DialogTitle>
-      <DialogContent dividers>
-        {!data && !error && <Loading />}
-        {error && !data && <Problem error={error} retry={reload} />}
-        {data && (
-          <Stack spacing={2}>
-            <Stack component="ul" aria-label="Emails" spacing={1.5} sx={{ m: 0, p: 0, listStyle: 'none' }}>{data.messages.map((m) => <Email key={m.id} log={m} />)}</Stack>
-            <Answer log={log} talk={data} onSent={() => { onSent(); onClose(); }} />
-          </Stack>
-        )}
-      </DialogContent>
-      <DialogActions><Button color="inherit" onClick={onClose}>Close</Button></DialogActions>
-    </Dialog>
+    <SidePanel title={log.subject || t('(no subject)')} onClose={onClose}>
+      {() => (
+        <>
+          {!data && !error && <Loading />}
+          {error && !data && <Problem error={error} retry={reload} />}
+          {data && (
+            <Stack spacing={2}>
+              <Stack component="ul" aria-label="Emails" spacing={1.5} sx={{ m: 0, p: 0, listStyle: 'none' }}>{data.messages.map((m) => <Email key={m.id} log={m} />)}</Stack>
+              <Answer log={log} talk={data} onSent={() => { onSent(); onClose(); }} />
+            </Stack>
+          )}
+        </>
+      )}
+    </SidePanel>
   );
 }

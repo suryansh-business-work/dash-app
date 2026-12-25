@@ -82,6 +82,12 @@ pub fn tools() -> Vec<McpTool> {
         )
         .confirmed(),
         McpTool::write(
+            "crm_delete_survey",
+            "Deletes a survey for good, with its open link. Ask the user first.",
+            |call: ToolCall, a: Survey| async move { crate::leads::surveys::delete_survey(&call.state.records, &call.org, &a.survey).await },
+        )
+        .confirmed(),
+        McpTool::write(
             "crm_stop_survey",
             "Ends a survey's open link for everybody. What came in stays; sharing it again makes a new address. Ask the user first.",
             |call: ToolCall, a: Survey| async move { open_surveys::close(&call.state.records, &call.org, &a.survey).await },

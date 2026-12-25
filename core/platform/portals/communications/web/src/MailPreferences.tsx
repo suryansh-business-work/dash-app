@@ -4,7 +4,7 @@
  */
 import {
   Card, Form, formatDateTime, FormCheckbox, FormDialog, FormSelect, FormSubmit, FormSwitch, FormText, LogView, ScrollBox, SectionHeader, Stat, StatusChip, useApi, usePortal,
-  useSchemaForm,
+  useSchemaForm, MoreFields, t,
 } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -45,12 +45,16 @@ function ChangeDialog({ org, channel, initialEmail, onClose, onSaved }: Readonly
     >
       <FormText name="email" label="Email" type="email" required />
       {channel !== 'email' && <FormText name="phone" label={channel === 'sms' ? 'Phone number' : 'WhatsApp number'} type="tel" required hint={channel === 'sms' ? 'SMS to this number obey the change.' : 'WhatsApp messages to this number obey the change.'} />}
-      <FormText name="name" label="Name" />
       <FormSelect name="category" label="Category" options={[...OPTIONAL.map((c) => ({ value: c, label: categoryLabel(c) })), ...REQUIRED.map((c) => ({ value: c, label: `${categoryLabel(c)} (always sent)` }))]} />
       <FormSwitch name="subscribed" label={subscribed ? 'Receives this kind of email' : 'Switched off'} />
-      {!subscribed && <FormSelect name="reason" label="Reason" none="Not given" options={Object.entries(REASONS).map(([value, label]) => ({ value, label }))} />}
-      <FormText name="note" label="Note" multiline minRows={2} />
-      <FormCheckbox name="confirm" label="Send the person a message that says what changed" />
+      <MoreFields title={t('More options')}>
+        <Stack spacing={2.5}>
+          <FormText name="name" label="Name" />
+          {!subscribed && <FormSelect name="reason" label="Reason" none="Not given" options={Object.entries(REASONS).map(([value, label]) => ({ value, label }))} />}
+          <FormText name="note" label="Note" multiline minRows={2} />
+          <FormCheckbox name="confirm" label="Send the person a message that says what changed" />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

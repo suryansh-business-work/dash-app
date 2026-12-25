@@ -13,6 +13,7 @@ import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useEffect, useRef, useState } from 'react';
+import { Viewer } from '../Viewer.tsx';
 import { type ChatEvent, chatApi, inShort, type Mark, type Message, messageApi, nameOf, type Overview, type Person, post, statusOf, type Thread, threadApi, type ThreadPage, titleOf } from './api.ts';
 import { useCalls } from './Call.tsx';
 import { SettingsDialog, SIZES } from './ChatSettings.tsx';
@@ -89,9 +90,9 @@ function Edits({ message, onClose }: Readonly<{ message: Message; onClose: () =>
   const { org } = usePortal();
   const edits = useApi<{ edits: Array<{ text: string; at: string }> }>(messageApi(org.slug, message.id, '/edits')).data?.edits ?? [];
   return (
-    <FormDialog title="Earlier wordings" submitLabel="Close" onSubmit={async () => onClose()} onClose={onClose}>
+    <Viewer title="Earlier wordings" onClose={onClose}>
       {edits.map((e) => <Typography key={e.at} variant="body2">{formatDateTime(e.at)} · {e.text}</Typography>)}
-    </FormDialog>
+    </Viewer>
   );
 }
 

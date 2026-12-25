@@ -1,11 +1,11 @@
 /** My targets: what HR set for each month, my report on it, and HR's review. */
-import { Card, FormDialog, FormField, FormNumber, FormRows, FormText, formatDate, KeyValues, SectionHeader, SliderField, useApi, usePortal, useSchemaForm, type PortalRecord } from '@dashapp/platform-ui';
+import { Card, FormDialog, FormField, FormNumber, FormRows, FormText, formatDate, KeyValues, SectionHeader, SliderField, useApi, usePortal, useSchemaForm, type PortalRecord, t } from '@dashapp/platform-ui';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { jsonList, minePath, num, str, submitTarget, type Achievement, type Mine } from './api.ts';
-import { Empty, Loading, Problem, Status } from './common.tsx';
+import { Empty, Loading, Problem, Status, More } from './common.tsx';
 import { targetSchema } from './schemas.ts';
 
 /** Until HR reviews a target, its report can be sent again. */
@@ -121,16 +121,18 @@ export function SubmitTargetDialog({ target, onClose, onDone }: Readonly<{ targe
       <FormField<number> name="selfPercent">{({ value, onChange }) => <SliderField label="How much is done" value={value} onChange={onChange} min={0} max={100} unit="%" />}</FormField>
       {goals.map((g, i) => <FormNumber key={g.name} name={`goalResults.${i}.achieved`} label={g.name} hint={`Goal: ${g.aim}`} />)}
       {share !== null && <Typography variant="body2" color="text.secondary">By these numbers {share}% of your goals is done.</Typography>}
-      {(goals.length === 0 || num(v.targetValue) !== null) && <FormNumber name="achievedValue" label="Achieved value" />}
       <FormText name="selfComment" label="What you achieved" multiline minRows={3} />
-      <FormRows<Achievement> name="achievements" label="Achievements" newRow={() => ({ title: '', details: '' })} rowTitle={(_, i) => `Achievement ${i + 1}`} addLabel="Add an achievement" max={30}>
-        {(nameOf) => (
-          <Stack spacing={1}>
-            <FormText name={nameOf('title')} label="Achievement" />
-            <FormText name={nameOf('details')} label="Details" multiline />
-          </Stack>
-        )}
-      </FormRows>
+      <More title={t('Achievements')}>
+        {(goals.length === 0 || num(v.targetValue) !== null) && <FormNumber name="achievedValue" label="Achieved value" />}
+        <FormRows<Achievement> name="achievements" label="Achievements" newRow={() => ({ title: '', details: '' })} rowTitle={(_, i) => `Achievement ${i + 1}`} addLabel="Add an achievement" max={30}>
+          {(nameOf) => (
+            <Stack spacing={1}>
+              <FormText name={nameOf('title')} label="Achievement" />
+              <FormText name={nameOf('details')} label="Details" multiline />
+            </Stack>
+          )}
+        </FormRows>
+      </More>
     </FormDialog>
   );
 }

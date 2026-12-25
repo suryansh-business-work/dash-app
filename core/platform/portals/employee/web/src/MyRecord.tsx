@@ -2,7 +2,7 @@
  * My record: the signed-in person's HR record. Job, work arrangement, pay account and dates change only through HR;
  * the contact details, the emergency contact, the photo, bio and links are theirs to change (HR's record follows).
  */
-import { Card, formatDate, FormDialog, FormText, KeyValues, SectionHeader, sectionPath, StatusChip, useApi, useChoices, usePortal, useSchemaForm, type PortalRecord } from '@dashapp/platform-ui';
+import { Card, formatDate, FormDialog, FormText, KeyValues, SectionHeader, sectionPath, StatusChip, useApi, useChoices, usePortal, useSchemaForm, type PortalRecord, t } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
@@ -11,7 +11,7 @@ import { useState } from 'react';
 import { mePath, saveContact, str, num, type Me } from './api.ts';
 import { AboutCard, WorkCard } from './about.tsx';
 import { policiesPath, type Papers } from './desk.ts';
-import { BalanceTable, Loaded, Loading, NoRecord, Problem } from './common.tsx';
+import { BalanceTable, Loaded, Loading, NoRecord, Problem, More } from './common.tsx';
 import { contactSchema } from './schemas.ts';
 
 const STATUS: Record<string, string> = { onboarding: 'Onboarding', active: 'Active', 'on-notice': 'On notice', exited: 'Exited' };
@@ -139,15 +139,18 @@ export function ContactDialog({ profile, onClose, onSaved }: Readonly<{ profile:
     <FormDialog title="Edit contact details" description="HR's record changes with yours." form={form} onClose={onClose}>
       <FormText name="phone" label="Phone" type="tel" />
       <FormText name="personalEmail" label="Personal email" type="email" />
-      <FormText name="address" label="Current address" multiline minRows={2} />
-      <FormText name="permanentAddress" label="Permanent address" multiline minRows={2} />
-      <Typography variant="subtitle2">Emergency contact</Typography>
-      {hrLine && <Typography variant="body2" color="text.secondary">{`HR has: ${hrLine}. Fill in all three to replace it.`}</Typography>}
-      <FormText name="emergencyName" label="Name" />
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-        <FormText name="emergencyRelation" label="Relation" />
-        <FormText name="emergencyPhone" label="Their phone" type="tel" />
-      </Stack>
+      <More title={t('Addresses')}>
+        <FormText name="address" label="Current address" multiline minRows={2} />
+        <FormText name="permanentAddress" label="Permanent address" multiline minRows={2} />
+      </More>
+      <More title={t('Emergency contact')}>
+        {hrLine && <Typography variant="body2" color="text.secondary">{`HR has: ${hrLine}. Fill in all three to replace it.`}</Typography>}
+        <FormText name="emergencyName" label="Name" />
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
+          <FormText name="emergencyRelation" label="Relation" />
+          <FormText name="emergencyPhone" label="Their phone" type="tel" />
+        </Stack>
+      </More>
     </FormDialog>
   );
 }

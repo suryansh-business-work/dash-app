@@ -55,6 +55,7 @@ describe('The person', () => {
     await userEvent.clear(within(d).getByLabelText('Name'));
     await press('Save contact', d);
     expect(await within(d).findByText('Write their name')).toBeInTheDocument();
+    await press('Pass on as a lead', d);
     await userEvent.type(within(d).getByLabelText('Name'), 'Asha Rao');
     await userEvent.click(within(d).getByRole('switch', { name: 'Pass them on as a lead' }));
     await press('Save contact', d);

@@ -1,5 +1,5 @@
 /** The Customers section: who buys, at `/o/:org/customers`, and one customer with their orders, returns, reviews, points and store credit at `…/:id`. */
-import { ActionButton, Card, DetailHero, DetailPage, Empty, FormDialog, formatDate, formatDateTime, formatMoney, FormRecordInput, ModuleDataTable, notifySuccess, recordSchema, request, ScrollBox, SectionHeader, StatTile, useApi, useConfirm, usePortal, useSchemaForm, type Module, type PortalRecord } from '@dashapp/platform-ui';
+import { ActionButton, Card, DetailHero, DetailPage, Empty, FormDialog, formatDate, formatDateTime, formatMoney, FormRecordInput, ModuleDataTable, notifySuccess, recordSchema, request, ScrollBox, SectionHeader, StatTile, useApi, useConfirm, usePortal, useSchemaForm, type Module, type PortalRecord, MoreFields, t } from '@dashapp/platform-ui';
 import Add from '@mui/icons-material/Add';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
@@ -18,6 +18,8 @@ import { CreditDialog } from './programs/CreditPage.tsx';
 import { formValues } from './values.ts';
 
 const FIELDS = ['name', 'email', 'phone', 'line1', 'line2', 'city', 'region', 'postalCode', 'country', 'tags', 'note', 'marketing'];
+const CONTACT = ['name', 'email', 'phone'];
+const ADDRESS = ['line1', 'line2', 'city', 'region', 'postalCode', 'country'];
 
 /** Adds a customer, or changes one. */
 export function CustomerDialog({ module, record, onSaved, onClose }: Readonly<{ module: Module; record?: PortalRecord; onSaved: (saved: Customer) => void; onClose: () => void }>) {
@@ -32,9 +34,17 @@ export function CustomerDialog({ module, record, onSaved, onClose }: Readonly<{ 
       onClose();
     },
   });
+  const onTop = (f: Module['fields'][number]) => f.required || CONTACT.includes(f.key);
+  const input = (f: Module['fields'][number]) => <FormRecordInput key={f.key} field={f} module={module.id} />;
   return (
     <FormDialog title={record ? `Edit ${text(record, 'name')}` : 'New customer'} maxWidth="md" form={form} onClose={onClose}>
-      <Row>{fields.map((f) => <FormRecordInput key={f.key} field={f} module={module.id} />)}</Row>
+      <Row>{fields.filter(onTop).map(input)}</Row>
+      <MoreFields title={t('Address')}>
+        <Row>{fields.filter((f) => !onTop(f) && ADDRESS.includes(f.key)).map(input)}</Row>
+      </MoreFields>
+      <MoreFields title={t('More options')}>
+        <Row>{fields.filter((f) => !onTop(f) && !ADDRESS.includes(f.key)).map(input)}</Row>
+      </MoreFields>
     </FormDialog>
   );
 }

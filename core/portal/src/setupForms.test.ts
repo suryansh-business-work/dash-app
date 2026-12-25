@@ -172,3 +172,23 @@ test('an integration: settings, choices and DNS records', async () => {
   await b.press('Save staging');
   await b.page.findByText(/settings saved and encrypted/);
 });
+
+test('a long record form folds optional fields away, and closing it asks before input is lost', async () => {
+  const fields: ModuleField[] = [
+    { key: 'name', label: 'Name', type: 'text' }, { key: 'email', label: 'Email', type: 'email', required: true }, { key: 'due', label: 'Due', type: 'date' },
+    { key: 'notes', label: 'Notes', type: 'longtext' }, { key: 'city', label: 'City', type: 'text' }, { key: 'active', label: 'Active', type: 'boolean' },
+  ];
+  let closed = 0;
+  await b.show('/src/components/portal/RecordDialog.tsx', 'RecordDialog', { module: { id: 'leads', singular: 'Lead', titleField: 'name', fields }, basePath: '/m', record: null, onSaved: noop, onClose: () => { closed += 1; } });
+  for (const title of ['Dates', 'Notes', 'More options']) assert.equal(b.page.getByRole('button', { name: title }).getAttribute('aria-expanded'), 'false', title);
+  await b.press('Cancel');
+  assert.equal(closed, 1);
+  await b.type('Name (optional)', 'Acme');
+  await b.press('Close');
+  await b.press('No, keep editing');
+  assert.equal(closed, 1);
+  await b.waitFor(() => assert.ok(!b.page.queryByText('Close without saving?')));
+  await b.press('Cancel');
+  await b.press('Yes, close');
+  assert.equal(closed, 2);
+});

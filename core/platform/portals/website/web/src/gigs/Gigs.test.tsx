@@ -93,6 +93,7 @@ describe('Gigs', () => {
     expect(screen.getByText('This category has no roles')).toBeInTheDocument();
     await pick('Category', 'Photo');
     await pick('Roles', 'Editor');
+    await userEvent.click(screen.getByRole('button', { name: 'Money' }));
     await type(/^Budget/, '2500');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('The gig is on the board')).toBeInTheDocument();

@@ -11,6 +11,7 @@ import { FormProblem, FormScope } from '../forms/Form.tsx';
 import type { AnyForm } from '../forms/useSchemaForm.ts';
 import { t } from '../i18n/texts.ts';
 import { ApiError, errorMessage } from '../api.ts';
+import { FormDrawer } from '../layout/FormDrawer.tsx';
 import { theme } from '../theme.ts';
 
 export type SubmitResult = void | { fields?: Record<string, string> };
@@ -46,13 +47,14 @@ type Props = FrameProps & ({
 });
 
 /**
- * A dialog around a form: title, fields, an error line, Cancel and a submit button that shows progress. Escape and the
- * backdrop close it except while saving. Full screen on phones.
+ * A form that adds or changes something: it opens in a drawer (`FormDrawer`) with its title, fields, an error line,
+ * Cancel and a submit button that shows progress. A `danger` one is a question before something is destroyed, so it
+ * stays a small dialog. Neither closes while saving.
  */
 export function FormDialog(props: Props) {
   if (!props.form) return <PlainDialog {...props} />;
   const { form, ...frame } = props;
-  return <FormScope value={form}><DialogFrame {...frame} busy={form.busy} problem={form.problem} submit={form.submit} /></FormScope>;
+  return <FormScope value={form}><DialogFrame {...frame} busy={form.busy} problem={form.problem} submit={form.submit} changed={form.changed} /></FormScope>;
 }
 
 function PlainDialog({ onSubmit, onFieldErrors, ...frame }: Extract<Props, { form?: undefined }>) {
@@ -61,6 +63,8 @@ function PlainDialog({ onSubmit, onFieldErrors, ...frame }: Extract<Props, { for
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    // A dialog opened from inside another form: its submit must not reach that form.
+    event.stopPropagation();
     if (busy) return;
     setProblem(null);
     setBusy(true);
@@ -78,23 +82,28 @@ function PlainDialog({ onSubmit, onFieldErrors, ...frame }: Extract<Props, { for
   return <DialogFrame {...frame} busy={busy} problem={problem} submit={submit} />;
 }
 
-function DialogFrame({ title, description, submitLabel = t('Save'), busyLabel = t('Saving…'), danger, maxWidth = 'sm', onClose, children, disabled, busy, problem, submit }: FrameProps & Readonly<{ busy: boolean; problem: string | null; submit: (event: FormEvent) => Promise<unknown> }>) {
+function DialogFrame({ title, description, submitLabel = t('Save'), busyLabel = t('Saving…'), danger, maxWidth = 'sm', onClose, children, disabled, busy, problem, submit, changed }: FrameProps & Readonly<{ busy: boolean; problem: string | null; submit: (event: FormEvent) => Promise<unknown>; changed?: boolean }>) {
   const fullScreen = useMediaQuery(theme.breakpoints.down('sm'), { noSsr: true });
   const id = useId();
+  const content = (
+    <Stack spacing={2.5}>
+      {description && <Typography variant="body2" color="text.secondary">{description}</Typography>}
+      {children}
+      <FormProblem problem={problem} />
+    </Stack>
+  );
+  const save = <Button type="submit" variant="contained" color={danger ? 'error' : 'inherit'} disabled={busy || disabled}>{busy ? busyLabel : submitLabel}</Button>;
+  if (!danger) {
+    return <FormDrawer title={title} width={maxWidth} onClose={onClose} onSubmit={(event) => void submit(event)} busy={busy} changed={changed} actions={save}>{content}</FormDrawer>;
+  }
   return (
     <Dialog open onClose={busy ? undefined : onClose} fullWidth maxWidth={maxWidth} fullScreen={fullScreen} aria-labelledby={`${id}-title`}>
       <form onSubmit={(event) => void submit(event)} noValidate>
         <DialogTitle id={`${id}-title`}>{title}</DialogTitle>
-        <DialogContent dividers>
-          <Stack spacing={2.5}>
-            {description && <Typography variant="body2" color="text.secondary">{description}</Typography>}
-            {children}
-            <FormProblem problem={problem} />
-          </Stack>
-        </DialogContent>
+        <DialogContent dividers>{content}</DialogContent>
         <DialogActions>
           <Button color="inherit" onClick={onClose} disabled={busy}>{t('Cancel')}</Button>
-          <Button type="submit" variant="contained" color={danger ? 'error' : 'inherit'} disabled={busy || disabled}>{busy ? busyLabel : submitLabel}</Button>
+          {save}
         </DialogActions>
       </form>
     </Dialog>

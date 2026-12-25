@@ -1,7 +1,7 @@
 /** Pieces every page of Tests shares: the address, the project in view, chips, small tables and the "Raise a bug" form. */
 import {
   ApiError, dates, Empty, errorMessage, fileUrl, type FileValue, formatDate, FormDialog, FormSelect, FormStaff, FormText, listQuery, Loading, moduleApi, notifyError, notifySuccess, type PortalRecord,
-  Problem, type RecordPage, request, ScrollBox, sectionPath, StatusChip, type Tone, useApi, useChoices, usePortal, useSchemaForm, withQuery,
+  Problem, type RecordPage, request, ScrollBox, sectionPath, StatusChip, type Tone, useApi, useChoices, usePortal, useSchemaForm, withQuery, MoreFields,
 } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
 import Link from '@mui/material/Link';
@@ -233,3 +233,8 @@ export function Plain({ children }: Readonly<{ children: string }>) {
 
 /** Whether an answer says someone else saved first. */
 export const isConflict = (error: unknown): boolean => error instanceof ApiError && error.status === 409;
+
+/** A closed group of fields a form can be saved without. */
+export function More({ title, children, open }: Readonly<{ title: string; children: ReactNode; open?: boolean }>) {
+  return <MoreFields title={title} defaultExpanded={open}><Stack spacing={2.5}>{children}</Stack></MoreFields>;
+}

@@ -7,7 +7,7 @@
  */
 import {
   type FileValue, Form, FormFile, formatDateTime, FormDialog, FormNumber, FormSelect, FormSubmit, FormSwitch, FormText, listQuery, moduleApi, notifyError, notifySuccess, type PortalRecord, request,
-  ScrollBox, SectionHeader, Stat, StatusChip, useApi, usePortal, useSchemaForm, withQuery,
+  ScrollBox, SectionHeader, Stat, StatusChip, useApi, usePortal, useSchemaForm, withQuery, MoreFields, t,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -71,17 +71,25 @@ export function NewSend({ lists, initialList = '', onClose, onDone }: Readonly<{
     <FormDialog title="New bulk send" description="Saved as a draft. Check it, tick the box and start it from its page." submitLabel="Save draft" maxWidth="md" form={form} onClose={onClose}>
       <FormText name="name" label="Name" hint="Only your team sees it." />
       <FormSelect name="channel" label="Channel" options={Object.entries(CHANNELS).map(([value, label]) => ({ value, label }))} />
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={{ xs: 2, sm: 1 }}>
-        <FormSelect name="audienceList" label="Saved list" none="Every lead" options={lists.map((l) => ({ value: l.id, label: `${l.name} (${l.sendable})` }))} />
-        <FormSelect name="audienceType" label="Lead type" options={[{ value: 'any', label: 'Any type' }, ...types]} />
-      </Stack>
-      <Stack direction="row" spacing={1}>
-        <TextField size="small" fullWidth label="What is it for?" value={goal} onChange={(e) => setGoal(e.target.value)} />
-        <Button onClick={() => void write()} disabled={busy || !goal.trim()}>{busy ? 'Writing…' : 'Write with AI'}</Button>
-      </Stack>
       {channel === 'email' && <FormText name="subject" label="Subject" />}
       <FormText name="message" label="Message" multiline minRows={4} hint="Use {{ first_name }} to greet each lead by name." />
-      {channel === 'whatsapp' && <FormFile name="file" label="File" maxSizeMb={7} hint="A picture or document; the message is its caption." />}
+      <MoreFields title={t('Audience')} defaultExpanded>
+        <Stack spacing={2.5}>
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={{ xs: 2, sm: 1 }}>
+            <FormSelect name="audienceList" label="Saved list" none="Every lead" options={lists.map((l) => ({ value: l.id, label: `${l.name} (${l.sendable})` }))} />
+            <FormSelect name="audienceType" label="Lead type" options={[{ value: 'any', label: 'Any type' }, ...types]} />
+          </Stack>
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('Writing help and attachment')}>
+        <Stack spacing={2.5}>
+          <Stack direction="row" spacing={1}>
+            <TextField size="small" fullWidth label="What is it for?" value={goal} onChange={(e) => setGoal(e.target.value)} />
+            <Button onClick={() => void write()} disabled={busy || !goal.trim()}>{busy ? 'Writing…' : 'Write with AI'}</Button>
+          </Stack>
+          {channel === 'whatsapp' && <FormFile name="file" label="File" maxSizeMb={7} hint="A picture or document; the message is its caption." />}
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

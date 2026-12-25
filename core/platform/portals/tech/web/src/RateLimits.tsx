@@ -4,7 +4,7 @@
  */
 import {
   Card, Form, formatDateTime, FormDialog, FormNumber, FormSelect, FormSubmit, FormSwitch, FormText, ScrollBox, SectionHeader, StatusChip, useApi, useConfirm, usePortal,
-  useSchemaForm,
+  useSchemaForm, t,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
@@ -22,7 +22,7 @@ import {
   createRule, deleteRule, liftAll, liftBlock, limitStatsPath, list, modulePage, num, simulateRule, str, switchRule, systemsPath, testRequest, updateRule,
   type LimitStats, type Page, type Simulation, type System, type TestAnswer,
 } from './api.ts';
-import { EmbeddedModule, Empty, Loading, message, Problem, Status, useAct } from './common.tsx';
+import { EmbeddedModule, Empty, Loading, message, Problem, Status, useAct, More } from './common.tsx';
 import { Last24Hours } from './LimitStats.tsx';
 import { ALGORITHMS, CHANNELS, KEYS, METHODS, ruleSchema, simulateSchema, SURFACES, tryRequestSchema } from './schemas.ts';
 
@@ -149,39 +149,45 @@ export function RuleDialog({ rule, onClose, onDone }: Readonly<{ rule: PortalRec
   return (
     <FormDialog form={form} title={rule ? `Edit ${str(rule.values.name)}` : 'New rate-limit rule'} submitLabel={rule ? 'Save' : 'Create'} maxWidth="md" onClose={onClose}>
       <FormText name="name" label="Name" />
-      <FormText name="description" label="Description" multiline minRows={2} />
-      <Stack direction="row" spacing={2}>
-        <FormSwitch name="enabled" label="On" />
-        <FormSwitch name="notifyTeam" label="Notify the team" />
-      </Stack>
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-        {choice('mode', 'Mode', [['enforce', 'Enforce'], ['monitor', 'Monitor only']])}
-        <FormNumber name="priority" label="Priority" />
-      </Stack>
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-        {choice('surface', 'Surface', [['all', 'All surfaces'], ...SURFACES.map((s) => [s, s] as const)])}
-        <FormText name="app" label="App" />
-        {choice('channel', 'Channel', [['all', 'All channels'], ...CHANNELS.map((c) => [c, c] as const)])}
-      </Stack>
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-        {choice('audience', 'Audience', [['all', 'Everyone'], ['anonymous', 'Signed out'], ['authenticated', 'Signed in']])}
-        {choice('operationType', 'Operation type', [['all', 'All'], ['query', 'Query'], ['mutation', 'Mutation'], ['subscription', 'Subscription']])}
-      </Stack>
-      <FormText name="operations" label="Operations" hint="GraphQL operation names, one per line; * wildcards allowed." multiline minRows={2} />
-      <FormText name="paths" label="Paths" hint="REST paths, one per line; * wildcards allowed." multiline minRows={2} />
-      <FormSelect name="methods" label="Methods" hint="Leave empty for every method." options={METHODS.map((m) => ({ value: m, label: m.toUpperCase() }))} slotProps={{ select: { multiple: true } }} />
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-        {choice('keyBy', 'Count per', KEYS.map((k) => [k, KEY_LABELS[k]] as const))}
-        {choice('algorithm', 'Algorithm', ALGORITHMS.map((a) => [a, ALGORITHM_LABELS[a]] as const))}
-      </Stack>
+      <FormSwitch name="enabled" label="On" />
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
         <FormNumber name="limit" label="Requests" />
         <FormNumber name="windowSeconds" label="Window (seconds)" />
-        <FormNumber name="burst" label="Burst" />
-        <FormNumber name="blockSeconds" label="Cool-off (seconds)" />
       </Stack>
-      <FormText name="exemptIps" label="Exempt addresses" multiline minRows={2} />
-      <FormText name="message" label="Message" hint="What a blocked caller is told." />
+      <More title={t('Which requests it covers')}>
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+          {choice('surface', 'Surface', [['all', 'All surfaces'], ...SURFACES.map((s) => [s, s] as const)])}
+          <FormText name="app" label="App" />
+          {choice('channel', 'Channel', [['all', 'All channels'], ...CHANNELS.map((c) => [c, c] as const)])}
+        </Stack>
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+          {choice('audience', 'Audience', [['all', 'Everyone'], ['anonymous', 'Signed out'], ['authenticated', 'Signed in']])}
+          {choice('operationType', 'Operation type', [['all', 'All'], ['query', 'Query'], ['mutation', 'Mutation'], ['subscription', 'Subscription']])}
+        </Stack>
+        <FormText name="operations" label="Operations" hint="GraphQL operation names, one per line; * wildcards allowed." multiline minRows={2} />
+        <FormText name="paths" label="Paths" hint="REST paths, one per line; * wildcards allowed." multiline minRows={2} />
+        <FormSelect name="methods" label="Methods" hint="Leave empty for every method." options={METHODS.map((m) => ({ value: m, label: m.toUpperCase() }))} slotProps={{ select: { multiple: true } }} />
+      </More>
+      <More title={t('Counting and blocking')}>
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+          {choice('mode', 'Mode', [['enforce', 'Enforce'], ['monitor', 'Monitor only']])}
+          <FormNumber name="priority" label="Priority" />
+        </Stack>
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+          {choice('keyBy', 'Count per', KEYS.map((k) => [k, KEY_LABELS[k]] as const))}
+          {choice('algorithm', 'Algorithm', ALGORITHMS.map((a) => [a, ALGORITHM_LABELS[a]] as const))}
+        </Stack>
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+          <FormNumber name="burst" label="Burst" />
+          <FormNumber name="blockSeconds" label="Cool-off (seconds)" />
+        </Stack>
+        <FormText name="exemptIps" label="Exempt addresses" multiline minRows={2} />
+      </More>
+      <More title={t('Description and messages')}>
+        <FormText name="description" label="Description" multiline minRows={2} />
+        <FormSwitch name="notifyTeam" label="Notify the team" />
+        <FormText name="message" label="Message" hint="What a blocked caller is told." />
+      </More>
     </FormDialog>
   );
 }

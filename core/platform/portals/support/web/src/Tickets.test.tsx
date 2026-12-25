@@ -349,6 +349,7 @@ describe('Ticket page, more', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Reopen' }));
     expect(await within(dialog).findByText('Use at most 500 characters')).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(api.to(`POST ${API}/tickets/t1/reopen`)).toHaveLength(0);
 
@@ -411,6 +412,7 @@ describe('Many tickets at once', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Clear' }));
     expect(within(dialog).getByRole('button', { name: 'Change' })).toBeDisabled();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     // The ticks stay: the next change takes the same ticket.
     await userEvent.click(screen.getByRole('button', { name: 'Change…' }));
@@ -532,6 +534,7 @@ describe('Tickets, live and with files', () => {
     for (const [label, value] of [['Subject', 'Crack'], ['Customer email', 'asha@example.com'], ['Message', 'See the photo']] as const) fireEvent.change(within(dialog).getByLabelText(label), { target: { value } });
     add(dialog);
     await within(dialog).findByText('crack.png');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'More options' }));
     const assign = within(dialog).getByRole('combobox', { name: 'Assign to' });
     await userEvent.click(assign);
     await userEvent.click(await screen.findByRole('option', { name: /Sam Rao/ }));

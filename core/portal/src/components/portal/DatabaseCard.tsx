@@ -1,9 +1,10 @@
 import Storage from '@mui/icons-material/StorageOutlined';
-import { Alert, Box, Button, Card, CardContent, Chip, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Radio, RadioGroup, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Card, CardContent, Chip, FormControlLabel, Radio, RadioGroup, Stack, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
 import { api, ApiError } from '../../api.ts';
 import { monoFont } from '../../theme.ts';
 import type { DatabaseInfo, PortalState } from './api.ts';
+import { FormDrawer } from '../FormDrawer.tsx';
 
 const size = (bytes: number | null) => (bytes === null ? '—' : new Intl.NumberFormat(undefined, { style: 'unit', unit: bytes > 1_048_576 ? 'megabyte' : 'kilobyte', maximumFractionDigits: 1 }).format(bytes / (bytes > 1_048_576 ? 1_048_576 : 1024)));
 
@@ -32,6 +33,14 @@ export function DatabaseCard({ info, title, editPath, onSaved }: Readonly<{ info
     }
   };
 
+  const close = () => {
+    setOpen(false);
+    setServer(info.server);
+    setUri('');
+    setDbName(info.customName ? info.name : '');
+    setErrors({});
+  };
+
   return (
     <Card>
       <CardContent>
@@ -49,28 +58,24 @@ export function DatabaseCard({ info, title, editPath, onSaved }: Readonly<{ info
           <Chip size="small" variant="outlined" label={`Data ${size(info.sizeBytes)}`} />
         </Box>
       </CardContent>
-      <Dialog open={open} onClose={busy ? undefined : () => setOpen(false)} fullWidth maxWidth="sm" aria-labelledby="db-title">
-        <DialogTitle id="db-title">{title} database</DialogTitle>
-        <DialogContent>
-          <RadioGroup value={server} onChange={(event) => setServer(event.target.value as 'portal' | 'custom')}>
-            <FormControlLabel value="portal" control={<Radio size="small" />} label={`Portal MongoDB (database ${info.defaultName})`} />
-            <FormControlLabel value="custom" control={<Radio size="small" />} label="Custom MongoDB server" />
-          </RadioGroup>
-          {server === 'custom' && (
-            <Stack spacing={1.5} sx={{ mt: 1 }}>
-              <TextField label="Connection string" type="password" value={uri} onChange={(event) => setUri(event.target.value)} autoComplete="off"
-                error={!!errors.uri} helperText={errors.uri ?? (info.server === 'custom' ? `Saved (${info.hint}). Leave blank to keep it.` : 'mongodb+srv://user:password@cluster/… — stored encrypted and tested before saving.')} />
-              <TextField label="Database name (optional)" value={dbName} onChange={(event) => setDbName(event.target.value)} placeholder={info.defaultName} error={!!errors.dbName} helperText={errors.dbName ?? 'Blank uses the per-app name.'} />
-            </Stack>
-          )}
-          <Alert severity="info" sx={{ mt: 2 }}>Records are not copied between servers. Move or export them first if you need them.</Alert>
-          {errors.form && <Alert severity="error" sx={{ mt: 1 }}>{errors.form}</Alert>}
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setOpen(false)} disabled={busy}>Cancel</Button>
-          <Button variant="contained" onClick={() => void save()} disabled={busy}>{busy ? 'Testing…' : 'Test and save'}</Button>
-        </DialogActions>
-      </Dialog>
+      <FormDrawer
+        title={`${title} database`} open={open} onClose={close} onSubmit={(event) => { event.preventDefault(); void save(); }} busy={busy}
+        actions={<Button type="submit" variant="contained" disabled={busy}>{busy ? 'Testing…' : 'Test and save'}</Button>}
+      >
+        <RadioGroup value={server} onChange={(event) => setServer(event.target.value as 'portal' | 'custom')}>
+          <FormControlLabel value="portal" control={<Radio size="small" />} label={`Portal MongoDB (database ${info.defaultName})`} />
+          <FormControlLabel value="custom" control={<Radio size="small" />} label="Custom MongoDB server" />
+        </RadioGroup>
+        {server === 'custom' && (
+          <Stack spacing={1.5} sx={{ mt: 1 }}>
+            <TextField label="Connection string" type="password" value={uri} onChange={(event) => setUri(event.target.value)} autoComplete="off"
+              error={!!errors.uri} helperText={errors.uri ?? (info.server === 'custom' ? `Saved (${info.hint}). Leave blank to keep it.` : 'mongodb+srv://user:password@cluster/… — stored encrypted and tested before saving.')} />
+            <TextField label="Database name (optional)" value={dbName} onChange={(event) => setDbName(event.target.value)} placeholder={info.defaultName} error={!!errors.dbName} helperText={errors.dbName ?? 'Blank uses the per-app name.'} />
+          </Stack>
+        )}
+        <Alert severity="info" sx={{ mt: 2 }}>Records are not copied between servers. Move or export them first if you need them.</Alert>
+        {errors.form && <Alert severity="error" sx={{ mt: 1 }}>{errors.form}</Alert>}
+      </FormDrawer>
     </Card>
   );
 }

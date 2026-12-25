@@ -9,7 +9,7 @@
 //!   payment once, as a confirmed `razorpay` payment, and settles the invoice.
 
 use crate::fmt::{number, text, today};
-use crate::store::{all, create, live, refuse, viewer};
+use crate::store::{Viewer, all, create, live, refuse, viewer};
 use crate::work::{Ext, settle};
 use crate::{Client, signals};
 use axum::body::Bytes;
@@ -236,35 +236,45 @@ pub async fn pay(
     headers: HeaderMap,
 ) -> ApiResult<Json<Value>> {
     let v = viewer(&s, &headers, &org).await?;
+    do_pay(&s, &c, &org, &v, &id).await.map(Json)
+}
+
+pub(crate) async fn do_pay(
+    s: &AppState,
+    c: &Client,
+    org: &str,
+    v: &Viewer,
+    id: &str,
+) -> ApiResult<Value> {
     v.require_manager()?;
-    let inv = live(&s.records, &org, "invoices", &id).await?;
+    let inv = live(&s.records, org, "invoices", id).await?;
     let status = text(&inv.values, "status").unwrap_or_default();
     if !["issued", "payment-submitted"].contains(&status.as_str()) {
         return Err(refuse("This invoice is not waiting for a payment."));
     }
-    let Some(g) = usable(&c, &s.records.db).await? else {
+    let Some(g) = usable(c, &s.records.db).await? else {
         return Err(refuse(
             "Online payment is not available right now. Pay by bank transfer or UPI and report it.",
         ));
     };
     let amount = number(&inv.values, "amount").unwrap_or(0.0);
-    let due = due_paise(amount, confirmed(&s.records, &org, &id).await?);
+    let due = due_paise(amount, confirmed(&s.records, org, id).await?);
     if due < 100 {
         return Err(refuse("Nothing is left to pay on this invoice."));
     }
     let links = s.records.db.collection::<Document>(LINKS);
     if let Some(d) = links
-        .find_one(doc! { "org": &org, "invoice": &id, "amount": due, "status": "created", "keyId": &g.key_id })
+        .find_one(doc! { "org": org, "invoice": id, "amount": due, "status": "created", "keyId": &g.key_id })
         .await?
         && let Ok(url) = d.get_str("url")
     {
-        return Ok(Json(json!({ "url": url, "reused": true })));
+        return Ok(json!({ "url": url, "reused": true }));
     }
     let reference = reference();
-    let number_text = text(&inv.values, "number").unwrap_or_else(|| id.clone());
+    let number_text = text(&inv.values, "number").unwrap_or_else(|| id.to_owned());
     let body = json!({
         "amount": due,
-        "currency": s.records.currency(&org),
+        "currency": s.records.currency(org),
         "accept_partial": false,
         "reference_id": reference,
         "description": format!("Invoice {number_text}: {}", text(&inv.values, "title").unwrap_or_default()).chars().take(2048).collect::<String>(),
@@ -302,11 +312,11 @@ pub async fn pay(
     };
     links
         .insert_one(doc! {
-            "_id": &reference, "org": &org, "invoice": &id, "amount": due, "link": link, "url": url,
+            "_id": &reference, "org": org, "invoice": id, "amount": due, "link": link, "url": url,
             "status": "created", "keyId": &g.key_id, "by": &v.email, "createdAt": crate::work::now(),
         })
         .await?;
-    Ok(Json(json!({ "url": url, "reused": false })))
+    Ok(json!({ "url": url, "reused": false }))
 }
 
 /// Books a Razorpay payment once (whichever of the return and the webhook comes first) and settles the invoice.

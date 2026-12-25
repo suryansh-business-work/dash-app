@@ -1,6 +1,6 @@
 import {
   Card, Empty, FormCheckbox, FormDate, FormDialog, FormField, type FormFieldState, FormNumber, FormSelect, FormText, Loading, Problem, request, rules, ScrollBox, SectionHeader,
-  useApi, useConfirm, useDebounced, usePortal, useSchemaForm, withQuery, y,
+  useApi, useConfirm, useDebounced, usePortal, useSchemaForm, withQuery, y, t,
 } from '@dashapp/platform-ui';
 import Add from '@mui/icons-material/Add';
 import Box from '@mui/material/Box';
@@ -22,7 +22,7 @@ import Typography from '@mui/material/Typography';
 import { useId, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import { at, flowPage, runPage, type Catalog, type Input, type Schedule } from './api.ts';
-import { Scroll, useAct, when } from './common.tsx';
+import { Scroll, useAct, when, More } from './common.tsx';
 import { InputsForm, inputsSchema, inputValues } from './Inputs.tsx';
 import { DAYS, described, EVERY, read, written, type Plain } from './times.ts';
 
@@ -109,15 +109,17 @@ function ScheduleDialog({ org, old, workflows, onClose, onSaved }: Readonly<{
       />
       <InputsForm key={workflow} at="inputs." inputs={inputsOf(workflow)} />
       <FormField<string> name="cron">{(field) => <When {...field} />}</FormField>
-      <FormText name="zone" label="Time zone" slotProps={{ htmlInput: { list: zones } }} />
-      <datalist id={zones}>{ZONES.map((z) => <option key={z} value={z} />)}</datalist>
       <Next org={org} cron={cron} zone={zone} />
-      <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap' }}>
-        <FormDate name="startsOn" label="First day" fullWidth={false} />
-        <FormDate name="endsOn" label="Last day" fullWidth={false} />
-        <FormNumber name="maxRuns" label="Stop after so many runs" fullWidth={false} hint="0 = it goes on" slotProps={{ htmlInput: { min: 0 } }} />
-      </Stack>
       <FormCheckbox name="enabled" label="On" />
+      <More title={t('Time zone and limits')}>
+        <FormText name="zone" label="Time zone" slotProps={{ htmlInput: { list: zones } }} />
+        <datalist id={zones}>{ZONES.map((z) => <option key={z} value={z} />)}</datalist>
+        <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap' }}>
+          <FormDate name="startsOn" label="First day" fullWidth={false} />
+          <FormDate name="endsOn" label="Last day" fullWidth={false} />
+          <FormNumber name="maxRuns" label="Stop after so many runs" fullWidth={false} hint="0 = it goes on" slotProps={{ htmlInput: { min: 0 } }} />
+        </Stack>
+      </More>
     </FormDialog>
   );
 }

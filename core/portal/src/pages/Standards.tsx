@@ -1,10 +1,11 @@
 import Add from '@mui/icons-material/Add';
-import { Alert, Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, TextField } from '@mui/material';
+import { Alert, Button, TextField, Typography } from '@mui/material';
 import { useState, type SyntheticEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api, useApi, type FileEntry } from '../api.ts';
 import { Page } from '../components/Page.tsx';
 import { FileBrowser } from '../components/FileBrowser.tsx';
+import { FormDrawer } from '../components/FormDrawer.tsx';
 
 function NewStandardDialog({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: (file: FileEntry) => void }) {
   const [title, setTitle] = useState('');
@@ -27,22 +28,22 @@ function NewStandardDialog({ open, onClose, onCreated }: { open: boolean; onClos
     }
   };
 
+  const close = () => {
+    setTitle('');
+    setError(null);
+    onClose();
+  };
+
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm">
-      <form onSubmit={(event) => void submit(event)}>
-        <DialogTitle>New standard</DialogTitle>
-        <DialogContent>
-          <DialogContentText sx={{ mb: 2 }}>
-            Creates <code>standards/&lt;NAME&gt;.md</code> and adds a link to it in <code>agent.md</code>.
-          </DialogContentText>
-          <TextField autoFocus fullWidth label="Title" placeholder="Notifications" value={title} onChange={(event) => setTitle(event.target.value)} error={error !== null} helperText={error ?? ' '} />
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="contained" disabled={busy || !title.trim()}>{busy ? 'Creating…' : 'Create'}</Button>
-        </DialogActions>
-      </form>
-    </Dialog>
+    <FormDrawer
+      title="New standard" open={open} onClose={close} onSubmit={(event) => void submit(event)} validate changed={title !== ''}
+      actions={<Button type="submit" variant="contained" disabled={busy || !title.trim()}>{busy ? 'Creating…' : 'Create'}</Button>}
+    >
+      <Typography color="text.secondary" sx={{ mb: 2 }}>
+        Creates <code>standards/&lt;NAME&gt;.md</code> and adds a link to it in <code>agent.md</code>.
+      </Typography>
+      <TextField autoFocus fullWidth label="Title" placeholder="Notifications" value={title} onChange={(event) => setTitle(event.target.value)} error={error !== null} helperText={error ?? ' '} />
+    </FormDrawer>
   );
 }
 

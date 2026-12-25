@@ -1,4 +1,4 @@
-import { FormAutocomplete, FormDialog, FormNumber, FormRows, FormStaff, FormSwitch, FormText, notifySuccess, request, rules, usePortal, useSchemaForm, y } from '@dashapp/platform-ui';
+import { FormAutocomplete, FormDialog, FormNumber, FormRows, FormStaff, FormSwitch, FormText, notifySuccess, request, rules, usePortal, useSchemaForm, y, MoreFields, t } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
@@ -73,7 +73,11 @@ export function TargetDialog({ target, used, onClose, onSaved }: Done & Readonly
           </Stack>
         )}
       </FormRows>
-      <FormText name="notes" label="Notes for the person" multiline minRows={2} />
+      <MoreFields title={t('Notes')}>
+        <Stack spacing={2}>
+          <FormText name="notes" label="Notes for the person" multiline minRows={2} />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

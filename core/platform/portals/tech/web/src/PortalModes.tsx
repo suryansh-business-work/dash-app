@@ -2,7 +2,7 @@
  * Portal modes: closing one of dashapp's own portals for planned work, or before it opens, with the words people read
  * there and the hours it lasts. For dashapp's platform admins.
  */
-import { Card, formatDateTime, FormDateTime, FormDialog, FormSelect, FormText, SectionHeader, usePortal, useSchemaForm } from '@dashapp/platform-ui';
+import { Card, formatDateTime, FormDateTime, FormSelect, FormText, SectionHeader, usePortal, useSchemaForm, FormDrawer, FormProblem, FormScope, t } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
@@ -66,16 +66,24 @@ function ModeDialog({ portal: p, onClose, onDone }: Readonly<{ portal: PortalMod
   });
   const closes = form.watch('mode') !== 'live';
   return (
-    <FormDialog form={form} title={p.name} submitLabel="Save" danger={closes} onClose={onClose}>
-      <FormSelect name="mode" label="The portal is" options={MODES} />
-      {closes && (
-        <>
-          <FormText name="message" label="Message" hint="What people read there: what you do and when it is back." multiline minRows={3} />
-          <FormDateTime name="startsAt" label="Closes at" hint="Empty closes it as soon as you save." />
-          <FormDateTime name="endsAt" label="Opens again at" hint="Empty keeps it closed until somebody opens it here." />
-          <Typography variant="caption" color="text.secondary">Both times are on your own clock.</Typography>
-        </>
-      )}
-    </FormDialog>
+    <FormScope value={form}>
+      <FormDrawer
+        title={p.name} onClose={onClose} onSubmit={(event) => void form.submit(event)} busy={form.busy} changed={form.changed}
+        actions={<Button type="submit" variant="contained" color={closes ? 'error' : 'inherit'} disabled={form.busy}>{form.busy ? t('Saving…') : t('Save')}</Button>}
+      >
+        <Stack spacing={2.5}>
+          <FormSelect name="mode" label="The portal is" options={MODES} />
+          {closes && (
+            <>
+              <FormText name="message" label="Message" hint="What people read there: what you do and when it is back." multiline minRows={3} />
+              <FormDateTime name="startsAt" label="Closes at" hint="Empty closes it as soon as you save." />
+              <FormDateTime name="endsAt" label="Opens again at" hint="Empty keeps it closed until somebody opens it here." />
+              <Typography variant="caption" color="text.secondary">Both times are on your own clock.</Typography>
+            </>
+          )}
+          <FormProblem problem={form.problem} />
+        </Stack>
+      </FormDrawer>
+    </FormScope>
   );
 }

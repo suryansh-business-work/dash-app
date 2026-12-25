@@ -1,10 +1,11 @@
 /** The ledger's forms: an expense with its bill and how it was paid back, and the refunds received against it. */
-import { dates, FormAutocomplete, formatDate, FormCheckbox, FormDate, formatMoney, FormDialog, FormMoney, FormRecordInput, FormSelect, FormText, usePortal, useSchemaForm, type FileValue, type PortalRecord } from '@dashapp/platform-ui';
+import { dates, FormAutocomplete, formatDate, FormCheckbox, FormDate, formatMoney, FormDialog, FormMoney, FormRecordInput, FormSelect, FormText, usePortal, useSchemaForm, type FileValue, type PortalRecord, MoreFields, t } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import List from '@mui/material/List';
 import ListItem from '@mui/material/ListItem';
 import ListItemText from '@mui/material/ListItemText';
+import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { addLedgerRefund, createLedger, jsonList, num, removeLedgerRefund, str, updateLedger, type LedgerNames, type LedgerRefund, type Options } from './api.ts';
@@ -57,25 +58,39 @@ export function LedgerDialog({ entry, options, names, onClose, onDone }: Readonl
         <FormMoney name="amount" label="Amount" />
         <FormSelect name="category" label="Category" options={list('category', 'category')} />
         <FormSelect name="paymentMethod" label="Paid with" options={list('payment-method', 'paymentMethod')} />
-        <FormAutocomplete name="vendor" label="Vendor" freeSolo options={known(names?.vendors)} />
-        <FormText name="reference" label="Bill or reference" />
-        <FormSelect name="costCentre" label="Cost centre" none="None" options={list('cost-centre', 'costCentre')} />
-        <FormDate name="dueDate" label="Pay the supplier by" hint="Fill it in for a bill that is not paid yet: it waits on Bills to pay." />
       </Two>
-      <FormRecordInput field={billField} module="ledger" />
-      <Two>
-        <FormSelect name="relatedType" label="Spent on a" none="None" options={list('related-type', 'relatedType')} onChange={() => form.setValue('relatedRecord', '')} />
-        <RelatedField names={names} />
-      </Two>
-      <FormAutocomplete name="paidBy" label="Paid by (if someone paid from their pocket)" freeSolo options={known(names?.people)} />
-      <Typography variant="subtitle2" component="h3">Paying them back</Typography>
-      <Two>
-        <FormMoney name="compensatedAmount" label="Paid back so far" />
-        <FormSelect name="compensationMethod" label="How" none="None" options={list('compensation-method', 'compensationMethod')} />
-        <FormDate name="compensationDate" label="Paid back on" />
-        <FormText name="compensationReference" label="Reference" />
-      </Two>
-      <FormCheckbox name="compensationRejected" label="Will not be paid back" />
+      <MoreFields title={t('Supplier and bill')} defaultExpanded={Boolean(entry?.values.vendor || entry?.values.reference || entry?.values.dueDate || billOf(entry).length)}>
+        <Stack spacing={2}>
+          <Two>
+            <FormAutocomplete name="vendor" label="Vendor" freeSolo options={known(names?.vendors)} />
+            <FormText name="reference" label="Bill or reference" />
+          </Two>
+          <FormDate name="dueDate" label="Pay the supplier by" hint="Fill it in for a bill that is not paid yet: it waits on Bills to pay." />
+          <FormRecordInput field={billField} module="ledger" />
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('What it was spent on')} defaultExpanded={Boolean(entry?.values.costCentre || entry?.values.relatedType)}>
+        <Stack spacing={2}>
+          <FormSelect name="costCentre" label="Cost centre" none="None" options={list('cost-centre', 'costCentre')} />
+          <Two>
+            <FormSelect name="relatedType" label="Spent on a" none="None" options={list('related-type', 'relatedType')} onChange={() => form.setValue('relatedRecord', '')} />
+            <RelatedField names={names} />
+          </Two>
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('Reimbursement')} defaultExpanded={Boolean(entry?.values.paidBy || num(entry?.values.compensatedAmount))}>
+        <Stack spacing={2}>
+          <FormAutocomplete name="paidBy" label="Paid by (if someone paid from their pocket)" freeSolo options={known(names?.people)} />
+          <Typography variant="subtitle2" component="h4">Paying them back</Typography>
+          <Two>
+            <FormMoney name="compensatedAmount" label="Paid back so far" />
+            <FormSelect name="compensationMethod" label="How" none="None" options={list('compensation-method', 'compensationMethod')} />
+            <FormDate name="compensationDate" label="Paid back on" />
+            <FormText name="compensationReference" label="Reference" />
+          </Two>
+          <FormCheckbox name="compensationRejected" label="Will not be paid back" />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

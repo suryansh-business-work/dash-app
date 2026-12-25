@@ -1,7 +1,7 @@
 /** Coupons: the list, adding and changing a coupon, its usage, and trying a code on an order. */
 import {
   Form, formatDate, formatDateTime, formatMoney, FormDate, FormDialog, FormMoney, FormNumber, FormSubmit, FormSwitch, FormText, listQuery, moduleApi, OpenRow, SectionHeader, Stat, useApi, useDebounced, usePortal,
-  useSchemaForm, withQuery, ScrollBox, type PortalRecord,
+  useSchemaForm, withQuery, ScrollBox, type PortalRecord, MoreFields, t,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -136,16 +136,28 @@ export function CouponDialog({ coupon, onClose, onDone }: Readonly<{ coupon: Por
   return (
     <FormDialog title={coupon ? `Edit ${str(v.code)}` : 'New coupon'} submitLabel={coupon ? 'Save' : 'Create coupon'} onClose={onClose} form={form}>
       <FormText name="code" label="Code" />
-      <FormText name="description" label="Description" />
       <FormNumber name="discountPct" label="Discount (%)" />
-      <FormMoney name="minOrder" label="Minimum order" />
-      <Box sx={two}>
-        <FormNumber name="maxUses" label="Uses in all" />
-        <FormNumber name="perUserLimit" label="Uses per person" />
-        <FormDate name="validFrom" label="Valid from" />
-        <FormDate name="validUntil" label="Valid until" />
-      </Box>
-      <FormSwitch name="active" label="Active" />
+      <MoreFields title={t('Limits')}>
+        <Stack spacing={2.5}>
+          <FormMoney name="minOrder" label="Minimum order" />
+          <Box sx={two}>
+            <FormNumber name="maxUses" label="Uses in all" />
+            <FormNumber name="perUserLimit" label="Uses per person" />
+          </Box>
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('Dates')}>
+        <Box sx={two}>
+          <FormDate name="validFrom" label="Valid from" />
+          <FormDate name="validUntil" label="Valid until" />
+        </Box>
+      </MoreFields>
+      <MoreFields title={t('More options')}>
+        <Stack spacing={2.5}>
+          <FormText name="description" label="Description" />
+          <FormSwitch name="active" label="Active" />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

@@ -6,7 +6,8 @@ const REACHABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:
 
 /** Whether only a pointer could scroll the box now: it holds nothing to tab to and is larger inside than outside. */
 export function needsKeyboard(box: HTMLElement): boolean {
-  if (box.querySelector(REACHABLE)) return false;
+  // What is in a disabled group (a record that is only read) may keep its tab index: it is no way in.
+  if ([...box.querySelectorAll(REACHABLE)].some((el) => !el.closest(':disabled'))) return false;
   return box.scrollWidth > box.clientWidth + 1 || box.scrollHeight > box.clientHeight + 1;
 }
 

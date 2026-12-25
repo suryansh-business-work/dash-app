@@ -1,6 +1,6 @@
 /** One-time codes: sending one, how codes work for the organization (a page, and a dialog beside the log), and what became of one. */
 import {
-  canManage, FormDialog, formatDateTime, FormSelect, FormText, KeyValues, Loading, notifySuccess, Problem, SectionHeader, useApi, usePortal, useSchemaForm, type PortalRecord,
+  canManage, FormDialog, formatDateTime, FormSelect, FormText, KeyValues, Loading, notifySuccess, Problem, SectionHeader, useApi, usePortal, useSchemaForm, type PortalRecord, MoreFields, t,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
@@ -62,8 +62,12 @@ function RulesForm({ saved, onClose }: Readonly<{ saved: CodeRules; onClose: () 
       {FIELDS.map(([k, label, hint]) => (
         <FormText key={k} name={k} label={label} hint={[hint, `From ${CODE_LIMITS[k][0]} to ${CODE_LIMITS[k][1]}.`].filter(Boolean).join(' ')} slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
       ))}
-      <FormText name="template" label="WhatsApp template" hint="The approved sign-in template whose first value is the code. WhatsApp takes codes no other way." />
-      <FormText name="templateLanguage" label="Template language" hint="For example en or en_US" />
+      <MoreFields title={t('WhatsApp template')}>
+        <Stack spacing={2.5}>
+          <FormText name="template" label="WhatsApp template" hint="The approved sign-in template whose first value is the code. WhatsApp takes codes no other way." />
+          <FormText name="templateLanguage" label="Template language" hint="For example en or en_US" />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

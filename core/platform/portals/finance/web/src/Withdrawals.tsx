@@ -118,7 +118,7 @@ export function DecideDialog({ withdrawal, onClose, onDone }: Readonly<{ withdra
   return (
     <FormDialog
       form={form} title={`Withdrawal by ${str(withdrawal.values.payee)}`} description={`${formatMoney(requested)} to ${accountText(withdrawal)}.`}
-      submitLabel={DECISIONS.find((d) => d.value === decision)!.submit} danger={decision === 'reject'} onClose={onClose}
+      submitLabel={DECISIONS.find((d) => d.value === decision)!.submit} onClose={onClose}
     >
       {!verified && <Alert severity="warning">This account is not verified.</Alert>}
       <PaysTo record={withdrawal} module="withdrawals" />

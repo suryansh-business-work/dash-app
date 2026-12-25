@@ -5,7 +5,7 @@
  */
 import {
   Card, errorMessage, type FileValue, formatDateTime, FormDialog, FormText, KeyValues, type PortalRecord, recordApi, type RecordPage, SectionHeader, sectionPath, useApi, useOrgStream, usePortal,
-  useSchemaForm,
+  useSchemaForm, MoreFields, t,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -112,9 +112,13 @@ function LogDialog({ onClose, onDone }: Readonly<{ onClose: () => void; onDone: 
   return (
     <FormDialog form={form} title="Log an urgent alert" description="For someone who called or wrote elsewhere. It rings for the whole team." submitLabel="Raise the alert" danger onClose={onClose}>
       <CallerFields />
-      <FormText name="place" label="Where they are" size="small" />
       <FormText name="message" label="What happened" size="small" multiline minRows={3} />
-      <AttachPhotos />
+      <MoreFields title={t('More options')}>
+        <Stack spacing={2.5}>
+          <FormText name="place" label="Where they are" size="small" />
+          <AttachPhotos />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

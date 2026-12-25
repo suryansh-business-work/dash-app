@@ -3,8 +3,7 @@
  * of it, reminders, taking someone off, stopping, and sending the signed copy on.
  */
 import {
-  Card, errorMessage, fileUrl, type FileValue, formatDate, formatDateTime, FormDialog, FormNumber, FormRows, FormSwitch, FormText, KeyValues, notifySuccess, type PortalRecord,
-  recordApi, request, StatusChip, uploadFile, useApi, usePortal, useSchemaForm,
+  Card, errorMessage, fileUrl, type FileValue, formatDate, formatDateTime, FormDialog, FormNumber, FormRows, FormSwitch, FormText, KeyValues, notifySuccess, type PortalRecord, recordApi, request, StatusChip, uploadFile, useApi, usePortal, useSchemaForm, MoreFields, t,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -70,8 +69,12 @@ export function AskDialog({ module, record, expiryDays, onClose, onAsked }: Targ
         </FormRows>
       )}
       {!policy && <FormSwitch name="readOnly" label="Only to read: nobody signs, and you can take it back" />}
-      <FormText name="message" label="Message" multiline minRows={2} hint="A few words for the email (optional)." />
-      <FormNumber name="expiresInDays" label="Days to answer" sx={{ maxWidth: 200 }} />
+      <MoreFields title={t('More options')}>
+        <Stack spacing={2}>
+          <FormText name="message" label="Message" multiline minRows={2} hint="A few words for the email (optional)." />
+          <FormNumber name="expiresInDays" label="Days to answer" sx={{ maxWidth: 200 }} />
+        </Stack>
+      </MoreFields>
     </FormDialog>
   );
 }

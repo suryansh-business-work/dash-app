@@ -43,6 +43,7 @@ describe('Refunds', () => {
     await userEvent.click(within(failed).getByRole('button', { name: 'Mark as failed' }));
     expect(await within(failed).findByText('Say more than that.')).toBeInTheDocument();
     await userEvent.click(within(failed).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: /Mark as failed/ })).not.toBeInTheDocument());
     api.set(`POST ${FIN}/refunds/r1/step`, { record: refund({ status: 'refunded', gatewayRefundId: 'rf_9' }) });
     await userEvent.click(await within(drawer).findByRole('button', { name: 'Mark as paid back' }));

@@ -1,6 +1,6 @@
 /** Found contacts: people and businesses somebody found, waiting for a yes, a no or a name to look after them. */
 import {
-  Card, Form, formatDateTime, FormDialog, FormSelect, FormSubmit, FormSwitch, FormTags, FormText, KeyValues, notifySuccess, notifyWarning, SectionHeader, useApi, useDebounced, usePortal, useSchemaForm,
+  Card, Form, formatDateTime, FormDialog, FormSelect, FormSubmit, FormSwitch, FormTags, FormText, KeyValues, notifySuccess, notifyWarning, SectionHeader, useApi, useDebounced, usePortal, useSchemaForm, MoreFields, t,
 } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -327,14 +327,24 @@ function EditDialog({ contact, onClose, onDone }: Readonly<{ contact: FoundConta
   return (
     <FormDialog title={`Edit ${contact.name}`} description="Fill in what you found out. Nothing is made a contact until you say yes." maxWidth="md" onClose={onClose} form={form}>
       <FormText name="name" label="Name" />
-      <Box sx={two}>
-        <FormText name="email" label="Email" />
-        <FormText name="phone" label="Phone" />
-        <FormText name="company" label="Company" />
-        <FormText name="city" label="City" />
-      </Box>
-      <FormText name="website" label="Website" />
-      <FormText name="owner" label="Looked after by" hint="An email address, or empty for nobody." />
+      <MoreFields title={t('Contact')} defaultExpanded={Boolean(contact.email || contact.phone)}>
+        <Stack spacing={2.5}>
+          <Box sx={two}>
+            <FormText name="email" label="Email" />
+            <FormText name="phone" label="Phone" />
+          </Box>
+          <FormText name="website" label="Website" />
+        </Stack>
+      </MoreFields>
+      <MoreFields title={t('Company')}>
+        <Box sx={two}>
+          <FormText name="company" label="Company" />
+          <FormText name="city" label="City" />
+        </Box>
+      </MoreFields>
+      <MoreFields title={t('More options')}>
+        <FormText name="owner" label="Looked after by" hint="An email address, or empty for nobody." />
+      </MoreFields>
     </FormDialog>
   );
 }

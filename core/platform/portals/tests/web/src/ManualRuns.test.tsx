@@ -104,6 +104,7 @@ describe('Manual runs', () => {
     await waitFor(() => expect(api.to(START)).toHaveLength(2));
     expect(api.to(START)[1]?.body).toMatchObject({ plan: '', cases: ['c1', 'c2'] });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
     await closed();
   });
 
@@ -119,6 +120,7 @@ describe('Manual runs', () => {
     await pick(dialog, 'Project', 'Shop');
     await userEvent.click(within(dialog).getByRole('combobox', { name: 'Cases' }));
     expect(await screen.findByText('No cases')).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Assignee and notes' }));
     await userEvent.click(within(dialog).getByRole('combobox', { name: 'Who runs every case (optional)' }));
     await userEvent.click(await screen.findByRole('option', { name: /Ravi/ }));
     await userEvent.click(within(dialog).getAllByLabelText('Clear').at(-1)!);

@@ -46,6 +46,7 @@ describe('Work arrangement', () => {
     await action('Work arrangement');
     await userEvent.click(await screen.findByRole('combobox', { name: 'Team' }));
     await userEvent.click(await screen.findByRole('option', { name: 'Core' }));
+    await userEvent.click(dialog().getByRole('button', { name: 'Hours and days' }));
     await userEvent.type(dialog().getByRole('spinbutton', { name: 'Hours a day' }), '30');
     await userEvent.click(dialog().getByRole('checkbox', { name: 'Monday' }));
     await userEvent.click(dialog().getByRole('button', { name: 'Save' }));
@@ -68,6 +69,7 @@ describe('Work arrangement', () => {
     api.set(`GET ${HR}/setup`, setup());
     await action('Try again');
     expect(await screen.findByRole('combobox', { name: 'Position' })).toHaveValue('Senior engineer');
+    await userEvent.click(dialog().getByRole('button', { name: 'Hours and days' }));
     expect(dialog().getByRole('spinbutton', { name: 'Hours a day' })).toHaveValue(6);
   });
 });

@@ -62,7 +62,7 @@ test('edits a customer and shows the change', async () => {
   show();
   fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
   const box = await dialog();
-  expect(within(box).getByRole('heading')).toHaveTextContent('Edit Asha Rao');
+  expect(within(box).getByRole('heading', { level: 2 })).toHaveTextContent('Edit Asha Rao');
   type(/^City/, '', box);
   api.set(`GET ${ONE}`, customer({ record: { ...buyer, values: { ...buyer.values, name: 'Asha R' } } }));
   click('Save', box);
