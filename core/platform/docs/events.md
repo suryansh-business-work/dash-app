@@ -495,7 +495,14 @@ And each portal hears these through the engine, but not those it sends itself:
 | `integrations.inbound-calls.created`, `.updated` | Integrations | Inbound calls | own code |
 | `integrations.connection-answers.created` | Integrations | Connection answers | own code |
 | `crm.deals.*` | CRM | Deals | own code |
+| `mobile.apps.*` | Mobile Apps | Apps | own code |
 | `support.tickets.*` | Support | Tickets | own code |
+| `finance.invoices.*` | Finance | Invoices | own code |
+| `finance.payments.*` | Finance | Payments | own code |
+| `finance.refunds.*` | Finance | Refunds | own code |
+| `tracker.projects.*` | Time Tracker | Projects | own code |
+| `legal.contracts.*` | Legal | Contracts, … | own code |
+| `legal.signature-requests.*` | Legal | Signature requests, … | own code |
 | `ai.meetings.*` | AI | Meetings | own code |
 | `ai.meeting-notes.*` | AI | Meeting notes | own code |
 | `ai.meeting-requests.*` | AI | Meeting requests | own code |
@@ -503,6 +510,8 @@ And each portal hears these through the engine, but not those it sends itself:
 | `admin.membership-subscribers.*` | Admin | Membership subscribers | own code |
 | `ecomm.customers.*` | Ecomm | Customers | own code |
 | `laundry.customers.*` | Laundry | Customers | own code |
+| `customers.customers.*` | Customers | Customers | own code |
+| `customers.sign-ins.*` | Customers | App sign-ins | own code |
 | `integrations.lookup-answers.created` | Integrations | Lookup answers | own code |
 | `integrations.ai-answers.created` | Integrations | AI answers | own code |
 
@@ -510,7 +519,7 @@ And each portal hears these through the engine, but not those it sends itself:
 
 | Sends | What | Heard by |
 | --- | --- | --- |
-| `customers.customers.*` | Customers | Marketing, Finance |
+| `customers.customers.*` | Customers | CRM, Marketing, Finance |
 | `customers.activity.*` | Timeline |  |
 | `customers.points.*` | Points |  |
 | `customers.rewards.*` | Rewards |  |
@@ -522,7 +531,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `customers.review-links.*` | Review links |  |
 | `customers.reviews.*` | Reviews |  |
 | `customers.complaints.*` | Complaints |  |
-| `customers.sign-ins.*` | App sign-ins | Support, Ecomm, Bookings, Real Estate, Laundry, Salon, Customers, Dine |
+| `customers.sign-ins.*` | App sign-ins | CRM, Support, Ecomm, Bookings, Real Estate, Laundry, Salon, Customers, Dine |
 | `customers.account-deletions.*` | Account deletions | Tech |
 | `customers.notices.*` | Messages | Communications |
 
@@ -734,14 +743,14 @@ And each portal hears these through the engine, but not those it sends itself:
 
 | Sends | What | Heard by |
 | --- | --- | --- |
-| `finance.invoices.*` | Invoices | Analytics, Communications, Finance, Time Tracker |
+| `finance.invoices.*` | Invoices | Analytics, CRM, Communications, Finance, Time Tracker |
 | `finance.expenses.*` | Employee expenses | Finance, Employee, Inventory |
 | `finance.budgets.*` | Budgets | Finance |
 | `finance.ledger.*` | Ledger | Finance |
 | `finance.expense-options.*` | Expense settings | Finance |
-| `finance.payments.*` | Payments | Admin, Marketing, Finance, Support |
+| `finance.payments.*` | Payments | Admin, CRM, Marketing, Finance, Support |
 | `finance.failed-payments.*` | Failed payments | Finance |
-| `finance.refunds.*` | Refunds | Finance, Support |
+| `finance.refunds.*` | Refunds | CRM, Finance, Support |
 | `finance.payouts.*` | Payment releases | Finance, Client, Ecomm, Laundry, Salon |
 | `finance.partner-rates.*` | Partner commissions |  |
 | `finance.withdrawals.*` | Withdrawals | Finance, Client |
@@ -1054,7 +1063,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | --- | --- | --- |
 | `legal.documents.*` | Documents | HR |
 | `legal.document-versions.*` | Document versions |  |
-| `legal.contracts.*` | Contracts | HR |
+| `legal.contracts.*` | Contracts | CRM, HR |
 | `legal.policies.*` | Policies | HR, Employee, Client, Time Tracker |
 | `legal.policy-versions.*` | Policy versions |  |
 | `legal.acceptances.*` | Acceptances | Employee |
@@ -1066,7 +1075,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `legal.obligations.*` | Obligations |  |
 | `legal.templates.*` | Templates |  |
 | `legal.paper-groups.*` | Groups of papers | HR |
-| `legal.signature-requests.*` | Signature requests | HR, Employee |
+| `legal.signature-requests.*` | Signature requests | CRM, HR, Employee |
 | `legal.legal-requests.*` | Requests to legal |  |
 | `legal.legal-settings.*` | Legal settings |  |
 | `legal.reports.*` | Reported content |  |
@@ -1078,10 +1087,10 @@ And each portal hears these through the engine, but not those it sends itself:
 | `legal.objectives.*` | Objectives |  |
 | `legal.management-reviews.*` | Management reviews |  |
 | `legal.review-actions.*` | Review actions |  |
-| `legal.*.snapshot` | … | Admin, HR, Employee, Client, Time Tracker |
+| `legal.*.snapshot` | … | Admin, CRM, HR, Employee, Client, Time Tracker |
 | `legal.paper-signatures.refused` | Paper signatures | Employee |
 | `legal.papers-to-sign.snapshot` | Papers to sign | Employee |
-| `legal.signature-requests.refused` | Signature requests | HR |
+| `legal.signature-requests.refused` | Signature requests | CRM, HR |
 
 | Hears | From | What | Then |
 | --- | --- | --- | --- |
@@ -1233,7 +1242,7 @@ And each portal hears these through the engine, but not those it sends itself:
 
 | Sends | What | Heard by |
 | --- | --- | --- |
-| `mobile.apps.*` | Apps |  |
+| `mobile.apps.*` | Apps | CRM |
 | `mobile.builds.*` | Builds |  |
 | `mobile.releases.*` | Releases |  |
 | `mobile.devices.*` | Phones |  |
@@ -1472,7 +1481,7 @@ And each portal hears these through the engine, but not those it sends itself:
 
 | Sends | What | Heard by |
 | --- | --- | --- |
-| `tracker.projects.*` | Projects |  |
+| `tracker.projects.*` | Projects | CRM |
 | `tracker.columns.*` | Board columns |  |
 | `tracker.sprints.*` | Sprints |  |
 | `tracker.milestones.*` | Milestones |  |
