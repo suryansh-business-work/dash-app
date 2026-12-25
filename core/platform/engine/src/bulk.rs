@@ -56,6 +56,14 @@ pub(crate) fn kinds() -> Vec<JobKind> {
 }
 
 pub(crate) async fn ensure_indexes(db: &mongodb::Database) -> mongodb::error::Result<()> {
+    kept_two_days(db, BATCHES).await
+}
+
+/// Rows of `collection` go two days after their `at`.
+pub(crate) async fn kept_two_days(
+    db: &mongodb::Database,
+    collection: &str,
+) -> mongodb::error::Result<()> {
     let days = IndexOptions::builder()
         .expire_after(Duration::from_secs(2 * 86_400))
         .build();
@@ -63,7 +71,7 @@ pub(crate) async fn ensure_indexes(db: &mongodb::Database) -> mongodb::error::Re
         .keys(doc! { "at": 1 })
         .options(days)
         .build();
-    let all = db.collection::<Document>(BATCHES);
+    let all = db.collection::<Document>(collection);
     all.create_index(old).await.map(|_| ())
 }
 

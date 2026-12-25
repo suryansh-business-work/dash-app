@@ -16,13 +16,11 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use futures::TryStreamExt;
+use mongodb::Collection;
 use mongodb::bson::{Bson, DateTime, Document, Regex, doc};
-use mongodb::options::IndexOptions;
-use mongodb::{Collection, IndexModel};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
-use std::time::Duration;
 
 pub const IMPORT: &str = "import-list";
 /// Rows of one file at most.
@@ -75,15 +73,7 @@ pub(crate) fn kinds() -> Vec<JobKind> {
 }
 
 pub(crate) async fn ensure_indexes(db: &mongodb::Database) -> mongodb::error::Result<()> {
-    let days = IndexOptions::builder()
-        .expire_after(Duration::from_secs(2 * 86_400))
-        .build();
-    let old = IndexModel::builder()
-        .keys(doc! { "at": 1 })
-        .options(days)
-        .build();
-    let all = db.collection::<Document>(ROWS);
-    all.create_index(old).await.map(|_| ())
+    crate::bulk::kept_two_days(db, ROWS).await
 }
 
 fn kept(records: &Records) -> Collection<Document> {
