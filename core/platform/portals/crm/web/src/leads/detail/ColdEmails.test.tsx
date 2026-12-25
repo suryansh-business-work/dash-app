@@ -98,6 +98,14 @@ describe('a first email in versions', () => {
     await remove('Delete');
     await waitFor(() => expect(api.to(`GET ${COLD}`)).toHaveLength(2));
     expect(api.to(`DELETE ${COLD}/d1`)).toHaveLength(1);
+    // A change that cannot be saved is not used.
+    api.set(`PUT ${COLD}/d1`, { status: 500, body: { error: 'Not saved.' } });
+    await waitFor(() => expect(friendly.getByRole('button', { name: 'Use this one' })).toBeEnabled());
+    type(friendly, 'Message', 'Hi Ravi');
+    fireEvent.click(friendly.getByRole('button', { name: 'Use this one' }));
+    await waitFor(() => expect(api.to(`PUT ${COLD}/d1`)).toHaveLength(1));
+    await waitFor(() => expect(friendly.getByLabelText('Message')).toBeEnabled());
+    type(friendly, 'Message', 'Hi Asha');
     // A version as it was written goes straight in, without saving it again.
     await waitFor(() => expect(friendly.getByRole('button', { name: 'Use this one' })).toBeEnabled());
     fireEvent.click(friendly.getByRole('button', { name: 'Use this one' }));

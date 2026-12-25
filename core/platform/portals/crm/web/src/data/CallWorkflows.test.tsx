@@ -3,7 +3,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CRM, definition, member } from '../fixtures.ts';
-import type { CallWorkflow } from '../leads/detail/callingApi.ts';
+import type { CallWorkflow, Step } from '../leads/detail/callingApi.ts';
 import { CallWorkflows } from './CallWorkflows.tsx';
 import { issuesOf, toGraph } from './WorkflowCanvas.tsx';
 
@@ -97,8 +97,10 @@ describe('call workflows', () => {
   });
 
   it('saves changes with the version, and deletes after asking', async () => {
+    const [start, ask, odd] = flow().steps as [Step, Step, Step];
+    const steps = [start, { ...ask, next: [{ to: 'done', when: 'a day' }, { to: 'start', when: 'no idea' }] }, odd, { ...odd, id: 'done', kind: 'end', text: 'Goodbye' }];
     const api = mockApi({
-      [`GET ${W}`]: { workflows: [flow()] },
+      [`GET ${W}`]: { workflows: [flow({ steps })] },
       [`PUT ${W}/w1`]: flow({ version: 4 }),
       [`DELETE ${W}/w1`]: { status: 403, body: { error: 'Only an owner or admin changes call workflows.' } },
     });
@@ -108,12 +110,17 @@ describe('call workflows', () => {
     const canvas = within(within(dialog).getByRole('application'));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
     expect(await within(dialog).findByText('1 problem')).toBeInTheDocument();
+    // What is said, and when a way is taken, are written beside the canvas; the end of a talk leads nowhere.
+    fireEvent.pointerDown(canvas.getByText('Which day suits you?'));
+    fireEvent.change(within(dialog).getByLabelText('What the AI says, asks or checks'), { target: { value: 'What day suits you?' } });
+    fireEvent.change(within(dialog).getByLabelText('When it goes to done'), { target: { value: 'they name a day' } });
+    expect(canvas.getByText('What day suits you?')).toBeInTheDocument();
     fireEvent.pointerDown(canvas.getByText('teleport'));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete step' }));
     expect(canvas.queryByText('teleport')).not.toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
     await toasted('Workflow saved');
-    expect(api.to(`PUT ${W}/w1`)[0]!.body).toMatchObject({ version: 3, steps: [{ id: 'start' }, { id: 'ask-day' }] });
+    expect(api.to(`PUT ${W}/w1`)[0]!.body).toMatchObject({ version: 3, steps: [{ id: 'start' }, { id: 'ask-day', next: [{ to: 'done', when: 'they name a day' }, { to: 'start', when: 'no idea' }] }, { id: 'done' }] });
 
     await userEvent.click(await screen.findByRole('button', { name: 'Delete' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));

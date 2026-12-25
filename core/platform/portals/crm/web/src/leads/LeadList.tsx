@@ -7,7 +7,7 @@
  */
 import {
   DataTable, sectionPath, useStaffSearch, EmailStatusBadge, EmailStatusProvider, formatDate, JobsDrawer, notifyError, notifySuccess, ScoreQuickView, SectionHeader, StatusChip,
-  useApi, useConfirm, usePortal, type BulkAction, type DataColumn, type FetchRows,
+  useApi, useConfirm, usePortal, type BulkAction, type TableSelection, type DataColumn, type FetchRows,
 } from '@dashapp/platform-ui';
 import AutoFixHigh from '@mui/icons-material/AutoFixHigh';
 import Description from '@mui/icons-material/Description';
@@ -40,6 +40,8 @@ import { NearbyChip, NearbyDialog, resultText, type NearSearch } from './Nearby.
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 export const LOW_QUALITY = 50;
 /** What the filter on "Member or customer" offers. */
+/** The bulk actions here take only ticked rows (`scopes`). */
+const idsOf = (s: TableSelection<LeadRow>) => (s as Extract<TableSelection<LeadRow>, { kind: 'rows' }>).ids;
 const APP_OPTIONS = [
   { value: 'app', label: 'Signed in to an app' },
   { value: 'none', label: 'No app' },
@@ -181,12 +183,10 @@ export function LeadList({ title, onOpen, onEdit, onNew }: Readonly<{ title: str
   };
 
   const bulkActions: BulkAction<LeadRow>[] = [
-    { id: 'edit', label: 'Tags and lists', scopes: ['rows'], keepSelection: true, run: (s) => setTicked(s.kind === 'rows' ? s.ids : null) },
+    { id: 'edit', label: 'Tags and lists', scopes: ['rows'], keepSelection: true, run: (s) => setTicked(idsOf(s)) },
     ...(manager ? [{
       id: 'delete', label: 'Delete', scopes: ['rows'] as const, destructive: true, confirm: (n: number) => `Delete ${n} leads? They go to the bin and can be restored.`,
-      run: async (s: Parameters<BulkAction<LeadRow>['run']>[0]) => {
-        if (s.kind === 'rows') notifySuccess(`Deleted ${(await bulkDelete(org.slug, { ids: s.ids })).deleted} leads.`);
-      },
+      run: async (s: TableSelection<LeadRow>) => notifySuccess(`Deleted ${(await bulkDelete(org.slug, { ids: idsOf(s) })).deleted} leads.`),
     }] : []),
   ];
 

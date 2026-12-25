@@ -57,6 +57,14 @@ describe('map search', () => {
     api.set(`POST ${AT}/merge`, { status: 409, body: { error: 'The lead just changed' } });
     await click('Add missing details');
     await toasted('The lead just changed');
+    // A place Google knows more of fills more.
+    api.set(`POST ${AT}/places`, { items: [place('Red', { known: { module: 'leads', id: 'l2', name: 'Red Cafe' } }), place('Blue')], outside: 2, page: 1, more: true });
+    await click('Search here');
+    await screen.findByRole('link', { name: 'Open Red Cafe' });
+    api.set(`POST ${AT}/merge`, { lead: 'l2', name: 'Red Cafe', filled: ['phone'] });
+    await click('Add missing details');
+    await toasted('Added to Red Cafe: phone.');
+    expect(api.to(`POST ${AT}/merge`).at(-1)!.body).toMatchObject({ lead: 'l2', category: 'Cafe', website: 'https://blue.example', phones: ['+91 90000 11111'] });
 
     // A click on a point of the map picks its place, and again lets it go.
     const pin = [...map.querySelectorAll('path.leaflet-interactive')].at(-1)!;

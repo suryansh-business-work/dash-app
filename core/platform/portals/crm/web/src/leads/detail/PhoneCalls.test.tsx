@@ -93,6 +93,9 @@ describe('AI call', () => {
     await userEvent.type(screen.getByLabelText(/First sentence/), 'Hello from the team');
     await userEvent.type(screen.getByLabelText(/Voice id/), 'asha-hi');
     await userEvent.click(screen.getByRole('button', { name: 'New call prompt' }));
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Add Static Content' })).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add Static Content' })).not.toBeInTheDocument());
+    await userEvent.click(screen.getByRole('button', { name: 'New call prompt' }));
     const prompt = await screen.findByRole('dialog', { name: 'Add Static Content' });
     await userEvent.type(within(prompt).getByLabelText(/^Name/), 'Follow up');
     await userEvent.type(within(prompt).getByLabelText(/Static content/), 'Ask how it went');
