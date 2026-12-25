@@ -703,7 +703,7 @@ async fn who_waits_for_a_person_stands_in_a_queue_and_rings() {
         }
     };
     let queue = async || {
-        let v = w.get("/waiting").await;
+        let v = w.get("/waiting-chats").await;
         let c = &v["items"][0];
         (
             v["total"].clone(),
@@ -731,7 +731,7 @@ async fn who_waits_for_a_person_stands_in_a_queue_and_rings() {
     // It gives the chat away. The bell counts what this person has not seen.
     w.says("m4", "refund").await;
     assert_eq!(rings().await, true);
-    let v = w.get("/waiting").await;
+    let v = w.get("/waiting-chats").await;
     assert_eq!(
         (&v["items"][0]["why"], &v["items"][0]["note"]),
         (&json!("handover"), &json!("Wants a refund"))
@@ -740,7 +740,7 @@ async fn who_waits_for_a_person_stands_in_a_queue_and_rings() {
         w.call(
             &w.member,
             Method::PUT,
-            "/waiting",
+            "/waiting-chats",
             Some(json!({ "seenAt": at })),
         )
         .await
@@ -751,10 +751,15 @@ async fn who_waits_for_a_person_stands_in_a_queue_and_rings() {
         (StatusCode::OK, &json!(0), &json!(false))
     );
     assert_eq!(see(json!("soon")).await.0, StatusCode::BAD_REQUEST);
-    let theirs = w.call(&w.owner, Method::GET, "/waiting", None).await.1;
+    let theirs = w
+        .call(&w.owner, Method::GET, "/waiting-chats", None)
+        .await
+        .1;
     assert_eq!(theirs["new"], 1, "each person has their own");
     assert_eq!(
-        w.call(&w.stranger, Method::GET, "/waiting", None).await.0,
+        w.call(&w.stranger, Method::GET, "/waiting-chats", None)
+            .await
+            .0,
         StatusCode::FORBIDDEN
     );
 
@@ -779,7 +784,7 @@ async fn who_waits_for_a_person_stands_in_a_queue_and_rings() {
         Some(reply),
     )
     .await;
-    let v = w.get("/waiting").await;
+    let v = w.get("/waiting-chats").await;
     assert_eq!(
         (&v["total"], &v["items"][0]["phone"]),
         (&json!(1), &json!("+919811111111"))

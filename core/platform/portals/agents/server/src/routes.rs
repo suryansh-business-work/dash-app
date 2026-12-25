@@ -44,7 +44,10 @@ pub fn router() -> Router<AppState> {
         .route("/o/{org}/chats/{id}/reply", post(chat_reply))
         .route("/o/{org}/chats/{id}/pause", post(chat_pause))
         .route("/o/{org}/chats/{id}/release", post(chat_release))
-        .route("/o/{org}/waiting", get(waiting_read).put(waiting_seen))
+        .route(
+            "/o/{org}/waiting-chats",
+            get(waiting_read).put(waiting_seen),
+        )
         .route("/o/{org}/report", get(report_read))
         .route("/o/{org}/runs", get(run_list))
         .route("/o/{org}/runs/{id}", get(run_read))

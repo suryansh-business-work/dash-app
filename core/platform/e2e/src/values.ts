@@ -47,6 +47,9 @@ const SPECIAL: Readonly<Record<string, (n: number, module: Module) => unknown>> 
     if (channel === 'email') return `person${n}@customer.example`;
     return channel === 'slack' ? '#support' : '+919876543213';
   },
+  // A Slack answer needs a message there to answer, and nobody writes from the mailbox of another person.
+  'slack-messages.thread': () => undefined,
+  'messages.sendAs': () => undefined,
   // The video a learning was sent from a device is kept by the Learnings page, which has none here: a made-up key would lead to a video that is not there.
   'learnings.videoFile': () => undefined,
   // A reel's shape is one of the four the studio knows.

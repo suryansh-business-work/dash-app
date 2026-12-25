@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { API, FakeStream, renderAt, waiting, waits } from './fixtures.tsx';
 import { AlertSwitches, readAlerts, WaitingBell } from './Waiting.tsx';
 
-const WAITING = `GET ${API}/waiting`;
+const WAITING = `GET ${API}/waiting-chats`;
 const KEY = 'dashapp.agents.alerts';
 
 /** Stand-ins for the browser's sound and notices (jsdom has neither). */
@@ -52,9 +52,9 @@ describe('the bell of who waits', () => {
     expect(panel.getByText(/A bot gave this chat to a person: Wants a refund/)).toBeInTheDocument();
     expect(panel.getByText('+919876543210 waits for a person').closest('a')).toHaveAttribute('href', '/o/acme/chats?chat=c2');
     expect(panel.getByText(/^Waits for a person: Wants a refund/)).toBeInTheDocument();
-    api.set(`PUT ${API}/waiting`, waiting([]));
+    api.set(`PUT ${API}/waiting-chats`, waiting([]));
     await userEvent.click(panel.getByRole('button', { name: 'Mark all as seen' }));
-    await waitFor(() => expect(api.to(`PUT ${API}/waiting`)[0]!.body).toEqual({ seenAt: waits().since }));
+    await waitFor(() => expect(api.to(`PUT ${API}/waiting-chats`)[0]!.body).toEqual({ seenAt: waits().since }));
     await userEvent.click(panel.getByRole('link', { name: 'See all notifications' }));
     expect(screen.getByLabelText('address')).toHaveTextContent('/o/acme/chats?view=waiting');
   });

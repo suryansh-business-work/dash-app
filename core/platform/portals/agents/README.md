@@ -85,8 +85,8 @@ Every member may use these unless marked (A): owners and admins only.
 - `GET chats?view=all|waiting|quiet|bot&q=&number=&page=&pageSize=`, `GET chats/{id}?before=`,
   `POST chats/{id}/reply {text, mediaUrl, mediaType, template}`, `POST chats/{id}/pause {hours}`,
   `POST chats/{id}/release`.
-- `GET waiting` (the newest 30 chats that wait: `{ items: [{ id, name, phone, why, since, note, new }], total, new }`),
-  `PUT waiting {seenAt}` (this person has seen them until then).
+- `GET waiting-chats` (the newest 30 chats that wait: `{ items: [{ id, name, phone, why, since, note, new }], total, new }`),
+  `PUT waiting-chats {seenAt}` (this person has seen them until then).
 - `GET report?from=&to=&offset=&bot=`: see Analytics below.
 - `GET runs?status=&bot=&q=`, `GET runs/{id}`, `POST runs/{id}/cancel`.
 - `GET log?type=&q=`; (A) `GET tool-log?outcome=&q=` (what AI assistants did through MCP).
