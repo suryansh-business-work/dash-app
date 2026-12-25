@@ -58,7 +58,7 @@ it('rings in the header of every page, and the page of alerts follows what was s
 it('keeps quiet for a while and rings for something new', async () => {
   const api = mockApi({ [`GET ${API}/alerts`]: answer, [`PUT ${API}/alerts`]: answer });
   renderPage(<><AlertsBell /><Alerts title="Alerts" /></>, { definition, session: member });
-  expect(await screen.findByRole('button', { name: 'Notifications, 1 new' })).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: 'Alerts, 1 new' })).toBeInTheDocument();
   await userEvent.click(await screen.findByLabelText('Play a sound for something new'));
   await waitFor(() => expect(api.to(`PUT ${API}/alerts`).at(-1)?.body).toEqual({ sound: true }));
   api.set(`GET ${API}/alerts`, { ...answer, mutedUntil: '2026-12-18T18:00:00Z' });
@@ -66,7 +66,7 @@ it('keeps quiet for a while and rings for something new', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'For 8 hours' }));
   expect(api.to(`PUT ${API}/alerts`).at(-1)?.body).toEqual({ muteHours: 8 });
   expect(await screen.findByText(/^The bell is quiet until/)).toBeInTheDocument();
-  expect(await screen.findByRole('button', { name: 'Notifications' })).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: 'Alerts' })).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Show them again' }));
   await waitFor(() => expect(api.to(`PUT ${API}/alerts`).at(-1)?.body).toEqual({ muteHours: 0 }));
 });
