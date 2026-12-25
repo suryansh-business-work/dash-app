@@ -36,6 +36,15 @@ interface Platform {
     /** Calls [told] with an error nobody caught, just before it ends the app. */
     fun onCrash(told: (Throwable) -> Unit) = Unit
 
+    /** Gives the platform the [words] of the app, for the little it says by itself. */
+    fun speaks(words: () -> Words) = Unit
+
+    /** Opens the phone's share sheet for a [text] and the address [url]. */
+    fun share(
+        text: String,
+        url: String,
+    )
+
     /** Opens [url] in the system browser (links in screens). */
     fun openUrl(url: String)
 

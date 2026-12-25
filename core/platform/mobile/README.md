@@ -51,6 +51,16 @@ every page, every minute, and when a screen emits `inbox.read`) that opens `inbo
   `https://<host>/app/order/o1`. A link only names a page: words, numbers and ids with a `/` between them, never the app's own
   pages; what is behind `?` is dropped. Signed out, the page waits for the sign-in. The files the address must have are in
   [`portals/mobile`](../portals/mobile/README.md). A rider's Android app has only its scheme: a build takes one manifest more.
+- **Languages** (`Words.kt`, `Speech.kt`). Every word of the app itself, and what the renderer adds to a screen, is one table in
+  English and Hindi; a test fails when a word lacks one. The app speaks the phone's language until the person chooses one, in the
+  settings or on the first page of the tour. Every request says it (`Accept-Language`; a phone in another language says that one,
+  and the app itself speaks English). A customer's choice is kept at their account too (`GET/PUT …/customers/{org}/me/language`):
+  who never chose on a phone gets it from there. What a screen says is up to its server. The two permission questions of an iPhone
+  (`Info.plist`) are in English.
+- **Tour** (`Tour.kt`). The first start shows three pages before the sign-in (four for riders), once; "Skip" closes them. An app
+  somebody is signed in to already never shows it.
+- **Share** (`share` of a screen). Opens the phone's share sheet with the text and the full address: a path is completed with the
+  portal's address.
 - **Offline** (`Offline.kt`). When a request gets no answer a bar says so, until one does. Customers' apps keep the last 12
   screens (`GET …/screens/…` only, at most 60,000 letters each) and show them then. All of it is forgotten at sign-out, when the
   session ends and at every sign-in. The team's apps keep nothing.
@@ -67,7 +77,7 @@ every page, every minute, and when a screen emits `inbox.read`) that opens `inbo
 
 | Path | What it is |
 | --- | --- |
-| `composeApp/src/commonMain` | `Config.kt` (kinds, tabs, URLs, the secure store), `Platform.kt` (what a phone gives the app), `Api.kt` (HTTP client and its headers), `CustomerSignIn.kt` (the customer's code steps), `Market.kt` and `MarketScreen.kt` (the restaurants of many businesses), `AppModel.kt` (state of every app), `Crashes.kt` (what broke, until it is sent), `Riding.kt` (a rider's place and what waits for a network), `Links.kt`, `Offline.kt`, `Fresh.kt`, `Popups.kt`, `Troubles.kt` (above), `App.kt` (which page is shown, in the chosen theme), `Shell.kt` (the one shell of all kinds: top bar, organization switcher, tabs, `ScreenHost`), `Bell.kt` (new messages of a customer), `SettingsScreen.kt`, `SignInScreens.kt` |
+| `composeApp/src/commonMain` | `Config.kt` (kinds, tabs, URLs, the secure store), `Platform.kt` (what a phone gives the app), `Api.kt` (HTTP client and its headers), `CustomerSignIn.kt` (the customer's code steps), `Market.kt` and `MarketScreen.kt` (the restaurants of many businesses), `AppModel.kt` (state of every app), `Crashes.kt` (what broke, until it is sent), `Riding.kt` (a rider's place and what waits for a network), `Links.kt`, `Offline.kt`, `Fresh.kt`, `Popups.kt`, `Troubles.kt`, `Words.kt`, `Speech.kt`, `Tour.kt` (above), `App.kt` (which page is shown, in the chosen theme), `Shell.kt` (the one shell of all kinds: top bar, organization switcher, tabs, `ScreenHost`), `Bell.kt` (new messages of a customer), `SettingsScreen.kt`, `SignInScreens.kt` |
 | `composeApp/src/androidMain` | `MainActivity`, the Keystore-encrypted store, `LastWords.kt` (hears a crash); the brand from `BuildConfig` |
 | `composeApp/src/rider` | The manifest of rider apps: only they ask where the phone is |
 | `composeApp/src/links` | The manifest of apps with an address for links (`APP_LINK_HOST`) |
@@ -97,7 +107,7 @@ A 401 signs out with "Your sign-in has ended".
 
 ## Settings and themes
 
-The account menu opens **Settings**, the only signed-in page the app draws itself: light, dark or as the phone is; the
+The account menu opens **Settings**, the only signed-in page the app draws itself: the language; light, dark or as the phone is; the
 theme; the version; Sign out. The themes are `Look` in `sdui-compose`'s `Theme.kt`: DashApp's own look, and the same look
 in Ocean, Forest, Violet, Amber or Graphite. An app with a colour (`APP_COLOR`) has the business's colour too, and
 starts with it. The choice stays on the phone, also after signing out.
@@ -106,6 +116,13 @@ starts with it. The choice stays on the phone, also after signing out.
 
 While on duty and open, the app sends the phone's place every 30 seconds. What a rider does at a stop without a network is
 kept on the phone, in order, and sent once there is one; the server's answer decides, so a stop is never done twice.
+
+## Push notifications
+
+Not there yet: the apps ask for no permission and have no library for it. An Android app needs Firebase's library and a
+`google-services` file for each app, an iPhone app the push capability of its Apple account, and a sender both keys. The other
+end is ready: the Customers portal keeps the token a phone hands over (`PUT …/customers/{org}/me/push`) for as long as its sign-in
+lasts.
 
 ## Updates
 

@@ -244,9 +244,27 @@ impl Checker {
                         self.refs(v, &here);
                     }
                 }
+                Action::Share { text, url } => self.share(text, url, &here),
                 Action::Confirm { then, .. } => self.actions(then, &format!("{here}.then")),
                 _ => {}
             }
+        }
+    }
+
+    /// What is shared has words, and an address that opens outside the app too: never one of the API.
+    fn share(&mut self, text: &str, url: &str, at: &str) {
+        if text.trim().is_empty() {
+            self.problems.push(format!("{at}: `text` is missing"));
+        }
+        for v in [text, url] {
+            self.refs(&Value::from(v), at);
+        }
+        let read = url.starts_with("$signal:") || url.starts_with("$event.");
+        let page = url.starts_with('/') && !url.starts_with("//") && !url.starts_with("/api/");
+        if !read && !page && !url.starts_with("https://") {
+            self.problems.push(format!(
+                "{at}: `{url}` is no page to share (a path of the website, or https://…)"
+            ));
         }
     }
 

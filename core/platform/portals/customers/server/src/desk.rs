@@ -30,6 +30,7 @@ pub fn router() -> Router<AppState> {
         .route(&at("people/{id}/rewards"), post(redeem))
         .route(&at("people/{id}/feedback"), post(say))
         .route(&at("people/{id}/merge"), post(merge))
+        .route(&at("people/{id}/phones"), get(phones))
         .route(&at("sign-ins/{id}/end"), post(sign_out))
         .route(&at("vouchers/{code}"), post(settle))
         .route(&at("segments/{id}"), get(segment))
@@ -103,6 +104,15 @@ async fn merge(State(st): St, h: HeaderMap, Path((org, id)): One, Json(s): Json<
             .await?
             .json(),
     ))
+}
+
+/// The phones a push for this customer goes to, for whoever sends it.
+async fn phones(State(st): St, h: HeaderMap, Path((org, id)): One) -> Answer {
+    let d = Desk::of(&st, &h, &org).await?;
+    d.boss("see the phones of a customer")?;
+    must(&st.records, &org, "customers", &id).await?;
+    let items = crate::phones::of(&st.records, &org, &id).await?;
+    Ok(Json(serde_json::json!({ "items": items })))
 }
 
 async fn sign_out(State(st): St, h: HeaderMap, Path((org, id)): One) -> Answer {

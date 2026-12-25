@@ -82,7 +82,7 @@ internal fun MarketScreen(
         shelf.problem?.let { text ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(text, Modifier.weight(1f).testTag("market:problem"), color = LocalDashPalette.current.error)
-                TextButton(onClick = { tries++ }, modifier = Modifier.testTag("market:again")) { Text("Try again") }
+                TextButton(onClick = { tries++ }, modifier = Modifier.testTag("market:again")) { Text(LocalWords.current(Word.TryAgain)) }
             }
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {

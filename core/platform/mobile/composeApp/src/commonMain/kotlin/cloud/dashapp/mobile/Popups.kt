@@ -147,6 +147,7 @@ internal fun PopupCard(
     val popup by popups.popup.collectAsState()
     val launcher = rememberCoroutineScope()
     val shown = popup ?: return
+    val words = LocalWords.current
     val url = popups.picture(shown)
     var picture by remember(url) { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(url) { picture = url?.let { pictures.load(it) } }
@@ -170,9 +171,9 @@ internal fun PopupCard(
                         onOpen(shown.target)
                     },
                     modifier = Modifier.testTag("popup:open"),
-                ) { Text(shown.ctaLabel.orEmpty().ifEmpty { "Open" }) }
+                ) { Text(shown.ctaLabel.orEmpty().ifEmpty { words(Word.Open) }) }
             }
         },
-        dismissButton = { TextButton(onClick = close, modifier = Modifier.testTag("popup:close")) { Text("Close") } },
+        dismissButton = { TextButton(onClick = close, modifier = Modifier.testTag("popup:close")) { Text(words(Word.Close)) } },
     )
 }

@@ -67,7 +67,19 @@ class AppModel(
     private val lookFlow = MutableStateFlow(store[SecureStore.LOOK].let { id -> looks.firstOrNull { it.id == id } } ?: looks.first())
     val look: StateFlow<Look> = lookFlow.asStateFlow()
 
-    val api = Api(platform.engine, brand, store, onUnauthorized = ::expired, endpoints = endpoints, language = platform.language, camera = platform::photo)
+    /** The language of the app. */
+    val speech = Speech(store) { platform.language }
+
+    private val words: Words get() = speech.words
+
+    /** The first look around, before the first sign-in. */
+    val tour = Tour(store, known = store[if (kind.staff) SecureStore.TOKEN else SecureStore.SESSION] != null)
+
+    val api = Api(platform.engine, brand, store, ::expired, endpoints, { speech.tag }, { words }, platform::photo)
+
+    init {
+        platform.speaks { words }
+    }
 
     private val crashes = Crashes(platform.crashes).also { kept -> platform.onCrash { kept.crashed(it, route) } }
 
@@ -90,7 +102,7 @@ class AppModel(
     val riding: Riding? = if (kind == Kind.Rider) Riding(platform, api, outbox) else null
 
     /** The customer's sign-in steps (unused by the staff apps). */
-    val customer = CustomerSignIn(api, store, brand.org.trim(), onSignedIn = { entered(it) })
+    val customer = CustomerSignIn(api, store, brand.org.trim(), { words }, { entered(it) })
 
     /** The page of restaurants, in the one app with those of many businesses; nothing in the others. */
     val market: Market? =
@@ -141,9 +153,9 @@ class AppModel(
         val address = email.trim()
         val problem =
             when {
-                address.isEmpty() -> "Enter your email address."
-                !EMAIL.matches(address) -> "Enter a valid email address, like name@company.com."
-                password.isEmpty() -> "Enter your password."
+                address.isEmpty() -> words(Word.NeedEmail)
+                !EMAIL.matches(address) -> words(Word.WrongEmail)
+                password.isEmpty() -> words(Word.NeedPassword)
                 else -> null
             }
         if (problem != null) return problem
@@ -155,7 +167,7 @@ class AppModel(
             } catch (
                 @Suppress("TooGenericExceptionCaught", "SwallowedException") e: Exception,
             ) {
-                return "DashApp could not be reached. Check your connection and try again."
+                return words(Word.Unreachable)
             }
         return when (result) {
             is PasswordResult.Refused -> result.message
@@ -187,7 +199,7 @@ class AppModel(
         } catch (
             @Suppress("TooGenericExceptionCaught", "SwallowedException") e: Exception,
         ) {
-            phaseFlow.value = Phase.Failed("DashApp could not be reached. Check your connection and try again.")
+            phaseFlow.value = Phase.Failed(words(Word.Unreachable))
         }
     }
 
@@ -218,7 +230,7 @@ class AppModel(
             ) {
                 0
             }
-        return if (status in REPORTED) "Thank you. The problem was reported." else "The report could not be sent. Try again later."
+        return words(if (status in REPORTED) Word.Reported else Word.NotReported)
     }
 
     /** Says hello to the Mobile Apps portal: it counts the versions in use, and says when this one is too old. */
@@ -257,7 +269,16 @@ class AppModel(
                 null
             }
         file?.let { platform.openFile(it.first, it.second) }
-        return if (file == null) "The file could not be opened. Try again." else null
+        return if (file == null) words(Word.FileFailed) else null
+    }
+
+    /** Hands a page to the phone's share sheet: a full `https` address, or a path of the portal's website. */
+    fun share(
+        text: String,
+        url: String,
+    ) {
+        val page = endpoints.resolve(url)
+        if (page.startsWith("https://")) platform.share(text, page)
     }
 
     private fun openStaff(
@@ -353,7 +374,7 @@ class AppModel(
     }
 
     /** The name of [look] on the settings page. */
-    fun nameOf(look: Look): String = if (look == Look.Brand) "${brand.name}'s colour" else look.label
+    fun nameOf(look: Look): String = Word.of(look)?.let { words(it, brand.name) } ?: look.label
 
     /** The app's own settings page goes on the stack like a screen, so back closes it. */
     fun openSettings() = navigate(SETTINGS)
@@ -381,6 +402,7 @@ class AppModel(
             store[SecureStore.ORG] = null
         } else {
             lastSeen?.forget()
+            speech.left()
             customer.signedOut(message)
         }
         stack.value = listOf(HOME)
@@ -391,8 +413,8 @@ class AppModel(
     private fun expired() {
         val phase = phaseFlow.value
         if (phase is Phase.SignedOut || phase is Phase.Market) return
-        clear(ENDED)
-        if (phase is Phase.Ready) market?.ended(phase.org)
+        clear(words(Word.SignInEnded))
+        if (phase is Phase.Ready) market?.ended(phase.org, words(Word.SignInEnded))
     }
 
     companion object {
@@ -403,7 +425,6 @@ class AppModel(
 
         /** The one page that is not a server's; the colon keeps it apart from a server's routes. */
         const val SETTINGS = "app:settings"
-        const val ENDED = "Your sign-in has ended. Sign in again."
         private const val UNAUTHORIZED = 401
         private val REPORTED = 200..299
         private val EMAIL = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")

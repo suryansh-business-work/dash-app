@@ -259,7 +259,7 @@ class OfflineModelTest {
             assertTrue(store["seen"] != null)
             portal.on("GET $SCREENS/orders", """{"error":"Sign in again."}""", 401)
             m.client.get("$SCREENS/orders")
-            assertEquals(Phase.SignedOut(AppModel.ENDED), m.phase.value)
+            assertEquals(Phase.SignedOut(Word.SignInEnded.en), m.phase.value)
             assertNull(store["seen"])
 
             store["seen"] = "left over"

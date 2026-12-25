@@ -198,7 +198,8 @@ class Api(
     private val store: SecureStore,
     private val onUnauthorized: () -> Unit,
     private val endpoints: Endpoints = Endpoints(brand.kind),
-    val language: String = "",
+    val language: () -> String = { "" },
+    private val words: () -> Words = { Words.English },
     private val camera: suspend () -> ByteArray? = { null },
 ) : SduiClient,
     CustomerAuth {
@@ -258,11 +259,18 @@ class Api(
     /** A file of the portal, fetched with the sign-in: its name and content, or null when it does not come. */
     suspend fun file(url: String): Pair<String, ByteArray>? {
         val target = endpoints.resolve(url)
-        val res = http.request(target) { authFor(target)?.let { header(it.first, it.second) } }
+        val res =
+            http.request(target) {
+                spoken()
+                authFor(target)?.let { header(it.first, it.second) }
+            }
         if (res.status.value != OK) return null
         val named = res.headers[HttpHeaders.ContentDisposition]?.let { FILE_NAME.find(it)?.groupValues?.get(1) }
         return (named ?: target.substringBefore('?').substringAfterLast('/')) to res.bodyAsBytes()
     }
+
+    /** Tells the server which language the person reads. */
+    private fun HttpRequestBuilder.spoken() = language().let { if (it.isNotEmpty()) header(HttpHeaders.AcceptLanguage, it) }
 
     /** One call; no 401 handling, so sign-in calls can answer their own problems. */
     private suspend fun send(
@@ -287,7 +295,7 @@ class Api(
             http.request(url) {
                 method = verb
                 header(HttpHeaders.Accept, "application/json")
-                if (language.isNotEmpty()) header(HttpHeaders.AcceptLanguage, language)
+                spoken()
                 auth?.let { header(it.first, it.second) }
                 if (verb != HttpMethod.Get) header(AuthHeaders.WRITE_GUARD, "1")
                 more()
@@ -317,13 +325,13 @@ class Api(
             if (reply.status == OK) runCatching { SduiJson.decodeFromJsonElement<TokenGrant>(reply.body) }.getOrNull() else null
         if (grant != null && grant.token.isNotEmpty()) return PasswordResult.Granted(grant.token)
         // A 200 without a token is no answer to show; anything else carries the server's own words.
-        return PasswordResult.Refused(if (reply.ok) "Sign-in failed. Try again." else problem(reply).message)
+        return PasswordResult.Refused(if (reply.ok) words()(Word.SignInFailed) else problem(reply, words()).message)
     }
 
     /** Staff: who is signed in and their organizations. */
     suspend fun session(): Session {
         val reply = request("GET", "/api/session", null)
-        if (!reply.ok) throw ApiException(reply.status, problem(reply).message)
+        if (!reply.ok) throw ApiException(reply.status, problem(reply, words()).message)
         return SduiJson.decodeFromJsonElement(reply.body)
     }
 
@@ -333,7 +341,7 @@ class Api(
         phone: String,
     ): CallResult {
         val reply = send("POST", "${endpoints.customer(org)}/code", buildJsonObject { put(contact(phone), phone) }, null)
-        return if (reply.ok) CallResult.Done("") else problem(reply)
+        return if (reply.ok) CallResult.Done("") else problem(reply, words())
     }
 
     /** Customer: checks the code; a new customer also sends their [name]. Done carries the session key. */
@@ -375,9 +383,9 @@ class Api(
     }
 
     private fun keyOf(reply: Reply): CallResult {
-        if (!reply.ok) return problem(reply)
+        if (!reply.ok) return problem(reply, words())
         val session = ((reply.body as? JsonObject)?.get("session") as? JsonPrimitive)?.contentOrNull.orEmpty()
-        return if (session.isEmpty()) CallResult.Problem(reply.status, "", "Sign-in failed. Try again.") else CallResult.Done(session)
+        return if (session.isEmpty()) CallResult.Problem(reply.status, "", words()(Word.SignInFailed)) else CallResult.Done(session)
     }
 
     /** Customer: ends the open [session] on the server too. Failures are ignored: the app forgets the session anyway. */
@@ -399,7 +407,7 @@ class Api(
                 put("device", device)
                 put("platform", system)
                 put("version", brand.version)
-                put("language", language)
+                put("language", language())
             }
         val reply = send("POST", "${endpoints.mobile}/api/public/mobile/${brand.org}/apps/${brand.code}/hello", body, null)
         return if (reply.ok) runCatching { SduiJson.decodeFromJsonElement<Hello>(reply.body) }.getOrNull() else null
@@ -418,12 +426,15 @@ class Api(
         private val FILE_NAME = Regex("filename=\"([^\"/\\\\]+)\"")
 
         /** The server's problem: the first field error (and its field), else the error, else the status. */
-        fun problem(reply: Reply): CallResult.Problem {
+        fun problem(
+            reply: Reply,
+            words: Words = Words.English,
+        ): CallResult.Problem {
             val obj = reply.body as? JsonObject
             val first = (obj?.get("fields") as? JsonObject)?.entries?.firstOrNull()
             val fieldText = (first?.value as? JsonPrimitive)?.contentOrNull
             val error = (obj?.get("error") as? JsonPrimitive)?.contentOrNull.orEmpty()
-            val message = fieldText ?: error.ifEmpty { "The server answered ${reply.status}." }
+            val message = fieldText ?: error.ifEmpty { words(Word.ServerAnswered, reply.status) }
             val field = if (fieldText != null) first?.key.orEmpty() else ""
             return CallResult.Problem(reply.status, field, message)
         }

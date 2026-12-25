@@ -60,6 +60,13 @@
         {"key": "optOut", "label": "Why fewer messages", "type": "longtext", "maxLength": 500},
         {"key": "tracking", "label": "May be grouped by what they buy", "type": "boolean", "defaultValue": true, "help": "When this is off, the customer is in no segment."},
         {
+          "key": "language",
+          "label": "Language",
+          "type": "select",
+          "options": [{"value": "en", "label": "English"}, {"value": "hi", "label": "Hindi"}],
+          "help": "Chosen by the customer in an app."
+        },
+        {
           "key": "portals",
           "label": "Known from",
           "type": "multiselect",

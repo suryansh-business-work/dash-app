@@ -12,11 +12,13 @@ mod devices;
 mod feedback;
 mod hear;
 mod inbox;
+mod language;
 mod leaving;
 #[cfg(test)]
 mod leaving_tests;
 mod notify;
 mod people;
+mod phones;
 mod points;
 mod privacy;
 mod public;
@@ -86,6 +88,7 @@ async fn indexes(records: &Records) -> Result<(), mongodb::error::Error> {
         .build();
     coll(public::CODES).create_index(codes.clone()).await?;
     coll(leaving::CODES).create_index(codes).await?;
+    phones::indexes(records).await?;
     inbox::indexes(records).await
 }
 
@@ -188,6 +191,8 @@ impl Extension for Customers {
             .merge(inbox::router())
             .merge(reviews::links::router())
             .merge(visitor::router())
+            .merge(language::router())
+            .merge(phones::router())
     }
 
     fn public_uploads(self: Arc<Self>) -> axum::Router<AppState> {

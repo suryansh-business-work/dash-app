@@ -3,6 +3,9 @@ package cloud.dashapp.sdui.compose
 import cloud.dashapp.sdui.Action
 import cloud.dashapp.sdui.ActionHost
 import cloud.dashapp.sdui.ActionRunner
+import cloud.dashapp.sdui.InEnglish
+import cloud.dashapp.sdui.Phrase
+import cloud.dashapp.sdui.Phrasebook
 import cloud.dashapp.sdui.Reply
 import cloud.dashapp.sdui.Screen
 import cloud.dashapp.sdui.SignalBus
@@ -26,6 +29,12 @@ interface ScreenEnvironment {
     fun back()
 
     fun openUrl(url: String)
+
+    /** Opens the phone's share sheet for [url], as the server wrote it: `https`, or a path of the portal's website. */
+    fun share(
+        text: String,
+        url: String,
+    ) = Unit
 
     fun switchOrg(org: String)
 
@@ -68,6 +77,7 @@ class ScreenController(
     val bus: SignalBus,
     private val env: ScreenEnvironment,
     private val scope: CoroutineScope,
+    private val words: Phrasebook = InEnglish,
 ) : ActionHost {
     private val state = MutableStateFlow<ScreenState>(ScreenState.Loading)
     val screen: StateFlow<ScreenState> = state.asStateFlow()
@@ -97,22 +107,22 @@ class ScreenController(
         if (!reply.ok) {
             if (kept == null) {
                 state.value =
-                    ScreenState.Failed(reply.status, reply.problem.error.ifEmpty { ActionRunner.errorText(reply.status) })
+                    ScreenState.Failed(reply.status, reply.problem.error.ifEmpty { words(Phrase.of(reply.status)) })
             }
             return
         }
         val parsed = parse(reply.body)
         state.value =
             when {
-                parsed == null -> ScreenState.Failed(reply.status, "This page could not be read.")
-                !parsed.supported -> ScreenState.Failed(UPGRADE, "Update the app to open this page.")
+                parsed == null -> ScreenState.Failed(reply.status, words(Phrase.PageUnreadable))
+                !parsed.supported -> ScreenState.Failed(UPGRADE, words(Phrase.UpdateToOpen))
                 kept != null -> {
                     parsed.state.forEach { (k, v) -> if (k !in kept.store.names()) kept.store[k] = v }
                     kept.copy(screen = parsed)
                 }
                 else -> {
                     val store = SignalStore(parsed.state)
-                    ScreenState.Ready(parsed, store, ActionRunner(store, bus, this))
+                    ScreenState.Ready(parsed, store, ActionRunner(store, bus, this, words))
                 }
             }
     }
@@ -161,6 +171,11 @@ class ScreenController(
     ) = env.toast(text, tone)
 
     override fun openUrl(url: String) = env.openUrl(url)
+
+    override fun share(
+        text: String,
+        url: String,
+    ) = env.share(text, url)
 
     override fun switchOrg(org: String) = env.switchOrg(org)
 

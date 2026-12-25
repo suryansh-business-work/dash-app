@@ -83,6 +83,14 @@ sealed interface Action {
         val url: String,
     ) : Action
 
+    /** Hands [text] and a page anybody may open to the phone's share sheet. [url] is `https`, or a path of the portal's website. */
+    @Serializable
+    @SerialName("share")
+    data class Share(
+        val text: String,
+        val url: String,
+    ) : Action
+
     /** Switches the whole app to another organization the person belongs to. */
     @Serializable
     @SerialName("switchOrg")

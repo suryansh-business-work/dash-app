@@ -49,15 +49,18 @@ internal fun SettingsScreen(
     val mode by model.theme.collectAsState()
     val look by model.look.collectAsState()
     val p = LocalDashPalette.current
+    val words = LocalWords.current
     Column(
         modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Heading("Appearance")
+        Heading(words(Word.LanguageTitle))
+        LanguageChoice(model)
+        Heading(words(Word.Appearance))
         Column(Modifier.selectableGroup()) {
-            ThemeMode.entries.forEach { m -> ModeRow(m, selected = m == mode) { model.setTheme(m) } }
+            ThemeMode.entries.forEach { m -> ChoiceRow(words(Word.of(m)), m == mode, "theme:${m.name}") { model.setTheme(m) } }
         }
-        Heading("Theme")
+        Heading(words(Word.Theme))
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             model.looks.chunked(COLUMNS).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -69,12 +72,12 @@ internal fun SettingsScreen(
                 }
             }
         }
-        Heading("About")
-        Text("Version ${model.brand.version}", color = p.textSecondary, modifier = Modifier.testTag("settings:version"))
+        Heading(words(Word.About))
+        Text(words(Word.Version, model.brand.version), color = p.textSecondary, modifier = Modifier.testTag("settings:version"))
         OutlinedButton(
             onClick = onSignOut,
             modifier = Modifier.padding(top = 16.dp).fillMaxWidth().heightIn(min = 48.dp).testTag("settings:signout"),
-        ) { Text("Sign out") }
+        ) { Text(words(Word.SignOut)) }
     }
 }
 
@@ -88,10 +91,12 @@ private fun Heading(text: String) {
     )
 }
 
+/** One choice of several: the whole row is the button. */
 @Composable
-private fun ModeRow(
-    mode: ThemeMode,
+internal fun ChoiceRow(
+    text: String,
     selected: Boolean,
+    tag: String,
     onPick: () -> Unit,
 ) {
     Row(
@@ -99,13 +104,12 @@ private fun ModeRow(
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onPick)
-            .testTag("theme:${mode.name}"),
+            .testTag(tag),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // The whole row is the button.
         RadioButton(selected = selected, onClick = null)
-        Text(mode.name)
+        Text(text)
     }
 }
 

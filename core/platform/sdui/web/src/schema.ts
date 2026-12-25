@@ -41,6 +41,7 @@ export type Action =
   | { type: 'set'; signal: string; value?: Json }
   | { type: 'toast'; text: string; tone: Tone }
   | { type: 'openUrl'; url: string }
+  | { type: 'share'; text: string; url: string }
   | { type: 'switchOrg'; org: string }
   | { type: 'confirm'; title: string; text?: string; confirmLabel: string; then?: Action[] };
 

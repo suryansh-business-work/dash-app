@@ -9,7 +9,9 @@ import cloud.dashapp.sdui.Action
 import cloud.dashapp.sdui.ActionRunner
 import cloud.dashapp.sdui.Condition
 import cloud.dashapp.sdui.Conditions
+import cloud.dashapp.sdui.InEnglish
 import cloud.dashapp.sdui.Node
+import cloud.dashapp.sdui.Phrasebook
 import cloud.dashapp.sdui.SignalBus
 import cloud.dashapp.sdui.SignalStore
 import kotlinx.coroutines.launch
@@ -29,6 +31,8 @@ class RenderScope(
     /** Called for a node type the registry lacks (logged by the app; the node renders nothing). */
     val onUnknown: (String) -> Unit = {},
     val pictures: Pictures = Pictures(client),
+    /** The renderer's own words. */
+    val words: Phrasebook = InEnglish,
 )
 
 /** Renders [node] when its `visibleWhen` holds; unknown types render nothing. */

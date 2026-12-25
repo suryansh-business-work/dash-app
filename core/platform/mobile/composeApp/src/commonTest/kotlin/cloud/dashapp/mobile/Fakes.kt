@@ -67,11 +67,17 @@ class FakePlatform(
     override val brand: Brand,
     override val store: SecureStore,
     override val engine: HttpClientEngine,
+    override val language: String = "en-IN",
+    /** The first start on this phone, which begins with the tour. */
+    first: Boolean = false,
 ) : Platform {
+    init {
+        if (!first) store[SecureStore.TOUR] = "seen"
+    }
+
     constructor(kind: Kind, store: SecureStore, engine: HttpClientEngine, org: String = "") : this(Brand(kind, kind.id, org), store, engine)
 
     override val system = "android"
-    override val language = "hi-IN"
     override val model = "Pixel 8"
     override val os = "Android 15"
 
@@ -86,6 +92,13 @@ class FakePlatform(
 
     override fun openUrl(url: String) {
         opened += url
+    }
+
+    override fun share(
+        text: String,
+        url: String,
+    ) {
+        opened += "share $text $url"
     }
 
     override fun openFile(

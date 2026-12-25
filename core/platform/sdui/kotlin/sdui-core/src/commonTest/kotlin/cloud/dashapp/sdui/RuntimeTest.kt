@@ -62,6 +62,13 @@ private class FakeHost(
         log += "open $url"
     }
 
+    override fun share(
+        text: String,
+        url: String,
+    ) {
+        log += "share $text $url"
+    }
+
     override fun switchOrg(org: String) {
         log += "org $org"
     }
@@ -182,6 +189,17 @@ class RuntimeTest {
         }
 
     @Test
+    fun whatIsSharedMayComeFromTheEventAndNeedsAnAddress() =
+        runTest {
+            val host = FakeHost()
+            val share = listOf(Action.Share("Green tea", "/shop/acme/p/tea"), Action.Share("\$signal:form.subject", "\$event.url"))
+            ActionRunner(store, SignalBus(), host).run(share, buildJsonObject { put("url", "https://acme.in/x") })
+            assertEquals(listOf("share Green tea /shop/acme/p/tea", "share Login broken https://acme.in/x"), host.log)
+            ActionRunner(store, SignalBus(), host).run(share.drop(1))
+            assertEquals(2, host.log.size)
+        }
+
+    @Test
     fun aRefusedConfirmationStopsTheRest() =
         runTest {
             val host = FakeHost(agree = false)
@@ -267,11 +285,10 @@ class RuntimeTest {
             val host = FakeHost(reply = { _, _, _ -> throw IllegalStateException("socket closed") })
             val s = SignalStore()
             ActionRunner(s, SignalBus(), host).run(listOf(Action.Request(url = "/a", busy = "b")))
-            assertEquals("toast error socket closed", host.log.last())
+            assertEquals("toast error You seem to be offline. Try again in a moment.", host.log.last())
             assertEquals(JsonPrimitive(false), s["b"])
-            host.reply = { _, _, _ -> throw IllegalStateException() }
-            ActionRunner(s, SignalBus(), host).run(listOf(Action.Request(url = "/a")))
-            assertEquals("toast error The network is not reachable.", host.log.last())
+            ActionRunner(s, SignalBus(), host) { "<${it.name}>" }.run(listOf(Action.Request(url = "/a")))
+            assertEquals("toast error <Offline>", host.log.last())
             host.reply = { _, _, _ -> throw CancellationException("gone") }
             assertFailsWith<CancellationException> { ActionRunner(s, SignalBus(), host).run(listOf(Action.Request(url = "/a", busy = "b"))) }
             assertEquals(JsonPrimitive(false), s["b"])

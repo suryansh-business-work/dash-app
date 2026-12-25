@@ -11,6 +11,7 @@ function host(over: Partial<ActionHost> = {}): ActionHost {
     reload: vi.fn(),
     toast: vi.fn(),
     openUrl: vi.fn(),
+    share: vi.fn(),
     switchOrg: vi.fn(),
     confirm: vi.fn(async () => true),
     ...over,
@@ -166,6 +167,15 @@ describe('the action runner', () => {
     expect(h.openUrl).toHaveBeenCalledWith('https://rzp.io/l/abc');
     await r.run([{ type: 'openUrl', url: '$event.url' }], {});
     expect(h.openUrl).toHaveBeenCalledTimes(1);
+  });
+
+  it('shares a text and an address, also of an answer, and nothing without an address', async () => {
+    const h = host();
+    const r = new ActionRunner(new SignalStore(), new SignalBus(), h);
+    await r.run([{ type: 'share', text: 'Green tea', url: '/p/tea' }, { type: 'share', text: '$event.name', url: '$event.url' }], { url: 'https://a.in/x' });
+    expect(vi.mocked(h.share).mock.calls).toEqual([['Green tea', '/p/tea'], ['', 'https://a.in/x']]);
+    await r.run([{ type: 'share', text: 'Green tea', url: '$event.url' }], {});
+    expect(h.share).toHaveBeenCalledTimes(2);
   });
 });
 

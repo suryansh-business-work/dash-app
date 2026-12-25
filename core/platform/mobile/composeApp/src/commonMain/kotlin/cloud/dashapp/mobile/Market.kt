@@ -159,10 +159,13 @@ class Market(
         show(Phase.SignedOut())
     }
 
-    /** The sign-in at [org] ended by itself: the next one there takes a code. */
-    fun ended(org: String) {
+    /** The sign-in at [org] ended by itself, as [message] says: the next one there takes a code. */
+    fun ended(
+        org: String,
+        message: String,
+    ) {
         forget(org)
-        signIn.at(org, AppModel.ENDED)
+        signIn.at(org, message)
     }
 
     private fun forget(org: String) {

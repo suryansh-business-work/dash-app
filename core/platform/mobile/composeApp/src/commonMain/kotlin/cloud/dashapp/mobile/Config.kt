@@ -3,13 +3,9 @@ package cloud.dashapp.mobile
 /** A tab of the bottom bar: an SDUI route of the app's screens. */
 data class Tab(
     val route: String,
-    val label: String,
+    val label: Word,
     val glyph: String,
-    /** The label for a phone set to Hindi, in the apps whose screens are in Hindi too. */
-    val hindi: String = "",
-) {
-    fun label(language: String): String = if (hindi.isNotEmpty() && language.startsWith("hi")) hindi else label
-}
+)
 
 /**
  * What an app is for. The same code makes all of them; the build says which one it is ([Brand]). Every page is a screen
@@ -24,7 +20,7 @@ enum class Kind(
     /** Staff sign in with their DashApp account; customers with a code sent to their phone. */
     val staff: Boolean,
     /** What the app is for, on the sign-in page. */
-    val lead: String,
+    val lead: Word,
     val tabs: List<Tab>,
 ) {
     Salon(
@@ -32,96 +28,96 @@ enum class Kind(
         "salon",
         "salon",
         false,
-        "Book your visit, and see your packages and membership.",
-        listOf(HOME, Tab("book", "Book", "✎"), Tab("visits", "Visits", "▤"), PROFILE),
+        Word.ForSalon,
+        listOf(HOME, Tab("book", Word.Book, "✎"), Tab("visits", Word.Visits, "▤"), PROFILE),
     ),
     SalonTeam(
         "salon-team",
         "salon",
         "salon",
         true,
-        "Your appointments, clients and commission.",
-        listOf(TODAY, Tab("clients", "Clients", "☺"), Tab("earnings", "Earnings", "₹")),
+        Word.ForSalonTeam,
+        listOf(TODAY, Tab("clients", Word.Clients, "☺"), Tab("earnings", Word.Earnings, "₹")),
     ),
     Food(
         "food",
         "dine",
         "dine",
         false,
-        "Order food, book a table and follow your delivery.",
-        listOf(Tab("home", "Menu", "▦"), Tab("cart", "Cart", "⛒"), Tab("orders", "Orders", "▤"), PROFILE),
+        Word.ForFood,
+        listOf(Tab("home", Word.Menu, "▦"), Tab("cart", Word.Cart, "⛒"), Tab("orders", Word.Orders, "▤"), PROFILE),
     ),
     FoodTeam(
         "food-team",
         "dine",
         "dine",
         true,
-        "Orders, kitchen and tables of your restaurant.",
-        listOf(TODAY, Tab("kitchen", "Kitchen", "♨"), Tab("tables", "Tables", "▣"), Tab("menu", "Menu", "▤")),
+        Word.ForFoodTeam,
+        listOf(TODAY, Tab("kitchen", Word.Kitchen, "♨"), Tab("tables", Word.Tables, "▣"), Tab("menu", Word.Menu, "▤")),
     ),
     Laundry(
         "laundry",
         "laundry",
         "laundry",
         false,
-        "Book pickups, follow your clothes and see your plan.",
-        listOf(Tab("home", "Orders", "▤"), Tab("pickup", "Pickup", "⇪"), Tab("plans", "Plans", "★"), PROFILE),
+        Word.ForLaundry,
+        listOf(Tab("home", Word.Orders, "▤"), Tab("pickup", Word.Pickup, "⇪"), Tab("plans", Word.Plans, "★"), PROFILE),
     ),
     LaundryTeam(
         "laundry-team",
         "laundry",
         "laundry",
         true,
-        "Scan garments, see your queue and your earnings.",
-        listOf(TODAY, Tab("scan", "Scan", "▣"), Tab("trip", "Trip", "➜"), Tab("earnings", "Earnings", "₹")),
+        Word.ForLaundryTeam,
+        listOf(TODAY, Tab("scan", Word.Scan, "▣"), Tab("trip", Word.Trip, "➜"), Tab("earnings", Word.Earnings, "₹")),
     ),
     Rider(
         "rider",
         "fleet",
         "fleet",
         true,
-        "Your jobs, the cash you carry and your earnings.",
-        listOf(TODAY.copy(hindi = "आज"), Tab("jobs", "Jobs", "➜", "काम"), Tab("earnings", "Earnings", "₹", "कमाई")),
+        Word.ForRider,
+        listOf(TODAY, Tab("jobs", Word.Jobs, "➜"), Tab("earnings", Word.Earnings, "₹")),
     ),
     RealEstate(
         "realestate",
         "realstate",
         "realstate",
         false,
-        "Your home: visits, payments and documents.",
-        listOf(HOME, Tab("visits", "Visits", "⚑"), Tab("documents", "Documents", "▤"), PROFILE),
+        Word.ForRealEstate,
+        listOf(HOME, Tab("visits", Word.Visits, "⚑"), Tab("documents", Word.Documents, "▤"), PROFILE),
     ),
     Shop(
         "shop",
         "ecomm",
         "shop",
         false,
-        "Shop, pay and follow your orders.",
-        listOf(HOME, Tab("cart", "Cart", "⛒"), Tab("orders", "Orders", "▤"), PROFILE),
+        Word.ForShop,
+        listOf(HOME, Tab("cart", Word.Cart, "⛒"), Tab("orders", Word.Orders, "▤"), PROFILE),
     ),
     Bookings(
         "bookings",
         "bookings",
         "bookings",
         false,
-        "Find a time, book it and see what is next.",
-        listOf(HOME, Tab("mine", "Bookings", "▤"), PROFILE),
+        Word.ForBookings,
+        listOf(HOME, Tab("mine", Word.Bookings, "▤"), PROFILE),
     ),
     Employee(
         "employee",
         "employee",
         "employee",
         true,
-        "Attendance, leave and payslips.",
-        listOf(HOME, Tab("attendance", "Attendance", "◷"), Tab("leave", "Leave", "☀"), Tab("pay", "Pay", "₹")),
+        Word.ForEmployee,
+        listOf(HOME, Tab("attendance", Word.Attendance, "◷"), Tab("leave", Word.Leave, "☀"), Tab("pay", Word.Pay, "₹")),
     ),
     Crm(
         "crm",
         "crm",
         "crm",
         true,
-        "Your leads, calls, meetings and follow-ups.",
-        listOf(TODAY, Tab("leads", "Leads", "☺"), Tab("calendar", "Calendar", "◷"), Tab("more", "More", "≡")),
+        Word.ForCrm,
+        listOf(TODAY, Tab("leads", Word.Leads, "☺"), Tab("calendar", Word.Calendar, "◷"), Tab("more", Word.More, "≡")),
     ),
     ;
 
@@ -134,9 +130,9 @@ enum class Kind(
     }
 }
 
-private val HOME = Tab("home", "Home", "⌂")
-private val TODAY = Tab("home", "Today", "▦")
-private val PROFILE = Tab("profile", "Profile", "☺")
+private val HOME = Tab("home", Word.Home, "⌂")
+private val TODAY = Tab("home", Word.Today, "▦")
+private val PROFILE = Tab("profile", Word.Profile, "☺")
 
 /**
  * What makes this build an app of its own: Android has it from Gradle properties (`BuildConfig`), iOS from build
@@ -205,6 +201,15 @@ interface SecureStore {
 
         /** The colours the person chose; nothing until then. */
         const val LOOK = "look"
+
+        /** The language the person chose ([Speech]); nothing until then. */
+        const val LANGUAGE = "language"
+
+        /** What the customer's account knows of it. */
+        const val LANGUAGE_TOLD = "language.told"
+
+        /** There once the [Tour] was seen. */
+        const val TOUR = "tour"
 
         /** A random text that tells this phone from others when it says hello. */
         const val DEVICE = "device"

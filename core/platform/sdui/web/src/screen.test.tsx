@@ -202,6 +202,47 @@ describe('what actions do to the page', () => {
   });
 });
 
+describe('sharing', () => {
+  const press = async (url: string) => {
+    showNode({ type: 'row', children: [button('Share', { type: 'share', text: 'Green tea', url })] });
+    await userEvent.click(await screen.findByRole('button', { name: 'Share' }));
+  };
+  const sheet = (share: unknown, writeText: unknown = vi.fn()) => vi.stubGlobal('navigator', { ...window.navigator, userAgent: '', share, clipboard: { writeText } });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('opens the sheet of the browser with the full address', async () => {
+    const share = vi.fn(async () => {});
+    sheet(share);
+    await press('/shop/acme/p/tea');
+    expect(share).toHaveBeenCalledWith({ text: 'Green tea', url: `${window.location.origin}/shop/acme/p/tea` });
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('copies the address where there is no sheet', async () => {
+    const copy = vi.fn(async () => {});
+    sheet(undefined, copy);
+    await press('https://acme.in/tea');
+    expect(await screen.findByText('Link copied')).toBeInTheDocument();
+    expect(copy).toHaveBeenCalledWith('Green tea\nhttps://acme.in/tea');
+  });
+
+  it('says so when it did not work, but not when the person closed the sheet', async () => {
+    const share = vi.fn().mockRejectedValueOnce(new DOMException('', 'AbortError')).mockRejectedValueOnce(new Error('No'));
+    sheet(share);
+    await press('/p');
+    expect(screen.queryByRole('alert')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Share' }));
+    expect(await screen.findByText('This could not be shared. Try again.')).toBeInTheDocument();
+  });
+
+  it('shares no address that is not a secure page', async () => {
+    const share = vi.fn();
+    sheet(share);
+    await press('javascript:alert(1)');
+    expect(share).not.toHaveBeenCalled();
+  });
+});
+
 describe('the fetcher of a portal', () => {
   const answer = (body: string | null, status = 200) => {
     const fetch = vi.fn(async (_url: string, _init: RequestInit) => new Response(body, { status }));

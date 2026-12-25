@@ -34,6 +34,7 @@ import cloud.dashapp.sdui.Action
 import cloud.dashapp.sdui.ChatMessage
 import cloud.dashapp.sdui.ListItem
 import cloud.dashapp.sdui.Node
+import cloud.dashapp.sdui.Phrase
 import cloud.dashapp.sdui.asText
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -48,7 +49,7 @@ internal fun ListNode(
     n: Node,
     s: RenderScope,
 ) {
-    val loader = remember(n) { ListLoader(n, s.store, s.client) }
+    val loader = remember(n) { ListLoader(n, s.store, s.client, s.words) }
     val view by loader.view.collectAsState()
     val launcher = rememberCoroutineScope()
     LaunchedEffect(loader) {
@@ -65,7 +66,8 @@ internal fun ListNode(
         ListControls(n, s)
         view.error?.let { Text(it, color = LocalDashPalette.current.error, style = MaterialTheme.typography.bodySmall) }
         if (view.items.isEmpty() && view.page > 0 && !view.loading) {
-            Text(n.string("empty") ?: "Nothing here yet.", color = LocalDashPalette.current.textMuted, modifier = Modifier.padding(vertical = 12.dp))
+            val none = n.string("empty") ?: s.words(Phrase.NothingHere)
+            Text(none, color = LocalDashPalette.current.textMuted, modifier = Modifier.padding(vertical = 12.dp))
         }
         if (view.items.isNotEmpty()) {
             Panel {
@@ -77,7 +79,7 @@ internal fun ListNode(
         }
         when {
             view.loading -> CircularProgressIndicator(Modifier.size(20.dp))
-            view.hasMore -> TextButton(onClick = { launcher.launch { loader.load(more = true) } }) { Text("Load more") }
+            view.hasMore -> TextButton(onClick = { launcher.launch { loader.load(more = true) } }) { Text(s.words(Phrase.LoadMore)) }
         }
     }
 }
@@ -95,7 +97,7 @@ private fun ListControls(
             OutlinedTextField(
                 value = s.value(bind).asText(),
                 onValueChange = { s.store[bind] = JsonPrimitive(it) },
-                placeholder = { Text(search["placeholder"]?.asText() ?: "Search") },
+                placeholder = { Text(search["placeholder"]?.asText() ?: s.words(Phrase.Search)) },
                 singleLine = true,
                 modifier = Modifier.weight(1f).testTag("search:$bind"),
             )
@@ -154,9 +156,9 @@ internal fun ChatNode(
     Column(Modifier.fillMaxWidth().testTag("chat"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val messages = thread?.messages ?: emptyList()
         if (thread != null && messages.isEmpty()) {
-            Text("No messages yet.", color = LocalDashPalette.current.textMuted)
+            Text(s.words(Phrase.NoMessages), color = LocalDashPalette.current.textMuted)
         }
-        messages.forEach { Bubble(it) }
+        messages.forEach { Bubble(it, s.words(Phrase.Team)) }
         val bind = loader.bind
         val sendUrl = loader.sendUrl
         if (bind != null && sendUrl != null && thread?.canSend != false) {
@@ -166,7 +168,7 @@ internal fun ChatNode(
                 OutlinedTextField(
                     value = draft,
                     onValueChange = { s.store[bind] = JsonPrimitive(it) },
-                    placeholder = { Text(n.string("placeholder") ?: "Write a message") },
+                    placeholder = { Text(n.string("placeholder") ?: s.words(Phrase.WriteMessage)) },
                     modifier = Modifier.weight(1f).testTag("field:$bind"),
                     maxLines = 5,
                 )
@@ -179,7 +181,7 @@ internal fun ChatNode(
                         }
                     },
                     modifier = Modifier.testTag("chat:send"),
-                ) { Text("Send") }
+                ) { Text(s.words(Phrase.Send)) }
             }
         }
     }
@@ -200,7 +202,10 @@ fun sendAction(
     )
 
 @Composable
-private fun Bubble(m: ChatMessage) {
+private fun Bubble(
+    m: ChatMessage,
+    team: String,
+) {
     val p = LocalDashPalette.current
     Box(Modifier.fillMaxWidth(), contentAlignment = if (m.mine) Alignment.CenterEnd else Alignment.CenterStart) {
         Surface(
@@ -211,7 +216,7 @@ private fun Bubble(m: ChatMessage) {
         ) {
             Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                 Text(
-                    if (m.role == "team") "${m.authorName} · DashApp team" else m.authorName,
+                    if (m.role == "team") "${m.authorName} · $team" else m.authorName,
                     style = MaterialTheme.typography.labelSmall,
                     color = p.textMuted,
                 )

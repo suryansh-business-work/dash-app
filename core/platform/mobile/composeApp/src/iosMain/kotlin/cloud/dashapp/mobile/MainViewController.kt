@@ -126,7 +126,19 @@ class IosPlatform : Platform {
         val path = NSTemporaryDirectory() + name.substringAfterLast('/').ifEmpty { "file" }
         val data = if (bytes.isEmpty()) NSData() else bytes.usePinned { NSData.create(bytes = it.addressOf(0), length = bytes.size.toULong()) }
         data.writeToFile(path, atomically = true)
-        val sheet = UIActivityViewController(activityItems = listOf(NSURL.fileURLWithPath(path)), applicationActivities = null)
+        sheet(listOf(NSURL.fileURLWithPath(path)))
+    }
+
+    override fun share(
+        text: String,
+        url: String,
+    ) {
+        NSURL.URLWithString(url)?.let { sheet(listOf(text, it)) }
+    }
+
+    /** The phone's share sheet for [items]. */
+    private fun sheet(items: List<Any>) {
+        val sheet = UIActivityViewController(activityItems = items, applicationActivities = null)
         val top = UIApplication.sharedApplication.keyWindow?.rootViewController ?: return
         // On an iPad the sheet is a bubble that points somewhere.
         sheet.popoverPresentationController?.sourceView = top.view

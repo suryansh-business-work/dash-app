@@ -183,8 +183,8 @@ class MarketTest {
             m.market!!.choose(m.found("Dosa House"))
             portal.on("GET /api/public/dine/dosa/me/screens/home", "{}", 401)
             m.client.request("GET", "/api/public/dine/dosa/me/screens/home", null)
-            assertEquals(Phase.SignedOut(AppModel.ENDED), m.phase.value)
-            assertEquals(CustomerStep.Phone("dosa", problem = AppModel.ENDED), m.customer.step.value)
+            assertEquals(Phase.SignedOut(Word.SignInEnded.en), m.phase.value)
+            assertEquals(CustomerStep.Phone("dosa", problem = Word.SignInEnded.en), m.customer.step.value)
             assertFalse(m.customer.asksForOrg)
             m.back()
             // A late answer for the one before changes nothing here.

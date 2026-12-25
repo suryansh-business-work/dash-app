@@ -142,8 +142,21 @@ class AndroidPlatform(
     override val crashes: SecureStore = FileStore(context.filesDir.resolve("broken"))
     override val screens: SecureStore = FileStore(context.filesDir.resolve("seen"))
     private var refused = false
+    private var words: () -> Words = { Words.English }
+
+    override fun speaks(words: () -> Words) {
+        this.words = words
+    }
 
     override fun onCrash(told: (Throwable) -> Unit) = LastWords.listen(told)
+
+    override fun share(
+        text: String,
+        url: String,
+    ) {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "$text\n$url")
+        show(Intent.createChooser(send, null))
+    }
 
     override fun openUrl(url: String) = show(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
 
@@ -223,7 +236,7 @@ class AndroidPlatform(
                     false
                 }
             }
-        if (!taken) Toast.makeText(context, "No app on this phone opens it.", Toast.LENGTH_LONG).show()
+        if (!taken) Toast.makeText(context, words()(Word.NoAppForIt), Toast.LENGTH_LONG).show()
     }
 
     private fun may(permission: String) = ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED

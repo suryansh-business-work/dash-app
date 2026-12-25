@@ -177,7 +177,7 @@ internal fun OfflineBar(model: AppModel) {
     val offline by model.offline.collectAsState()
     if (!offline) return
     Text(
-        "You seem to be offline. This may not be the latest.",
+        LocalWords.current(Word.MayBeOld),
         Modifier
             .fillMaxWidth()
             .background(LocalDashPalette.current.raised)

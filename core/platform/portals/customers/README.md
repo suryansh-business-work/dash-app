@@ -103,6 +103,22 @@ for: `profile` (points, vouchers, rewards), `profile/edit`, `profile/feedback`, 
 `GET me/visitor` answers `{visitor}` (`server/src/visitor.rs`): who the customer is to Marketing's pop-ups, the same text on all their
 phones, so a pop-up closed on one stays closed on the others. It is a fingerprint; Marketing learns no id, phone or name.
 
+`GET/PUT me/language` `{language}` (`server/src/language.rs`): `en`, `hi` or empty, the language the customer chose in an app. It is
+the field `language` of the customer, so another phone of theirs starts with it. The letters of this portal are in English still.
+
+### Phones that take a push
+
+`server/src/phones.rs`. After the sign-in an app hands over the token Apple or Google gave its phone. A token belongs to that sign-in
+and to one person at a time. It goes when the sign-in ends, whoever ended it (sign-out, the team, the end of the account), when the
+phone gets another one, and after 90 days without a word. It is no record (`_customers_phones`): no page, event or change log
+has it. Nothing sends a push yet, and the apps hand over no token yet ([`mobile`](../../mobile/README.md)).
+
+| Route | What |
+| --- | --- |
+| `PUT me/push` `{token, platform: android \| ios, app}` | This phone takes a push; `app` is its code at the Mobile Apps portal |
+| `DELETE me/push` | It takes none any more |
+| `GET /api/o/{org}/customers/people/{id}/phones` | Owners and admins: `{items: [{token, platform, app, at}]}`, where the customer is signed in now |
+
 ### Inbox
 
 `server/src/inbox.rs`: what the organization told a customer, in every customer app: `inbox` (with categories: orders, visits,

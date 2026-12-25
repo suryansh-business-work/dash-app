@@ -59,6 +59,7 @@ internal fun Shell(
 ) {
     val routes by model.routes.collectAsState()
     val route = routes.last()
+    val words = LocalWords.current
     val snackbar = remember { SnackbarHostState() }
     val launcher = rememberCoroutineScope()
     // The portals push no signals here: screens listen only to the events their own actions emit.
@@ -68,6 +69,10 @@ internal fun Shell(
     val popups = remember(model, ready) { if (model.kind.staff) null else Popups(model.api, platform.system) }
     val signOut: () -> Unit = { launcher.launch { model.signOut() } }
 
+    if (!model.kind.staff) {
+        val decision by model.speech.decision.collectAsState()
+        LaunchedEffect(model, ready.org, decision) { model.speech.settle(model.api, ready.org) }
+    }
     model.riding?.let { riding ->
         LaunchedEffect(riding, ready.org) {
             while (true) {
@@ -90,7 +95,7 @@ internal fun Shell(
         topBar = { ShellBar(model, ready, routes, inbox, onRefresh = { reloads++ }, onSignOut = signOut) },
         bottomBar = {
             NavigationBar(containerColor = LocalDashPalette.current.card) {
-                model.kind.tabs.forEach { tab -> TabEntry(tab, tab.label(platform.language), selected = routes.first() == tab.route) { model.navigate(tab.route) } }
+                model.kind.tabs.forEach { tab -> TabEntry(tab, selected = routes.first() == tab.route) { model.navigate(tab.route) } }
             }
         },
     ) { padding ->
@@ -109,6 +114,7 @@ internal fun Shell(
                         bus = bus,
                         env = env,
                         modifier = Modifier.weight(1f),
+                        words = words.phrases,
                     )
                 }
             }
@@ -133,6 +139,11 @@ private fun environment(
             launcher.launch { model.openLink(url)?.let { snackbar.showSnackbar(it) } }
         }
 
+        override fun share(
+            text: String,
+            url: String,
+        ) = model.share(text, url)
+
         override fun switchOrg(org: String) = model.selectOrg(org)
 
         override fun toast(
@@ -151,7 +162,7 @@ private suspend fun report(
     text: String,
     trouble: Trouble,
 ) {
-    val pressed = snackbar.showSnackbar(text, actionLabel = "Report this problem", duration = SnackbarDuration.Long)
+    val pressed = snackbar.showSnackbar(text, actionLabel = model.speech.words(Word.Report), duration = SnackbarDuration.Long)
     if (pressed == SnackbarResult.ActionPerformed) snackbar.showSnackbar(model.report(trouble))
 }
 
@@ -165,9 +176,10 @@ private fun ShellBar(
     onRefresh: () -> Unit,
     onSignOut: () -> Unit,
 ) {
+    val words = LocalWords.current
     val settings = routes.last() == AppModel.SETTINGS
     val tab = model.kind.tabs.firstOrNull { it.route == routes.first() }
-    val title = if (settings) "Settings" else tab?.label(model.api.language) ?: model.brand.name
+    val title = if (settings) words(Word.Settings) else tab?.let { words(it.label) } ?: model.brand.name
     TopAppBar(
         colors = TopAppBarDefaults.topAppBarColors(containerColor = LocalDashPalette.current.card),
         navigationIcon = {
@@ -201,22 +213,22 @@ private fun NewVersion(
 ) {
     val update by model.update.collectAsState()
     if (update.update != "offer") return
+    val words = LocalWords.current
     Row(
         Modifier.fillMaxWidth().background(LocalDashPalette.current.accentSoft).padding(start = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(update.note.ifEmpty { "There is a newer version." }, Modifier.weight(1f).testTag("update"), maxLines = 2)
+        Text(update.note.ifEmpty { words(Word.NewerVersion) }, Modifier.weight(1f).testTag("update"), maxLines = 2)
         if (update.storeUrl.isNotEmpty()) {
-            TextButton(onClick = { onOpen(update.storeUrl) }, modifier = Modifier.testTag("update:open")) { Text("Update") }
+            TextButton(onClick = { onOpen(update.storeUrl) }, modifier = Modifier.testTag("update:open")) { Text(words(Word.Update)) }
         }
-        TextButton(onClick = { model.later() }, modifier = Modifier.testTag("update:later")) { Text("Later") }
+        TextButton(onClick = { model.later() }, modifier = Modifier.testTag("update:later")) { Text(words(Word.Later)) }
     }
 }
 
 @Composable
 private fun RowScope.TabEntry(
     tab: Tab,
-    label: String,
     selected: Boolean,
     onClick: () -> Unit,
 ) {
@@ -226,7 +238,7 @@ private fun RowScope.TabEntry(
         onClick = onClick,
         modifier = Modifier.testTag("tab:${tab.route}"),
         icon = { Text(tab.glyph) },
-        label = { Text(label, maxLines = 1) },
+        label = { Text(LocalWords.current(tab.label), maxLines = 1) },
         colors =
             NavigationBarItemDefaults.colors(
                 selectedIconColor = p.accentText,
@@ -273,6 +285,7 @@ private fun AccountMenu(
     onSettings: () -> Unit,
     onSignOut: () -> Unit,
 ) {
+    val words = LocalWords.current
     var open by remember { mutableStateOf(false) }
     Box {
         TextButton(onClick = { open = true }, modifier = Modifier.testTag("account")) {
@@ -288,7 +301,7 @@ private fun AccountMenu(
             }
             onHelp?.let {
                 DropdownMenuItem(
-                    text = { Text("Help") },
+                    text = { Text(words(Word.Help)) },
                     onClick = {
                         open = false
                         it()
@@ -298,7 +311,7 @@ private fun AccountMenu(
             }
             onOther?.let { other ->
                 DropdownMenuItem(
-                    text = { Text("Other restaurants") },
+                    text = { Text(LocalWords.current(Word.OtherRestaurants)) },
                     onClick = {
                         open = false
                         other()
@@ -307,7 +320,7 @@ private fun AccountMenu(
                 )
             }
             DropdownMenuItem(
-                text = { Text("Settings") },
+                text = { Text(words(Word.Settings)) },
                 onClick = {
                     open = false
                     onSettings()
@@ -315,7 +328,7 @@ private fun AccountMenu(
                 modifier = Modifier.testTag("settings"),
             )
             DropdownMenuItem(
-                text = { Text("Sign out") },
+                text = { Text(words(Word.SignOut)) },
                 onClick = {
                     open = false
                     onSignOut()

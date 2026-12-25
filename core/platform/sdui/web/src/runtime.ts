@@ -68,6 +68,7 @@ export type ActionHost = {
   reload(): void;
   toast(text: string, tone: Tone): void;
   openUrl(url: string): void;
+  share(text: string, url: string): void;
   switchOrg(org: string): void;
   confirm(title: string, text: string, label: string): Promise<boolean>;
 };
@@ -118,6 +119,11 @@ export class ActionRunner {
       case 'openUrl': {
         const url = resolve(a.url, this.store, event);
         if (typeof url === 'string' && url) this.host.openUrl(url);
+        return true;
+      }
+      case 'share': {
+        const [text, url] = [a.text, a.url].map((v) => resolve(v, this.store, event));
+        if (typeof url === 'string' && url) this.host.share(typeof text === 'string' ? text : '', url);
         return true;
       }
       case 'switchOrg': this.host.switchOrg(a.org); return true;

@@ -34,7 +34,7 @@ class KindTest {
     fun everyAppStartsAtHomeAndShowsItsTabs() {
         for (kind in Kind.entries) {
             assertEquals("home", kind.tabs.first().route, kind.id)
-            assertTrue(kind.tabs.size in 3..4 && kind.lead.endsWith("."), kind.id)
+            assertTrue(kind.tabs.size in 3..4 && kind.lead.en.endsWith("."), kind.id)
             assertTrue(kind.staff || kind.tabs.last().route == "profile", kind.id)
         }
     }
@@ -128,7 +128,7 @@ class StaffModelTest {
             portal.offline = false
             portal.on("GET /api/session", """{"error":"Sign in."}""", 401)
             m.loadSession()
-            assertEquals(Phase.SignedOut(AppModel.ENDED), m.phase.value)
+            assertEquals(Phase.SignedOut(Word.SignInEnded.en), m.phase.value)
             assertNull(store[SecureStore.TOKEN])
         }
 
@@ -318,11 +318,11 @@ class CustomerModelTest {
             val m = model(Kind.Laundry, store, portal)
             m.start()
             m.api.request("GET", "${m.screensUrl}/home", null)
-            assertEquals(Phase.SignedOut(AppModel.ENDED), m.phase.value)
-            assertEquals(CustomerStep.Phone("fresh", problem = AppModel.ENDED), m.customer.step.value)
+            assertEquals(Phase.SignedOut(Word.SignInEnded.en), m.phase.value)
+            assertEquals(CustomerStep.Phone("fresh", problem = Word.SignInEnded.en), m.customer.step.value)
             assertNull(store[SecureStore.SESSION])
             m.api.request("GET", "/api/public/laundry/fresh/me/screens/home", null) // already signed out: nothing changes
-            assertEquals(Phase.SignedOut(AppModel.ENDED), m.phase.value)
+            assertEquals(Phase.SignedOut(Word.SignInEnded.en), m.phase.value)
         }
 }
 
@@ -360,7 +360,7 @@ class BrandedAppTest {
             m.hello()
             assertEquals(Hello("offer", "Payslips", "https://store.test/casa"), m.update.value)
             val device = store[SecureStore.DEVICE]
-            assertEquals("""{"device":"$device","platform":"android","version":"1.2.0","language":"hi-IN"}""", portal.bodyOf(portal.seen.lastIndex))
+            assertEquals("""{"device":"$device","platform":"android","version":"1.2.0","language":"en-IN"}""", portal.bodyOf(portal.seen.lastIndex))
             m.later()
             assertEquals("none", m.update.value.update)
             portal.on(hello, """{"update":"must"}""")

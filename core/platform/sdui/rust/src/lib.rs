@@ -225,6 +225,10 @@ pub enum Action {
     OpenUrl {
         url: String,
     },
+    Share {
+        text: String,
+        url: String,
+    },
     SwitchOrg {
         org: String,
     },
@@ -249,6 +253,15 @@ impl Action {
         Self::Toast {
             text: text.into(),
             tone: tone.into(),
+        }
+    }
+
+    /// Hands `text` and an address to the phone's share sheet: a path of the portal's own website (`/shop/acme/p/tea`), or
+    /// a full `https` address. The page must be one that anybody may open.
+    pub fn share(text: impl Into<String>, url: impl Into<String>) -> Self {
+        Self::Share {
+            text: text.into(),
+            url: url.into(),
         }
     }
 
@@ -324,6 +337,7 @@ impl Action {
             Self::Set { .. } => "set",
             Self::Toast { .. } => "toast",
             Self::OpenUrl { .. } => "openUrl",
+            Self::Share { .. } => "share",
             Self::SwitchOrg { .. } => "switchOrg",
             Self::Confirm { .. } => "confirm",
         }
