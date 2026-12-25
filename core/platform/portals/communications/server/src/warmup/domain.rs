@@ -238,7 +238,12 @@ pub async fn gather(dns: &dyn Dns, domain: &str) -> Findings {
     }
 }
 
-fn result_json(domain: &str, f: &Findings, checked_ms: i64) -> Value {
+/// A domain nobody looked at yet.
+pub fn unchecked(domain: &str) -> Value {
+    json!({ "domain": domain, "score": null, "checkedAt": null, "fixes": [] })
+}
+
+pub fn result_json(domain: &str, f: &Findings, checked_ms: i64) -> Value {
     let (points, fixes) = score(domain, f);
     let policy = f.dmarc.as_deref().map(dmarc_policy).unwrap_or_default();
     let lists: Vec<Value> = f
@@ -307,9 +312,7 @@ pub async fn list(records: &Records, org: &str, boxes: &[Mailbox]) -> ApiResult<
                     .ok()
                     .and_then(|s| serde_json::from_str::<Value>(s).ok())
             })
-            .unwrap_or_else(
-                || json!({ "domain": domain, "score": null, "checkedAt": null, "fixes": [] }),
-            );
+            .unwrap_or_else(|| unchecked(&domain));
         out.push(result);
     }
     Ok(out)

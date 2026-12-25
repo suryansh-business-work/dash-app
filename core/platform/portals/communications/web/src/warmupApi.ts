@@ -67,6 +67,8 @@ export type Blocklist = { name: string; listed: boolean; checked: boolean };
 export type Domain = {
   domain: string;
   score: number | null;
+  /** The score of the look before (sending domains only). */
+  before?: number | null;
   checkedAt: string | null;
   fixes: string[];
   spf?: { ok: boolean; record: string | null };

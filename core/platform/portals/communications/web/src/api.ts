@@ -111,6 +111,8 @@ export const dashboardPath = (org: string, days: number) => `${orgApi(org)}/emai
 /** What an email template said before, newest first. */
 export type TemplateVersion = { version: number; at: string; by: string; subject: string; body: string; design: string; mjml: string; footerNote: string; fragment: string; variables: string };
 export const versionsPath = (org: string, id: string) => `${orgApi(org)}/email/templates/${enc(id)}/versions`;
+export const sendingDomainsPath = (org: string) => `${orgApi(org)}/email/domains`;
+export const checkSendingDomain = (org: string, domain: string) => request<unknown>(`${sendingDomainsPath(org)}/check`, { method: 'POST', body: { domain } });
 export const usagePath = (org: string) => `${orgApi(org)}/email/usage`;
 export const preferenceSummaryPath = (org: string, days: number, channel: string) =>
   `${orgApi(org)}/preferences/summary?days=${days}&channel=${enc(channel)}`;

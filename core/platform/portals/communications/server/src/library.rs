@@ -38,7 +38,7 @@ const ROLE: (&str, &str) = ("role", "admin");
 const PORTALS: (&str, &str) = ("portals", "Finance, HR");
 
 /// What any business sends. WhatsApp and SMS variables are numbered, the way the providers want them.
-const STARTERS: [Starter; 24] = [
+const STARTERS: [Starter; 25] = [
     Starter {
         name: "welcome",
         channel: "email",
@@ -326,6 +326,24 @@ const STARTERS: [Starter; 24] = [
             ("title", "Email: Main stopped working"),
             ("message", "The provider refused the sign-in."),
             ("connection", "Main"),
+            ("link", "https://example.com"),
+        ],
+    },
+    Starter {
+        name: "domain_alert",
+        channel: "email",
+        category: "internal",
+        description: "The daily check of a domain email goes out from found less than before.",
+        subject: "{{domain}} dropped from {{before}} to {{score}} out of 100",
+        body: "<p>Mail from {{domain}} may land in spam. What to fix:</p>\n<p>{{fixes}}</p>\n<p><a href=\"{{link}}\">Open the email dashboard</a></p>",
+        vars: &[
+            ("domain", "example.com"),
+            ("before", "100"),
+            ("score", "75"),
+            (
+                "fixes",
+                "DMARC is missing. Add a TXT record on _dmarc.example.com.",
+            ),
             ("link", "https://example.com"),
         ],
     },

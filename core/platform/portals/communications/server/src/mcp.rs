@@ -2,8 +2,8 @@
 //! as the routes, so opt-outs, pauses and limits hold here too.
 
 use crate::{
-    campaigns, catalogue, compose, design, inbound, library, logs, mailboxes, notices, otp, outbox,
-    preferences, routes, rules, scenarios, slack, traffic, versions, whatsapp,
+    campaigns, catalogue, compose, design, domains, inbound, library, logs, mailboxes, notices,
+    otp, outbox, preferences, routes, rules, scenarios, slack, traffic, versions, whatsapp,
 };
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::mcp::schemars::{self, JsonSchema};
@@ -861,6 +861,20 @@ fn writes() -> Vec<McpTool> {
             "The earlier versions of an email template (at most 50), newest first: when each was saved, by whom, and its whole text.",
             |call: ToolCall, a: VersionsArgs| async move {
                 versions::list(&call.state.records, &call.org, &a.template_id).await
+            },
+        ),
+        McpTool::read(
+            "list_sending_domains",
+            "The domains email really goes out from (those of the email connections): a score out of 100 for SPF, DKIM, DMARC, mail servers and block lists, the score before, and what to fix.",
+            |call: ToolCall, _: NoArgs| async move {
+                domains::list(&call.state.records, &call.org).await
+            },
+        ),
+        McpTool::read(
+            "check_sending_domain",
+            "Checks one of the sending domains now instead of waiting for the daily check.",
+            |call: ToolCall, a: domains::One| async move {
+                domains::check_now(&call.state.records, &call.org, &a).await
             },
         ),
         McpTool::write(

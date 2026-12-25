@@ -21,6 +21,9 @@ mod design_tests;
 mod desk;
 #[cfg(test)]
 mod desk_tests;
+mod domains;
+#[cfg(test)]
+mod domains_tests;
 mod envelope;
 mod inbound;
 #[cfg(test)]
@@ -93,6 +96,7 @@ impl Extension for Communications {
         routes::router()
             .merge(connected::router())
             .merge(versions::router())
+            .merge(domains::router())
             .merge(warmup::routes::router())
     }
 
@@ -106,6 +110,7 @@ impl Extension for Communications {
             scenarios::ensure(records).await?;
             phones::ensure(records).await?;
             versions::ensure(records).await?;
+            domains::ensure(records).await?;
             envelope::ensure_indexes(records).await?;
             roster::ensure_indexes(records).await?;
             secrets::ensure(records).await?;
@@ -305,7 +310,13 @@ impl Extension for Communications {
             |records| async move { slack::sweep(&records).await.map_err(|e| e.message) },
         )
         .lease(Duration::from_secs(1800));
-        vec![held, campaigns, workspaces, warmup::schedule()]
+        vec![
+            held,
+            campaigns,
+            workspaces,
+            warmup::schedule(),
+            domains::schedule(),
+        ]
     }
 
     fn ai_prompts(&self) -> Vec<portal_engine::ai::PromptDef> {

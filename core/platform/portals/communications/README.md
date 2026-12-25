@@ -267,6 +267,7 @@ Every route needs a member of the organization in this portal.
 | `GET email/dashboard?days=` | The dashboard over 1 to 90 days (default 7) from the `messages` log. |
 | `GET email/usage` | Sent, skipped and failed per template, with the last send and attempt. |
 | `POST email/render` | `{ body, subject, fragment, footerNote, vars }`: the HTML through the fragment, with errors and warnings. With `design` (blocks) or `mjml` instead of `body` it also answers the `body` they make; 422 says which block, or what in the MJML, is wrong. |
+| `GET email/domains`, `POST email/domains/check` | The domains the email connections send from (`domains.rs`), each looked up once a day: SPF, DKIM, DMARC, mail servers and block lists as a score out of 100, and the score before. A lower score is looked at again an hour later before the notice `domain-score` goes to owners and admins. |
 | `GET email/templates/{id}/versions` | What the template said before (at most 50, newest first; `versions.rs`). Saves of one person within ten minutes are one version. |
 | `POST email/templates/{id}/test` | `{ to, vars }`: one address only (422 otherwise); queues `[Test] subject` with origin `test`. |
 | `POST email/send` | `{ template, to, vars, language }`: queues the email, or logs it skipped (template off, opted out) or failed (no template, no address, render error, over 10,000 characters). |
@@ -338,7 +339,7 @@ Reads: `search_message_log`, `get_message_delivery`, `get_messaging_dashboard`, 
 
 Writes (with a reason): `install_starter_templates`, `connect_fragment`, `draft_email`, `record_preference_change`, `save_campaign`, `sync_slack_channels`,
 `check_whatsapp_account`, `ask_whatsapp_deliveries`,
-`design_email_template`, `list_email_template_versions`, `restore_email_template_version`; and, only
+`design_email_template`, `list_email_template_versions`, `restore_email_template_version`, `list_sending_domains`, `check_sending_domain`; and, only
 after the person confirms, `retry_messages`, `delete_log_rows`, `send_template_email`, `send_template_test`,
 `update_sending_rules`, `reset_to_original`, `send_message`, `cancel_messages`, `update_notice_rule`,
 `send_campaign_test`, `change_campaign`, `delete_campaign`, `send_code`, `update_code_rules`,

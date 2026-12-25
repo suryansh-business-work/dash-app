@@ -6,7 +6,7 @@
 //! written for the people who decide are never sent.
 
 use crate::rules::{self, text};
-use crate::{library, outbox, preferences, routes};
+use crate::{domains, library, outbox, preferences, routes};
 use mongodb::bson::doc;
 use portal_engine::catalog::catalog;
 use portal_engine::config::portal_url;
@@ -81,7 +81,7 @@ const ACCESS: &str = "To people whose access changes";
 const ASKED: &str = "To people who asked";
 const OWNERS: &str = "To owners and admins";
 
-const KINDS: [Kind; 25] = [
+const KINDS: [Kind; 26] = [
     kind(
         "employee-leave",
         STAFF,
@@ -256,6 +256,13 @@ const KINDS: [Kind; 25] = [
         "Connection is about to expire",
         "A key or sign-in has to be renewed soon.",
         "connection_alert",
+    ),
+    kind(
+        "domain-score",
+        OWNERS,
+        "A sending domain got worse",
+        "The daily check of a domain email goes out from found less than before.",
+        "domain_alert",
     ),
 ];
 
@@ -629,10 +636,44 @@ pub async fn handle(records: &Records, ev: &Envelope) -> ApiResult<()> {
     if ev.hops >= MAX_HOPS {
         return Ok(());
     }
-    let Some(notice) = read(ev) else {
+    match read(ev) {
+        Some(notice) => deliver(records, &ev.org_id, &notice, ev.hops + 1).await,
+        None => Ok(()),
+    }
+}
+
+/// The score of a domain email goes out from went down: whoever runs the organization is told.
+pub async fn domain_dropped(
+    records: &Records,
+    org: &str,
+    result: &Value,
+    was: i64,
+) -> ApiResult<()> {
+    let Some(kind) = find("domain-score") else {
         return Ok(());
     };
-    let org = &ev.org_id;
+    let (domain, fixes) = domains::told(result);
+    let now = result["score"].as_i64().unwrap_or(0);
+    let at = result["checkedAt"].as_str().unwrap_or_default();
+    let notice = Notice {
+        kind,
+        to: To::Managers,
+        source: format!("communications.domains:{domain}:{at}"),
+        vars: vars([
+            ("domain", domain),
+            ("score", now.to_string()),
+            ("before", was.to_string()),
+            ("fixes", fixes),
+            (
+                "link",
+                format!("{}/o/{org}/email-dashboard", portal_url("communications")),
+            ),
+        ]),
+    };
+    deliver(records, org, &notice, 1).await
+}
+
+async fn deliver(records: &Records, org: &str, notice: &Notice, hops: u32) -> ApiResult<()> {
     if !on(
         notice.kind,
         rule(records, org, notice.kind.id).await?.as_ref(),
@@ -651,7 +692,7 @@ pub async fn handle(records: &Records, ev: &Envelope) -> ApiResult<()> {
     let mut email: Option<Composed> = None;
     let actor = Actor {
         email: "notices@communications".into(),
-        hops: ev.hops + 1,
+        hops,
     };
     for address in to {
         let source = match notice.to {

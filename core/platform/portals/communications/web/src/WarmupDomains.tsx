@@ -28,15 +28,15 @@ export function checksOf(d: Domain): Check[] {
   return lines;
 }
 
-function One({ domain: d, onDone }: Readonly<{ domain: Domain; onDone: () => void }>) {
-  const { org } = usePortal();
+/** One domain with what was found, and a button to look again (`check`). */
+export function DomainCard({ domain: d, check: look, onDone }: Readonly<{ domain: Domain; check: (domain: string) => Promise<unknown>; onDone: () => void }>) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const check = async () => {
     setBusy(true);
     setProblem(null);
     try {
-      await checkDomain(org.slug, d.domain);
+      await look(d.domain);
       onDone();
     } catch (e) {
       setProblem(errorMessage(e));
@@ -47,7 +47,7 @@ function One({ domain: d, onDone }: Readonly<{ domain: Domain; onDone: () => voi
   return (
     <Card title={d.domain} action={<DomainScore domain={d} />}>
       <Stack spacing={1.25}>
-        <Typography variant="body2" color="text.secondary">{d.checkedAt ? `Checked ${formatDateTime(d.checkedAt)}. It is checked again every day.` : 'Not checked yet. It is checked within a few minutes, or press the button.'}</Typography>
+        <Typography variant="body2" color="text.secondary">{d.checkedAt ? `Checked ${formatDateTime(d.checkedAt)}. It is checked again every day.${typeof d.before === 'number' && d.before !== d.score ? ` It had ${d.before} before.` : ''}` : 'Not checked yet. It is checked within a few minutes, or press the button.'}</Typography>
         {lines.map(([name, text, tone]) => (
           <Stack key={name} direction="row" sx={{ justifyContent: 'space-between', gap: 1, alignItems: 'center' }}>
             <Typography variant="body2">{name}</Typography>
@@ -76,7 +76,7 @@ export function WarmupDomains() {
     <Stack spacing={2}>
       <SectionHeader title="Sending domains" description="Providers trust a domain that proves who sends for it. Each domain of the pool is scored out of 100." />
       {data.items.length === 0 && <Empty>No domain yet. The domains of the mailboxes show here once there is a mailbox.</Empty>}
-      {data.items.map((d) => <One key={d.domain} domain={d} onDone={reload} />)}
+      {data.items.map((d) => <DomainCard key={d.domain} domain={d} check={(name) => checkDomain(org.slug, name)} onDone={reload} />)}
     </Stack>
   );
 }
