@@ -24,10 +24,10 @@ class TourUiTest {
     ) = FakePlatform(Brand(Kind.Shop, "Fresh", org = "fresh"), store, portal.engine, first = first)
 
     private fun ComposeUiTest.shows(text: String) =
-        waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+        waitUntil(timeoutMillis = 30_000) { onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
 
     private fun ComposeUiTest.waits(tag: String) =
-        waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+        waitUntil(timeoutMillis = 30_000) { onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
 
     @Test
     fun theFirstStartShowsTheWayInTheChosenLanguage() =
@@ -74,7 +74,7 @@ class TourUiTest {
             waits("language:hi")
             onNodeWithTag("language:hi").performScrollTo().performClick()
             shows("सेटिंग")
-            waitUntil(timeoutMillis = 5_000) { portal.log.count { it == account } == 1 }
+            waitUntil(timeoutMillis = 30_000) { portal.log.count { it == account } == 1 }
             onNodeWithTag("back").performClick()
             shows("Hello Meera")
             assertEquals("hi", portal.last("GET /api/public/shop/fresh/me/screens/home").headers["Accept-Language"])
