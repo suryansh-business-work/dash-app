@@ -6,6 +6,7 @@ mod arrangements;
 mod attend;
 mod billing;
 mod breaks;
+mod bugs;
 mod builds;
 mod claims;
 mod consent;
@@ -86,6 +87,7 @@ impl Extension for Tracker {
             policies::BINDING.into(),
             arrangements::BINDING.into(),
             workplaces::BINDING.into(),
+            bugs::WANTED.into(),
             tickets::TASKS.into(),
             tickets::COMMENTS.into(),
             SNAPSHOT_REQUEST.into(),
@@ -116,6 +118,7 @@ impl Extension for Tracker {
                 kind if ev.source == "tracker" && tickets::hears(kind) => {
                     tickets::heard(records, ev).await.map_err(|e| e.message)
                 }
+                bugs::WANTED => bugs::heard(records, ev).await.map_err(|e| e.message),
                 SNAPSHOT_REQUEST if ev.source == "employee" => {
                     billing::tell_all_pay(records).await.map_err(|e| e.message)
                 }

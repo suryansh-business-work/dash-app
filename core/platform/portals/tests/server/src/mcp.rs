@@ -11,7 +11,7 @@ use crate::settings::{self, Save, Settings};
 use crate::steps::Mark;
 use crate::tokens::{self, NewToken};
 use crate::util::Who;
-use crate::{bug_page, case_log, code, confidence, desk, load, overview, scenarios};
+use crate::{bug_page, case_log, code, confidence, desk, load, overview, scenarios, tickets};
 use portal_engine::mcp::{McpTool, ToolCall, schemars};
 use serde::Deserialize;
 use serde_json::json;
@@ -398,6 +398,15 @@ fn by_hand() -> Vec<McpTool> {
             "One bug's page: how often it was seen in each environment, how many people it touched, the kind of device it was seen on last, the stack of its error and how its status changed.",
             |call: ToolCall, a: BugPageArgs| async move {
                 bug_page::page(&call.state.records, &call.org, &a.bug).await
+            },
+        ),
+        McpTool::write(
+            "tests_make_ticket",
+            "Ask for a ticket on the Time Tracker's board for a bug. Its key and address are on the bug a moment later (`tests_get_bug`). A bug has one ticket: one that has it is answered as it is.",
+            |call: ToolCall, a: BugPageArgs| async move {
+                let who = who(&call);
+                let bug = tickets::want(&call.state.records, &call.org, &who, &a.bug).await?;
+                Ok(bug.json())
             },
         ),
         McpTool::write(

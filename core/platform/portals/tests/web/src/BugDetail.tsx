@@ -7,7 +7,7 @@ import Button from '@mui/material/Button';
 import Link from '@mui/material/Link';
 import TableCell from '@mui/material/TableCell';
 import TableRow from '@mui/material/TableRow';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { numberOf, textOf, type BugPage } from './api.ts';
 import { BugForm } from './BugForm.tsx';
 import { Chip, filesOf, Gallery, Plain, Rows, SelectField, Severity, To, useAct, useLink, useUrl } from './common.tsx';
@@ -46,6 +46,10 @@ function Changes({ page }: Readonly<{ page: BugPage }>) {
   );
 }
 
+/** How often the page looks again for a ticket that was asked for, and after how long. */
+const LOOKS = 10;
+const LOOK_EVERY_MS = 2000;
+
 export function BugDetail({ id }: Readonly<{ id: string }>) {
   const { org } = usePortal();
   const url = useUrl();
@@ -55,7 +59,17 @@ export function BugDetail({ id }: Readonly<{ id: string }>) {
   const [editing, setEditing] = useState(false);
   const statuses = useChoices('bugs', 'status');
   const severities = useChoices('bugs', 'severity');
+  const ticketStates = useChoices('bugs', 'ticketState');
   const { data, error, reload } = useApi<BugPage>(`${orgApi(org.slug)}/bugs/${id}/page`);
+  const [looks, setLooks] = useState(0);
+  const waiting = data?.bug.values.ticketState === 'asked';
+
+  // Time Tracker makes the ticket a moment later: the page looks again until it is there.
+  useEffect(() => {
+    if (!waiting || looks >= LOOKS) return undefined;
+    const timer = setTimeout(() => { setLooks(looks + 1); reload(); }, LOOK_EVERY_MS);
+    return () => clearTimeout(timer);
+  }, [waiting, looks, reload]);
 
   if (!data) return <DetailPage backTo={link('bugs')} backLabel="All bugs" hero={null} loading={!error} error={error} onRetry={reload} />;
   const { bug } = data;
@@ -67,6 +81,12 @@ export function BugDetail({ id }: Readonly<{ id: string }>) {
     await request(recordApi(org.slug, 'bugs', id), { method: 'PUT', body: { version: bug.version, values: { ...bug.values, status } } });
     reload();
   }, 'Status changed.');
+  const makeTicket = () => act(async () => {
+    await request(`${orgApi(org.slug)}/bugs/${id}/ticket`, { method: 'POST' });
+    setLooks(0);
+    reload();
+  }, 'Asked Time Tracker for a ticket.');
+  const settled = ['closed', 'not-a-bug'].includes(t('status'));
   const remove = async () => {
     if (!await confirm({ title: 'Delete this bug?', message: 'It leaves the list. Its failures raise a new one if they happen again.', confirmLabel: 'Delete bug', destructive: true })) return;
     await act(async () => {
@@ -92,6 +112,7 @@ export function BugDetail({ id }: Readonly<{ id: string }>) {
             actions={
               <>
                 <SelectField label="Status" width={160} disabled={busy} options={statuses.options} value={t('status')} onChange={(status) => void setStatus(status)} />
+                {!t('ticket') && !settled && <Button variant="outlined" disabled={busy || (waiting && looks < LOOKS)} onClick={() => void makeTicket()}>Make a ticket</Button>}
                 <Button color="inherit" variant="outlined" onClick={() => setEditing(true)}>Edit</Button>
                 <Button color="error" variant="outlined" disabled={busy} onClick={() => void remove()}>Delete</Button>
               </>
@@ -113,6 +134,7 @@ export function BugDetail({ id }: Readonly<{ id: string }>) {
                 ['Last device', data.lastDevice],
                 ['Last seen', t('lastSeenAt') && formatDateTime(t('lastSeenAt'))],
                 ['Environment', t('environment')], ['Version', t('build')], ['Assignee', t('assignee')],
+                ['Ticket', t('ticket') ? <Link href={t('ticketLink')}>{`${t('ticket')} (${ticketStates.label(t('ticketState'))})`}</Link> : waiting && 'On its way'],
                 ['Link', t('link') && <Link href={t('link')} target="_blank" rel="noreferrer">{t('link')}</Link>],
                 ['Test case', bug.refs?.case && <To href={link('cases', { case: bug.refs.case.id })}>{bug.refs.case.title ?? 'A deleted case'}</To>],
                 ['Failing test', t('testName')],

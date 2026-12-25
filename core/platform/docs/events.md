@@ -1435,6 +1435,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `tests.alerts.*` | Slack alerts | Communications |
 | `tests.stress-runs.*` | Stress tests |  |
 | `tests.bugs.*` | Bugs |  |
+| `tests.ticket-requests.created` | Ticket requests | Time Tracker |
 
 | Hears | From | What | Then |
 | --- | --- | --- | --- |
@@ -1444,6 +1445,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `logs.error-decisions.created` | Logs | Error decisions | own code |
 | `tests.cases.*` | Tests | Test cases | own code |
 | `tests.test-runs.*` | Tests | Test runs | own code |
+| `tracker.tasks.*` | Time Tracker | Tasks | own code |
 | `integrations.connection-answers.created` | Integrations | Connection answers | own code |
 
 ## Time Tracker
@@ -1454,7 +1456,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `tracker.columns.*` | Board columns |  |
 | `tracker.sprints.*` | Sprints |  |
 | `tracker.milestones.*` | Milestones |  |
-| `tracker.tasks.*` | Tasks | Time Tracker |
+| `tracker.tasks.*` | Tasks | Tests, Time Tracker |
 | `tracker.comments.*` | Comments | Time Tracker |
 | `tracker.claims.*` | Off-computer time |  |
 | `tracker.attendance.*` | Attendance | HR |
@@ -1476,6 +1478,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `legal.policies.*` | Legal | Policies, … | own code |
 | `hr.work-arrangements.updated` | HR | Work arrangements | own code |
 | `hr.people-details.updated` | HR | People details | own code |
+| `tests.ticket-requests.created` | Tests | Ticket requests | own code |
 | `tracker.tasks.*` | Time Tracker | Tasks | own code |
 | `tracker.comments.created` | Time Tracker | Comments | own code |
 | `platform.snapshot.requested` | Every portal | A portal started and asks for what it missed | own code |

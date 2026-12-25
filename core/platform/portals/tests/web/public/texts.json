@@ -31,6 +31,9 @@
     "startedAt",
     "status",
     "testName",
+    "ticket",
+    "ticketLink",
+    "ticketState",
     "title"
   ],
   "message": [
@@ -85,6 +88,7 @@
     "The report is empty.",
     "These cases are retired, deleted or of another project.",
     "This XML is not a JUnit report: it has no testsuite.",
+    "This bug is settled. Open it again before you make a ticket.",
     "This case did not fail, so there is no bug to raise.",
     "This case has as many comments as it can hold.",
     "This comment is gone.",
@@ -99,6 +103,7 @@
     "This test case was deleted meanwhile.",
     "This test did not fail, so there is no bug to raise.",
     "This token is gone.",
+    "Time Tracker is not reachable here: this portal runs without events.",
     "Use 1 to 100,000 users.",
     "Use 10 to 7,200 seconds.",
     "Use 10 to 720 minutes.",

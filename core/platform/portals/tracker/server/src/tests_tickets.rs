@@ -486,3 +486,47 @@ async fn owners_see_how_projects_are_doing() {
     );
     h.drop().await;
 }
+
+#[tokio::test]
+async fn a_bug_of_tests_becomes_one_ticket() {
+    let h = desk().await;
+    let shop = json!({ "name": "Shop", "status": "open", "people": ANA });
+    let shop = made(&h, OWNER, "projects", shop).await;
+    let ask_for = |bug: &str, project: &str, from: &str, who: &str| {
+        let values = json!({ "title": "Cart is empty", "project": project, "severity": "critical", "assignee": who,
+            "description": "It is", "link": "https://tests.example.com/o/acme/bugs?bug=b1" });
+        let data = json!({ "id": bug, "title": "", "values": values, "changed": [], "source": format!("tests.bugs:{bug}") });
+        Envelope::new("tests.ticket-requests.created", from, "acme", LEE, 0, data)
+    };
+    h.send(ask_for("bug-aaaaaa", "shop", "crm", ANA)).await;
+    for _ in 0..2 {
+        h.send(ask_for("bug-aaaaaa", "shop", "tests", ANA)).await;
+    }
+    // Bob is not on the project's list, and the name is taken.
+    h.send(ask_for("bug-bbbbbb", "Shop", "tests", BOB)).await;
+    let find = async |source: &str| {
+        let found = h.records.find_by_source("acme", "tasks", source).await;
+        found.unwrap().unwrap()
+    };
+    let first = find("tests.bugs:bug-aaaaaa").await.values;
+    assert_eq!(first["project"], shop["id"]);
+    assert_eq!(
+        (&first["key"], &first["type"], &first["priority"]),
+        (&json!("SHOP-1"), &json!("bug"), &json!("highest"))
+    );
+    assert_eq!(
+        (&first["assignee"], &first["reporter"]),
+        (&json!(ANA), &json!(LEE))
+    );
+    assert!(!first["column"].is_null());
+    let second = find("tests.bugs:bug-bbbbbb").await.values;
+    assert_eq!(second["title"], "Cart is empty (bbbbbb)");
+    assert_eq!(second["key"], "SHOP-2");
+    assert!(second.get("assignee").is_none_or(Value::is_null));
+    // No project of that name: one is made, and no name at all still finds a place.
+    h.send(ask_for("bug-cccccc", "Till", "tests", "")).await;
+    h.send(ask_for("bug-dddddd", " ", "tests", "")).await;
+    let third = find("tests.bugs:bug-cccccc").await.values;
+    assert_eq!(third["key"], "TILL-1");
+    assert_eq!(find("tests.bugs:bug-dddddd").await.values["key"], "BUGS-1");
+}

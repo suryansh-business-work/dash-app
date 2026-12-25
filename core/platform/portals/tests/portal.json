@@ -315,7 +315,11 @@
         { "key": "testKey", "label": "Test code", "type": "text", "help": "Filled in by the portal: how the same failing test is recognised." },
         { "key": "occurrences", "label": "Times seen", "type": "number", "list": true, "help": "Filled in by the portal." },
         { "key": "people", "label": "People affected", "type": "number", "help": "Filled in by the portal, for an error in an app." },
-        { "key": "lastSeenAt", "label": "Last seen", "type": "datetime", "list": true, "help": "Filled in by the portal." }
+        { "key": "lastSeenAt", "label": "Last seen", "type": "datetime", "list": true, "help": "Filled in by the portal." },
+        { "key": "ticket", "label": "Ticket", "type": "text", "search": true, "help": "Filled in by the portal: the key of its ticket in Time Tracker." },
+        { "key": "ticketLink", "label": "Address of the ticket", "type": "url", "help": "Filled in by the portal." },
+        { "key": "ticketState", "label": "State of the ticket", "type": "select", "filter": true, "help": "Filled in by the portal.", "options": [{ "value": "asked", "label": "On its way" }, { "value": "open", "label": "Open" }, { "value": "done", "label": "Done" }] },
+        { "key": "ticketAt", "label": "Ticket heard of", "type": "datetime", "help": "Filled in by the portal." }
       ]
     }
   ],
