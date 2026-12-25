@@ -91,11 +91,11 @@ async fn leads(
         least => filters.push(is("score", "gte", least)),
     }
     if let Ok(days) = given("added").parse::<i64>() {
-        filters.push(is(
-            "createdAt",
-            "gte",
-            &add_days(&now[..10], 1 - days.clamp(1, 366)),
-        ));
+        // The day begins when it does for the organization, and records are stamped in UTC.
+        let day = add_days(&now[..10], 1 - days.clamp(1, 366));
+        if let Some(since) = p.clock.at(&day, "00:00").await? {
+            filters.push(is("createdAt", "gte", &since));
+        }
     }
     match given("show") {
         "mine" => filters.push(is("assignee", "eq", &p.who.email)),
