@@ -497,6 +497,8 @@ describe('DataTable saved views', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save view' }));
     expect(screen.getByText('A view with that name exists.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
     // Reset, then apply the saved view again.
     await userEvent.click(screen.getByRole('button', { name: 'Saved views: Hot ones' }));

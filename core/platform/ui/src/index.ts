@@ -82,6 +82,9 @@ export {
 export { DataTable, type DataTableProps, type RowTone } from './table/DataTable.tsx';
 export { ModuleDataTable, moduleColumns, moduleListQuery, useModuleRows } from './table/moduleTable.tsx';
 // Layout: detail pages, URL tabs, drawers, floating windows.
+export { FormDrawer, type FormDrawerProps } from './layout/FormDrawer.tsx';
+export { useDiscardGuard } from './layout/discard.ts';
+export { MoreFields } from './forms/MoreFields.tsx';
 export { TAB_PARAM, UrlTabs, useTabParam, type TabItem } from './layout/UrlTabs.tsx';
 export { ActionButton, DetailHero, DetailPage, initials, StatTile, type DetailHeroProps, type DetailPageProps } from './layout/DetailPage.tsx';
 export { DetailDrawer, PanelBoundary, PanelSection, ShiftingDrawer, type DetailDrawerProps, type ShiftingDrawerProps } from './layout/SideDrawer.tsx';

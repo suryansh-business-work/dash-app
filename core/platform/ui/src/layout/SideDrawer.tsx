@@ -13,6 +13,7 @@ import { Component, useEffect, useId, useRef, type ErrorInfo, type KeyboardEvent
 import { failedComponent, reportError } from '../feedback/errorReports.ts';
 import { t } from '../i18n/texts.ts';
 import { useScrollStop } from '../kit/ScrollBox.tsx';
+import { useDiscardGuard } from './discard.ts';
 
 /** Catches a render error inside a panel so one broken drawer never blanks the page. */
 export class PanelBoundary extends Component<{ children: ReactNode; onReset?: () => void }, { error: Error | null }> {
@@ -156,9 +157,14 @@ function DrawerBody({ titleId, children }: Readonly<{ titleId: string; children:
 export function DetailDrawer({ open, onClose, title, subtitle, actions, footer, width = 'sm', children }: DetailDrawerProps) {
   const titleId = useId();
   const px = typeof width === 'number' ? width : width === 'md' ? 900 : 600;
+  // Forms inside a panel keep what was typed too.
+  const guard = useDiscardGuard(onClose);
   return (
-    <Drawer anchor="right" open={open} onClose={onClose} slotProps={{ paper: { sx: { width: '100%', maxWidth: px, display: 'flex', flexDirection: 'column' }, role: 'dialog', 'aria-labelledby': titleId } as object }}>
-      <DrawerHeader title={title} titleId={titleId} subtitle={subtitle} actions={actions} onClose={onClose} />
+    <Drawer
+      anchor="right" open={open} onClose={() => void guard.close()}
+      onChange={(event) => { const target = event.target as Element; if (target.closest('form') && event.currentTarget.contains(target)) guard.touch(); }}
+      onSubmit={guard.saved} slotProps={{ paper: { sx: { width: '100%', maxWidth: px, display: 'flex', flexDirection: 'column' }, role: 'dialog', 'aria-labelledby': titleId } as object }}>
+      <DrawerHeader title={title} titleId={titleId} subtitle={subtitle} actions={actions} onClose={() => void guard.close()} />
       <DrawerBody titleId={titleId}>{children}</DrawerBody>
       {footer && (
         <>

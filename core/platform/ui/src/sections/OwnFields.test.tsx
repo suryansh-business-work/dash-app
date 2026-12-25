@@ -97,6 +97,7 @@ describe('an organization\'s own fields', () => {
     expect(await dialog.findByText('Another field already has this name.')).toBeInTheDocument();
     expect(api.to(`PUT ${OWN}/contacts`)[0]!.body).toEqual({ version: 0, fields: [{ key: '', label: 'Papers', type: 'file', radio: false, multiple: true }] });
     await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
