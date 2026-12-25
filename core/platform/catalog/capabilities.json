@@ -10,6 +10,8 @@
   {"id": "loyalty", "name": "Loyalty points across portals", "owner": "customers/points"},
   {"id": "customer-segments", "name": "Customer segments", "owner": "customers/segments"},
   {"id": "customer-feedback", "name": "Customer feedback", "owner": "customers/feedback"},
+  {"id": "place-reviews", "name": "Reviews of places on Google and answers to them", "owner": "customers/review-links"},
+  {"id": "guest-complaints", "name": "Complaints of guests with an owner and a due day", "owner": "customers/complaints"},
   {"id": "customer-sign-in", "name": "Phone-code sign-in of customer apps", "owner": "customers/sign-ins"},
   {"id": "restaurant-menu", "name": "Restaurant menu with sizes, extras and recipes", "owner": "dine/dishes"},
   {"id": "restaurant-recipes", "name": "What a dish is made of and costs", "owner": "dine/recipes"},
@@ -21,6 +23,7 @@
   {"id": "stock-counts", "name": "Counting stock", "owner": "inventory/counts"},
   {"id": "suppliers", "name": "Suppliers", "owner": "inventory/suppliers"},
   {"id": "purchase-orders", "name": "Purchase orders and goods received", "owner": "inventory/purchase-orders"},
+  {"id": "supplier-invoices", "name": "Invoices of suppliers, and their sign-in", "owner": "inventory/supplier-invoices"},
   {"id": "white-label-apps", "name": "Making phone apps under a business's own name", "owner": "mobile/builds"},
   {"id": "app-versions", "name": "Which phone has which app version", "owner": "mobile/devices", "copies": ["pos"]}
 ]

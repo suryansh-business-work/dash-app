@@ -1,6 +1,6 @@
 /** The small forms of the counter: how a bill is paid, a manager's PIN, and the opening of a shift. */
 import { FormDialog, FormMoney, FormPassword, FormSelect, FormText, rules, useApi, useSchemaForm, y, type FormOption, type InferType } from '@dashapp/platform-ui';
-import type { Manager, Pay } from './api.ts';
+import type { Approval, Manager, Pay } from './api.ts';
 import { money, useDesk } from './common.tsx';
 
 const cents = (n: number) => Math.round(n * 100);
@@ -38,21 +38,29 @@ export function PayDialog({ total, types, onPay, onClose }: Readonly<{ total: nu
   );
 }
 
-export const approveSchema = y.object({
+/** Who the manager is and their PIN: part of every form that needs a manager's yes. */
+export const manager = {
   staff: y.string().required('Choose the manager.'),
   pin: y.string().trim().required('Enter the PIN.').matches(/^\d{4,8}$/, 'A PIN is 4 to 8 digits.'),
-});
+};
+export const approveSchema = y.object(manager);
+
+export function ManagerFields({ label = 'Approved by' }: Readonly<{ label?: string }>) {
+  const { data } = useApi<{ managers: Manager[] }>(useDesk().url('managers'));
+  return (
+    <>
+      <FormSelect name="staff" label={label} options={(data?.managers ?? []).map((m) => ({ value: m.id, label: m.name }))} required />
+      <FormPassword name="pin" label="Manager's PIN" required />
+    </>
+  );
+}
 
 /** A manager's yes: who they are and their PIN. */
-export function ApproveDialog({ why, onApprove, onClose }: Readonly<{ why: string; onApprove: (a: { staff: string; pin: string }) => Promise<void>; onClose: () => void }>) {
-  const desk = useDesk();
-  const { data } = useApi<{ managers: Manager[] }>(desk.url('managers'));
+export function ApproveDialog({ why, onApprove, onClose }: Readonly<{ why: string; onApprove: (a: Approval) => Promise<void>; onClose: () => void }>) {
   const form = useSchemaForm(approveSchema, { defaultValues: { staff: '', pin: '' }, onSubmit: async (v: InferType<typeof approveSchema>) => onApprove(v) });
-  const managers = (data?.managers ?? []).map((m) => ({ value: m.id, label: m.name }));
   return (
     <FormDialog form={form} title="A manager is needed" description={why} submitLabel="Approve" onClose={onClose}>
-      <FormSelect name="staff" label="Manager" options={managers} required />
-      <FormPassword name="pin" label="Manager's PIN" required />
+      <ManagerFields label="Manager" />
     </FormDialog>
   );
 }

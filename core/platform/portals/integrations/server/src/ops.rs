@@ -36,6 +36,7 @@ pub fn slot_for(kind: &str) -> Option<&'static str> {
         "drive" => "drive",
         "calendar" => "calendar",
         "maps" => "maps",
+        "googlebusiness" => "business-profile",
         "appstore" => "app-store",
         "googleplay" => "play-store",
         _ => return None,
@@ -57,6 +58,7 @@ pub fn changes(kind: &str) -> bool {
             | "drive.share"
             | "drive.unshare"
             | pages::CHOOSE
+            | "googlebusiness.reply"
             | "appstore.availability-set"
             | "appstore.listing-save"
             | "appstore.assets-sync"
@@ -107,6 +109,7 @@ async fn note(
         ),
         "dns.delete" => format!("DNS: delete a record of {}", text(args, "domain")),
         pages::CHOOSE => format!("Page {}", text(args, "page")),
+        "googlebusiness.reply" => "Answer to a Google review".to_owned(),
         "mcp.call" => format!("Tool {}", text(args, "tool")),
         "github.workflow-dispatch" => format!("Workflow {}", text(args, "workflow")),
         _ if kind.starts_with("appstore.") => {
@@ -338,6 +341,9 @@ async fn work(
         }
         "analytics.track" => crate::analytics::track(ctx, conn, args).await,
         "maps.distance" => crate::maps::distance(ctx, conn, args).await,
+        _ if crate::google_business::KINDS.contains(&kind) => {
+            crate::google_business::work(ctx, conn, kind, args).await
+        }
         _ if crate::reads::is_read(kind) => crate::reads::work(ctx, conn, kind, args).await,
         _ if crate::media::is_media(kind) => crate::media::work(ctx, conn, kind, args).await,
         _ if kind.starts_with("mcp.") || kind.starts_with("data.") => {

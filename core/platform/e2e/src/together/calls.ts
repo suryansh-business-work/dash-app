@@ -3,6 +3,7 @@
  * (isolation.ts). `{orders}` is an id of organization A, by the name of its module or of a key in fill.ts; `{our.orders}`
  * is organization B's own. isolation.ts fails when a router or the list of tools has something that is missing here.
  */
+import { A } from '../people.ts';
 import { HERE, today, tomorrow, type Values } from './portals.ts';
 import type { TENANTED } from './fill.ts';
 
@@ -43,6 +44,7 @@ export const TEAM: Record<Tenanted, readonly Call[]> = {
   ],
   dine: [
     ['GET settings'], ['PUT settings', {}],
+    ['GET market'], ['PUT market', { percent: 1 }, 403], ['GET market/statement'], ['GET market/totals', undefined, 403],
     ['GET orders'], ['GET orders?branch={branches}', undefined, EMPTY],
     ['POST orders', { kind: 'dine-in', table: '{tables}', lines: one('{our.dishes}') }],
     ['POST orders', { kind: 'takeaway', branch: '{branches}', lines: one('{our.dishes}') }],
@@ -136,6 +138,7 @@ export const PUBLIC: Record<Tenanted, readonly Call[]> = {
   customers: [
     ['GET '],
     ['POST /code', { phone: '9000000003' }], ['POST /verify', { phone: '9000000003', code: '123456', name: 'x' }, 422],
+    ['POST /hop', { from: A.slug }, 401], // with the key of another organization
     ['GET /me'], ['PUT /me', { city: 'x' }],
     ...['profile', 'profile/edit', 'profile/feedback', 'profile/history'].map((s) => [`GET /me/screens/${s}`] as const),
     ['POST /me/rewards/{rewards}', {}],

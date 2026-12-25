@@ -69,7 +69,7 @@ describe('a table QR page', () => {
     type(/^Your name/, 'Ida');
     fireEvent.click(screen.getByRole('button', { name: 'Place the order' }));
     expect(await screen.findByText('Your order is sent. The staff will confirm it.')).toBeInTheDocument();
-    expect(body(api)[0]).toEqual({ action: 'order', name: 'Ida', phone: '', guests: 2, note: '', lines: [{ item: 'i1', qty: 2, variant: 'Large', modifiers: ['Honey'], note: '' }] });
+    expect(body(api)[0]).toEqual({ action: 'order', name: 'Ida', phone: '', guests: 2, note: '', coupon: '', lines: [{ item: 'i1', qty: 2, variant: 'Large', modifiers: ['Honey'], note: '' }] });
   });
 
   it('calls the staff, pays online and rates the order', async () => {
@@ -164,7 +164,7 @@ describe('an offer opened from its email', () => {
 
 const P = '/api/public/pos/acme';
 const ticket = { id: 'k1', number: 'KOT-1', order: 'o1', station: 'kitchen', status: 'new', items: ['1 × Pizza'], note: '', recalled: false, sentAt: '', minutes: 1, table: 'T1' };
-const board = (device: Board['device']): Board => ({ tickets: [ticket], done: [], stations: [{ value: 'kitchen', label: 'Kitchen' }, { value: 'drinks', label: 'Drinks' }], device });
+const board = (device: Board['device']): Board => ({ tickets: [ticket], done: [], stations: [{ value: 'kitchen', label: 'Kitchen' }, { value: 'drinks', label: 'Drinks' }], paper: '80', device });
 
 describe('a kitchen display', () => {
   beforeEach(() => localStorage.clear());

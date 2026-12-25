@@ -7,7 +7,7 @@ import Avatar from '@mui/material/Avatar';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import { useState } from 'react';
-import { Line, Lines, Loaded, money, named, Page, Side, useDesk } from './common.tsx';
+import { DietMark, Line, Lines, Loaded, money, named, Page, send, Side, useDesk } from './common.tsx';
 import { choicesProblem, CLOCK } from './food.ts';
 
 const listed = (label: string) => y.string().trim().max(2000).default('').test(label, (v, ctx) => {
@@ -20,6 +20,7 @@ export const menuItemSchema = y.object({
   name: rules.text(200).required('Name the item.'),
   price: rules.money().typeError('Enter a number').min(0, 'Use 0 or more').required('Enter the price.'),
   category: y.string().default(''),
+  diet: y.string().default(''),
   station: y.string().default(''),
   description: rules.text(500),
   variants: listed('sizes'),
@@ -34,7 +35,7 @@ const values = (r?: PortalRecord) => {
   const v = r?.values ?? {};
   const text = (key: string) => String(v[key] ?? '');
   return {
-    name: text('name'), price: r ? String(v.price) : '', category: text('category'), station: text('station'), description: text('description'),
+    name: text('name'), price: r ? String(v.price) : '', category: text('category'), diet: text('diet'), station: text('station'), description: text('description'),
     variants: text('variants'), modifiers: text('modifiers'), availableFrom: text('availableFrom'), availableTo: text('availableTo'),
     onMenu: r ? v.onMenu === true : true, photo: (Array.isArray(v.photo) ? v.photo : [v.photo].filter(Boolean)) as FileValue[],
   };
@@ -44,6 +45,7 @@ function ItemDialog({ item, onClose, done }: Readonly<{ item?: PortalRecord; onC
   const { org } = usePortal();
   const categories = useChoices('items', 'category').options;
   const stations = useChoices('items', 'station').options;
+  const diets = useChoices('items', 'diet').options;
   const form = useSchemaForm(menuItemSchema, {
     defaultValues: values(item),
     onSubmit: async (v: InferType<typeof menuItemSchema>) => {
@@ -61,6 +63,7 @@ function ItemDialog({ item, onClose, done }: Readonly<{ item?: PortalRecord; onC
         <FormText name="name" label="Name" required />
         <FormMoney name="price" label="Price" required />
         <FormSelect name="category" label="Category" options={categories} />
+        <FormSelect name="diet" label="Diet" options={diets} hint="Guests see the mark on the menu" />
         <FormSelect name="station" label="Made at" options={stations} hint="The kitchen screen that gets it" />
       </Side>
       <FormText name="description" label="Description" multiline minRows={2} />
@@ -87,6 +90,10 @@ export function MenuPage({ title }: Readonly<{ title: string }>) {
     await request(recordApi(org.slug, 'items', r.id), { method: 'PUT', body: { values: { ...r.values, onMenu: r.values.onMenu !== true }, version: r.version } });
     list.reload();
   };
+  const stock = async (r: PortalRecord) => {
+    await send('POST', desk.url(`items/${r.id}/sold-out`), { soldOut: r.values.soldOut !== true });
+    list.reload();
+  };
   return (
     <Page title={title} description="What guests can order at the tables, by category. Sizes and extras add to the price.">
       {desk.boss && <Button onClick={() => setEditing('new')}>New menu item</Button>}
@@ -102,11 +109,13 @@ export function MenuPage({ title }: Readonly<{ title: string }>) {
                   return (
                     <Line
                       key={r.id}
-                      main={<Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>{photo && <Avatar variant="rounded" alt={String(v.name)} src={fileUrl(org.slug, photo.id)} />}<span>{String(v.name)}</span></Stack>}
+                      main={<Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>{photo && <Avatar variant="rounded" alt={String(v.name)} src={fileUrl(org.slug, photo.id)} />}<DietMark diet={String(v.diet ?? '')} /><span>{String(v.name)}</span></Stack>}
                       detail={`${money(Number(v.price))}${v.station ? ` · ${named(stations, String(v.station))}` : ''}${hours}`}
                       end={(
                         <>
                           <StatusChip label={v.onMenu === true ? 'On the menu' : 'Not on the menu'} tone={v.onMenu === true ? 'good' : 'neutral'} />
+                          {v.soldOut === true && <StatusChip label="Sold out" tone="bad" />}
+                          <Button onClick={() => void stock(r)}>{v.soldOut === true ? 'Back in stock' : 'Sold out'}</Button>
                           {desk.boss && <Button onClick={() => void flip(r)}>{v.onMenu === true ? 'Take off' : 'Put on'}</Button>}
                           {desk.boss && <Button onClick={() => setEditing(r)}>Edit</Button>}
                         </>

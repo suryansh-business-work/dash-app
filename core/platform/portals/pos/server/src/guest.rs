@@ -1,8 +1,10 @@
 //! Pages without sign-in, on public token links (`/s/<token>`). A table's QR opens the table's page: the menu, a cart
-//! and the order sent from it, a call for a waiter or the bill, how the orders of the table stand, paying online and the
-//! guest's stars. An offer's one-time link opens the offer, to accept or decline it once.
+//! and the order sent from it, a call for a waiter or the bill, how the orders of the table stand, coupons, paying
+//! online, the bill to save and the guest's stars. An offer's one-time link opens the offer, to accept or decline it once.
 
-use crate::desk::{Desk, text};
+use crate::bill;
+use crate::coupons;
+use crate::desk::{Desk, major, text};
 use crate::offers;
 use crate::orders::{self, NewOrder};
 use crate::pricing::LineIn;
@@ -77,11 +79,13 @@ async fn table(ctx: &PageCtx) -> ApiResult<Value> {
             .detail
             .lines
             .iter()
+            .filter(|l| l.voided.is_none())
             .map(|l| json!({ "name": l.name, "qty": l.qty, "note": l.note }))
             .collect();
         shown.push(json!({
             "id": o.id, "number": text(v, "number"), "status": text(v, "status"), "total": v.get("total"), "payment": text(v, "payment"),
-            "rating": v.get("rating"), "lines": lines, "pay": full.detail.pay.map(|p| json!({ "status": p.status, "url": p.url })),
+            "rating": v.get("rating"), "lines": lines, "coupon": text(v, "coupon"), "billed": full.detail.lines.iter().any(|l| !l.sale.is_empty()),
+            "pay": full.detail.pay.map(|p| json!({ "status": p.status, "url": p.url })),
         }));
     }
     let open: Vec<String> = d
@@ -93,7 +97,13 @@ async fn table(ctx: &PageCtx) -> ApiResult<Value> {
         .iter()
         .map(|r| text(&r.values, "kind").to_owned())
         .collect();
+    let coupons = if ordering {
+        coupons::for_guests(&d, text(&t.values, "outlet")).await?
+    } else {
+        Vec::new()
+    };
     Ok(json!({
+        "coupons": coupons,
         "shop": rules.shop, "table": { "id": id, "name": text(&t.values, "name") }, "ordering": ordering,
         "payOnline": ordering && rules.pay_online, "menu": if ordering { crate::menu::menu(&d, true).await? } else { Value::Null },
         "calls": calls(&d), "asked": open, "orders": shown, "currency": d.currency(),
@@ -109,6 +119,7 @@ struct Act {
     phone: String,
     guests: f64,
     note: String,
+    coupon: String,
     kind: String,
     order: String,
     rating: f64,
@@ -128,7 +139,7 @@ async fn ours(d: &Desk<'_>, table: &str, order: &str) -> ApiResult<orders::Order
     o.ok_or_else(|| ApiError::not_found("There is no such order at this table."))
 }
 
-/// What a guest does at a table: order, call, rate or pay.
+/// What a guest does at a table: order, try a coupon, call, rate, pay or save the bill.
 async fn at_table(ctx: &PageCtx, body: Value) -> ApiResult<Value> {
     let id = ctx.link.subject.clone();
     let d = desk(ctx, format!("table:{id}"));
@@ -152,12 +163,23 @@ async fn at_table(ctx: &PageCtx, body: Value) -> ApiResult<Value> {
                 guest_phone: a.phone.chars().take(20).collect(),
                 guests: a.guests.min(100.0),
                 note: a.note.clone(),
+                coupon: a.coupon.clone(),
                 lines: a.lines,
                 ..NewOrder::default()
             };
             let o = orders::open(&d, &n, "qr").await?;
             Ok(json!({ "order": o.rec.id, "number": text(&o.rec.values, "number") }))
         }
+        "coupon" => {
+            let t = d.get(service::TABLES, &id).await?;
+            let outlet = text(&t.values, "outlet");
+            let found = coupons::rule(&d, &a.coupon, outlet, Some(&a.phone)).await?;
+            let found = found.unwrap_or_default();
+            Ok(
+                json!({ "code": found.code, "percent": found.percent, "minBill": major(found.min_bill) }),
+            )
+        }
+        "invoice" => bill::for_guest(&d, &ours(&d, &id, &a.order).await?).await,
         "call" if a.kind != "clear" => {
             let r = service::call(&d, &id, &a.kind, &a.note, "guest").await?;
             Ok(json!({ "call": r.id }))
@@ -181,7 +203,9 @@ async fn at_table(ctx: &PageCtx, body: Value) -> ApiResult<Value> {
                 .to_owned();
             crate::pay::ask(&d, &o.rec.id, &back).await
         }
-        _ => Err(ApiError::bad_request("Choose order, call, rate or pay.")),
+        _ => Err(ApiError::bad_request(
+            "Choose order, coupon, call, rate, pay or invoice.",
+        )),
     }
 }
 

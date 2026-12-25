@@ -348,17 +348,40 @@ class Api(
                 put("phone", phone)
                 put("code", code)
                 if (name.isNotEmpty()) put("name", name)
-                put("app", brand.name)
+                put("app", appName)
             }
-        val reply = send("POST", "${endpoints.customer(org)}/verify", body, null)
+        return keyOf(send("POST", "${endpoints.customer(org)}/verify", body, null))
+    }
+
+    /** Which app the server is told somebody signs in with. */
+    private val appName = if (brand.market) Market.APP else brand.name
+
+    /** Customer: a session at [org] on the word of [from], where they have [session]. */
+    suspend fun hop(
+        org: String,
+        from: String,
+        session: String,
+    ): CallResult {
+        val body =
+            buildJsonObject {
+                put("from", from)
+                put("app", appName)
+            }
+        return keyOf(send("POST", "${endpoints.customer(org)}/hop", body, AuthHeaders.SESSION_HEADER to session))
+    }
+
+    private fun keyOf(reply: Reply): CallResult {
         if (!reply.ok) return problem(reply)
         val session = ((reply.body as? JsonObject)?.get("session") as? JsonPrimitive)?.contentOrNull.orEmpty()
         return if (session.isEmpty()) CallResult.Problem(reply.status, "", "Sign-in failed. Try again.") else CallResult.Done(session)
     }
 
-    /** Customer: ends the session on the server too. Failures are ignored: the app forgets the session anyway. */
-    suspend fun logout(org: String) {
-        val auth = AuthHeaders.of(brand.kind, store) ?: return
+    /** Customer: ends the open [session] on the server too. Failures are ignored: the app forgets the session anyway. */
+    suspend fun logout(
+        org: String,
+        session: String? = null,
+    ) {
+        val auth = session?.let { AuthHeaders.SESSION_HEADER to it } ?: AuthHeaders.of(brand.kind, store) ?: return
         send("POST", "${endpoints.customer(org)}/me/logout", null, auth)
     }
 

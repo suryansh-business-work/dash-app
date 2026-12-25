@@ -11,6 +11,7 @@ mod cart;
 mod desk;
 mod floor;
 mod kitchen;
+mod market;
 mod menu;
 mod notify;
 mod orders;
@@ -50,6 +51,7 @@ const INDEXES: &[(&str, &str)] = &[
     ("orders", "values.status"),
     ("orders", "values.table"),
     ("orders", "values.customer"),
+    ("orders", "values.closedAt"),
     ("lines", "values.order"),
     ("lines", "values.ticket"),
     ("tickets", "values.order"),
@@ -138,11 +140,14 @@ impl Extension for Dine {
     }
 
     fn routes(self: Arc<Self>) -> axum::Router<AppState> {
-        desk::router().merge(team::router())
+        desk::router().merge(team::router()).merge(market::team())
     }
 
     fn public_routes(self: Arc<Self>) -> axum::Router<AppState> {
-        public::router().merge(app::router()).merge(seat::router())
+        public::router()
+            .merge(app::router())
+            .merge(seat::router())
+            .merge(market::router())
     }
 
     fn public_uploads(self: Arc<Self>) -> axum::Router<AppState> {

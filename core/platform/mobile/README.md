@@ -49,7 +49,7 @@ every page, every minute, and when a screen emits `inbox.read`) that opens `inbo
 
 | Path | What it is |
 | --- | --- |
-| `composeApp/src/commonMain` | `Config.kt` (kinds, tabs, URLs, the secure store), `Platform.kt` (what a phone gives the app), `Api.kt` (HTTP client and its headers), `CustomerSignIn.kt` (the customer's code steps), `AppModel.kt` (state of every app), `Crashes.kt` (what broke, until it is sent), `Riding.kt` (a rider's place and what waits for a network), `App.kt` (which page is shown, in the chosen theme), `Shell.kt` (the one shell of all kinds: top bar, organization switcher, tabs, `ScreenHost`), `Bell.kt` (new messages of a customer), `SettingsScreen.kt`, `SignInScreens.kt` |
+| `composeApp/src/commonMain` | `Config.kt` (kinds, tabs, URLs, the secure store), `Platform.kt` (what a phone gives the app), `Api.kt` (HTTP client and its headers), `CustomerSignIn.kt` (the customer's code steps), `Market.kt` and `MarketScreen.kt` (the restaurants of many businesses), `AppModel.kt` (state of every app), `Crashes.kt` (what broke, until it is sent), `Riding.kt` (a rider's place and what waits for a network), `App.kt` (which page is shown, in the chosen theme), `Shell.kt` (the one shell of all kinds: top bar, organization switcher, tabs, `ScreenHost`), `Bell.kt` (new messages of a customer), `SettingsScreen.kt`, `SignInScreens.kt` |
 | `composeApp/src/androidMain` | `MainActivity`, the Keystore-encrypted store, `LastWords.kt` (hears a crash); the brand from `BuildConfig` |
 | `composeApp/src/rider` | The manifest of rider apps: only they ask where the phone is |
 | `composeApp/src/iosMain` | `MainViewController`, the Keychain store, `LastWords.kt` (hears a crash); the brand from `Info.plist` |
@@ -63,6 +63,13 @@ every page, every minute, and when a screen emits `inbox.read`) that opens `inbo
 `POST verify {phone, code}` answers `{session}`. A new customer gets a 422 on `name`: the app asks for the name and
 verifies again. The session is kept in the Android Keystore or iOS Keychain. A build made for one business knows its
 organization (`APP_ORG`); one without it asks for the business's code.
+
+**The food app of many businesses**: a build of kind `food` without `APP_ORG` starts with a page of restaurants instead
+(`Market.kt`, `MarketScreen.kt`; Dine's `GET /api/public/dine-market`), and tells the server that it is `food-market`. A guest
+is a customer of each business they order from, so the phone keeps a session for each and going back to one asks nobody.
+The first time at another business `POST {org}/hop {from}` makes the session from one they have; where they are a customer
+already the server wants a code of that business, which the app asks for by itself. "Other restaurants" in the account menu goes
+back to the page; signing out ends every session. The business's code still works, by a link under the list.
 
 **Teams, riders, employees**: email and password at `https://app.dashapp.cloud/api/auth/token`, then `GET /api/session`
 lists the organizations with that portal. More than one: tap the name in the header.

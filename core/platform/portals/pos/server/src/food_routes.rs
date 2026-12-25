@@ -7,9 +7,11 @@ use crate::desk::Desk;
 use crate::kitchen;
 use crate::live;
 use crate::menu;
+use crate::moves::{self, VoidLine};
 use crate::offers;
 use crate::orders::{self, BillOrder, NewOrder, Order, Part};
 use crate::pricing::LineIn;
+use crate::qr;
 use crate::routes::who;
 use crate::service;
 use axum::extract::{Path, Query, State};
@@ -47,6 +49,11 @@ pub fn router() -> Router<AppState> {
         .route(&at("orders/{id}/merge"), post(merge))
         .route(&at("orders/{id}/quote"), post(quote))
         .route(&at("orders/{id}/bill"), post(bill))
+        .route(&at("orders/{id}/qr"), post(bill_qr))
+        .route(&at("orders/{id}/move"), post(move_order))
+        .route(&at("orders/{id}/lines/{line}/void"), post(void_line))
+        .route(&at("items/{id}/sold-out"), post(sold_out))
+        .route(&at("tables/qr"), get(stickers))
         .route(&at("today"), get(today))
         .route(&at("kitchen"), get(kitchen_board))
         .route(&at("tickets/{id}/bump"), post(bump))
@@ -334,6 +341,68 @@ async fn bill(
     Ok(Json(
         orders::bill(&desk(&st, &h, &org).await?, &id, &b).await?,
     ))
+}
+
+/// A QR for what is left of an order: the guest pays it and the bill makes itself.
+async fn bill_qr(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+    Json(b): Json<BillOrder>,
+) -> Answer {
+    Ok(Json(
+        qr::for_order(&desk(&st, &h, &org).await?, &id, &b).await?,
+    ))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct To {
+    table: String,
+}
+
+async fn move_order(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+    Json(t): Json<To>,
+) -> Answer {
+    Ok(shown(
+        &moves::to_table(&desk(&st, &h, &org).await?, &id, &t.table).await?,
+    ))
+}
+
+async fn void_line(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path((org, id, line)): Path<(String, String, String)>,
+    Json(v): Json<VoidLine>,
+) -> Answer {
+    Ok(shown(
+        &moves::void_line(&desk(&st, &h, &org).await?, &id, &line, &v).await?,
+    ))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct Stock {
+    sold_out: bool,
+}
+
+async fn sold_out(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+    Json(s): Json<Stock>,
+) -> Answer {
+    Ok(Json(
+        menu::sold_out(&desk(&st, &h, &org).await?, &id, s.sold_out).await?,
+    ))
+}
+
+/// The QR of every table in use, to print together.
+async fn stickers(State(st): State<AppState>, h: HeaderMap, Path(org): Path<String>) -> Answer {
+    Ok(Json(service::stickers(&desk(&st, &h, &org).await?).await?))
 }
 
 async fn today(State(st): State<AppState>, h: HeaderMap, Path(org): Path<String>) -> Answer {

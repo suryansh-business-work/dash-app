@@ -16,6 +16,11 @@ export function choicesProblem(raw: string): string | null {
   return null;
 }
 
+/** What an item is made of, as a guest reads it, and the colour of its mark. */
+export const DIETS: Readonly<Record<string, { label: string; tone: 'success.main' | 'warning.main' | 'error.main' }>> = {
+  veg: { label: 'Vegetarian', tone: 'success.main' }, vegan: { label: 'Vegan', tone: 'success.main' }, egg: { label: 'With egg', tone: 'warning.main' }, meat: { label: 'Non-vegetarian', tone: 'error.main' },
+};
+
 /** A time of day like 07:30, or nothing. */
 export const CLOCK = /^(([01]?\d|2[0-3]):[0-5]\d)?$/;
 

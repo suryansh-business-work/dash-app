@@ -302,7 +302,10 @@
         {"key": "riderPhone", "label": "Rider's phone", "type": "phone"},
         {"key": "trackUrl", "label": "Tracking page", "type": "url"},
         {"key": "readyAt", "label": "Ready at", "type": "datetime"},
-        {"key": "closedAt", "label": "Closed at", "type": "datetime"}
+        {"key": "closedAt", "label": "Closed at", "type": "datetime"},
+        {"key": "market", "label": "From the DashApp food app", "type": "boolean", "filter": true},
+        {"key": "commissionPercent", "label": "DashApp's percent", "type": "number", "private": true},
+        {"key": "commission", "label": "DashApp's commission", "type": "currency", "currency": "INR", "private": true}
       ]
     },
     {
@@ -667,6 +670,7 @@
     {"id": "payments", "label": "Payments", "kind": "module", "group": "Records", "module": "payments"},
     {"id": "lines", "label": "Order lines", "kind": "module", "group": "Records", "module": "lines"},
     {"id": "notices", "label": "Messages", "kind": "module", "group": "Records", "module": "notices"},
+    {"id": "market", "label": "Marketplace", "kind": "custom", "group": "Records", "paths": ["dine"]},
     {"id": "branches", "label": "Restaurants", "kind": "module", "group": "Setup", "module": "branches"},
     {"id": "settings", "label": "Rules", "kind": "custom", "group": "Setup", "paths": ["dine"]},
     {"id": "lists", "label": "Lists", "kind": "lists", "group": "Setup"}

@@ -49,6 +49,9 @@ mod email;
 #[cfg(test)]
 mod email_tests;
 mod gateway;
+mod google_business;
+#[cfg(test)]
+mod google_business_tests;
 mod health;
 #[cfg(test)]
 mod health_tests;

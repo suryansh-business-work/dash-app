@@ -161,6 +161,7 @@ private fun ShellBar(
                 AccountMenu(
                     ready.session?.user,
                     onHelp = if (model.kind.staff) null else ({ model.navigate(AppModel.HELP) }),
+                    onOther = model.market?.let { { model.openMarket() } },
                     onSettings = { model.openSettings() },
                     onSignOut = onSignOut,
                 )
@@ -244,6 +245,7 @@ private fun OrgSwitcher(
 private fun AccountMenu(
     user: SessionUser?,
     onHelp: (() -> Unit)?,
+    onOther: (() -> Unit)?,
     onSettings: () -> Unit,
     onSignOut: () -> Unit,
 ) {
@@ -268,6 +270,16 @@ private fun AccountMenu(
                         it()
                     },
                     modifier = Modifier.testTag("help"),
+                )
+            }
+            onOther?.let { other ->
+                DropdownMenuItem(
+                    text = { Text("Other restaurants") },
+                    onClick = {
+                        open = false
+                        other()
+                    },
+                    modifier = Modifier.testTag("restaurants"),
                 )
             }
             DropdownMenuItem(

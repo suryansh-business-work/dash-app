@@ -6,6 +6,6 @@ export type StockItem = {
 };
 export type StockList = { items: StockItem[] };
 export type ItemPage = { item: PortalRecord; levels: PortalRecord[]; moves: PortalRecord[] };
-export type OrderPage = { order: PortalRecord; lines: PortalRecord[] };
+export type OrderPage = { order: PortalRecord; lines: PortalRecord[]; invoices: PortalRecord[] };
 export type CountPage = { count: PortalRecord; lines: PortalRecord[] };
 export type Settings = { belowZero: boolean; autoOrder: boolean; lowEmail: string; tellSuppliers: boolean; savedAt: string; savedBy: string };

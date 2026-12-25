@@ -149,7 +149,10 @@ data class Brand(
     /** Such as `#aa3300`; empty for DashApp's own colours. */
     val color: String = "",
     val version: String = "1.0.0",
-)
+) {
+    /** The one app with the restaurants of many businesses ([Market]). */
+    val market: Boolean get() = kind == Kind.Food && org.isBlank()
+}
 
 /** Where every app talks to, besides its own portal. */
 object Config {

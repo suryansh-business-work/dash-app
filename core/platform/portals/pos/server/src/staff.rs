@@ -1,6 +1,7 @@
 //! Staff PINs. A PIN is four to eight digits, kept only as a salted hash in the record's `detail`; five wrong tries lock
 //! that person for ten minutes. A manager's PIN approves what a cashier may not do alone.
 
+use crate::activity;
 use crate::desk::{Desk, bad, flag, now_ms, text};
 use mongodb::bson::{Document, doc};
 use portal_engine::error::{ApiError, ApiResult};
@@ -40,8 +41,11 @@ pub async fn set_pin(d: &Desk<'_>, id: &str, pin: &str) -> ApiResult<RecordView>
     let rec = d.get(MODULE, id).await?;
     let detail = doc! { "pin": { "hash": hash(d.org, id, pin), "fails": 0_i64, "until": 0_i64 } };
     d.put_detail(MODULE, id, detail).await?;
-    d.change(MODULE, &rec, crate::desk::values(json!({ "pinSet": true })))
-        .await
+    let set = crate::desk::values(json!({ "pinSet": true }));
+    let rec = d.change(MODULE, &rec, set).await?;
+    let said = format!("Set the PIN of {}", text(&rec.values, "name"));
+    activity::note(d, "staff", &said, id).await;
+    Ok(rec)
 }
 
 fn denied() -> ApiError {

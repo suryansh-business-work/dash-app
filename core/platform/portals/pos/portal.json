@@ -60,6 +60,31 @@
           "filter": true
         },
         {
+          "key": "diet",
+          "label": "Diet",
+          "type": "select",
+          "options": [
+            {
+              "value": "veg",
+              "label": "Vegetarian"
+            },
+            {
+              "value": "egg",
+              "label": "With egg"
+            },
+            {
+              "value": "meat",
+              "label": "Non-vegetarian"
+            },
+            {
+              "value": "vegan",
+              "label": "Vegan"
+            }
+          ],
+          "filter": true,
+          "help": "Guests see the mark on the menu; empty: no mark."
+        },
+        {
           "key": "tax",
           "label": "Tax",
           "type": "select",
@@ -73,6 +98,15 @@
           "defaultValue": true,
           "list": true,
           "filter": true
+        },
+        {
+          "key": "soldOut",
+          "label": "Sold out",
+          "type": "boolean",
+          "defaultValue": false,
+          "list": true,
+          "filter": true,
+          "help": "Still on the menu, but nobody can order it. Switch it on the Menu page."
         },
         {
           "key": "description",
@@ -589,6 +623,13 @@
           "list": true
         },
         {
+          "key": "refunding",
+          "label": "On its way back",
+          "type": "currency",
+          "currency": "INR",
+          "help": "Sent to the online payment; it counts as given back once the gateway says so."
+        },
+        {
           "key": "cash",
           "label": "Cash kept in the till",
           "type": "currency",
@@ -609,6 +650,12 @@
             }
           ],
           "help": "One payment type, or split between several."
+        },
+        {
+          "key": "gatewayPayment",
+          "label": "Online payment",
+          "type": "text",
+          "help": "The gateway's id, when all of it was paid online."
         },
         {
           "key": "coupon",
@@ -701,12 +748,24 @@
           "filter": true
         },
         {
+          "key": "items",
+          "label": "Items",
+          "type": "text",
+          "help": "Which items went back; empty: an amount."
+        },
+        {
           "key": "method",
           "label": "Given back as",
           "type": "select",
           "optionList": "payment-types",
           "list": true,
-          "filter": true
+          "filter": true,
+          "options": [
+            {
+              "value": "original",
+              "label": "Original online payment"
+            }
+          ]
         },
         {
           "key": "cash",
@@ -743,6 +802,227 @@
         {
           "key": "refundedAt",
           "label": "When",
+          "type": "datetime",
+          "list": true
+        }
+      ]
+    },
+    {
+      "id": "refund-requests",
+      "name": "Refund requests",
+      "singular": "Refund request",
+      "description": "Refunds a cashier asked for and a manager answers, and refunds on their way to an online payment.",
+      "titleField": "number",
+      "defaultSort": {
+        "field": "createdAt",
+        "dir": "desc"
+      },
+      "writes": "extension",
+      "fields": [
+        {
+          "key": "number",
+          "label": "Number",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "sale",
+          "label": "Bill",
+          "type": "ref",
+          "module": "sales",
+          "required": true,
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "bill",
+          "label": "Bill number",
+          "type": "text",
+          "search": true
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [
+            {
+              "value": "waiting",
+              "label": "Waiting for a manager"
+            },
+            {
+              "value": "processing",
+              "label": "On its way"
+            },
+            {
+              "value": "done",
+              "label": "Given back"
+            },
+            {
+              "value": "failed",
+              "label": "Refused by the gateway"
+            },
+            {
+              "value": "declined",
+              "label": "Declined"
+            }
+          ],
+          "required": true,
+          "defaultValue": "waiting",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "amount",
+          "label": "Amount",
+          "type": "currency",
+          "currency": "INR",
+          "required": true,
+          "list": true
+        },
+        {
+          "key": "items",
+          "label": "Items",
+          "type": "text"
+        },
+        {
+          "key": "method",
+          "label": "Given back as",
+          "type": "select",
+          "optionList": "payment-types",
+          "list": true,
+          "filter": true,
+          "options": [
+            {
+              "value": "original",
+              "label": "Original online payment"
+            }
+          ]
+        },
+        {
+          "key": "reason",
+          "label": "Reason",
+          "type": "select",
+          "optionList": "return-reasons",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "note",
+          "label": "Note",
+          "type": "text"
+        },
+        {
+          "key": "askedBy",
+          "label": "Asked by",
+          "type": "text",
+          "list": true
+        },
+        {
+          "key": "askedAt",
+          "label": "Asked",
+          "type": "datetime",
+          "list": true
+        },
+        {
+          "key": "answeredBy",
+          "label": "Answered by",
+          "type": "text",
+          "list": true
+        },
+        {
+          "key": "answeredAt",
+          "label": "Answered",
+          "type": "datetime"
+        },
+        {
+          "key": "answer",
+          "label": "Answer",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "id": "holds",
+      "name": "Bills on hold",
+      "singular": "Bill on hold",
+      "description": "Carts put aside at the counter while the next customer is served.",
+      "titleField": "number",
+      "defaultSort": {
+        "field": "createdAt",
+        "dir": "desc"
+      },
+      "writes": "extension",
+      "fields": [
+        {
+          "key": "number",
+          "label": "Number",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "label",
+          "label": "Known as",
+          "type": "text",
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [
+            {
+              "value": "held",
+              "label": "On hold"
+            },
+            {
+              "value": "resumed",
+              "label": "Taken up again"
+            },
+            {
+              "value": "discarded",
+              "label": "Discarded"
+            }
+          ],
+          "required": true,
+          "defaultValue": "held",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "register",
+          "label": "Register",
+          "type": "ref",
+          "module": "registers",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "items",
+          "label": "Items",
+          "type": "longtext",
+          "maxLength": 20000
+        },
+        {
+          "key": "total",
+          "label": "Total",
+          "type": "currency",
+          "currency": "INR",
+          "list": true
+        },
+        {
+          "key": "heldBy",
+          "label": "Put on hold by",
+          "type": "text",
+          "list": true
+        },
+        {
+          "key": "heldAt",
+          "label": "Put on hold",
           "type": "datetime",
           "list": true
         }
@@ -880,6 +1160,12 @@
           "type": "number"
         },
         {
+          "key": "perGuest",
+          "label": "Most uses for each guest",
+          "type": "number",
+          "help": "Counted by phone number; empty: no limit."
+        },
+        {
           "key": "used",
           "label": "Used at the counter",
           "type": "number",
@@ -905,6 +1191,22 @@
           "list": true,
           "filter": true,
           "help": "Empty: every outlet."
+        },
+        {
+          "key": "onQr",
+          "label": "Shown on the table QR page",
+          "type": "boolean",
+          "defaultValue": false,
+          "list": true,
+          "filter": true,
+          "help": "Guests see it and use it on their own order."
+        },
+        {
+          "key": "auto",
+          "label": "Goes on table QR orders by itself",
+          "type": "boolean",
+          "defaultValue": false,
+          "help": "The best one a guest may use is taken off without a code."
         },
         {
           "key": "active",
@@ -1112,6 +1414,13 @@
           "help": "Through the payment gateway connected in Integrations."
         },
         {
+          "key": "counterQr",
+          "label": "Payment by QR at the counter",
+          "type": "boolean",
+          "defaultValue": false,
+          "help": "The counter shows a QR that opens the payment page of the gateway connected in Integrations; the bill closes by itself once it is paid."
+        },
+        {
           "key": "tellGuests",
           "label": "Send guests updates on WhatsApp",
           "type": "boolean",
@@ -1135,6 +1444,29 @@
           "label": "Receipt printer",
           "type": "text",
           "help": "Its name, so the opening checks know one is set up."
+        },
+        {
+          "key": "paper",
+          "label": "Width of the receipt paper",
+          "type": "select",
+          "options": [
+            {
+              "value": "58",
+              "label": "58 mm"
+            },
+            {
+              "value": "80",
+              "label": "80 mm"
+            }
+          ],
+          "defaultValue": "80"
+        },
+        {
+          "key": "autoReceipt",
+          "label": "Print the receipt by itself",
+          "type": "boolean",
+          "defaultValue": false,
+          "help": "The print window opens when a bill is made."
         }
       ]
     },
@@ -1405,6 +1737,12 @@
           "type": "currency",
           "currency": "INR",
           "list": true
+        },
+        {
+          "key": "coupon",
+          "label": "Coupon",
+          "type": "text",
+          "search": true
         },
         {
           "key": "payment",
@@ -2194,6 +2532,21 @@
       ],
       "format": "number",
       "hint": "Tickets not ready yet"
+    },
+    {
+      "id": "refunds-asked",
+      "label": "Refunds to answer",
+      "module": "refund-requests",
+      "kind": "count",
+      "where": [
+        {
+          "field": "status",
+          "op": "eq",
+          "value": "waiting"
+        }
+      ],
+      "format": "number",
+      "hint": "Waiting for a manager"
     }
   ],
   "widgets": [
@@ -2243,7 +2596,10 @@
         "pos/catalog",
         "pos/cart",
         "pos/sales",
-        "pos/queue"
+        "pos/queue",
+        "pos/holds",
+        "pos/qr",
+        "pos/managers"
       ]
     },
     {
@@ -2253,7 +2609,9 @@
       "group": "Counter",
       "module": "sales",
       "paths": [
-        "pos/sales"
+        "pos/sales",
+        "pos/catalog",
+        "pos/managers"
       ]
     },
     {
@@ -2272,6 +2630,24 @@
       "kind": "module",
       "group": "Counter",
       "module": "refunds"
+    },
+    {
+      "id": "refund-requests",
+      "label": "Refund requests",
+      "kind": "custom",
+      "group": "Counter",
+      "module": "refund-requests",
+      "paths": [
+        "pos/refund-requests",
+        "pos/managers"
+      ]
+    },
+    {
+      "id": "holds",
+      "label": "Bills on hold",
+      "kind": "module",
+      "group": "Counter",
+      "module": "holds"
     },
     {
       "id": "live",
@@ -2293,7 +2669,9 @@
         "pos/menu",
         "pos/today",
         "pos/catalog",
-        "pos/managers"
+        "pos/managers",
+        "pos/qr",
+        "pos/floor"
       ]
     },
     {
@@ -2343,7 +2721,8 @@
       "group": "Catalog",
       "module": "items",
       "paths": [
-        "pos/menu"
+        "pos/menu",
+        "pos/items"
       ]
     },
     {
@@ -2385,6 +2764,15 @@
       "module": "sales",
       "paths": [
         "pos/report"
+      ]
+    },
+    {
+      "id": "activity",
+      "label": "Activity log",
+      "kind": "custom",
+      "group": "Insights",
+      "paths": [
+        "pos/activity"
       ]
     },
     {

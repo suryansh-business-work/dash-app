@@ -1,7 +1,7 @@
 /** Bills: the last ones made, and one bill with its receipt, its refunds, and the voiding or refunding of it. */
 import {
-  Card, dateTimeText, FormDialog, FormMoney, FormPassword, FormSelect, FormText, listQuery, moduleApi, OpenRow, rules, ScrollBox, sectionPath, StatusChip, useApi, useChoices, usePortal,
-  useSchemaForm, withQuery, y, type InferType, type RecordPage, type Tone,
+  Card, dateTimeText, FormDialog, FormMoney, FormNumber, FormSelect, FormSwitch, FormText, listQuery, moduleApi, notifySuccess, OpenRow, rules, ScrollBox, sectionPath, StatusChip, useApi, useChoices, usePortal,
+  useSchemaForm, useWatch, withQuery, y, type InferType, type RecordPage, type Tone,
 } from '@dashapp/platform-ui';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
@@ -12,46 +12,98 @@ import TableHead from '@mui/material/TableHead';
 import TableRow from '@mui/material/TableRow';
 import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import type { Manager, Sale } from './api.ts';
+import type { Sale, SaleLine } from './api.ts';
 import { Loaded, money, named, Page, send, useDesk } from './common.tsx';
 import { viewOf } from './Counter.tsx';
+import { manager, ManagerFields } from './Dialogs.tsx';
 import { Receipt } from './Receipt.tsx';
 
 const TONE: Readonly<Record<string, Tone>> = { completed: 'good', voided: 'bad', refunded: 'warn', 'partly-refunded': 'warn' };
 
-export const undoSchema = (refund: boolean, left: number) => y.object({
-  reason: y.string().required('Choose why.'),
-  note: rules.text(300),
-  amount: refund
-    ? rules.money().typeError('Enter a number').moreThan(0, 'Enter an amount above 0').required('Enter the amount').max(left, 'This is more than is left to give back.')
-    : rules.money().optional(),
-  method: refund ? y.string().required('Choose how it goes back.') : y.string(),
-  staff: y.string().required('Choose the manager.'),
-  pin: y.string().trim().required('Enter the PIN.').matches(/^\d{4,8}$/, 'A PIN is 4 to 8 digits.'),
-});
+export const voidSchema = y.object({ reason: y.string().required('Choose why.'), note: rules.text(300), ...manager });
 
-function UndoDialog({ sale, refund, types, onClose, done }: Readonly<{ sale: Sale; refund: boolean; types: string[]; onClose: () => void; done: () => void }>) {
+const cents = (n: number) => Math.round(n * 100);
+/** The name of a line's field: how many of it go back. */
+const field = (line: number) => `line${line}`;
+/** How many of a line can still go back. */
+const leftOf = (l: SaleLine) => l.qty - (l.returned ?? 0);
+
+/** What goes back: chosen items or an amount, now with a manager's PIN or later when a manager has answered. */
+export const refundSchema = (lines: SaleLine[], left: number) => {
+  const byItem = lines.map((l, i) => [field(i), y.number().typeError('Enter a number').min(0, 'Use 0 or more').max(leftOf(l), `At most ${leftOf(l)}`).default(0)] as const);
+  const now = (s: typeof manager.staff) => s.when('later', { is: true, then: () => y.string().default('') });
+  return y.object({
+    ...Object.fromEntries(byItem),
+    what: y.string().required('Choose what goes back.'),
+    amount: rules.money().typeError('Enter a number').when('what', {
+      is: 'amount', then: (s) => s.moreThan(0, 'Enter an amount above 0').required('Enter the amount').max(left, 'This is more than is left to give back.'), otherwise: (s) => s.optional(),
+    }),
+    method: y.string().required('Choose how it goes back.'),
+    reason: y.string().required('Choose why.'),
+    note: rules.text(300),
+    later: y.boolean().default(false),
+    staff: now(manager.staff),
+    pin: now(manager.pin),
+  }).test('some', 'Choose what goes back.', function some(v) {
+    const chosen = v.what !== 'items' || lines.some((_, i) => Number((v as Record<string, unknown>)[field(i)]) > 0);
+    return chosen || this.createError({ path: field(0), message: 'Choose what goes back.' });
+  });
+};
+
+type UndoProps = Readonly<{ sale: Sale; onClose: () => void; done: () => void }>;
+
+function VoidDialog({ sale, onClose, done }: UndoProps) {
   const desk = useDesk();
   const reasons = useChoices('refunds', 'reason').offered();
-  const managers = useApi<{ managers: Manager[] }>(desk.url('managers'));
-  const left = Math.round((sale.values.total - sale.values.refunded) * 100) / 100;
-  const schema = undoSchema(refund, left);
-  const form = useSchemaForm(schema, {
-    defaultValues: { reason: '', note: '', amount: String(left), method: types[0]!, staff: '', pin: '' },
-    onSubmit: async ({ staff, pin, ...v }: InferType<typeof schema>) => {
-      await send('POST', desk.url(`sales/${sale.id}/${refund ? 'refund' : 'void'}`), { ...v, approval: { staff, pin } });
+  const form = useSchemaForm(voidSchema, {
+    defaultValues: { reason: '', note: '', staff: '', pin: '' },
+    onSubmit: async ({ staff, pin, ...v }: InferType<typeof voidSchema>) => {
+      await send('POST', desk.url(`sales/${sale.id}/void`), { ...v, approval: { staff, pin } });
       done();
       onClose();
     },
   });
   return (
-    <FormDialog form={form} title={refund ? 'Give money back' : 'Void this bill'} submitLabel={refund ? 'Give back' : 'Void'} danger onClose={onClose}>
+    <FormDialog form={form} title="Void this bill" submitLabel="Void" danger onClose={onClose}>
       <FormSelect name="reason" label="Why" options={reasons} required />
-      {refund && <FormMoney name="amount" label="Amount" required />}
-      {refund && <FormSelect name="method" label="Given back as" options={types.map((t) => ({ value: t, label: t.toUpperCase() }))} required />}
       <FormText name="note" label="Note" />
-      <FormSelect name="staff" label="Approved by" options={(managers.data?.managers ?? []).map((m) => ({ value: m.id, label: m.name }))} required />
-      <FormPassword name="pin" label="Manager's PIN" required />
+      <ManagerFields />
+    </FormDialog>
+  );
+}
+
+function RefundDialog({ sale, types, onClose, done }: UndoProps & Readonly<{ types: string[] }>) {
+  const desk = useDesk();
+  const reasons = useChoices('refunds', 'reason').offered();
+  const { lines } = sale.detail;
+  const left = (cents(sale.values.total) - cents(sale.values.refunded) - cents(sale.values.refunding ?? 0)) / 100;
+  const online = sale.onlineLeft ?? 0;
+  const methods = [...(online > 0 ? [{ value: 'original', label: `Original online payment (up to ${money(online)})` }] : []), ...types.map((t) => ({ value: t, label: t.toUpperCase() }))];
+  const form = useSchemaForm(refundSchema(lines, left), {
+    defaultValues: {
+      ...Object.fromEntries(lines.map((_, i) => [field(i), '0'])), what: 'items', amount: String(left), method: methods[0]!.value, reason: '', note: '', later: false, staff: '', pin: '',
+    } as Record<string, unknown>,
+    onSubmit: async (v: Record<string, unknown>) => {
+      const items = lines.map((_, line) => ({ line, qty: Number(v[field(line)]) })).filter((t) => t.qty > 0);
+      const give = { ...(v.what === 'items' ? { items } : { amount: v.amount }), method: v.method, reason: v.reason, note: v.note };
+      if (v.later) await send('POST', desk.url(`sales/${sale.id}/refund/ask`), give);
+      else await send('POST', desk.url(`sales/${sale.id}/refund`), { ...give, approval: { staff: v.staff, pin: v.pin } });
+      notifySuccess(v.later ? 'Asked. A manager answers under Refund requests.' : 'The money goes back.');
+      done();
+      onClose();
+    },
+  });
+  const [what, later] = useWatch({ control: form.control, name: ['what', 'later'] });
+  return (
+    <FormDialog form={form} title="Give money back" description={`${money(left)} is left of this bill.`} submitLabel={later ? 'Ask a manager' : 'Give back'} danger={!later} onClose={onClose}>
+      <FormSelect name="what" label="What goes back" options={[{ value: 'items', label: 'Chosen items' }, { value: 'amount', label: 'An amount' }]} required />
+      {what === 'items' && lines.map((l, i) => leftOf(l) > 0 && <FormNumber key={field(i)} name={field(i)} label={`${l.name} (of ${leftOf(l)})`} hint={`${money(l.total / l.qty)} each`} />)}
+      {what === 'amount' && <FormMoney name="amount" label="Amount" required />}
+      <FormSelect name="method" label="Given back as" options={methods} required />
+      <FormSelect name="reason" label="Why" options={reasons} required />
+      <FormText name="note" label="Note" />
+      <FormSwitch name="later" label="Ask a manager to approve it later" />
+      {!later && <ManagerFields />}
     </FormDialog>
   );
 }
@@ -67,6 +119,7 @@ function BillView({ id }: Readonly<{ id: string }>) {
     <Page title="Bill" actions={<Button onClick={() => void navigate(sectionPath(org.slug, 'sales'))}>Back</Button>}>
       <Loaded state={state}>
         {(sale) => {
+          const going = sale.values.refunding ?? 0;
           const standing = !['voided', 'refunded'].includes(sale.values.status);
           return (
             <Stack spacing={2}>
@@ -74,12 +127,15 @@ function BillView({ id }: Readonly<{ id: string }>) {
                 <StatusChip label={sale.values.status} tone={TONE[sale.values.status]} />
                 {sale.values.approvedBy && <span>Approved by {sale.values.approvedBy}</span>}
                 {sale.values.refunded > 0 && <span>Given back {money(sale.values.refunded)}</span>}
+                {going > 0 && <span>On its way back {money(going)}</span>}
                 {standing && <Button color="error" disabled={sale.values.refunded > 0} onClick={() => setUndo('void')}>Void</Button>}
                 {standing && <Button onClick={() => setUndo('refund')}>Refund</Button>}
+                {sale.values.status !== 'voided' && <Button component="a" href={desk.url(`sales/${sale.id}/bill.pdf`)} download>Bill PDF</Button>}
               </Stack>
               {sale.rules && <Receipt view={viewOf(sale, sale.rules)} />}
               {sale.detail.warnings.map((w) => <Card key={w} title="Note">{w}</Card>)}
-              {undo && catalog.data && <UndoDialog sale={sale} refund={undo === 'refund'} types={catalog.data.paymentTypes} onClose={() => setUndo(null)} done={state.reload} />}
+              {undo === 'void' && <VoidDialog sale={sale} onClose={() => setUndo(null)} done={state.reload} />}
+              {undo === 'refund' && catalog.data && <RefundDialog sale={sale} types={catalog.data.paymentTypes} onClose={() => setUndo(null)} done={state.reload} />}
             </Stack>
           );
         }}

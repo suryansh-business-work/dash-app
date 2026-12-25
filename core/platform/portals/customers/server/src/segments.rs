@@ -27,6 +27,8 @@ fn filter(org: &str, s: &RecordView, now: i64) -> Document {
     #[allow(clippy::cast_possible_truncation)]
     let ago = |days: f64| stamp(now - days as i64 * 86_400_000);
     let mut seen = Document::new();
+    // Who asked not to be grouped by what they do is in no group.
+    f.insert("values.tracking", doc! { "$ne": false });
     if s.f("seenWithin") > 0.0 {
         seen.insert("$gte", ago(s.f("seenWithin")));
     }

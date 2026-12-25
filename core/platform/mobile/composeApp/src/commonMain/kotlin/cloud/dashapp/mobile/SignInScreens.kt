@@ -156,6 +156,8 @@ fun CustomerSignInScreen(
     brand: Brand,
     signIn: CustomerSignIn,
     appScope: CoroutineScope,
+    /** Back to the page of restaurants, in the app that has one. */
+    onOther: (() -> Unit)? = null,
 ) {
     val step by signIn.step.collectAsState()
     var busy by remember { mutableStateOf(false) }
@@ -186,6 +188,7 @@ fun CustomerSignInScreen(
                 NameStep(s, busy, onName = { name -> go { signIn.verifyName(name) } }, onBack = { signIn.back() })
             is CustomerStep.SignedIn -> CircularProgressIndicator(Modifier.testTag("customer:opening"))
         }
+        onOther?.let { TextButton(onClick = it, enabled = !busy, modifier = Modifier.testTag("customer:other")) { Text("Other restaurants") } }
     }
 }
 

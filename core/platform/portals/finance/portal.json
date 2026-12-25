@@ -771,6 +771,11 @@
           "field": "received",
           "op": "ne",
           "value": 0
+        },
+        {
+          "field": "booked",
+          "op": "ne",
+          "value": "invoices"
         }
       ],
       "action": "create",
@@ -783,6 +788,62 @@
         "vendor": "$values.supplierName",
         "status": "approved",
         "notes": "$values.bill"
+      }
+    },
+    {
+      "on": "inventory.purchase-orders.updated",
+      "when": [
+        {
+          "field": "billed",
+          "op": "changed"
+        },
+        {
+          "field": "booked",
+          "op": "eq",
+          "value": "order"
+        },
+        {
+          "field": "paidOn",
+          "op": "eq",
+          "value": null
+        }
+      ],
+      "action": "update",
+      "module": "expenses",
+      "set": {
+        "amount": "$values.billed",
+        "notes": "$values.bill"
+      }
+    },
+    {
+      "on": "inventory.supplier-invoices.updated",
+      "when": [
+        {
+          "field": "status",
+          "op": "changed"
+        },
+        {
+          "field": "status",
+          "op": "eq",
+          "value": "approved"
+        },
+        {
+          "field": "booked",
+          "op": "eq",
+          "value": "invoice"
+        }
+      ],
+      "action": "create",
+      "module": "expenses",
+      "set": {
+        "description": "$title",
+        "amount": "$values.worth",
+        "category": "other",
+        "date": "$values.date",
+        "vendor": "$values.supplierName",
+        "status": "approved",
+        "receipt": "$file.file",
+        "notes": "$values.number"
       }
     },
     {
@@ -1001,6 +1062,7 @@
         "total": "$values.total",
         "status": "success",
         "paidAt": "$values.soldAt",
+        "gatewayPaymentId": "$values.gatewayPayment",
         "notes": "Counter POS bill"
       }
     },
@@ -1037,6 +1099,7 @@
         "total": "$values.total",
         "status": "success",
         "paidAt": "$values.soldAt",
+        "gatewayPaymentId": "$values.gatewayPayment",
         "notes": "Counter POS bill"
       }
     }

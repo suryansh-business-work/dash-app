@@ -2,6 +2,7 @@
 //! keeps the token it gets back; every call of the device carries that token, and revoking the device ends it at once.
 //! Only hashes are kept: of the code (until it is used or expires) and of the token.
 
+use crate::activity;
 use crate::desk::{Desk, bad, now_iso, now_ms, refuse, text, values};
 use mongodb::bson::{Document, doc};
 use portal_engine::error::{ApiError, ApiResult};
@@ -45,6 +46,13 @@ pub async fn start(
     let rec = d.make(MODULE, &v, None).await?;
     let held = doc! { "codeHash": code_hash(d.org, &code), "codeUntil": now_ms() + CODE_MS };
     d.put_detail(MODULE, &rec.id, held).await?;
+    activity::note(
+        d,
+        "devices",
+        &format!("Started pairing {}", name.trim()),
+        &rec.id,
+    )
+    .await;
     Ok(
         json!({ "id": rec.id, "code": code, "expiresInMinutes": CODE_MS / 60_000, "values": rec.values }),
     )
@@ -146,5 +154,7 @@ pub async fn revoke(d: &Desk<'_>, id: &str) -> ApiResult<RecordView> {
         .change(MODULE, &rec, values(json!({ "status": "revoked" })))
         .await?;
     d.put_detail(MODULE, id, Document::new()).await?;
+    let said = format!("Revoked {}", text(&done.values, "name"));
+    activity::note(d, "devices", &said, id).await;
     Ok(done)
 }

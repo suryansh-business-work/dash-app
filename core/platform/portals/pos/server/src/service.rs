@@ -96,6 +96,41 @@ pub async fn left(d: &Desk<'_>, order: &RecordView) -> ApiResult<()> {
     Ok(())
 }
 
+/// The visit an order has at the table it moves to: the one that goes on there; or its own visit, which moves along when
+/// the order was the last one open at its table; or a new one.
+pub async fn follow(d: &Desk<'_>, order: &RecordView, to: &RecordView) -> ApiResult<String> {
+    if let Some(s) = open_visit(d, &to.id).await? {
+        return Ok(s.id);
+    }
+    let from = text(&order.values, "table");
+    if open_orders(d, from).await?.len() < 2
+        && let Some(s) = open_visit(d, from).await?
+    {
+        d.change(SESSIONS, &s, values(json!({ "table": to.id })))
+            .await?;
+        if text(&to.values, "status") != "busy" {
+            d.change(TABLES, to, values(json!({ "status": "busy" })))
+                .await?;
+        }
+        return Ok(s.id);
+    }
+    seat(d, to, num(&order.values, "guests")).await
+}
+
+/// After an order left `from` for `to`: with nothing else open there, the guests' calls go along and the table is free.
+pub async fn vacated(d: &Desk<'_>, from: &str, to: &str) -> ApiResult<()> {
+    if !open_orders(d, from).await?.is_empty() {
+        return Ok(());
+    }
+    let calls =
+        doc! { "values.table": from, "values.status": "open", "values.kind": { "$ne": "clear" } };
+    for c in d.find(REQUESTS, calls).await? {
+        d.change(REQUESTS, &c, values(json!({ "table": to })))
+            .await?;
+    }
+    free(d, from).await
+}
+
 /// The table is free: its visit ends.
 async fn free(d: &Desk<'_>, table: &str) -> ApiResult<()> {
     if let Some(s) = open_visit(d, table).await? {
@@ -241,6 +276,26 @@ pub async fn qr(d: &Desk<'_>, id: &str, renew: bool) -> ApiResult<Value> {
     d.put_detail(TABLES, id, doc! { "link": &made.id, "url": &url })
         .await?;
     Ok(json!({ "url": url, "table": text(&t.values, "name") }))
+}
+
+/// The QR links of every table in use, to print in one go. Owners and admins make the ones that are missing; for others
+/// `missing` names the tables without one.
+pub async fn stickers(d: &Desk<'_>) -> ApiResult<Value> {
+    let mut tables = d
+        .find(TABLES, doc! { "values.active": { "$ne": false } })
+        .await?;
+    tables.sort_by(|a, b| text(&a.values, "name").cmp(text(&b.values, "name")));
+    let (mut made, mut missing) = (Vec::new(), Vec::new());
+    for t in &tables {
+        let has = d.detail(TABLES, &t.id).await?.get_str("url").is_ok();
+        if has || d.boss {
+            made.push(qr(d, &t.id, false).await?);
+        } else {
+            missing.push(text(&t.values, "name").to_owned());
+        }
+    }
+    let shop = crate::rules::Rules::load(d).await?.shop;
+    Ok(json!({ "shop": shop, "tables": made, "missing": missing }))
 }
 
 /// The floor: the areas, every table with its status, open orders, calls and the visit now.

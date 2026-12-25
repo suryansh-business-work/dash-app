@@ -167,6 +167,7 @@ pub fn supported(p: &Provider) -> bool {
             | "x"
             | "youtube"
             | "google-maps"
+            | "google-business"
             | "leaflet"
             | "mapbox"
             | "slack"
@@ -244,6 +245,7 @@ pub async fn identify(ctx: &Ctx, conn: &mut Conn) -> Result<(), String> {
             let page = linkedin_page(ctx, conn, &token, &id).await?;
             (id, value_str(&page["localizedName"]))
         }
+        "google-business" => crate::google_business::account(ctx, &token).await?,
         "linkedin" => {
             let me = get(ctx, "https://api.linkedin.com/v2/userinfo", &token).await?;
             (value_str(&me["sub"]), value_str(&me["name"]))
@@ -308,7 +310,7 @@ pub async fn test(ctx: &Ctx, conn: &mut Conn) -> Result<String, String> {
     }
     match conn.provider.id.as_str() {
         "slack" => slack::test(ctx, conn).await,
-        "gmail" | "microsoft365" | "linkedin" | "x" | "youtube" => {
+        "gmail" | "microsoft365" | "linkedin" | "x" | "youtube" | "google-business" => {
             identify(ctx, conn).await?;
             Ok(format!("Connected as {}.", conn.account("name")))
         }

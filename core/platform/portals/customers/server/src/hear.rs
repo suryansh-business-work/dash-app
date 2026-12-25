@@ -193,17 +193,22 @@ pub fn bindings() -> Vec<String> {
         .map(|s| s.on)
         .chain(RATINGS.iter().map(|r| r.0));
     all.flat_map(|on| ["created", "updated"].map(|did| format!("{on}.{did}")))
+        .chain(crate::deals::bindings())
         .collect()
 }
 
 pub async fn heard(records: &Records, ev: &Envelope) -> Result<(), String> {
-    let Some((on, "created" | "updated")) = ev.kind.rsplit_once('.') else {
-        return Ok(());
-    };
     let v = vals(ev.data.get("values").cloned().unwrap_or(Value::Null));
     let by = Actor {
         email: "system@customers".into(),
         hops: ev.hops + 1,
+    };
+    if ev.kind.starts_with("crm.") {
+        let done = crate::deals::heard(records, ev, &v, &by).await;
+        return done.map_err(|e| e.message);
+    }
+    let Some((on, "created" | "updated")) = ev.kind.rsplit_once('.') else {
+        return Ok(());
     };
     // An order made to try the shop is nobody's.
     if v.yes("test") {
@@ -273,7 +278,8 @@ async fn entry(
     };
     people::count(records, org, &customer, by).await?;
     let rules = settings::load(records, org).await?;
-    points::earn(records, org, &rules, &entry, by).await
+    points::earn(records, org, &rules, &entry, by).await?;
+    crate::referrals::heard(records, org, &rules, &entry, by).await
 }
 
 async fn rating(

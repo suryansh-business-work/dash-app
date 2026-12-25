@@ -1,9 +1,9 @@
 /** The cart of the counter and what it costs. The same sums as the server's (`pricing.rs`), in whole minor units, so the
  * counter shows what the server will bill and a sale made offline carries the right total. */
-import type { Catalog, Item } from './api.ts';
+import type { Catalog, Coupon, Item, TakenUp } from './api.ts';
 
 export type CartLine = { item: Item; qty: number; discount: number };
-export type Cart = { lines: CartLine[]; discount: { kind: 'percent' | 'amount'; value: number } | null; coupon: { code: string; percent: number; minBill: number } | null };
+export type Cart = { lines: CartLine[]; discount: { kind: 'percent' | 'amount'; value: number } | null; coupon: Coupon };
 export type Priced = { subtotal: number; discount: number; tax: number; total: number; percent: number; lines: Array<{ total: number; tax: number }> };
 
 export const emptyCart = (): Cart => ({ lines: [], discount: null, coupon: null });
@@ -16,6 +16,12 @@ export function addItem(cart: Cart, item: Item): Cart {
   const found = cart.lines.some((l) => l.item.id === item.id);
   const lines = found ? cart.lines.map((l) => (l.item.id === item.id ? { ...l, qty: l.qty + 1 } : l)) : [...cart.lines, { item, qty: 1, discount: 0 }];
   return { ...cart, lines };
+}
+
+/** The cart of a bill taken up again. Items that are no longer on sale are left out; `gone` counts them. */
+export function takeUp(bill: TakenUp, items: Item[]): { cart: Cart; gone: number } {
+  const lines = bill.lines.flatMap((l) => items.filter((i) => i.id === l.item).map((item) => ({ item, qty: l.qty, discount: l.discount })));
+  return { cart: { lines, discount: bill.discount, coupon: bill.coupon }, gone: bill.lines.length - lines.length };
 }
 
 /** Sets a line's quantity; zero takes the line out. */

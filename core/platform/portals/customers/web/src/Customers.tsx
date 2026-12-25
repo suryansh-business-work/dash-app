@@ -34,7 +34,7 @@ function One({ id }: Readonly<{ id: string }>) {
           <Side>
             <Card title={String(c.name)}>
               <KeyValues items={[
-                ['Phone', text(c.phone)], ['Email', text(c.email)], ['Birthday', text(c.birthday)], ['City', text(c.city)], ['Note', text(c.note)], ['Gets offers', yes(c.marketing)],
+                ['Phone', text(c.phone)], ['Email', text(c.email)], ['Birthday', text(c.birthday)], ['City', text(c.city)], ['Note', text(c.note)], ['Gets offers', yes(c.marketing)], ['Why fewer messages', text(c.optOut)], ['Contact person', text(c.contactPerson)],
                 ['First seen', when(c.firstSeen)], ['Last seen', when(c.lastSeen)],
               ]} />
             </Card>

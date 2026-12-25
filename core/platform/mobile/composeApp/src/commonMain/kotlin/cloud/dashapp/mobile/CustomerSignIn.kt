@@ -64,8 +64,24 @@ class CustomerSignIn(
     private val stepFlow = MutableStateFlow<CustomerStep>(CustomerStep.Phone(rememberedOrg()))
     val step: StateFlow<CustomerStep> = stepFlow.asStateFlow()
 
-    /** True when the build names no business: the customer types its code (the organization's slug). */
-    val asksForOrg: Boolean get() = defaultOrg.isEmpty()
+    /** The business that was chosen on a page before, when the build names none. */
+    private var chosen: String? = null
+
+    /** The number the last code went to. */
+    var phone: String? = null
+        private set
+
+    /** True when nothing says which business it is: the customer types its code (the organization's slug). */
+    val asksForOrg: Boolean get() = defaultOrg.isEmpty() && chosen == null
+
+    /** Starts at [org], or by asking for a business when it is null. */
+    fun at(
+        org: String?,
+        message: String? = null,
+    ) {
+        chosen = org
+        stepFlow.value = CustomerStep.Phone(org ?: rememberedOrg(), problem = message)
+    }
 
     private fun rememberedOrg(): String = defaultOrg.ifEmpty { store[SecureStore.ORG].orEmpty() }
 
@@ -94,7 +110,7 @@ class CustomerSignIn(
         org: String,
         phone: String,
     ) {
-        val slug = (if (asksForOrg) org else defaultOrg).trim().lowercase()
+        val slug = (if (asksForOrg) org else chosen ?: defaultOrg).trim().lowercase()
         val who = phone.trim()
         val problem =
             when {
@@ -107,6 +123,7 @@ class CustomerSignIn(
             stepFlow.value = CustomerStep.Phone(slug, who, problem)
             return
         }
+        this.phone = who
         stepFlow.value =
             when (val r = call { auth.sendCode(slug, who) }) {
                 is CallResult.Done -> CustomerStep.Code(slug, who)

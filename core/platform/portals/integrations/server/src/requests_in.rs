@@ -51,6 +51,8 @@ pub fn allowed(portal: &str, kind: &str) -> bool {
         crate::calendar::ACCOUNTS | crate::calendar::EVENTS => portal == "ai",
         // Marketing browses the Drive, shares its files and takes them into the media library.
         k if crate::drive::is_drive(k) => portal == "marketing",
+        // Customers reads the reviews of its places and answers them.
+        k if crate::google_business::KINDS.contains(&k) => portal == "customers",
         _ => match portal {
             "communications" => kind.starts_with("vobiz."),
             // The CRM's people call from their phone or browser, an AI agent calls leads, and a lead's neighbours are

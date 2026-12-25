@@ -3483,6 +3483,7 @@ name = "portal-inventory"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64 0.23.1",
  "mongodb",
  "portal-engine",
  "schemars",
@@ -3618,6 +3619,7 @@ name = "portal-pos"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64 0.23.1",
  "mongodb",
  "portal-engine",
  "schemars",

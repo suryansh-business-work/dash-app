@@ -193,7 +193,7 @@ describe('the live desk', () => {
 describe('the kitchen screen', () => {
   const board: Board = {
     tickets: [ticket('k1', { note: 'no onions', recalled: true, minutes: 20 }), ticket('k2', { status: 'preparing', table: '', minutes: 10 }), ticket('k3', { status: 'ready', minutes: 0 })],
-    done: [ticket('k8', { status: 'done' }), ticket('k9', { status: 'done', table: '' })], stations: [{ value: 'kitchen', label: 'Kitchen' }, { value: 'drinks', label: 'Drinks' }],
+    done: [ticket('k8', { status: 'done' }), ticket('k9', { status: 'done', table: '' })], stations: [{ value: 'kitchen', label: 'Kitchen' }, { value: 'drinks', label: 'Drinks' }], paper: '80',
   };
 
   it('bumps and recalls tickets of the chosen station', async () => {

@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
-#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default, rename_all = "camelCase")]
 pub struct LineIn {
     /// The item's id; empty for a one-off line with its own name and price.
@@ -30,7 +30,7 @@ pub struct LineIn {
     pub note: String,
 }
 
-#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct DiscountIn {
     /// percent or amount.
@@ -38,7 +38,7 @@ pub struct DiscountIn {
     pub value: f64,
 }
 
-#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct CartIn {
     pub lines: Vec<LineIn>,
@@ -48,15 +48,17 @@ pub struct CartIn {
 }
 
 /// A coupon that applies: its code, percent and the smallest bill it takes.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct CouponRule {
     pub code: String,
     pub percent: f64,
     pub min_bill: i64,
+    /// Most uses for one phone number; 0 for no limit.
+    pub per_guest: f64,
 }
 
-#[derive(Debug, Clone, Serialize, Default)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
 pub struct Line {
     pub item: String,
     pub name: String,
@@ -77,7 +79,8 @@ pub struct Line {
     pub note: String,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
 pub struct Priced {
     pub lines: Vec<Line>,
     pub subtotal: i64,
@@ -86,6 +89,8 @@ pub struct Priced {
     pub total: i64,
     pub percent: f64,
     pub over_limit: bool,
+    /// What the coupon alone took off.
+    pub coupon_off: i64,
     pub coupon: String,
     pub warnings: Vec<String>,
 }
@@ -278,7 +283,8 @@ pub fn price(
                 ),
             ));
         }
-        bill_off += share(out.subtotal, c.percent);
+        out.coupon_off = share(out.subtotal, c.percent);
+        bill_off += out.coupon_off;
         out.coupon.clone_from(&c.code);
     }
     let bill_off = bill_off.min(out.subtotal);
@@ -325,6 +331,14 @@ fn spread(lines: &mut [Line], off: i64, of: i64) {
 }
 
 impl Priced {
+    /// Whether what the cashier took off, without the coupon, is over what they may give alone.
+    #[allow(clippy::cast_precision_loss)]
+    pub fn cashier_over(&self, rules: &Rules) -> bool {
+        let gross: i64 = self.lines.iter().map(|l| l.gross).sum();
+        let own = (self.discount - self.coupon_off).max(0);
+        gross > 0 && own as f64 * 100.0 / gross as f64 > rules.discount_limit + 1e-9
+    }
+
     /// What the pages and tools show, in the currency's own units.
     pub fn json(&self) -> Value {
         let lines: Vec<Value> = self
@@ -432,6 +446,7 @@ mod tests {
             code: "TEN".into(),
             percent: 10.0,
             min_bill: 5_000,
+            per_guest: 0.0,
         };
         let cart = CartIn {
             lines: vec![line("a", 1.0)],

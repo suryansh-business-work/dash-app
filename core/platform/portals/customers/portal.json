@@ -12,8 +12,19 @@
       "defaultSort": {"field": "createdAt", "dir": "desc"},
       "fields": [
         {"key": "name", "label": "Name", "type": "text", "required": true, "list": true, "search": true},
+        {
+          "key": "kind",
+          "label": "Kind",
+          "type": "select",
+          "options": [{"value": "person", "label": "Person"}, {"value": "company", "label": "Company"}],
+          "filter": true,
+          "defaultValue": "person",
+          "help": "A deal won in the CRM makes its company a customer."
+        },
+        {"key": "contactPerson", "label": "Contact person", "type": "text", "search": true, "help": "Who to ask for, when the customer is a company."},
         {"key": "phone", "label": "Phone", "type": "phone", "list": true, "search": true},
         {"key": "email", "label": "Email", "type": "email", "list": true, "search": true},
+        {"key": "photo", "label": "Photo", "type": "file", "accept": ["image/png", "image/jpeg", "image/webp"], "maxSizeMb": 5},
         {"key": "birthday", "label": "Birthday", "type": "date"},
         {"key": "city", "label": "City", "type": "text", "search": true},
         {"key": "address", "label": "Address", "type": "longtext"},
@@ -21,6 +32,33 @@
         {"key": "note", "label": "Note", "type": "longtext"},
         {"key": "marketing", "label": "May get offers", "type": "boolean", "defaultValue": true, "filter": true},
         {"key": "whatsapp", "label": "Messages on WhatsApp", "type": "boolean", "defaultValue": true},
+        {"key": "emails", "label": "Messages by email", "type": "boolean", "defaultValue": true},
+        {"key": "sms", "label": "Messages by SMS", "type": "boolean", "defaultValue": false},
+        {
+          "key": "muted",
+          "label": "Does not want",
+          "type": "multiselect",
+          "options": [
+            {"value": "points-whatsapp", "label": "Points by WhatsApp"},
+            {"value": "points-email", "label": "Points by email"},
+            {"value": "points-sms", "label": "Points by SMS"},
+            {"value": "reward-whatsapp", "label": "Vouchers by WhatsApp"},
+            {"value": "reward-email", "label": "Vouchers by email"},
+            {"value": "reward-sms", "label": "Vouchers by SMS"},
+            {"value": "birthday-whatsapp", "label": "Birthday wishes by WhatsApp"},
+            {"value": "birthday-email", "label": "Birthday wishes by email"},
+            {"value": "birthday-sms", "label": "Birthday wishes by SMS"},
+            {"value": "reply-whatsapp", "label": "Answers to feedback by WhatsApp"},
+            {"value": "reply-email", "label": "Answers to feedback by email"},
+            {"value": "reply-sms", "label": "Answers to feedback by SMS"},
+            {"value": "offer-whatsapp", "label": "Offers by WhatsApp"},
+            {"value": "offer-email", "label": "Offers by email"},
+            {"value": "offer-sms", "label": "Offers by SMS"}
+          ],
+          "help": "Kinds of messages the customer switched off on a channel."
+        },
+        {"key": "optOut", "label": "Why fewer messages", "type": "longtext", "maxLength": 500},
+        {"key": "tracking", "label": "May be grouped by what they buy", "type": "boolean", "defaultValue": true, "help": "When this is off, the customer is in no segment."},
         {
           "key": "portals",
           "label": "Known from",
@@ -35,6 +73,7 @@
             {"value": "fleet", "label": "Deliveries"},
             {"value": "realstate", "label": "Real estate"},
             {"value": "support", "label": "Support"},
+            {"value": "crm", "label": "CRM"},
             {"value": "customers", "label": "Customers"}
           ],
           "list": true,
@@ -46,7 +85,9 @@
         {"key": "rating", "label": "Average rating", "type": "number", "help": "Kept by itself."},
         {"key": "firstSeen", "label": "First seen", "type": "datetime", "help": "Kept by itself."},
         {"key": "lastSeen", "label": "Last seen", "type": "datetime", "list": true, "help": "Kept by itself."},
-        {"key": "phoneKey", "label": "Phone digits", "type": "text", "help": "Kept by itself."}
+        {"key": "phoneKey", "label": "Phone digits", "type": "text", "help": "Kept by itself."},
+        {"key": "emailKey", "label": "Confirmed email", "type": "text", "help": "Kept by itself. The customer can sign in with it."},
+        {"key": "referralCode", "label": "Code for friends", "type": "text", "help": "Kept by itself."}
       ]
     },
     {
@@ -73,6 +114,7 @@
             {"value": "delivery", "label": "Delivery"},
             {"value": "enquiry", "label": "Enquiry"},
             {"value": "ticket", "label": "Support ticket"},
+            {"value": "deal", "label": "Deal"},
             {"value": "note", "label": "Note"}
           ],
           "required": true,
@@ -93,6 +135,7 @@
             {"value": "fleet", "label": "Deliveries"},
             {"value": "realstate", "label": "Real estate"},
             {"value": "support", "label": "Support"},
+            {"value": "crm", "label": "CRM"},
             {"value": "customers", "label": "Customers"}
           ],
           "required": true,
@@ -135,6 +178,7 @@
         {"key": "balance", "label": "Balance after", "type": "number", "list": true},
         {"key": "left", "label": "Not used yet", "type": "number"},
         {"key": "expiresOn", "label": "Good until", "type": "date", "list": true},
+        {"key": "remindedAt", "label": "Told that they end", "type": "datetime"},
         {"key": "about", "label": "About", "type": "text"}
       ]
     },
@@ -183,6 +227,35 @@
       ]
     },
     {
+      "id": "referrals",
+      "name": "Friends",
+      "singular": "Friend",
+      "description": "New customers who came with the code of another customer.",
+      "titleField": "name",
+      "defaultSort": {"field": "createdAt", "dir": "desc"},
+      "writes": "extension",
+      "fields": [
+        {"key": "name", "label": "New customer", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "friend", "label": "Record of the new customer", "type": "ref", "module": "customers", "required": true},
+        {"key": "customer", "label": "Sent by", "type": "ref", "module": "customers", "required": true, "list": true, "filter": true},
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [{"value": "joined", "label": "Joined"}, {"value": "rewarded", "label": "Rewarded"}, {"value": "refused", "label": "Refused"}],
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "joined"
+        },
+        {"key": "points", "label": "Points for the sender", "type": "number", "list": true},
+        {"key": "friendPoints", "label": "Points for the new customer", "type": "number", "list": true},
+        {"key": "order", "label": "Timeline entry that counted", "type": "text"},
+        {"key": "joinedAt", "label": "Joined at", "type": "datetime", "list": true},
+        {"key": "doneAt", "label": "Rewarded at", "type": "datetime", "list": true}
+      ]
+    },
+    {
       "id": "segments",
       "name": "Segments",
       "singular": "Segment",
@@ -207,6 +280,7 @@
             {"value": "fleet", "label": "Deliveries"},
             {"value": "realstate", "label": "Real estate"},
             {"value": "support", "label": "Support"},
+            {"value": "crm", "label": "CRM"},
             {"value": "customers", "label": "Customers"}
           ]
         },
@@ -271,6 +345,158 @@
       ]
     },
     {
+      "id": "places",
+      "name": "Places",
+      "singular": "Place",
+      "description": "Your shops, restaurants and other places that guests write reviews about.",
+      "titleField": "name",
+      "defaultSort": {"field": "name", "dir": "asc"},
+      "unique": [["name"]],
+      "fields": [
+        {"key": "name", "label": "Name", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "city", "label": "City", "type": "text", "list": true, "search": true},
+        {"key": "address", "label": "Address", "type": "longtext"},
+        {"key": "googlePlace", "label": "Google Place ID", "type": "text", "help": "Guests are sent to this place's page on Google. Filled in by itself when you connect the place."},
+        {"key": "reviewLink", "label": "Google review link", "type": "url", "help": "Instead of the Place ID: the link behind Ask for reviews in your Business Profile."},
+        {"key": "owner", "label": "Takes care of complaints", "type": "email", "list": true, "help": "The email of someone of your team. They hear about each complaint."},
+        {"key": "googleName", "label": "Connected to", "type": "text", "list": true, "help": "Kept by itself."},
+        {"key": "googleLocation", "label": "Name at Google", "type": "text", "help": "Kept by itself."},
+        {"key": "readAt", "label": "Google read at", "type": "datetime", "list": true, "help": "Kept by itself."},
+        {"key": "readProblem", "label": "Problem with Google", "type": "text", "help": "Kept by itself."}
+      ]
+    },
+    {
+      "id": "review-links",
+      "name": "Review links",
+      "singular": "Review link",
+      "description": "Links and QR codes that ask guests for a review, such as one on each table or on the bill.",
+      "titleField": "name",
+      "defaultSort": {"field": "name", "dir": "asc"},
+      "fields": [
+        {"key": "name", "label": "Where it hangs", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "place", "label": "Place", "type": "ref", "module": "places", "required": true, "list": true, "filter": true},
+        {"key": "active", "label": "In use", "type": "boolean", "defaultValue": true, "list": true, "filter": true},
+        {"key": "code", "label": "Code", "type": "text", "help": "Kept by itself."}
+      ]
+    },
+    {
+      "id": "reviews",
+      "name": "Reviews",
+      "singular": "Review",
+      "description": "What guests wrote about your places on Google and elsewhere, and your answers.",
+      "titleField": "author",
+      "defaultSort": {"field": "at", "dir": "desc"},
+      "writes": "extension",
+      "fields": [
+        {"key": "author", "label": "Written by", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "place", "label": "Place", "type": "ref", "module": "places", "required": true, "list": true, "filter": true},
+        {"key": "rating", "label": "Stars", "type": "number", "required": true, "list": true},
+        {"key": "text", "label": "Review", "type": "longtext", "list": true, "search": true},
+        {"key": "at", "label": "Written at", "type": "datetime", "required": true, "list": true},
+        {
+          "key": "origin",
+          "label": "Came from",
+          "type": "select",
+          "options": [{"value": "google", "label": "Google"}, {"value": "import", "label": "A file"}, {"value": "hand", "label": "Written down"}],
+          "required": true,
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [
+            {"value": "new", "label": "New"},
+            {"value": "draft", "label": "Draft to approve"},
+            {"value": "answered", "label": "Answered"},
+            {"value": "failed", "label": "Answer not sent"},
+            {"value": "closed", "label": "Needs no answer"}
+          ],
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "new"
+        },
+        {
+          "key": "sentiment",
+          "label": "Feeling",
+          "type": "select",
+          "options": [{"value": "positive", "label": "Happy"}, {"value": "mixed", "label": "Mixed"}, {"value": "negative", "label": "Unhappy"}],
+          "filter": true
+        },
+        {
+          "key": "themes",
+          "label": "About",
+          "type": "multiselect",
+          "options": [
+            {"value": "quality", "label": "Food and products"},
+            {"value": "staff", "label": "Staff"},
+            {"value": "waiting", "label": "Waiting time"},
+            {"value": "price", "label": "Price"},
+            {"value": "cleanliness", "label": "Cleanliness"},
+            {"value": "place", "label": "The place itself"},
+            {"value": "billing", "label": "Bills and payment"},
+            {"value": "delivery", "label": "Delivery and packing"}
+          ],
+          "filter": true
+        },
+        {"key": "sortedBy", "label": "Sorted by", "type": "select", "options": [{"value": "words", "label": "Words in it"}, {"value": "ai", "label": "AI"}]},
+        {"key": "draft", "label": "Draft", "type": "longtext"},
+        {"key": "draftBy", "label": "Draft by", "type": "select", "options": [{"value": "ai", "label": "AI"}, {"value": "person", "label": "A person"}]},
+        {"key": "reply", "label": "Answer", "type": "longtext"},
+        {"key": "repliedAt", "label": "Answered at", "type": "datetime"},
+        {"key": "repliedBy", "label": "Answered by", "type": "email"},
+        {"key": "problem", "label": "Problem", "type": "text"},
+        {"key": "key", "label": "Known as", "type": "text", "help": "Kept by itself."}
+      ]
+    },
+    {
+      "id": "complaints",
+      "name": "Complaints",
+      "singular": "Complaint",
+      "description": "Reviews with few stars and what guests told you privately, each with someone who takes care of it.",
+      "titleField": "title",
+      "defaultSort": {"field": "due", "dir": "asc"},
+      "writes": "extension",
+      "fields": [
+        {"key": "title", "label": "About", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "place", "label": "Place", "type": "ref", "module": "places", "required": true, "list": true, "filter": true},
+        {
+          "key": "origin",
+          "label": "Came from",
+          "type": "select",
+          "options": [{"value": "review", "label": "A review"}, {"value": "guest", "label": "Review page"}, {"value": "team", "label": "The team"}],
+          "required": true,
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [{"value": "new", "label": "New"}, {"value": "working", "label": "Being solved"}, {"value": "solved", "label": "Solved"}, {"value": "closed", "label": "Closed"}],
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "new"
+        },
+        {"key": "owner", "label": "Taken care of by", "type": "email", "list": true, "search": true},
+        {"key": "due", "label": "Due", "type": "date", "required": true, "list": true},
+        {"key": "rating", "label": "Stars", "type": "number"},
+        {"key": "text", "label": "What happened", "type": "longtext", "private": true},
+        {"key": "name", "label": "Name", "type": "text", "private": true},
+        {"key": "phone", "label": "Phone", "type": "phone", "private": true},
+        {"key": "email", "label": "Email", "type": "email", "private": true},
+        {"key": "customer", "label": "Customer", "type": "ref", "module": "customers", "filter": true},
+        {"key": "review", "label": "Review", "type": "ref", "module": "reviews"},
+        {"key": "link", "label": "Review link", "type": "ref", "module": "review-links"},
+        {"key": "outcome", "label": "What was done", "type": "longtext"},
+        {"key": "solvedAt", "label": "Ended at", "type": "datetime"},
+        {"key": "reminded", "label": "Owner reminded", "type": "boolean", "help": "Kept by itself."}
+      ]
+    },
+    {
       "id": "sign-ins",
       "name": "App sign-ins",
       "singular": "App sign-in",
@@ -295,6 +521,7 @@
           "defaultValue": "active"
         },
         {"key": "until", "label": "Until", "type": "datetime", "required": true, "list": true},
+        {"key": "hopped", "label": "Came from another business", "type": "boolean", "help": "In the DashApp food app, without a code of yours. It ends when the customer signs in with one."},
         {"key": "keyHash", "label": "Fingerprint of its key", "type": "text", "required": true}
       ]
     },
@@ -361,6 +588,7 @@
             {"value": "reward", "label": "Reward"},
             {"value": "birthday", "label": "Birthday"},
             {"value": "reply", "label": "Reply"},
+            {"value": "complaint", "label": "Complaint (to the team)"},
             {"value": "offer", "label": "Offer"},
             {"value": "account", "label": "Account"}
           ],
@@ -417,6 +645,24 @@
       "format": "number",
       "hint": "New",
       "featured": true
+    },
+    {
+      "id": "reviews-new",
+      "label": "Reviews to answer",
+      "module": "reviews",
+      "kind": "count",
+      "where": [{"field": "status", "op": "in", "value": ["new", "draft", "failed"]}],
+      "format": "number",
+      "hint": "On Google and elsewhere"
+    },
+    {
+      "id": "complaints-open",
+      "label": "Open complaints",
+      "module": "complaints",
+      "kind": "count",
+      "where": [{"field": "status", "op": "in", "value": ["new", "working"]}],
+      "format": "number",
+      "hint": "New or being solved"
     },
     {
       "id": "unhappy",
@@ -481,8 +727,13 @@
     {"id": "points", "label": "Points", "kind": "module", "group": "Loyalty", "module": "points"},
     {"id": "rewards", "label": "Rewards", "kind": "module", "group": "Loyalty", "module": "rewards"},
     {"id": "vouchers", "label": "Vouchers", "kind": "custom", "group": "Loyalty", "module": "vouchers", "paths": ["customers"]},
+    {"id": "referrals", "label": "Friends", "kind": "module", "group": "Loyalty", "module": "referrals"},
     {"id": "feedback", "label": "Feedback", "kind": "custom", "group": "Listening", "module": "feedback", "paths": ["customers"]},
     {"id": "notices", "label": "Messages", "kind": "module", "group": "Listening", "module": "notices"},
+    {"id": "reviews", "label": "Reviews", "kind": "custom", "group": "Reviews", "module": "reviews", "paths": ["customers"]},
+    {"id": "complaints", "label": "Complaints", "kind": "custom", "group": "Reviews", "module": "complaints", "paths": ["customers"]},
+    {"id": "review-links", "label": "Links and QR codes", "kind": "custom", "group": "Reviews", "module": "review-links", "paths": ["customers"]},
+    {"id": "places", "label": "Places", "kind": "custom", "group": "Reviews", "module": "places", "paths": ["customers"]},
     {"id": "settings", "label": "Rules", "kind": "custom", "group": "Setup", "paths": ["customers"]}
   ],
   "reactions": [

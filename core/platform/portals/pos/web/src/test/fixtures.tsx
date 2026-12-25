@@ -22,7 +22,7 @@ export const tea = { id: 'i1', name: 'Tea', sku: 'T1', price: 100, unit: 'pcs', 
 export const cake = { id: 'i2', name: 'Cake', sku: 'C1', price: 250, unit: 'pcs', category: 'general', tax: '' };
 export const rules = {
   shopName: 'Corner Cafe', address: 'Main street', phone: '12345', taxNumber: 'TAX1', defaultTax: '', discountLimit: 10, requireShift: true, receiptFooter: 'Thank you', orderLink: '', version: 1,
-  tableService: true, qrOrdering: true, payOnline: false, tellGuests: false, utcOffset: '+05:30', cashFloat: 100, printer: '',
+  tableService: true, qrOrdering: true, payOnline: false, tellGuests: false, utcOffset: '+05:30', cashFloat: 100, printer: '', counterQr: false, paper: '80' as const, autoReceipt: false,
 };
 export const catalog = (change: Partial<Catalog> = {}): Catalog => ({
   items: [tea, cake], taxes: [{ name: 'gst-5', rate: 5, inclusive: false }], registers: [{ id: 'r1', name: 'Till 1', outlet: 'o1' }, { id: 'r2', name: 'Till 2', outlet: 'o1' }],

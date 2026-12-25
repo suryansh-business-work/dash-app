@@ -1,7 +1,9 @@
 //! The shop's rules at the counter, kept as the one record of the `settings` module: the name on the bill, the tax of
 //! items with none, the discount a cashier may give alone, whether a shift must be open, and the poster's link; and the
-//! switches of table service: the menu and floor, ordering from a table QR, paying online and WhatsApp updates.
+//! switches of table service: the menu and floor, ordering from a table QR, paying online and WhatsApp updates. The
+//! width of the paper and the automatic receipt are for the browser, which prints.
 
+use crate::activity;
 use crate::desk::{Desk, Values, bad, flag, num, text};
 use portal_engine::error::ApiResult;
 use serde_json::{Value, json};
@@ -27,6 +29,10 @@ pub struct Rules {
     pub utc_offset: String,
     pub cash_float: f64,
     pub printer: String,
+    pub counter_qr: bool,
+    /// The width of the paper in millimetres: 58 or 80.
+    pub paper: String,
+    pub auto_receipt: bool,
     pub version: i64,
 }
 
@@ -49,6 +55,9 @@ impl Default for Rules {
             utc_offset: String::new(),
             cash_float: 0.0,
             printer: String::new(),
+            counter_qr: false,
+            paper: "80".into(),
+            auto_receipt: false,
             version: 0,
         }
     }
@@ -81,6 +90,9 @@ impl Rules {
             utc_offset: text(v, "utcOffset").to_owned(),
             cash_float: num(v, "cashFloat"),
             printer: text(v, "printer").to_owned(),
+            counter_qr: flag(v, "counterQr"),
+            paper: if text(v, "paper") == "58" { "58" } else { "80" }.to_owned(),
+            auto_receipt: flag(v, "autoReceipt"),
             version: rec.version,
         })
     }
@@ -92,7 +104,8 @@ impl Rules {
             "defaultTax": self.default_tax, "discountLimit": self.discount_limit, "requireShift": self.require_shift,
             "receiptFooter": self.footer, "orderLink": self.order_link, "tableService": self.table_service,
             "qrOrdering": self.qr_ordering, "payOnline": self.pay_online, "tellGuests": self.tell_guests,
-            "utcOffset": self.utc_offset, "cashFloat": self.cash_float, "printer": self.printer, "version": self.version,
+            "utcOffset": self.utc_offset, "cashFloat": self.cash_float, "printer": self.printer,
+            "counterQr": self.counter_qr, "paper": self.paper, "autoReceipt": self.auto_receipt, "version": self.version,
         })
     }
 
@@ -113,6 +126,9 @@ impl Rules {
                 "orderLink",
                 "Use an address that starts with https://.",
             ));
+        }
+        if !["", "58", "80"].contains(&text(&next, "paper")) {
+            return Err(bad("paper", "Choose 58 or 80 mm."));
         }
         let zone = text(&next, "utcOffset").trim();
         if !zone.is_empty()
@@ -137,6 +153,7 @@ impl Rules {
                 d.make(MODULE, &next, Some(SOURCE.to_owned())).await?;
             }
         }
+        activity::note(d, "settings", "Changed the settings", "").await;
         Self::load(d).await
     }
 }

@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 
 mod apps;
+mod market;
 
 const ORG: &str = "acme";
 const BOSS: &str = "owner@acme.test";
