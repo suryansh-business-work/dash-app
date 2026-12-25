@@ -65,7 +65,8 @@ On app.dashapp.cloud the portal is also the super-admin of the multi-tenant [org
   production the private Postfix relay, `smtp://postfix:587`, from `PORTAL_MAIL_FROM`). When mail is not set up or
   fails, the temporary password is shown once to the platform admin instead; it is never stored or logged.
 - **Invitations**: an invited email may sign up even when it is not in `PORTAL_ALLOWED_EMAILS`. Invited people see only
-  **My organizations** and the portals they may open; the standards and app pages stay with platform admins.
+  **My organizations** and the apps they may open, each with its icon, name and description, grouped as in the
+  catalog; the standards and app pages stay with platform admins.
 - **Partners**: the email of a partner an active organization approved in its Admin portal may sign up and sign in, too,
   and gets one way on: the Client portal's partner page. A partner is not a member. See [Partners](#partners).
 - **Login page** (an organization → Login page; owners and admins also find it under My organizations): the
