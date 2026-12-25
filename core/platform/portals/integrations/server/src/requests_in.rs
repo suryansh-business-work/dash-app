@@ -4,7 +4,7 @@
 //! may ask; the keys stay here, and only what the provider says of its objects goes back.
 
 use crate::webhooks::{expires, expiry};
-use crate::{Integrations, dispatch, ops, store};
+use crate::{Integrations, dispatch, ops, store, webmail};
 use mongodb::bson::{Document, doc};
 use portal_engine::events::Envelope;
 use portal_engine::reactions::source_ref;
@@ -47,6 +47,8 @@ pub fn allowed(portal: &str, kind: &str) -> bool {
         "github.workflow-dispatch" => ["tests", "mobile"].contains(&portal),
         // Marketing chooses the Page an account posts as.
         crate::pages::LIST | crate::pages::CHOOSE => portal == "marketing",
+        // The note taker posts the notes of a meeting. They are asked for here and not kept as a Slack message.
+        "slack.post" => portal == "ai",
         // The note taker joins the meetings of the calendars.
         crate::calendar::ACCOUNTS | crate::calendar::EVENTS => portal == "ai",
         // Marketing browses the Drive, shares its files and takes them into the media library.
@@ -57,15 +59,20 @@ pub fn allowed(portal: &str, kind: &str) -> bool {
             "communications" => kind.starts_with("vobiz."),
             // The CRM's people call from their phone or browser, an AI agent calls leads, and a lead's neighbours are
             // measured by road.
+            "crm" if webmail::KINDS.contains(&kind) => true,
             "crm" => matches!(
                 kind,
                 "call.connections"
+                    | "call.route"
                     | "call.end"
                     | "maps.distance"
+                    | "maps.geocode"
                     | "vobiz.browser-token"
                     | "vobiz.presence"
                     | "voice-agent.call"
                     | "voice-agent.result"
+                    | "voice-agent.answer"
+                    | "voice-agent.answered"
             ),
             // Tech works on DNS and on its apps in the stores.
             "tech" => {
@@ -74,6 +81,8 @@ pub fn allowed(portal: &str, kind: &str) -> bool {
                     "dns.domains" | "dns.records" | "dns.save" | "dns.delete"
                 ) || STORE_WORK.contains(&kind)
             }
+            // Website points an address of a site at this platform; it never deletes what is there.
+            "website" => matches!(kind, "dns.domains" | "dns.records" | "dns.save"),
             "intel" => matches!(
                 kind,
                 "gmail.search"

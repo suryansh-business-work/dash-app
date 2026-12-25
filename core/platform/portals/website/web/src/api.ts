@@ -139,6 +139,16 @@ type DnsRecord = { type: string; name: string; value: string };
 export type SiteDomain = { host: string; state: DomainState; found: string[]; checkedAt: string | null; records: [DnsRecord, DnsRecord] };
 /** `addresses`: this server's own, for a bare domain's A record. */
 export type Domains = { items: SiteDomain[]; addresses: string[]; active: boolean };
+/** How far a site is translated: `markets` are its languages and countries with their addresses. */
+export type SiteLanguages = {
+  main: { language: string; name: string };
+  markets: Array<{ market: string; name: string; path: string; url: string | null }>;
+  languages: Array<{ language: string; name: string; translated: number; byPeople: number; missing: number }>;
+  texts: number; lookedAt: string | null; auto: boolean;
+};
+/** One text of a site; `by` is the person who translated it, or `ai`. */
+export type SiteText = { id: string; text: string; path: string; translation: string | null; by: string | null; at: string | null };
+export type SiteTexts = { items: SiteText[]; total: number; page: number; pageSize: number };
 /** The ticket or lead another portal made of a submission. */
 export type SubmissionLink = { kind: 'support.tickets' | 'crm.leads'; id: string; title: string; state: string };
 

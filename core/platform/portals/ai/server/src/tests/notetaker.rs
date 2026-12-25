@@ -15,6 +15,7 @@ const DAY: i64 = 24 * HOUR;
 
 mod calendar;
 mod contract;
+mod deliveries;
 mod platform;
 mod prompts;
 mod screens;

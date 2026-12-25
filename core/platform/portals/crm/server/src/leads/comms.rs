@@ -272,7 +272,7 @@ pub fn view(d: &Document) -> Value {
         "onHold": d.get_bool("onHold").unwrap_or(false),
         "ended": d.get_bool("ended").unwrap_or(false),
         "live": d.get_str("type").ok() == Some("CALL") && is_live(d.get_str("status").unwrap_or("QUEUED")),
-        "createdBy": s(d, "createdBy"),
+        "createdBy": if s(d, "createdBy").is_empty() { s(d, "answeredBy") } else { s(d, "createdBy") },
         "createdAt": iso(d, "createdAt"),
         "updatedAt": iso(d, "updatedAt"),
     })

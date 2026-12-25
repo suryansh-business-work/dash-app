@@ -410,8 +410,20 @@ async fn shop_payments_and_refunds_reach_finance_once() {
     w.event(made, "a", row("payment", 300.1), &[]).await;
     w.event(made, "b", row("payment", 200.2), &[]).await;
     // The order's email comes later and is put on its payments.
-    let order = json!({ "number": "SO-9", "email": "meera@mail.in" });
+    let order = json!({ "number": "SO-9", "email": "meera@mail.in", "discountCode": "DIWALI", "phone": "+919800000000", "status": "paid" });
     w.event("ecomm.orders.updated", "o1", order, &[]).await;
+    let one = &w.rows("payments").await[0].id;
+    let (_, d) = w
+        .call(
+            &w.priya,
+            Method::GET,
+            &format!("/finance/payments/{one}"),
+            None,
+        )
+        .await;
+    assert_eq!(d["order"]["number"], "SO-9");
+    assert_eq!(d["order"]["coupon"], "DIWALI");
+    assert_eq!(d["order"]["phone"], "+919800000000");
     for p in w.rows("payments").await {
         assert_eq!(p.values["customerEmail"], "meera@mail.in");
         assert_eq!(p.values["gatewayOrderId"], "SO-9");
@@ -795,5 +807,39 @@ async fn an_assistant_reads_and_moves_payroll_and_spend() {
     let plan = json!({ "name": "Plan", "entries": [{ "unitPrice": 100 }], "notes": "" });
     let v = mcp.call("save_profit_scenario", write(plan)).await;
     assert_eq!(v.unwrap()["record"]["values"]["name"], "Plan");
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn booking_payments_and_refunds_reach_finance_once() {
+    let w = world().await;
+    let made = "bookings.payments.created";
+    let row = |kind: &str, amount: f64, reference: &str| {
+        json!({
+            "kind": kind, "order": "o1", "bookingNumber": "BK-9", "customerName": "Meera", "email": "meera@mail.in",
+            "method": "upi", "amount": amount, "reference": reference, "note": "",
+        })
+    };
+    for _ in 0..2 {
+        w.event(made, "a", row("payment", 300.1, "pay_1"), &[])
+            .await;
+    }
+    let paid = w.rows("payments").await;
+    assert_eq!(paid.len(), 1);
+    assert_eq!(paid[0].values["gateway"], "Bookings");
+    assert_eq!(paid[0].values["description"], "Booking BK-9");
+    assert_eq!(paid[0].values["customerEmail"], "meera@mail.in");
+    assert_eq!(paid[0].values["total"], 300.1);
+    for _ in 0..2 {
+        w.event(made, "r", row("refund", 100.1, "rfnd_1"), &[])
+            .await;
+    }
+    let refunds = w.rows("refunds").await;
+    assert_eq!(refunds.len(), 1);
+    assert_eq!(refunds[0].values["kind"], "cancellation");
+    assert_eq!(refunds[0].values["amount"], 100.1);
+    let paid = w.rows("payments").await;
+    assert_eq!(paid[0].values["refundedAmount"], 100.1);
+    assert_eq!(paid[0].values["status"], "partially-refunded");
     w.h.drop().await;
 }

@@ -13,6 +13,22 @@
 	<string>$(APP_CODE)</string>
 	<key>AppColor</key>
 	<string>$(APP_COLOR)</string>
+	<!-- Links that open this app: its own scheme, and the business's address (Links.entitlements). -->
+	<key>AppScheme</key>
+	<string>$(APP_SCHEME)</string>
+	<key>AppLinkHost</key>
+	<string>$(APP_LINK_HOST)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>$(APP_SCHEME)</string>
+			</array>
+		</dict>
+	</array>
 	<!-- Only a rider's app asks for these two. -->
 	<key>NSCameraUsageDescription</key>
 	<string>To take a photo of a delivery.</string>

@@ -6,13 +6,16 @@
 //! was last there and who is typing. Those change every few seconds, so they are not values of the chat.
 //!
 //! With "AI answers chats first" on, an assistant answers from the published FAQs and articles until it cannot help or
-//! the visitor asks for a person. Then, and only then, the team is alerted. A person who answers takes over for good.
+//! the visitor asks for a person. Outside the opening hours it answers first in any case (`hours.rs`). Then, and only then, the team is alerted. A person who answers takes over for good.
 
 use crate::ask;
+use crate::chat_clock;
+use crate::chat_desk;
 use crate::help::{self, Form, VISITOR, thanks};
+use crate::hours;
 use crate::routes::{
     self, ChatInput, ReplyInput, alert, chat_answer, close_with, field_error, live, messages_of,
-    obj, open_chat, person, post_message, refuse, save, send_chat,
+    obj, open_chat, person, picked_up, post_message, refuse, save, send_chat,
 };
 use crate::rules::{self, Settings, iso, now_ms, number, parse_ms, text};
 use crate::uploads::{self, Purpose};
@@ -54,6 +57,8 @@ const MOST_FILES: usize = 20;
 /// Files a visitor opens.
 const OPENING: Limit = Limit::per_minute(60, 3_000);
 const HANDOVER: &str = "A person from our team will answer you here.";
+/// The same outside the opening hours.
+const AWAY: &str = "Our team is away right now and will answer you here when it is back.";
 
 pub async fn init(records: &Records) -> Result<(), String> {
     let by_key = IndexModel::builder()
@@ -128,7 +133,7 @@ async fn for_visitor(
     s: &Settings,
 ) -> ApiResult<Value> {
     let v = &chat.values;
-    let agent = match text(v, "agent") {
+    let agent = match text(v, "agent").filter(|_| picked_up(chat)) {
         Some(email) => Some(help::public_name(records, &email).await?),
         None => None,
     };
@@ -159,7 +164,7 @@ async fn for_visitor(
         "chatNo": text(v, "chatNo"), "status": status, "agent": agent, "withAi": rules::flag(v, "withAi") == Some(true),
         "typing": within(row, "agentTypingAt", TYPING_MS), "readAt": text(v, "agentReadAt"), "rating": number(v, "rating"),
         "mayReply": status != "closed" || !rules::reopen_expired(closed, now_ms(), s.reopen_days, s.utc_offset_minutes),
-        "welcome": s.chat_welcome, "messages": messages,
+        "welcome": s.chat_welcome, "away": hours::away(records, s).await?, "closesAt": chat_clock::closes_at(chat, s), "messages": messages,
     }))
 }
 
@@ -228,7 +233,9 @@ async fn start(
     short(&input.message)?;
     let by = help::sender(&input.email)?;
     let records = &state.records;
-    let chat = open_chat(records, &org, &input, s.chat_ai, &by).await?;
+    // Outside the opening hours AI answers, also when people usually answer first.
+    let with_ai = s.chat_ai || hours::away(records, &s).await?.is_some();
+    let chat = open_chat(records, &org, &input, with_ai, &by).await?;
     let key = portal_engine::seal::token(32);
     let now = DateTime::now();
     let row = doc! {
@@ -387,7 +394,9 @@ async fn hand_over(
     if rules::flag(&chat.values, "withAi") != Some(true) {
         return Ok(chat.clone());
     }
-    let set = obj(json!({ "withAi": false }));
+    let away = hours::away(records, &routes::settings(records, org).await?).await?;
+    // AI does not take the same chat twice (`chat_clock.rs`).
+    let set = obj(json!({ "withAi": false, "aiDone": true }));
     let saved = save(records, org, "chats", chat, set, by).await?;
     post_message(
         records,
@@ -395,7 +404,7 @@ async fn hand_over(
         &chat.id,
         "System",
         "system",
-        HANDOVER,
+        if away.is_some() { AWAY } else { HANDOVER },
         &[],
         by,
     )
@@ -408,7 +417,7 @@ async fn hand_over(
     );
     let last = text(v, "lastMessage").unwrap_or_default();
     alert(records, org, "chat-started", &title, &last, ("", ""), by).await?;
-    Ok(saved)
+    chat_desk::give(records, org, saved, by).await
 }
 
 async fn ask_person(
@@ -457,13 +466,24 @@ async fn assistant(
     Ok(Json(for_visitor(records, &org, &chat, &row, &s).await?))
 }
 
+/// Whether the visitor wrote last; our own notices do not count as an answer.
+pub fn visitor_waits(messages: &[RecordView]) -> bool {
+    let role = |m: &RecordView| text(&m.values, "role").unwrap_or_default();
+    let said = messages.iter().rev().map(role).find(|r| r != "system");
+    said.as_deref() == Some("visitor")
+}
+
+/// Whether a visitor has the key of this chat; one an agent wrote down has none.
+pub async fn is_public(records: &Records, org: &str, chat: &str) -> ApiResult<bool> {
+    let mine = doc! { "_id": chat, "orgId": org };
+    Ok(visitors(records).find_one(mine).await?.is_some())
+}
+
 async fn answer(records: &Records, org: &str, chat: &RecordView) -> ApiResult<RecordView> {
     let by = writer(chat);
     let messages = messages_of(records, org, &chat.id).await?;
-    let waiting = messages
-        .last()
-        .is_some_and(|m| text(&m.values, "role").as_deref() == Some("visitor"));
-    if rules::flag(&chat.values, "withAi") != Some(true) || !waiting {
+    let closed = text(&chat.values, "status").as_deref() == Some("closed");
+    if rules::flag(&chat.values, "withAi") != Some(true) || closed || !visitor_waits(&messages) {
         return Ok(chat.clone());
     }
     let made = ask::answer_chat(records, org, &messages, &by).await;

@@ -59,6 +59,14 @@ async fn answer(State(s): State<Shared>, h: HeaderMap, req: Request) -> Response
     let job = s.busy.lock().unwrap().then(|| json!({ "kind": "backup" }));
     Json(match what.as_str() {
         "GET /status" => json!({ "databases": ["platform-mongo", "mongo"], "job": job }),
+        "GET /containers?usage=true" => {
+            let cpu = if *s.busy.lock().unwrap() { 9.0 } else { 3.0 };
+            let used = |cpu: f64, memory: f64| json!({ "cpu": cpu, "memory": memory });
+            json!({ "containers": [
+                { "service": "portal-crm", "usage": used(cpu, 10.0) }, { "service": "mongo", "usage": used(1.0, 50.0) },
+                { "service": "portal-hr", "usage": null }, { "service": "", "usage": used(1.0, 1.0) },
+            ] })
+        }
         "GET /backups" => json!({ "backups": *s.backups.lock().unwrap() }),
         _ => json!({ "ok": true }),
     })
@@ -363,5 +371,51 @@ async fn the_schedule_starts_what_is_due_and_tells_of_a_failure() {
     assert_eq!(text["backups"].as_array().unwrap().len(), 2);
     let mut owner = w.h.mcp_as(ORG, "olga@acme.com", false).await;
     assert!(owner.call("server_backups", args).await.is_err());
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn what_each_service_used_is_kept_by_the_hour() {
+    let (s, at) = stand().await;
+    let w = world(&at, TOKEN).await;
+    let tools = ServerTools::at(&at, TOKEN);
+    let seen = |more: &str| {
+        let path = format!("/container-usage{more}");
+        let w = &w;
+        async move { w.call(&w.root, Method::GET, &path, None).await.1 }
+    };
+    assert_eq!(seen("").await["services"], json!([]));
+    crate::usage::keep(&w.h.records, &ServerTools::default())
+        .await
+        .unwrap();
+    for busy in [false, true] {
+        *s.busy.lock().unwrap() = busy;
+        crate::usage::keep(&w.h.records, &tools).await.unwrap();
+    }
+    let r = seen("?days=1").await;
+    assert_eq!(
+        r["services"],
+        json!([
+            { "name": "portal-crm", "cpu": 6.0, "cpuPeak": 9.0, "memory": 10.0, "memoryPeak": 10.0 },
+            { "name": "mongo", "cpu": 1.0, "cpuPeak": 1.0, "memory": 50.0, "memoryPeak": 50.0 },
+        ])
+    );
+    assert_eq!(
+        (&r["chosen"], &r["days"]),
+        (&json!("portal-crm"), &json!(1))
+    );
+    assert_eq!(r["points"][0]["cpu"], 6.0);
+    let r = seen("?days=30&service=mongo").await;
+    assert_eq!(
+        (&r["chosen"], &r["points"][0]["memory"]),
+        (&json!("mongo"), &json!(50.0))
+    );
+    assert_eq!(seen("?service=nobody").await["chosen"], "portal-crm");
+    let (code, _) = w
+        .call(&w.owner, Method::GET, "/container-usage", None)
+        .await;
+    assert_eq!(code, StatusCode::FORBIDDEN);
+    let away = ServerTools::at("http://127.0.0.1:1", TOKEN);
+    assert!(crate::usage::keep(&w.h.records, &away).await.is_err());
     w.h.drop().await;
 }

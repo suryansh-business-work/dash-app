@@ -11,7 +11,7 @@ import type { LedgerFilter, LedgerNames, Options } from './api.ts';
 import { RangePicker } from './common.tsx';
 import { Field } from './Field.tsx';
 
-export const NO_FILTER: LedgerFilter = { category: '', paymentMethod: '', status: '', relatedType: '', relatedTo: '', paidBy: '', missingBill: '', from: '', to: '' };
+export const NO_FILTER: LedgerFilter = { category: '', paymentMethod: '', status: '', relatedType: '', relatedTo: '', paidBy: '', costCentre: '', missingBill: '', from: '', to: '' };
 export const STATUSES: ReadonlyArray<{ value: string; label: string }> = [
   { value: 'pending', label: 'Not paid back' }, { value: 'partial', label: 'Partly paid back' }, { value: 'full', label: 'Paid back' }, { value: 'rejected', label: 'Will not be paid back' },
 ];
@@ -59,6 +59,7 @@ export function LedgerFilters({ value, onChange, options, names }: Readonly<{ va
         <Field label="Paid with" value={value.paymentMethod} onChange={(paymentMethod) => set({ paymentMethod })} options={list('payment-method')} />
         <Field label="Paid back" value={value.status} onChange={(status) => set({ status })} options={[{ value: '', label: 'All' }, ...STATUSES]} />
         <Field label="Spent on a" value={value.relatedType} onChange={(relatedType) => set({ relatedType, relatedTo: '' })} options={list('related-type')} />
+        <Field label="Cost centre" value={value.costCentre} onChange={(costCentre) => set({ costCentre })} options={list('cost-centre')} />
         {pick('Which one', 'relatedTo', related)}
         {pick('Paid by', 'paidBy', names?.people ?? [])}
       </Box>

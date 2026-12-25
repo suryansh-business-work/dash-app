@@ -417,7 +417,7 @@ pub fn step(values: &Map<String, Value>) -> String {
 pub async fn follow(
     records: &Records,
     org: &str,
-    mut call: RecordView,
+    call: RecordView,
     told: &Map<String, Value>,
 ) -> ApiResult<RecordView> {
     let mut news = Map::new();
@@ -446,6 +446,16 @@ pub async fn follow(
     if !recording.is_empty() {
         news.insert("recordingUrl".into(), json!(recording));
     }
+    change(records, org, call, &news).await
+}
+
+/// Writes news on a call, whoever else writes on it at the same time.
+pub async fn change(
+    records: &Records,
+    org: &str,
+    mut call: RecordView,
+    news: &Map<String, Value>,
+) -> ApiResult<RecordView> {
     for _ in 0..5 {
         // Reports may come late: a call that is over does not ring again.
         let over = ["completed", "failed"].contains(&rules::text(&call.values, "status").as_str());

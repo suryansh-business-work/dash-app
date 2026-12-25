@@ -132,7 +132,7 @@ pub async fn visit(records: &Records, org: &str, v: Visit) -> ApiResult<Value> {
 fn outcome(rows: &[Row<WebCampaign>], v: &Visit, s: &Safety, now: i64) -> Value {
     let mut order: Vec<&Row<WebCampaign>> = rows.iter().collect();
     order.sort_by_key(|r| -r.data.priority);
-    let mut first: BTreeMap<&str, &Row<WebCampaign>> = BTreeMap::new();
+    let mut first: BTreeMap<String, &Row<WebCampaign>> = BTreeMap::new();
     let (mut shows, mut away) = (Vec::new(), Vec::new());
     for r in order {
         let c = &r.data;
@@ -140,13 +140,13 @@ fn outcome(rows: &[Row<WebCampaign>], v: &Visit, s: &Safety, now: i64) -> Value 
         if why.is_none() {
             if s.off {
                 why = Some("Everything is switched off for the whole website".into());
-            } else if let Some(other) = first.get(c.kind.as_str()) {
+            } else if let Some(other) = first.get(&c.slot()) {
                 why = Some(format!(
                     "{} takes this place, with priority {} against {}",
                     other.data.name, other.data.priority, c.priority
                 ));
             } else {
-                first.insert(&c.kind, r);
+                first.insert(c.slot(), r);
             }
         }
         match why {
@@ -159,7 +159,7 @@ fn outcome(rows: &[Row<WebCampaign>], v: &Visit, s: &Safety, now: i64) -> Value 
     let line = |r: &Row<WebCampaign>| json!({ "id": r.id, "name": r.data.name, "kind": r.data.kind, "state": r.data.state(now), "priority": r.data.priority });
     let mut shown = Vec::new();
     for ((_, when), r) in shows {
-        if ["popup", "card"].contains(&r.data.kind.as_str()) {
+        if r.data.over() {
             counted += 1;
             if counted > s.max_per_visit {
                 away.push((r, format!("One visit gets {} at most", s.max_per_visit)));

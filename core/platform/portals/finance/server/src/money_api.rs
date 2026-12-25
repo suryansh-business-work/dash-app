@@ -3,12 +3,16 @@
 //! the figures of the dashboards, and who may only read. Any member may look; a decision needs an owner or admin.
 
 use crate::access::{self, Access};
+use crate::bills::{self, BillPaid};
+use crate::books::{self, Month};
+use crate::fx::{self, Rate};
 use crate::gateway::{self, Keys, Question, Rules, ToSend};
 use crate::metrics::{self, OwnMetric};
 use crate::orders::{self, Days, OrderRefund};
 use crate::payees::{self, AccountCheck, Cycle};
 use crate::payments::{self, PlanQuery};
 use crate::reconcile::{self, Explain};
+use crate::recurring::{self, Plan, RunNow, State as PlanState};
 use crate::releases::{self, ApproveAll, NewRelease, Proof};
 use crate::rental_desk::{self, Thing};
 use crate::rentals::{self, Again, Close, PaidWith, Photos};
@@ -16,7 +20,7 @@ use crate::report::{self, MailReport};
 use crate::routes::{Scenario, manager, member, writer};
 use crate::rules::{is_day, today};
 use crate::steps::{self, Outcome, Verified};
-use crate::{alerts, gateway_news, month, pdf, proof, slack};
+use crate::{alerts, gateway_news, month, payee_accounts, pdf, proof, slack};
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
@@ -176,6 +180,14 @@ fn through_gateway() -> Router<AppState> {
             "/o/{org}/finance/gateway",
             get(gateway_page).put(gateway_set),
         )
+        .route(
+            "/o/{org}/finance/payee-accounts/{id}/check",
+            post(payee_account_check),
+        )
+        .route(
+            "/o/{org}/finance/payee-accounts/{id}/number",
+            post(payee_account_number),
+        )
         .route("/o/{org}/finance/gateway/ready", get(gateway_ready))
         .route("/o/{org}/finance/gateway/send", post(gateway_send))
         .route(
@@ -215,6 +227,31 @@ async fn gateway_set(
 ) -> Answer {
     let by = manager(&s, &h, &org).await?;
     gateway::set(&s.records, &keys, &org, &by, &rules)
+        .await
+        .map(Json)
+}
+
+async fn payee_account_check(
+    State(s): State<AppState>,
+    Extension(keys): Extension<Keys>,
+    h: HeaderMap,
+    Path((org, id)): OrgId,
+    Json(c): Json<AccountCheck>,
+) -> Answer {
+    let by = manager(&s, &h, &org).await?;
+    payee_accounts::check(&s.records, &keys.sealer, &org, &by, &id, &c)
+        .await
+        .map(Json)
+}
+
+async fn payee_account_number(
+    State(s): State<AppState>,
+    Extension(keys): Extension<Keys>,
+    h: HeaderMap,
+    Path((org, id)): OrgId,
+) -> Answer {
+    let by = manager(&s, &h, &org).await?;
+    payee_accounts::reveal(&s.records, &keys.sealer, &org, &by, &id)
         .await
         .map(Json)
 }
@@ -284,6 +321,10 @@ fn money_out() -> Router<AppState> {
         )
         .route("/o/{org}/finance/bank-checks", asks!(payees::checks))
         .route(
+            "/o/{org}/finance/payee-accounts",
+            asks!(payee_accounts::list),
+        )
+        .route(
             "/o/{org}/finance/withdrawals/{id}/check",
             does_to!(manager, AccountCheck, payees::check_account),
         )
@@ -291,6 +332,37 @@ fn money_out() -> Router<AppState> {
 
 fn figures() -> Router<AppState> {
     Router::new()
+        .route(
+            "/o/{org}/finance/receivables",
+            asks_today!(books::receivables),
+        )
+        .route("/o/{org}/finance/company", get(company))
+        .route(
+            "/o/{org}/finance/rates",
+            asks!(fx::list).merge(does!(put, manager, Rate, fx::save)),
+        )
+        .route("/o/{org}/finance/budget-report", get(budget_report))
+        .route("/o/{org}/finance/bills", asks_today!(bills::list))
+        .route(
+            "/o/{org}/finance/bills/{id}/paid",
+            does_to!(manager, BillPaid, bills::paid),
+        )
+        .route(
+            "/o/{org}/finance/recurring",
+            asks!(recurring::list).merge(does!(post, writer, Plan, recurring::create)),
+        )
+        .route(
+            "/o/{org}/finance/recurring/{id}",
+            does_to!(writer, Plan, recurring::edit),
+        )
+        .route(
+            "/o/{org}/finance/recurring/{id}/state",
+            does_to!(writer, PlanState, recurring::set_state),
+        )
+        .route(
+            "/o/{org}/finance/recurring/{id}/run",
+            does_to!(writer, RunNow, recurring::run_now),
+        )
         .route("/o/{org}/finance/month", asks_today!(month::compare))
         .route(
             "/o/{org}/finance/metrics",
@@ -309,6 +381,26 @@ fn figures() -> Router<AppState> {
             get(access_list).merge(does!(put, manager, Access, access::set)),
         )
         .route("/o/{org}/finance/access/me", get(access_mine))
+}
+
+async fn company(
+    State(s): State<AppState>,
+    h: HeaderMap,
+    Path(org): Org,
+    Query(q): Query<Days>,
+) -> Answer {
+    member(&s, &h, &org).await?;
+    books::company(&s.records, &org, &q).await.map(Json)
+}
+
+async fn budget_report(
+    State(s): State<AppState>,
+    h: HeaderMap,
+    Path(org): Org,
+    Query(q): Query<Month>,
+) -> Answer {
+    member(&s, &h, &org).await?;
+    books::budget_report(&s.records, &org, &q).await.map(Json)
 }
 
 /// Rented items, from the booking to the deposit that goes back.

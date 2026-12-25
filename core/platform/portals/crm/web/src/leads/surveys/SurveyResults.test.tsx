@@ -246,7 +246,7 @@ describe('sharing a survey', () => {
     api.set(LIST, { surveys: [survey()] });
     await userEvent.click(screen.getByRole('button', { name: 'Share the survey' }));
     expect(await screen.findByLabelText('Link')).toHaveValue('https://crm.test/s/tok');
-    expect(api.to(PUT)[0]!.body).toEqual({ mode: 'verified', thanks: 'Bye' });
+    expect(api.to(PUT)[0]!.body).toEqual({ mode: 'verified', thanks: 'Bye', closesOn: '', maxAnswers: null });
   });
 
   it('copies the link with its source and saves', async () => {

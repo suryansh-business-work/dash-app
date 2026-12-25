@@ -965,7 +965,10 @@ async fn chats_are_read_answered_and_closed() {
     let path = format!("/chats/{id}/draft");
     let good = json!({ "replies": ["One", " ", "Two", "Three", "Four"], "lead": "Hot", "reason": "Wants a table" }).to_string();
     let (d, _) = tokio::join!(
-        w.act(&path, json!({ "hint": "offer 8 pm" })),
+        w.act(
+            &path,
+            json!({ "hint": "offer 8 pm", "language": "Hinglish" })
+        ),
         w.h.ai_reply(ORG, Ok(&good), 9)
     );
     assert_eq!(d["replies"], json!(["One", "Two", "Three"]));
@@ -973,6 +976,7 @@ async fn chats_are_read_answered_and_closed() {
         w.see(&format!("/chats/{id}")).await["chat"]["leadReason"],
         "Wants a table"
     );
+    w.bar(&path, json!({ "language": "Klingon" }), BAD).await;
     let empty = json!({ "replies": [""], "lead": "?", "reason": "" }).to_string();
     tokio::join!(
         w.bar(&path, json!({}), BAD),
@@ -1235,5 +1239,75 @@ async fn ai_clients_do_the_same_work() {
             .iter()
             .any(|s| s == "marketing.social")
     );
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn a_linkedin_page_is_read_answered_and_exchanged_for_another() {
+    use crate::reels::made::LINE;
+    use portal_engine::asks::serve;
+    let w = world_of(true).await;
+    let linked =
+        json!({ "name": "Acme", "handle": "acme", "can": { "reply": true, "remove": true } });
+    w.account("c1", "linkedin", linked).await;
+    let first = w.see("/social/accounts").await["accounts"][0].clone();
+    assert_eq!(
+        (&first["name"], &first["followers"]),
+        (&json!("Acme"), &json!(120))
+    );
+
+    // LinkedIn does not say who wrote a comment, and no answer calls them "A".
+    let on = json!({ "rules": true, "accounts": ["c1"], "delay": 0, "quietOn": false });
+    w.set(on).await;
+    let rule = json!({ "name": "Hello", "on": true, "trigger": "comment", "words": ["open"], "action": "reply",
+        "text": "Hi {first_name}, from nine." });
+    let rule = Some(json!({ "data": rule }));
+    w.ok(&w.owner, Method::POST, "/social/rules", rule).await;
+    let id = "urn:li:comment:(urn:li:share:7,9)";
+    let comment = json!({ "connection": "c1", "network": "linkedin", "comment": id, "post": "urn:li:share:7",
+        "text": "When do you open?", "author": "A LinkedIn member", "authorId": "urn:li:person:x", "at": instant(now_ms() + 1005) });
+    w.hear("comments.created", comment).await;
+    let item = w.item(id).await;
+    assert_eq!(item["values"]["author"], "A LinkedIn member");
+    assert_eq!(item["values"]["authorHandle"], Value::Null);
+    w.minute().await;
+    w.minute().await;
+    let a = &w.actions().await[0].data;
+    assert_eq!(
+        (a.text.as_str(), a.post.as_str(), a.target.as_str()),
+        ("Hi, from nine.", "urn:li:share:7", id)
+    );
+
+    // Another Page of the same sign-in: only an owner or admin picks it.
+    let path = "/social/accounts/c1/pages";
+    w.refused(&w.member, Method::GET, path, None, NO).await;
+    let all = json!({ "pages": [{ "id": "1", "name": "Acme", "chosen": true }, { "id": "2", "name": "Acme Labs", "chosen": false }] });
+    let ask = w.ok(&w.owner, Method::GET, path, None);
+    let (seen, asked) = serve(&LINE, &w.h, ORG, ask, |_| Ok(all.clone())).await;
+    assert_eq!(seen, all);
+    assert_eq!(
+        (&asked[0]["kind"], &asked[0]["connection"]),
+        (&json!("social.pages"), &json!("c1"))
+    );
+    let empty = Some(json!({ "page": " " }));
+    w.refused(&w.owner, Method::POST, path, empty, BAD).await;
+    let pick = Some(json!({ "page": "2" }));
+    let ask = w.ok(&w.owner, Method::POST, path, pick);
+    let labs = json!({ "id": "2", "name": "Acme Labs" });
+    let (now, asked) = serve(&LINE, &w.h, ORG, ask, |_| Ok(labs.clone())).await;
+    assert_eq!(asked[0]["args"], json!({ "page": "2" }));
+    assert_eq!(
+        (&now["name"], &now["followers"], &now["channel"]),
+        (&json!("Acme Labs"), &Value::Null, &Value::Null)
+    );
+    // Its figures go to a record of its own.
+    let labs = json!({ "name": "Acme Labs", "handle": "acme-labs", "followers": 5, "at": instant(now_ms() + 1000) });
+    w.account("c1", "linkedin", labs).await;
+    let after = w.see("/social/accounts").await["accounts"][0].clone();
+    assert_ne!(after["channel"], first["channel"]);
+
+    w.account("c2", "x", json!({})).await;
+    let other = "/social/accounts/c2/pages";
+    w.refused(&w.owner, Method::GET, other, None, BAD).await;
     w.h.drop().await;
 }

@@ -114,7 +114,7 @@ browsing before sign-in is not a second person; a device nobody signed in on is 
 | Visitors | `GET traffic?credit=last\|first` and any grouping as a filter (`channel=email&country=IN`); grouped by country it is also drawn as dots on a world map (a country's middle; no city: no address is kept) |
 | Live | `GET live` |
 | Events | `GET events?name=` (`adoption`: the share of the period's people), `GET event-list?name=&kind=screens\|clicks\|errors\|frustration&screen=&element=&person=&session=&source=&page=&pageSize=`, `GET event-list/<id>` |
-| Sessions | `GET sessions?problem=any\|errors\|frustration&person=&page=&pageSize=`, `GET sessions/<id>` |
+| Sessions | `GET sessions?problem=any\|errors\|frustration&person=&page=&pageSize=`, `GET sessions/<id>`. "Make a test case" on a visit writes its steps up to the last problem, how exact they are (known by id, by words only, or not known) and a draft Playwright test for a website (`testCase.ts`, in the browser; nothing is kept or run) |
 | Screens, Clickstream | `GET screens?name=`, `GET elements?element=&screen=` |
 | Journeys | `GET journeys?start=&length=2..6` |
 | Funnels | `POST funnel` `{ steps, windowDays }`, `GET funnel-steps` (what was really sent, and ready-made funnels) |

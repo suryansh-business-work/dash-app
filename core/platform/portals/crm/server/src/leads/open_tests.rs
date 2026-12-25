@@ -650,3 +650,56 @@ async fn assistants_share_read_and_stop_surveys() {
     assert_eq!(v["share"]["state"], "closed");
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn a_link_closes_after_its_last_day_or_its_last_answer() {
+    let w = world().await;
+    let id = w.survey().await;
+    let path = format!("/surveys/{id}/share");
+    let share = |closes: &str, most: Value| json!({ "mode": "anonymous", "closesOn": closes, "maxAnswers": most });
+    for (body, field) in [
+        (share("2020-01-01", Value::Null), "closesOn"),
+        (share("2026-02-31", Value::Null), "closesOn"),
+        (share("", json!(0)), "maxAnswers"),
+    ] {
+        let (s, v) = w.to("acme", &w.owner, Method::PUT, &path, Some(body)).await;
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+        assert!(v["fields"][field].is_string(), "{v}");
+    }
+    let open = async |body: Value| {
+        let v = w.ok(&w.owner, Method::PUT, &path, Some(body)).await;
+        let url = v["share"]["url"].as_str().unwrap().to_owned();
+        url.rsplit("/s/").next().unwrap().to_owned()
+    };
+    let state =
+        async || w.ok(&w.owner, Method::GET, "/surveys", None).await["surveys"][0]["share"].clone();
+    let token = open(share("2999-12-31", json!(1))).await;
+    assert_eq!(
+        (&state().await["closesOn"], &state().await["maxAnswers"]),
+        (&json!("2999-12-31"), &json!(1))
+    );
+    let (first, late) = (w.begin(&token, "").await, w.begin(&token, "").await);
+    let finish = |visit: &str| json!({ "action": "finish", "visit": visit, "answers": { "q1": "A", "q2": "3" } });
+    w.did(&token, finish(&first)).await;
+    assert_eq!(state().await["state"], "closed");
+    assert!(!w.act(&token, finish(&late)).await.0.is_success());
+
+    // Shared again it counts from the start; then its last day passes.
+    let token = open(share("", json!(1))).await;
+    w.begin(&token, "").await;
+    let surveys = crate::store::coll(&w.h.records.db, crate::leads::surveys::SURVEYS);
+    let past = doc! { "$set": { "share.closesOn": "2020-01-01" } };
+    surveys.update_one(doc! { "_id": &id }, past).await.unwrap();
+    let (s, v) = w
+        .act(
+            &token,
+            json!({ "action": "open", "source": "", "device": "phone" }),
+        )
+        .await;
+    assert_eq!(
+        (s, &v["error"]),
+        (StatusCode::NOT_FOUND, &json!("This survey is closed."))
+    );
+    assert_eq!(state().await["state"], "closed");
+    w.h.drop().await;
+}

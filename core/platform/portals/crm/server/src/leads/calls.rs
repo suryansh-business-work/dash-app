@@ -29,7 +29,11 @@ fn field_error(field: &str, message: &str) -> ApiError {
 }
 
 /// The phone that last rang for this person (their own calls, newest first).
-async fn last_agent_phone(records: &Records, org: &str, by: &str) -> ApiResult<Option<String>> {
+pub(super) async fn last_agent_phone(
+    records: &Records,
+    org: &str,
+    by: &str,
+) -> ApiResult<Option<String>> {
     let d: Vec<Document> = records
         .coll("calls")
         .find(doc! { "orgId": org, "createdBy": by, "deletedAt": mongodb::bson::Bson::Null })
@@ -73,7 +77,7 @@ pub async fn setup(records: &Records, org: &str, by: &str) -> ApiResult<Value> {
 }
 
 /// Integrations answers this fast or the window goes on without it.
-const SOON: Duration = Duration::from_secs(8);
+pub const SOON: Duration = Duration::from_secs(8);
 
 /// The call connections of Integrations this portal may use, with their numbers. Without an answer the list is empty
 /// and says why: calls then go through the default one.

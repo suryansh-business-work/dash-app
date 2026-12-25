@@ -22,12 +22,25 @@ const SHOWN: [(&str, &str); 3] = [
     ("free", "Assigned to nobody"),
 ];
 
-const TABS: [(&str, &str); 5] = [
+/// The signals the list of leads is read with.
+const LISTED: [&str; 9] = [
+    "q", "stage", "priority", "show", "type", "source", "owner", "score", "added",
+];
+pub const QUALITY: [(&str, &str); 4] = [
+    ("70", "70 and more"),
+    ("49", "49 and more"),
+    ("low", "Less than 49"),
+    ("none", "No score yet"),
+];
+pub const ADDED: [(&str, &str); 3] = [("1", "Today"), ("7", "In 7 days"), ("30", "In 30 days")];
+
+const TABS: [(&str, &str); 6] = [
     ("details", "Details"),
     ("notes", "Notes"),
     ("reminders", "Reminders"),
     ("calls", "Calls"),
     ("meetings", "Meetings"),
+    ("more", "More"),
 ];
 
 fn pairs(of: &[(String, String)]) -> Vec<(&str, &str)> {
@@ -35,7 +48,7 @@ fn pairs(of: &[(String, String)]) -> Vec<(&str, &str)> {
 }
 
 /// The digits a WhatsApp link takes: a ten-digit number is an Indian one, as everywhere in the CRM.
-fn whatsapp_number(raw: &str) -> String {
+pub fn whatsapp_number(raw: &str) -> String {
     let digits: String = raw.chars().filter(char::is_ascii_digit).collect();
     match digits.len() {
         10 => format!("91{digits}"),
@@ -44,13 +57,28 @@ fn whatsapp_number(raw: &str) -> String {
     }
 }
 
+/// Calls the number and opens the form that asks how it went, which is there when the person comes back to the app.
+pub fn call_steps(lead: &str, number: &str) -> Vec<Action> {
+    let mut steps = vec![Action::OpenUrl {
+        url: format!("tel:{}", dialled(number)),
+    }];
+    if !lead.is_empty() {
+        steps.push(Action::navigate(format!("lead/{lead}/call")));
+    }
+    steps
+}
+
+pub fn call_button(lead: &str, number: &str) -> Node {
+    button("Call", "secondary", call_steps(lead, number))
+}
+
 fn dialled(raw: &str) -> String {
     raw.chars()
         .filter(|c| c.is_ascii_digit() || *c == '+')
         .collect()
 }
 
-fn open_url(label: &str, url: String) -> Node {
+pub fn open_url(label: &str, url: String) -> Node {
     button(label, "secondary", vec![Action::OpenUrl { url }])
 }
 
@@ -63,32 +91,43 @@ impl Page<'_> {
             .map(|s| (s.key, s.name))
             .collect();
         let priorities = self.records.choices(self.org, "leads", "priority");
-        let params = json!({
-            "q": signal("q"), "stage": signal("stage"), "priority": signal("priority"), "show": signal("show"),
-        });
+        let types = self.records.choices(self.org, "leads", "leadType");
+        let sources = self.records.choices(self.org, "leads", "leadSource");
+        let team: Vec<(String, String)> = self.team().await?.into_iter().skip(1).collect();
+        let params: serde_json::Map<String, Value> = LISTED
+            .iter()
+            .map(|k| ((*k).to_owned(), json!(signal(k))))
+            .collect();
         let filters = [
             filter("show", "Show", &SHOWN),
             filter("stage", "Stage", &pairs(&stages)),
             filter("priority", "Priority", &pairs(&priorities)),
+            filter("type", "Lead type", &pairs(&types)),
+            filter("source", "Source", &pairs(&sources)),
+            filter("owner", "Assigned to", &pairs(&team)),
+            filter("score", "Quality", &QUALITY),
+            filter("added", "Added", &ADDED),
         ];
         let list = ui::list(
             "leads",
             &self.api("phone/lists/leads"),
-            params,
+            params.into(),
             "No lead matches",
             &[],
         )
         .set("search", search("q", "Name, phone, email or city"))
         .set("filters", filters);
         let root = column([
-            button("New lead", "primary", vec![Action::navigate("lead-new")]),
+            row([
+                button("New lead", "primary", vec![Action::navigate("lead-new")]),
+                go("Change many", "leads-many".into()),
+                go("Import", "leads-import".into()),
+            ])
+            .set("wrap", true),
             list,
         ]);
-        Ok(Screen::new("crm-leads", "Leads", root)
-            .state("q", "")
-            .state("stage", "")
-            .state("priority", "")
-            .state("show", ""))
+        let screen = Screen::new("crm-leads", "Leads", root);
+        Ok(LISTED.iter().fold(screen, |at, k| at.state(k, "")))
     }
 
     pub async fn lead(&self, id: &str) -> ApiResult<Screen> {
@@ -148,6 +187,7 @@ impl Page<'_> {
         parts.push(tab("reminders", due));
         parts.push(tab("calls", Self::lead_calls(id, calls, &times)));
         parts.push(tab("meetings", self.lead_meetings(id, meets, &times)));
+        parts.push(tab("more", Self::lead_more(id)));
         Ok(stage
             .on(Screen::new("crm-lead", s(values, "name"), column(parts)))
             .state("tab", "details")
@@ -201,7 +241,7 @@ impl Page<'_> {
             };
             let mut reach = vec![];
             if !phone.is_empty() {
-                reach.push(open_url("Call", format!("tel:{}", dialled(phone))));
+                reach.push(call_button(id, phone));
             }
             if !whatsapp.is_empty() {
                 let to = whatsapp_number(whatsapp);

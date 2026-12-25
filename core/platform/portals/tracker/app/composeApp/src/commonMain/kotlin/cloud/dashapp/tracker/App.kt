@@ -1,5 +1,6 @@
 package cloud.dashapp.tracker
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -12,10 +13,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -35,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cloud.dashapp.sdui.compose.DashTheme
+import cloud.dashapp.sdui.compose.LocalDashPalette
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -46,12 +50,13 @@ fun App(
     loop: Boolean = true,
 ) {
     val theme by model.theme.collectAsState()
+    val look by model.look.collectAsState()
     val phase by model.phase.collectAsState()
     // Sign-in and consent outlive their own screens (the phase changes under them), so they run in the app's scope.
     val scope = rememberCoroutineScope()
     LaunchedEffect(model) { model.start() }
     if (loop) LaunchedEffect(model) { model.run() }
-    DashTheme(theme) {
+    DashTheme(theme, look) {
         Surface(Modifier.fillMaxSize()) {
             when (val p = phase) {
                 Phase.Starting -> Loading()
@@ -88,7 +93,11 @@ fun Page(
 fun Section(
     title: String,
     content: @Composable ColumnScope.() -> Unit,
-) = Card(Modifier.fillMaxWidth()) {
+) = Card(
+    Modifier.fillMaxWidth(),
+    colors = CardDefaults.cardColors(LocalDashPalette.current.card, LocalDashPalette.current.text),
+    border = BorderStroke(1.dp, LocalDashPalette.current.border),
+) {
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         content()
@@ -222,14 +231,23 @@ private fun Shell(model: AppModel) {
                 Tab.Settings -> SettingsTab(model)
             }
         }
-        NavigationBar {
+        val p = LocalDashPalette.current
+        NavigationBar(containerColor = p.card) {
             Tab.entries.forEach { t ->
                 val unread = if (t == Tab.Messages) beat?.unreadMessages ?: 0 else 0
                 NavigationBarItem(
                     selected = t == tab,
                     onClick = { model.select(t) },
-                    icon = { Text(if (unread > 0) "$unread" else t.label.take(1)) },
+                    icon = { if (unread > 0) Text("$unread") else TabIcon(t) },
                     label = { Text(t.label) },
+                    colors =
+                        NavigationBarItemDefaults.colors(
+                            selectedIconColor = p.accentText,
+                            selectedTextColor = p.accentText,
+                            indicatorColor = p.accentSoft,
+                            unselectedIconColor = p.textSecondary,
+                            unselectedTextColor = p.textSecondary,
+                        ),
                     modifier = Modifier.testTag("tab:${t.name}"),
                 )
             }

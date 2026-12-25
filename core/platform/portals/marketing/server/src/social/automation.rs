@@ -23,6 +23,23 @@ use serde_json::{Value, json};
 
 const KIND: &str = "social";
 
+/// What direct messages can be written in. Hinglish is Hindi in Latin letters.
+pub const LANGUAGES: [&str; 13] = [
+    "English",
+    "Hindi",
+    "Hinglish",
+    "Bengali",
+    "Gujarati",
+    "Kannada",
+    "Malayalam",
+    "Marathi",
+    "Punjabi",
+    "Tamil",
+    "Telugu",
+    "Arabic",
+    "Spanish",
+];
+
 /// How much the portal does by itself with comments and direct messages.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[schemars(crate = "portal_engine::mcp::schemars")]
@@ -42,6 +59,8 @@ pub struct Automation {
     pub follow_after: i64,
     /// What it says; {name}, {first_name}, {handle} and {business} are filled in.
     pub follow_text: String,
+    /// Days without a message after which a chat nobody waits in closes by itself; 0 closes none.
+    pub close_after: i64,
     /// The accounts automatic answers are for, by connection.
     pub accounts: Vec<String>,
     /// AI's answers wait for a person's yes.
@@ -68,6 +87,20 @@ pub struct Automation {
     pub hold: Vec<String>,
     /// What AI should keep to in its answers.
     pub guidelines: String,
+    /// When AI answers direct messages: always, or only between or outside the hours below.
+    pub chat_hours: String,
+    pub chat_from: u32,
+    pub chat_to: u32,
+    /// How AI sounds in direct messages, like "friendly and short".
+    pub tone: String,
+    /// The language AI writes direct messages in; empty: the one the person writes in.
+    pub language: String,
+    /// What AI may use as facts in direct messages: opening hours, prices, rules.
+    pub knowledge: String,
+    /// Stands above the first message AI sends in a chat, to say that it is an assistant.
+    pub assistant_line: String,
+    /// AI stays quiet in a chat it left to people, until somebody lets it answer again.
+    pub pause_chats: bool,
     /// A person who writes one of these words gets no automatic message any more.
     pub stop: Vec<String>,
     /// People may answer a direct message between one and seven days after it came; Meta wants its Human Agent
@@ -90,6 +123,7 @@ impl Default for Automation {
             follow_after: 6,
             follow_text: "Hi {first_name}, did you find what you were looking for? Just write here if we can help."
                 .into(),
+            close_after: 0,
             accounts: Vec::new(),
             approve: true,
             sentiments: words(&["positive"]),
@@ -104,6 +138,14 @@ impl Default for Automation {
             offset: 330,
             hold: words(&["refund", "payment", "police", "legal", "accident", "injury"]),
             guidelines: String::new(),
+            chat_hours: "always".into(),
+            chat_from: 9,
+            chat_to: 18,
+            tone: String::new(),
+            language: String::new(),
+            knowledge: String::new(),
+            assistant_line: String::new(),
+            pause_chats: true,
             stop: words(&["stop", "unsubscribe"]),
             late: false,
             since: 0,
@@ -125,6 +167,36 @@ impl Automation {
             "follow-up" => self.follow_up,
             _ => self.rules,
         }
+    }
+
+    /// Does AI answer direct messages at this moment?
+    fn chat_time(&self, now: i64) -> bool {
+        let within = in_quiet_hours(now, self.chat_from, self.chat_to, self.offset);
+        match self.chat_hours.as_str() {
+            "between" => within,
+            "outside" => !within,
+            _ => true,
+        }
+    }
+
+    /// What AI keeps to in direct messages: the guidelines, how it sounds and what it knows.
+    pub fn voice(&self, language: &str) -> String {
+        let language = if language.is_empty() {
+            &self.language
+        } else {
+            language
+        };
+        let mut out = vec![super::triage::guidelines(self)];
+        for (what, text) in [
+            ("Sound like this", self.tone.as_str()),
+            ("Write in this language", language),
+            ("Facts you may use", &self.knowledge),
+        ] {
+            if !text.is_empty() {
+                out.push(format!("{what}: {text}"));
+            }
+        }
+        out.join("\n")
     }
 
     fn problems(&self) -> Vec<(&'static str, &'static str)> {
@@ -194,6 +266,11 @@ impl Automation {
             "Wait 1 to 20 hours",
         );
         check(
+            !(0..=90).contains(&self.close_after),
+            "closeAfter",
+            "Pick 0 to 90 days",
+        );
+        check(
             self.follow_up && !(1..=1000).contains(&self.follow_text.chars().count()),
             "followText",
             "Write what it says, in up to 1,000 characters",
@@ -202,6 +279,37 @@ impl Automation {
             self.guidelines.chars().count() > 2000,
             "guidelines",
             "Use at most 2,000 characters",
+        );
+        check(
+            !["always", "between", "outside"].contains(&self.chat_hours.as_str()),
+            "chatHours",
+            "Pick always, between or outside",
+        );
+        check(self.chat_from > 23, "chatFrom", "Pick an hour from 0 to 23");
+        check(
+            self.chat_to > 23 || (self.chat_hours != "always" && self.chat_from == self.chat_to),
+            "chatTo",
+            "Pick another hour from 0 to 23",
+        );
+        check(
+            self.tone.chars().count() > 200,
+            "tone",
+            "Use at most 200 characters",
+        );
+        check(
+            !self.language.is_empty() && !LANGUAGES.contains(&self.language.as_str()),
+            "language",
+            "Pick a language of the list",
+        );
+        check(
+            self.knowledge.chars().count() > 6000,
+            "knowledge",
+            "Use at most 6,000 characters",
+        );
+        check(
+            self.assistant_line.chars().count() > 200,
+            "assistantLine",
+            "Use at most 200 characters",
         );
         out
     }
@@ -232,8 +340,15 @@ pub async fn store(
         list.sort();
         list.dedup();
     }
-    s.guidelines = s.guidelines.trim().to_owned();
-    s.follow_text = s.follow_text.trim().to_owned();
+    for text in [
+        &mut s.guidelines,
+        &mut s.follow_text,
+        &mut s.tone,
+        &mut s.knowledge,
+        &mut s.assistant_line,
+    ] {
+        *text = text.trim().to_owned();
+    }
     let problems = s.problems();
     if !problems.is_empty() {
         return Err(fields(&problems));
@@ -296,6 +411,9 @@ pub async fn check(
         if chat.stopped {
             return skip("This person wants no automatic messages.");
         }
+        if a.source == "ai" && !chat.paused.is_empty() {
+            return skip("AI is paused in this chat.");
+        }
         let asks = doc! { "data.chat": &a.chat, "data.state": "asking" };
         if chat.last_out > a.about_at || store::count::<Action>(records, org, asks).await? > 0 {
             return skip("Somebody took care of it.");
@@ -329,7 +447,9 @@ pub async fn check(
     if store::count::<Action>(records, org, same).await? > 0 {
         return skip("This person got an automatic answer not long ago.");
     }
-    if s.quiet_on && in_quiet_hours(now, s.quiet_from, s.quiet_to, s.offset) {
+    // Hours of their own for AI's messages come before the quiet ones.
+    let own_hours = a.source == "ai" && !a.chat.is_empty() && s.chat_hours != "always";
+    if s.quiet_on && !own_hours && in_quiet_hours(now, s.quiet_from, s.quiet_to, s.offset) {
         return Ok(Verdict::Wait);
     }
     Ok(Verdict::Go)
@@ -373,11 +493,20 @@ async fn chat_from_ai(
     chat: &Row<Chat>,
 ) -> ApiResult<Result<Action, String>> {
     let c = &chat.data;
-    let max = chats::limit(&c.network);
+    // The line that says it is an assistant stands above AI's first message in a chat only.
+    let before = doc! { "data.chat": &chat.id, "data.auto": "ai" };
+    let line = if s.assistant_line.is_empty()
+        || store::count::<Message>(records, org, before).await? > 0
+    {
+        String::new()
+    } else {
+        format!("{}\n\n", s.assistant_line)
+    };
+    let max = chats::limit(&c.network) - line.chars().count();
     // No address: nobody's own AI limit pays for it.
     let a = ask_as(records, org, "comment-rules", "chat-answer", "automation")
         .await?
-        .var("guidelines", super::triage::guidelines(s))
+        .var("guidelines", s.voice(""))
         .var("network", c.network.clone())
         .var("who", c.title())
         .var(
@@ -388,7 +517,8 @@ async fn chat_from_ai(
     let got: ChatAnswer =
         crate::spend::ask_json(records, org, "chat-answer", "automation", a).await?;
     let words = got.answer.trim();
-    if got.person || chats::check_text(&c.network, words, "").is_err() {
+    let whole = format!("{line}{words}");
+    if got.person || words.is_empty() || chats::check_text(&c.network, &whole, "").is_err() {
         let why = super::cut(&got.reason, 200);
         return Ok(Err(format!(
             "Left to people: {}",
@@ -399,7 +529,7 @@ async fn chat_from_ai(
             }
         )));
     }
-    let mut a = chats::action(chat, words);
+    let mut a = chats::action(chat, &whole);
     a.source = "ai".into();
     a.state = if s.approve || risky(words) {
         "waiting"
@@ -441,6 +571,25 @@ async fn follow(records: &Records, org: &str, s: &Automation, now: i64) -> ApiRe
         }
         let at = c.last_out;
         store::change::<Chat>(records, org, &chat.id, |c| c.followed = at).await?;
+    }
+    Ok(())
+}
+
+/// Closes the chats that went quiet. Who waits for an answer stays on the list; a new message opens a chat again.
+async fn close_quiet(records: &Records, org: &str, s: &Automation, now: i64) -> ApiResult<()> {
+    if s.close_after == 0 {
+        return Ok(());
+    }
+    let quiet = doc! {
+        "data.status": "open", "data.waiting": null, "data.lastAt": { "$gt": 0, "$lt": now - s.close_after * DAY },
+    };
+    let oldest = doc! { "data.lastAt": 1 };
+    for chat in store::some::<Chat>(records, org, quiet, oldest, 0, 200).await? {
+        let done = |c: &mut Chat| {
+            "done".clone_into(&mut c.status);
+            c.closed = now;
+        };
+        store::change::<Chat>(records, org, &chat.id, done).await?;
     }
     Ok(())
 }
@@ -504,6 +653,7 @@ async fn from_ai(
 
 /// Looks at everything new once and decides who answers it: a rule, AI or a person.
 pub async fn choose(records: &Records, org: &str, s: &Automation, now: i64) -> ApiResult<()> {
+    close_quiet(records, org, s, now).await?;
     if !s.on() {
         return Ok(());
     }
@@ -556,9 +706,8 @@ async fn comment(
         } else {
             "private-reply"
         };
-        let who = [("name", c.name.as_str()), ("handle", c.author.as_str())];
         let mut a = comments::action(c, kind, "");
-        if let Err(why) = rules::answer(records, r, &who, &mut a).await? {
+        if let Err(why) = rules::answer(records, r, &c.who(), &mut a).await? {
             return Ok(Some(why));
         }
         a
@@ -576,6 +725,25 @@ async fn comment(
     leave("answer")
 }
 
+/// A message is left to people; AI then stays out of the chat, when the settings say so.
+async fn left(
+    records: &Records,
+    org: &str,
+    s: &Automation,
+    chat: &str,
+    why: String,
+) -> ApiResult<Option<String>> {
+    if s.answer_chats && s.pause_chats {
+        let with = |c: &mut Chat| {
+            if c.paused.is_empty() {
+                c.paused.clone_from(&why);
+            }
+        };
+        store::change::<Chat>(records, org, chat, with).await?;
+    }
+    Ok(Some(why))
+}
+
 /// `None`: AI looks at it in a later minute.
 async fn message(
     records: &Records,
@@ -591,7 +759,14 @@ async fn message(
         return leave("It is ours.");
     }
     if let Some(word) = rules::found(&s.hold, &m.text) {
-        return Ok(Some(format!("Left to people: it says “{word}”.")));
+        return left(
+            records,
+            org,
+            s,
+            &m.chat,
+            format!("Left to people: it says “{word}”."),
+        )
+        .await;
     }
     let chat = store::get::<Chat>(records, org, &m.chat).await?;
     let fits = |trigger: &str| {
@@ -610,6 +785,10 @@ async fn message(
         return leave("No rule fits.");
     } else if chat.data.stopped {
         return leave("This person wants no automatic messages.");
+    } else if !chat.data.paused.is_empty() {
+        return leave("AI is paused in this chat.");
+    } else if !s.chat_time(now) {
+        return leave("AI does not answer messages at this hour.");
     } else if chat.data.last_out > m.at {
         return leave("Somebody took care of it.");
     } else if chat.data.last_in > m.at {
@@ -620,7 +799,7 @@ async fn message(
         *asked += 1;
         match chat_from_ai(records, org, s, &chat).await {
             Ok(Ok(a)) => a,
-            Ok(Err(why)) => return Ok(Some(why)),
+            Ok(Err(why)) => return left(records, org, s, &m.chat, why).await,
             Err(e) => {
                 super::triage::remember(records, org, &super::cut(&e.message, 400)).await?;
                 return Ok(None);
@@ -672,6 +851,28 @@ mod tests {
     }
 
     #[test]
+    fn answers_at_its_hours_in_its_voice() {
+        let at = |h: i64| h * HOUR;
+        let mut s = Automation {
+            offset: 0,
+            tone: "Warm".into(),
+            language: "Hindi".into(),
+            knowledge: "Open 9 to 5".into(),
+            ..Automation::default()
+        };
+        assert!(s.chat_time(at(3)));
+        s.chat_hours = "between".into();
+        assert!(s.chat_time(at(10)) && !s.chat_time(at(18)));
+        s.chat_hours = "outside".into();
+        assert!(!s.chat_time(at(10)) && s.chat_time(at(18)));
+        assert_eq!(
+            s.voice(""),
+            "Nothing more.\nSound like this: Warm\nWrite in this language: Hindi\nFacts you may use: Open 9 to 5"
+        );
+        assert!(s.voice("Tamil").contains("language: Tamil"));
+    }
+
+    #[test]
     fn checks_the_settings() {
         assert!(Automation::default().problems().is_empty());
         let bad = Automation {
@@ -690,6 +891,13 @@ mod tests {
             follow_after: 24,
             follow_text: String::new(),
             guidelines: "x".repeat(2001),
+            chat_hours: "odd".into(),
+            chat_from: 24,
+            chat_to: 24,
+            tone: "x".repeat(201),
+            language: "Klingon".into(),
+            knowledge: "x".repeat(6001),
+            assistant_line: "x".repeat(201),
             ..Automation::default()
         };
         let names: Vec<&str> = bad.problems().iter().map(|p| p.0).collect();
@@ -709,7 +917,14 @@ mod tests {
                 "stop",
                 "followAfter",
                 "followText",
-                "guidelines"
+                "guidelines",
+                "chatHours",
+                "chatFrom",
+                "chatTo",
+                "tone",
+                "language",
+                "knowledge",
+                "assistantLine"
             ]
         );
     }

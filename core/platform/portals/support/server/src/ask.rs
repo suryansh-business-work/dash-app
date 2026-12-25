@@ -199,8 +199,16 @@ pub fn ranked(question: &str, texts: &[(String, String)]) -> Vec<usize> {
     scored.into_iter().map(|(_, i)| i).collect()
 }
 
-/// The published FAQs and articles that fit `question`, as one text.
-async fn knowledge(records: &Records, org: &str, question: &str) -> ApiResult<String> {
+/// A published FAQ or article an answer may use.
+pub struct HelpText {
+    pub module: &'static str,
+    pub id: String,
+    pub title: String,
+    pub body: String,
+}
+
+/// Every published FAQ and article.
+pub async fn help_texts(records: &Records, org: &str) -> ApiResult<Vec<HelpText>> {
     let mut texts = Vec::new();
     for (module, shown, title, body) in [
         (
@@ -218,9 +226,24 @@ async fn knowledge(records: &Records, org: &str, question: &str) -> ApiResult<St
     ] {
         for r in help::found(records, org, module, "", shown).await? {
             let part = |k: &str| text(&r.values, k).unwrap_or_default();
-            texts.push((part(title), part(body)));
+            texts.push(HelpText {
+                module,
+                title: part(title),
+                body: part(body),
+                id: r.id,
+            });
         }
     }
+    Ok(texts)
+}
+
+/// The published FAQs and articles that fit `question`, as one text.
+async fn knowledge(records: &Records, org: &str, question: &str) -> ApiResult<String> {
+    let texts: Vec<(String, String)> = help_texts(records, org)
+        .await?
+        .into_iter()
+        .map(|t| (t.title, t.body))
+        .collect();
     let mut out = String::new();
     for i in ranked(question, &texts).into_iter().take(TEXTS) {
         let (title, body) = &texts[i];

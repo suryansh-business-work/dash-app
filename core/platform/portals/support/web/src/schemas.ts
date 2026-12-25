@@ -55,6 +55,7 @@ export const replySchema = (nothing = 'Reply text is required') => y.object({
 });
 
 export const reasonSchema = y.object({ reason: text(500) });
+export const whySchema = y.object({ reason: text(500).required('Say why') });
 export const paymentSchema = y.object({ reference: text(120) });
 
 /** 1 to 5 and a comment. */
@@ -148,6 +149,12 @@ export const playbookSchema = y.object({
   answer: text(8000).required('Write what we say'),
   category: text().required(CHOOSE),
   tags: y.array(y.string().defined()).default([]),
+  active: flag,
+});
+export const cannedSchema = y.object({
+  title: text(120).required('Give the reply a name'),
+  category: text(),
+  body: text(5000).required('Write the reply'),
   active: flag,
 });
 export const askPlaybookSchema = y.object({ question: text(500).required('Enter a question') });
@@ -306,14 +313,30 @@ export const windowSchema = y.object({
 });
 
 const SLA = 'Use more than 0 and at most 720 hours';
-const slaHours = () => y.number().typeError(SLA).required(SLA).moreThan(0, SLA).max(720, SLA);
+function slaHours(most = 720) {
+  const wrong = SLA.replace('720', String(most));
+  return y.number().typeError(wrong).required(wrong).moreThan(0, wrong).max(most, wrong);
+}
 const whole = (min: number, max: number) => rules.whole(min, max, `Use a whole number from ${min} to ${max}`);
+
+/** 0 for never, or a whole number from `min` to `max`. */
+const orNever = (min: number, max: number) => {
+  const wrong = `Use 0 for never, or a whole number from ${min} to ${max}`;
+  return rules.whole(0, max, wrong).test('never', wrong, (n) => !n || n >= min);
+};
 
 export const settingsSchema = y.object({
   slaUrgentHours: slaHours(),
   slaHighHours: slaHours(),
   slaMediumHours: slaHours(),
   slaLowHours: slaHours(),
+  resolveUrgentHours: slaHours(2160),
+  resolveHighHours: slaHours(2160),
+  resolveMediumHours: slaHours(2160),
+  resolveLowHours: slaHours(2160),
+  slaOff: y.array(y.string().defined()).default([]),
+  slaWarnings: flag,
+  slaEscalate: flag,
   reopenDays: whole(0, 30),
   utcOffsetMinutes: whole(-720, 840),
   customerWhatsapp: flag,
@@ -322,6 +345,15 @@ export const settingsSchema = y.object({
   helpExtras: y.array(y.string().defined()).default([]),
   chatWelcome: text(300),
   chatAi: flag,
+  chatAgents: y.array(y.string().defined()).default([]),
+  chatAiAfter: orNever(30, 3600),
+  chatIdleMinutes: orNever(5, 1440),
+  chatTranscript: flag,
+  chatHoursOn: flag,
+  chatZone: text().required('Choose a time zone from the list'),
+  chatDays: y.array(y.object({ open: flag, from: text(), to: text() }))
+    .test('times', 'Give every day a start and an end', (days) => days!.every((day) => day.from && day.to)).default([]),
+  chatOffline: text(500),
   problemCategories: y.array(y.object({ key: y.string(), label: text(), active: flag }))
     .transform((rows: Array<{ label: string }>) => rows.filter((row) => row.label))
     .min(1, 'Keep at least one category').default([]),

@@ -10,8 +10,10 @@ use crate::proof;
 use crate::public::{
     Answer, KEY, LOOK, WRITE, calendar_file, enter, my_json, on_page, tickets_pdf, visitor,
 };
+use crate::ratings;
 use crate::setup::Setup;
 use crate::types;
+use crate::upi;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
@@ -34,9 +36,8 @@ pub fn router() -> Router<AppState> {
         .route(&at("/wait/{id}/leave"), post(leave))
         .route(&at("/follow"), post(follow))
         .route(&at("/bookings/{id}"), get(one))
-        .route(&at("/bookings/{id}/cancel"), post(cancel))
-        .route(&at("/bookings/{id}/move"), post(move_mine))
         .route(&at("/bookings/{id}/pay"), post(pay))
+        .route(&at("/bookings/{id}/{step}"), post(change))
         .route(&at("/bookings/{id}/tickets.pdf"), get(tickets))
         .route(&at("/bookings/{id}/calendar.ics"), get(calendar))
 }
@@ -202,6 +203,8 @@ struct Order {
     email: String,
     note: String,
     answers: Vec<String>,
+    /// Addresses of others who get the invite, with spaces or commas between them.
+    invites: String,
     accepted: bool,
     /// One attempt to book has one of these, however often it is sent.
     attempt: String,
@@ -270,6 +273,7 @@ async fn book(
         phone: me.phone.clone(),
         note: o.note,
         answers: o.answers,
+        invites: vec![o.invites],
         with: o.with,
         service: o.service,
         channel: "online",
@@ -402,26 +406,57 @@ struct Change {
     event: String,
     #[serde(rename = "ticketType")]
     ticket_type: String,
+    reference: String,
+    stars: Value,
+    comment: String,
+    invites: String,
 }
 
-async fn cancel(
+/// One thing the customer does with a booking of theirs; answers the booking as it is then.
+async fn change(
     State(st): State<AppState>,
-    Path((org, id)): Path<(String, String)>,
+    Path((org, id, step)): Path<(String, String, String)>,
     h: HeaderMap,
     Json(c): Json<Change>,
 ) -> Answer {
     let who = visitor();
     let (cx, setup) = enter(&st, &h, &org, &who, WRITE).await?;
     let me = signed_in(&st, &h, &org).await?;
-    mine(cx, &me, &id).await?;
+    let b = mine(cx, &me, &id).await?;
+    let b = match step.as_str() {
+        "cancel" => cancel(cx, &setup, &id, &c).await?,
+        "move" => move_mine(cx, &setup, &me, &b, c).await?,
+        "upi" => upi::claim(cx, &setup, &id, &c.reference).await?,
+        "rate" => {
+            ratings::rate(cx, &b, number("stars", &c.stars, 0)?, &c.comment).await?;
+            b
+        }
+        "invites" => invite(cx, &setup, &b, c.invites).await?,
+        _ => return Err(ApiError::not_found("No such step.")),
+    };
+    told(cx, &setup, &b).await
+}
+
+async fn cancel(cx: Cx<'_>, setup: &Setup, id: &str, c: &Change) -> ApiResult<Booking> {
     let off = Off {
         by: By::Visitor,
         reason: &c.reason,
         note: &c.note,
         back: None,
     };
-    let b = bookings::cancel(cx, &setup, &id, off).await?;
-    told(cx, &setup, &b).await
+    bookings::cancel(cx, setup, id, off).await
+}
+
+/// Changes who gets the invite.
+async fn invite(cx: Cx<'_>, setup: &Setup, b: &Booking, emails: String) -> ApiResult<Booking> {
+    if !b.live() {
+        return Err(taken("This booking is over or cancelled."));
+    }
+    let e = bookings::Edit {
+        invites: Some(vec![emails]),
+        ..bookings::Edit::default()
+    };
+    bookings::edit(cx, setup, &b.rec.id, &e).await
 }
 
 /// Asks for a page to pay on; the screen shows what came of it.
@@ -441,15 +476,12 @@ async fn pay(
 }
 
 async fn move_mine(
-    State(st): State<AppState>,
-    Path((org, id)): Path<(String, String)>,
-    h: HeaderMap,
-    Json(c): Json<Change>,
-) -> Answer {
-    let who = visitor();
-    let (cx, setup) = enter(&st, &h, &org, &who, WRITE).await?;
-    let me = signed_in(&st, &h, &org).await?;
-    let b = mine(cx, &me, &id).await?;
+    cx: Cx<'_>,
+    setup: &Setup,
+    me: &Customer,
+    b: &Booking,
+    c: Change,
+) -> ApiResult<Booking> {
     let v = &b.rec.v;
     let (start, end) = if c.event.is_empty() {
         let start = ms_of(&c.start).ok_or_else(|| bad("start", "Choose a time."))?;
@@ -458,7 +490,7 @@ async fn move_mine(
         let to = on_page(cx, events::MODULE, &c.event).await?;
         (to.v.at("startsAt"), to.v.at("endsAt"))
     };
-    if let Some(other) = clash(&all(cx, &me).await?, start, end, &id) {
+    if let Some(other) = clash(&all(cx, me).await?, start, end, &b.rec.id) {
         let what = other.rec.v.s("what");
         return Err(taken(format!("You have {what} booked at that time.")));
     }
@@ -469,8 +501,7 @@ async fn move_mine(
         ticket: c.ticket_type,
         overlap: true,
     };
-    let b = bookings::move_to(cx, &setup, &id, &to, By::Visitor).await?;
-    told(cx, &setup, &b).await
+    bookings::move_to(cx, setup, &b.rec.id, &to, By::Visitor).await
 }
 
 async fn tickets(

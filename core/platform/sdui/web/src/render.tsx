@@ -747,6 +747,24 @@ export type SduiScreenProps = Readonly<{
   onScreen?: (screen: Screen) => void;
 }>;
 
+/** Shares a page of this website or another one with the browser's own sheet, or copies its address. What to say then. */
+async function shared(text: string, page: string): Promise<{ text: string; tone: Tone } | null> {
+  const url = new URL(page, window.location.origin);
+  if (url.protocol !== 'https:' && url.origin !== window.location.origin) return null;
+  try {
+    if (navigator.share) {
+      await navigator.share({ text, url: url.href });
+      return null;
+    }
+    await navigator.clipboard.writeText(`${text}\n${url.href}`);
+    return { text: 'Link copied', tone: 'success' };
+  } catch (e) {
+    // Closing the sheet is no failure.
+    if (e instanceof DOMException && e.name === 'AbortError') return null;
+    return { text: 'This could not be shared. Try again.', tone: 'error' };
+  }
+}
+
 type Confirming = { title: string; text: string; label: string; done: (ok: boolean) => void };
 
 /** Loads and renders the screen at `route`, runs its actions and listens to server signals while open. */
@@ -777,6 +795,7 @@ export function SduiScreen({ screensUrl, route, signalsUrl, fetcher, navigate, b
     toast: (text, tone) => setToast({ text, tone, key: Date.now() }),
     // Same tab: a payment page returns here when done, and a browser blocks a new tab opened after a request.
     openUrl: (url) => { if (/^https:\/\//.test(url)) window.location.assign(url); },
+    share: (text, url) => void shared(text, url).then((said) => { if (said) setToast({ ...said, key: Date.now() }); }),
     switchOrg: switchOrg ?? (() => {}),
     confirm: (title, text, label) => new Promise<boolean>((done) => setConfirming({ title, text, label, done })),
   }), [fetcher, navigate, back, switchOrg]);

@@ -23,7 +23,8 @@ import {
   type Counts, type Group, type Members, type Page, type Rule,
 } from './api.ts';
 import { choices, Empty, Loading, plural, Problem, useRun } from './common.tsx';
-import { fieldOf, FIELDS, filterCount, input, LIMITS, OPS, parseGroups } from './filters.ts';
+import { ownFieldsPath, type OwnFields } from './campaigns/email.ts';
+import { fieldOf, FIELDS, filterCount, input, LIMITS, OPS, OWN, parseGroups } from './filters.ts';
 import { audienceSchema, copySchema, moveToSchema, peopleSchema } from './schemas.ts';
 
 const KINDS: Array<[string, string, string]> = [
@@ -129,10 +130,16 @@ function ListValues({ label, values, onChange }: Readonly<{ label: string; value
   );
 }
 
+/** An own field that was taken off the list still has a name in the filters that use it. */
+const gone = (field: string, mine: Array<{ key: string }>) => (field.startsWith(OWN) && !mine.some((f) => f.key === field) ? [{ key: field, label: field.slice(OWN.length) }] : []);
+
 /** One group of filters: field, how, value. */
 export function GroupsEditor({ groups, onChange }: Readonly<{ groups: Group[]; onChange: (g: Group[]) => void }>) {
   const total = filterCount(groups);
   const origins = useChoices('contacts', 'origin');
+  const { org } = usePortal();
+  const own = useApi<OwnFields>(ownFieldsPath(org.slug));
+  const mine = (own.data?.items ?? []).map((f) => ({ key: `${OWN}${f.key}`, label: f.label }));
   const optionsOf = (field: ReturnType<typeof fieldOf>) =>
     (field?.key === 'origin' ? origins.options.map((o): [string, string] => [o.value, o.label]) : field?.options);
   const setRule = (g: number, r: number, rule: Rule) => onChange(groups.map((x, i) => (i === g ? { ...x, rules: x.rules.map((y, j) => (j === r ? rule : y)) } : x)));
@@ -158,7 +165,7 @@ export function GroupsEditor({ groups, onChange }: Readonly<{ groups: Group[]; o
               return (
                 <Stack key={r} direction={{ xs: 'column', sm: 'row' }} spacing={1}>
                   <TextField select label={`${at} field`} value={rule.field} onChange={(e) => setRule(g, r, { field: e.target.value, op: OPS[fieldOf(e.target.value)!.kind][0]![0], value: '', values: [] })} size="small" sx={{ minWidth: 170 }}>
-                    {FIELDS.map((f) => <MenuItem key={f.key} value={f.key}>{f.label}</MenuItem>)}
+                    {[...FIELDS, ...mine, ...gone(rule.field, mine)].map((f) => <MenuItem key={f.key} value={f.key}>{f.label}</MenuItem>)}
                   </TextField>
                   <TextField select label={`${at} how`} value={rule.op} onChange={(e) => setRule(g, r, { ...rule, op: e.target.value, value: '', values: [] })} size="small" sx={{ minWidth: 170 }}>
                     {OPS[kind].map(([op, l]) => <MenuItem key={op} value={op}>{l}</MenuItem>)}

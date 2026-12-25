@@ -10,7 +10,7 @@ import ListItemButton from '@mui/material/ListItemButton';
 import Popover from '@mui/material/Popover';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ComponentType } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import { errorMessage, useApi } from '../api.ts';
 import { notifyError } from '../feedback/notify.tsx';
@@ -34,6 +34,9 @@ type Props<T> = Readonly<{
   onOpen?: (notice: Notice) => Promise<unknown>;
   /** The page with all of them. */
   page: string;
+  /** What this bell tells and its picture, when it stands beside the bell of all portals. */
+  name?: string;
+  icon?: ComponentType<{ fontSize?: 'small' }>;
 }>;
 
 /** Notices the panel shows; the page has the rest. */
@@ -68,7 +71,7 @@ function linkTo(href: string): { component: typeof RouterLink; to: string } | { 
  * The bell of the header: how many notices are new, and a panel with the latest ones. A portal puts it there with the
  * `header` entry of its `custom` pages. It looks for new ones every minute while the tab is visible.
  */
-export function NoticeBell<T>({ path, read, onSeen, onOpen, page }: Props<T>) {
+export function NoticeBell<T>({ path, read, onSeen, onOpen, page, name = t('Notifications'), icon: Icon = Notifications }: Props<T>) {
   const { data, error, reload } = useApi<T>(path);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [busy, setBusy] = useState(false);
@@ -78,7 +81,7 @@ export function NoticeBell<T>({ path, read, onSeen, onOpen, page }: Props<T>) {
   const { items, unread } = data ? read(data) : { items: [], unread: 0 };
   // What is seen on the bell must stand in its name in the same form, for people who speak to the screen.
   const count = unread > COUNTED ? `${COUNTED}+` : String(unread);
-  const label = unread === 0 ? t('Notifications') : t('Notifications, {{count}} new', { count });
+  const label = unread === 0 ? name : t('{{name}}, {{count}} new', { name, count });
   const close = () => setAnchor(null);
   const save = async (work: Promise<unknown>) => {
     setBusy(true);
@@ -101,16 +104,16 @@ export function NoticeBell<T>({ path, read, onSeen, onOpen, page }: Props<T>) {
       <Tooltip title={label}>
         <IconButton aria-label={label} aria-haspopup="dialog" aria-expanded={!!anchor} onClick={(event) => setAnchor(event.currentTarget)}>
           {/* No badge at all without new ones: an empty one keeps its last number in the page, unseen. */}
-          {unread === 0 ? <Notifications fontSize="small" /> : <Badge badgeContent={count} color="error"><Notifications fontSize="small" /></Badge>}
+          {unread === 0 ? <Icon fontSize="small" /> : <Badge badgeContent={count} color="error"><Icon fontSize="small" /></Badge>}
         </IconButton>
       </Tooltip>
       <Popover
         open={!!anchor} anchorEl={anchor} onClose={close}
-        slotProps={{ paper: { variant: 'outlined', role: 'dialog', 'aria-label': t('Notifications'), sx: { width: 400, maxWidth: 'calc(100% - 16px)', maxHeight: '70vh', display: 'flex', flexDirection: 'column' } } }}
+        slotProps={{ paper: { variant: 'outlined', role: 'dialog', 'aria-label': name, sx: { width: 400, maxWidth: 'calc(100% - 16px)', maxHeight: '70vh', display: 'flex', flexDirection: 'column' } } }}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}
       >
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', px: 2, py: 1, borderBottom: 1, borderColor: 'divider' }}>
-          <Typography variant="h2" sx={{ flexGrow: 1, fontSize: '1rem' }}>{t('Notifications')}</Typography>
+          <Typography variant="h2" sx={{ flexGrow: 1, fontSize: '1rem' }}>{name}</Typography>
           {data && unread > 0 && <Button size="small" color="inherit" startIcon={<DoneAll />} disabled={busy} onClick={() => void save(onSeen(data))}>{t('Mark all as seen')}</Button>}
         </Box>
         <Box sx={{ overflowY: 'auto', minHeight: 0 }}>

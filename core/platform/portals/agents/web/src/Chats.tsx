@@ -25,6 +25,7 @@ import {
 import { count, numberName, RunChip, str, Transcript, when } from './common.tsx';
 import { MEDIA } from './flowKinds.tsx';
 import { TemplateFields, type TemplateChoice } from './TemplateFields.tsx';
+import { AlertSwitches, waitsWhy } from './Waiting.tsx';
 
 const VIEWS: Array<[string, string]> = [['all', 'All'], ['waiting', 'Waiting for a person'], ['quiet', 'With a person'], ['bot', 'With a bot']];
 const WHY: Record<string, string> = {
@@ -149,7 +150,8 @@ function Conversation({ id, beat, numbers, onBack }: Readonly<{ id: string; beat
           </>
         )}
       </Stack>
-      {chat.quiet && <Alert severity={chat.waiting ? 'warning' : 'info'}>{quietLine(chat)}</Alert>}
+      {chat.waiting && <Alert severity="warning">{`${waitsWhy(chat.waitingWhy)}. Waiting since ${when(chat.waitingSince)}.`}</Alert>}
+      {chat.quiet && <Alert severity="info">{quietLine(chat)}</Alert>}
       <KeyValues
         columns={3}
         items={[
@@ -181,7 +183,7 @@ export function Chats({ title }: Readonly<{ title: string }>) {
   const [params, setParams] = useSearchParams();
   const open = params.get('chat');
   const number = params.get('number') ?? '';
-  const [view, setView] = useState('all');
+  const view = params.get('view') ?? 'all';
   const [search, setSearch] = useState('');
   const [size, setSize] = useState(SIZE);
   const [beat, setBeat] = useState<Record<string, number>>({});
@@ -196,15 +198,15 @@ export function Chats({ title }: Readonly<{ title: string }>) {
     record: (d) => { if ((d as { module: string }).module === 'messages' && open) bump(open); },
   }, { onResync: () => { if (open) bump(open); reload(); } });
 
-  const go = (next: Record<string, string>) => setParams(new URLSearchParams(Object.entries({ number, chat: open ?? '', ...next }).filter(([, v]) => v)));
+  const go = (next: Record<string, string>) => setParams(new URLSearchParams(Object.entries({ view: params.get('view') ?? '', number, chat: open ?? '', ...next }).filter(([, v]) => v)));
   const counted = (id: string, label: string) => `${label}${data ? ` (${count(data.counts[id] ?? 0)})` : ''}`;
 
   return (
     <Stack spacing={2}>
-      <SectionHeader title={title} description="Every WhatsApp conversation as it goes on. Answer yourself at any time: the bots go quiet and wait until you give the chat back." />
+      <SectionHeader title={title} description="Every WhatsApp conversation as it goes on. Answer yourself at any time: the bots go quiet and wait until you give the chat back." actions={<AlertSwitches />} />
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: '340px minmax(0, 1fr)' }, gap: 2, alignItems: 'start' }}>
         <Stack spacing={1} sx={{ display: { xs: open ? 'none' : 'flex', md: 'flex' }, minWidth: 0 }}>
-          <Tabs value={view} onChange={(_, v: string) => { setView(v); setSize(SIZE); }} variant="scrollable" allowScrollButtonsMobile aria-label="Chats">
+          <Tabs value={view} onChange={(_, v: string) => { go({ view: v === 'all' ? '' : v }); setSize(SIZE); }} variant="scrollable" allowScrollButtonsMobile aria-label="Chats">
             {VIEWS.map(([id, label]) => <Tab key={id} value={id} label={counted(id, label)} />)}
           </Tabs>
           <TextField size="small" label="Search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Name, phone or last message" />
@@ -224,7 +226,7 @@ export function Chats({ title }: Readonly<{ title: string }>) {
                       slotProps={{ primary: { noWrap: true, sx: { fontWeight: c.waiting ? 700 : 500 } }, secondary: { noWrap: true } }}
                     />
                     <Stack sx={{ alignItems: 'flex-end', flexShrink: 0 }}>
-                      <Typography variant="caption" color="text.secondary">{when(c.lastAt)}</Typography>
+                      <Typography variant="caption" color="text.secondary">{c.waitingSince ? `Since ${when(c.waitingSince)}` : when(c.lastAt)}</Typography>
                       {c.waiting ? <Badge color="warning" variant="dot" sx={{ mr: 1 }}><StatusChip label="Waiting" tone="warn" /></Badge> : c.quiet && <StatusChip label="Person" tone="info" />}
                     </Stack>
                   </ListItemButton>

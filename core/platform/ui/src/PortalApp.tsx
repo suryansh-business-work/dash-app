@@ -22,6 +22,7 @@ import { ListsSection } from './sections/ListsSection.tsx';
 import { MembersSection } from './sections/MembersSection.tsx';
 import { ModuleSection } from './sections/ModuleSection.tsx';
 import { OverviewSection } from './sections/OverviewSection.tsx';
+import { Bell, BELL_SECTION, BellPage } from './shell/Bell.tsx';
 import { ClosedPage, useClosed } from './shell/Closed.tsx';
 import { BareShell, Shell, visibleSections } from './shell/Shell.tsx';
 import { OrgSwitcher } from './shell/OrgSwitcher.tsx';
@@ -178,23 +179,25 @@ function OpenOrg({ org, wanted, definition: shared, session, custom, reload }: S
   const context = useOpen(org, shared, session, reload);
   const { definition } = context;
   const sections = visibleSections(definition, session, org);
-  // The results of the header's search are a page of every portal, whatever sections it has.
-  const searching = wanted === SEARCH_SECTION;
+  // The results of the header's search, and the notices of all portals, are pages of every portal, whatever sections it has.
+  const common = wanted === SEARCH_SECTION ? { title: t('Search results'), page: <SearchPage /> }
+    : wanted === BELL_SECTION && session.bell ? { title: t('Notifications'), page: <BellPage /> } : null;
   const section = wanted ? sections.find((s) => s.id === wanted) : sections[0];
-  const label = searching ? t('Search results') : section?.kind === 'overview' ? null : section?.label;
+  const label = common ? common.title : section?.kind === 'overview' ? null : section?.label;
 
   useEffect(() => {
     document.title = [label, brandName(org), definition.name, 'DashApp'].filter(Boolean).join(' · ');
   }, [label, org, definition.name]);
 
-  if (!section && !searching) return <Navigate to={sectionPath(org.slug, undefined)} replace />;
+  if (!section && !common) return <Navigate to={sectionPath(org.slug, undefined)} replace />;
   const Extra = custom?.header;
+  const open = common ? wanted! : section!.id;
 
   return (
     <PortalContext.Provider value={context}>
-      <Shell definition={definition} session={session} org={org} section={searching ? SEARCH_SECTION : section!.id} header={Extra && <Extra key={org.slug} title={definition.name} />}>
-        <PanelBoundary key={`${org.slug}/${searching ? SEARCH_SECTION : section!.id}`}>
-          {searching ? <SearchPage /> : <SectionBody section={section!} definition={definition} custom={custom} />}
+      <Shell definition={definition} session={session} org={org} section={open} header={<>{Extra && <Extra key={org.slug} title={definition.name} />}{session.bell && <Bell key={`bell-${org.slug}`} />}</>}>
+        <PanelBoundary key={`${org.slug}/${open}`}>
+          {common?.page ?? <SectionBody section={section!} definition={definition} custom={custom} />}
         </PanelBoundary>
       </Shell>
       <RecordOpener />

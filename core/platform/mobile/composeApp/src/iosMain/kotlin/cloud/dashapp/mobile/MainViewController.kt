@@ -78,10 +78,14 @@ import platform.UIKit.popoverPresentationController
 import platform.darwin.NSObject
 
 private val platform by lazy { IosPlatform() }
+private val model by lazy { AppModel(platform) }
 
 /** iOS entry point, called from `ContentView.swift`. */
 @Suppress("FunctionName", "ktlint:standard:function-naming")
-fun MainViewController(): UIViewController = ComposeUIViewController { App(platform) }
+fun MainViewController(): UIViewController = ComposeUIViewController { App(platform, model) }
+
+/** A link opened the app, called from `iOSApp.swift`: one of the app's own scheme, or of the business's address. */
+fun linkOpened(url: String) = model.linkOpened(url)
 
 /** A value of the app's Info.plist, filled from the build settings (`iosApp/Configuration/Config.xcconfig`). */
 private fun info(key: String): String = (NSBundle.mainBundle.objectForInfoDictionaryKey(key) as? String).orEmpty().trim()
@@ -95,10 +99,13 @@ class IosPlatform : Platform {
             info("AppCode"),
             info("AppColor").let { if (it.isEmpty()) it else "#$it" },
             info("CFBundleShortVersionString"),
+            info("AppScheme"),
+            info("AppLinkHost"),
         )
     override val system = "ios"
     override val language: String get() = (NSLocale.preferredLanguages.firstOrNull() as? String).orEmpty()
     override val store: SecureStore = KeychainStore()
+    override val screens: SecureStore = KeychainStore((NSBundle.mainBundle.bundleIdentifier ?: "cloud.dashapp.mobile") + ".seen")
     override val engine: HttpClientEngine = Darwin.create()
     override val model: String = phoneModel()
     override val os: String = "iOS ${UIDevice.currentDevice.systemVersion}"
@@ -119,7 +126,19 @@ class IosPlatform : Platform {
         val path = NSTemporaryDirectory() + name.substringAfterLast('/').ifEmpty { "file" }
         val data = if (bytes.isEmpty()) NSData() else bytes.usePinned { NSData.create(bytes = it.addressOf(0), length = bytes.size.toULong()) }
         data.writeToFile(path, atomically = true)
-        val sheet = UIActivityViewController(activityItems = listOf(NSURL.fileURLWithPath(path)), applicationActivities = null)
+        sheet(listOf(NSURL.fileURLWithPath(path)))
+    }
+
+    override fun share(
+        text: String,
+        url: String,
+    ) {
+        NSURL.URLWithString(url)?.let { sheet(listOf(text, it)) }
+    }
+
+    /** The phone's share sheet for [items]. */
+    private fun sheet(items: List<Any>) {
+        val sheet = UIActivityViewController(activityItems = items, applicationActivities = null)
         val top = UIApplication.sharedApplication.keyWindow?.rootViewController ?: return
         // On an iPad the sheet is a bubble that points somewhere.
         sheet.popoverPresentationController?.sourceView = top.view

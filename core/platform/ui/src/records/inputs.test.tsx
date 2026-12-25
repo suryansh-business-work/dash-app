@@ -112,6 +112,19 @@ describe('FieldInput', () => {
     expect(screen.queryByRole('option')).not.toBeInTheDocument();
   });
 
+  it('shows a choice as buttons, with None while it may stay empty', async () => {
+    const size: Field = { key: 'size', label: 'Size', type: 'select', radio: true, help: 'Of the shop', options: [{ value: 's', label: 'Small' }, { value: 'l', label: 'Large' }] };
+    const onValue = vi.fn();
+    const { rerender } = render(<Controlled field={size} initial="" onValue={onValue} />);
+    expect(screen.getByRole('radiogroup', { name: 'Size (optional)' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'None' })).toBeChecked();
+    expect(screen.getByText('Of the shop')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('radio', { name: 'Large' }));
+    expect(onValue).toHaveBeenLastCalledWith('l');
+    rerender(<Controlled field={{ ...size, required: true, help: undefined }} initial="" onValue={onValue} />);
+    expect(screen.queryByRole('radio', { name: 'None' })).not.toBeInTheDocument();
+  });
+
   it('switches booleans and shows their help or error', async () => {
     const onValue = vi.fn();
     const { rerender } = render(<Controlled field={{ key: 'hot', label: 'Hot', type: 'boolean' }} initial={false} onValue={onValue} />);

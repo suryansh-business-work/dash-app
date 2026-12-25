@@ -148,6 +148,8 @@ pub struct Detail {
     pub subscribe: Subscribe,
     /// The warehouse it lies in; empty: the main one.
     pub warehouse: String,
+    /// Its seller took it off the shop page for a while, and may put it back; staff who change where it stands end this.
+    pub paused: bool,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]

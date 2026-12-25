@@ -23,6 +23,7 @@ mod audiences;
 mod banners;
 mod campaign_engine;
 mod campaigns;
+mod checks;
 mod click_news;
 mod common;
 mod competitors;
@@ -30,9 +31,12 @@ mod contacts;
 mod contests;
 mod conversions;
 mod coupons;
+mod do_not_contact;
 mod drafts;
 mod email_design;
 mod engagement;
+mod facts;
+mod first_message;
 mod followups;
 mod found;
 mod funnel;
@@ -40,15 +44,18 @@ mod jobs;
 mod journeys;
 mod link_page;
 mod links;
+mod mail_rules;
 mod mcp;
 mod mcp_planner;
 mod media;
+mod missing;
 mod own_fields;
 mod planner;
 mod popups;
 mod profiles;
 mod push;
 mod reels;
+mod replies;
 mod rules;
 mod runs;
 mod sequences;
@@ -74,6 +81,8 @@ mod tests_planner;
 mod tests_profiles;
 #[cfg(test)]
 mod tests_reach;
+#[cfg(test)]
+mod tests_replies;
 #[cfg(test)]
 mod tests_social_campaigns;
 #[cfg(test)]
@@ -115,7 +124,7 @@ pub struct Marketing {
 
 pub async fn ensure_indexes(db: &mongodb::Database) -> Result<(), mongodb::error::Error> {
     let index = |keys: Document| IndexModel::builder().keys(keys).build();
-    let plan: [(&str, Vec<Document>); 39] = [
+    let plan: [(&str, Vec<Document>); 43] = [
         (
             CLICKS,
             vec![
@@ -134,8 +143,12 @@ pub async fn ensure_indexes(db: &mongodb::Database) -> Result<(), mongodb::error
         (spend::CALLS, vec![doc! { "orgId": 1, "at": -1 }]),
         (
             found::FOUND,
-            vec![doc! { "orgId": 1, "data.status": 1, "at": -1 }],
+            vec![
+                doc! { "orgId": 1, "data.status": 1, "at": -1 },
+                first_message::due_index(),
+            ],
         ),
+        (missing::LEFT, vec![doc! { "orgId": 1 }]),
         (agents::AGENTS, vec![doc! { "orgId": 1, "at": -1 }]),
         (
             agent_work::DRAFTS,
@@ -207,6 +220,10 @@ pub async fn ensure_indexes(db: &mongodb::Database) -> Result<(), mongodb::error
             vec![doc! { "orgId": 1, "data.competitor": 1, "at": -1 }],
         ),
         (
+            competitors::SITES,
+            vec![doc! { "orgId": 1, "data.competitor": 1 }],
+        ),
+        (
             competitors::SUGGESTIONS,
             vec![doc! { "orgId": 1, "data.status": 1, "at": -1 }],
         ),
@@ -242,6 +259,11 @@ pub async fn ensure_indexes(db: &mongodb::Database) -> Result<(), mongodb::error
                 doc! { "orgId": 1, "data.next": 1 },
             ],
         ),
+        (
+            do_not_contact::LIST,
+            vec![doc! { "orgId": 1, "data.lifted": 1, "data.reason": 1 }],
+        ),
+        (mail_rules::LEFT, vec![doc! { "orgId": 1, "kind": 1 }]),
         (winback::HEARD, vec![doc! { "orgId": 1 }]),
         (winback::NOTES, vec![doc! { "orgId": 1, "at": -1 }]),
         (whatsapp::MIRROR, vec![doc! { "orgId": 1, "kind": 1 }]),
@@ -385,6 +407,7 @@ impl Extension for Marketing {
         bindings.extend(reels::bindings());
         bindings.extend(media::drive::bindings());
         bindings.extend(winback::bindings());
+        bindings.extend(replies::bindings());
         bindings
     }
 
@@ -419,6 +442,7 @@ impl Extension for Marketing {
         let mut prompts = ai_studio::prompts();
         prompts.extend(competitors::prompts());
         prompts.extend(drafts::prompts());
+        prompts.extend(first_message::prompts());
         prompts.extend(social::prompts());
         prompts.extend(agent_work::prompts());
         prompts.extend(banners::prompts());
@@ -445,15 +469,19 @@ impl Extension for Marketing {
         tools.extend(profiles::tools());
         tools.extend(asks::tools());
         tools.extend(own_fields::tools());
+        tools.extend(mail_rules::tools());
         tools.extend(email_design::tools());
         tools.extend(social_campaigns::tools());
         tools.extend(popups::tools());
         tools.extend(agents::tools());
         tools.extend(found::tools());
+        tools.extend(first_message::tools());
+        tools.extend(missing::tools());
         tools.extend(funnel::tools());
         tools.extend(runs::tools());
         tools.extend(spend::tools());
         tools.extend(winback::tools());
+        tools.extend(do_not_contact::tools());
         tools.extend(workload::tools());
         tools
     }
@@ -555,6 +583,12 @@ impl Extension for Marketing {
             if social::on_event(records, ev).await.map_err(|e| e.message)? {
                 return Ok(());
             }
+            if replies::on_event(records, ev)
+                .await
+                .map_err(|e| e.message)?
+            {
+                return Ok(());
+            }
             winback::on_event(records, ev)
                 .await
                 .map_err(|e| e.message)?;
@@ -570,6 +604,9 @@ impl Extension for Marketing {
                 .map_err(|e| e.message)?;
             if ev.kind.starts_with("communications.messages.") {
                 campaign_engine::on_message(records, ev)
+                    .await
+                    .map_err(|e| e.message)?;
+                do_not_contact::on_message(records, ev)
                     .await
                     .map_err(|e| e.message)?;
             }
@@ -605,6 +642,7 @@ impl Extension for Marketing {
             .merge(profiles::router())
             .merge(asks::router())
             .merge(own_fields::router())
+            .merge(mail_rules::router())
             .merge(email_design::router())
             .merge(social_campaigns::router())
             .merge(api_planner::router())
@@ -618,9 +656,12 @@ impl Extension for Marketing {
             .merge(popups::router())
             .merge(agents::router())
             .merge(found::router())
+            .merge(first_message::router())
+            .merge(missing::router())
             .merge(funnel::router())
             .merge(runs::router())
             .merge(winback::router())
+            .merge(do_not_contact::router())
             .merge(workload::router())
     }
 

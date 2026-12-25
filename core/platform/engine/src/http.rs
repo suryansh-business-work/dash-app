@@ -46,7 +46,8 @@ pub struct AppState {
 }
 
 impl AppState {
-    fn portals(&self) -> Vec<String> {
+    /// The ids of every portal of this system.
+    pub fn portals(&self) -> Vec<String> {
         catalog().ids()
     }
 
@@ -166,6 +167,7 @@ pub fn router(state: AppState) -> Router {
         .route("/session", get(session))
         .route("/orgs/{org}/logo", get(logo))
         .route("/o/{org}/summary", get(summary))
+        .route("/o/{org}/waiting", get(waiting))
         .route("/o/{org}/members", get(members))
         .route("/o/{org}/events", get(events))
         .route("/o/{org}/activity", get(activity))
@@ -182,6 +184,7 @@ pub fn router(state: AppState) -> Router {
         .route("/o/{org}/staff", get(crate::staff::list))
         .merge(crate::internal::routes())
         .merge(crate::file_checks::routes())
+        .merge(crate::bell::routes())
         .merge(crate::jobs::routes())
         .merge(crate::ai::routes())
         .merge(crate::views::routes())
@@ -189,6 +192,7 @@ pub fn router(state: AppState) -> Router {
         .merge(crate::access::routes())
         .merge(crate::tours::routes())
         .merge(crate::bulk::routes())
+        .merge(crate::imports::routes())
         .merge(crate::geo::routes())
         .merge(crate::sheets::routes())
         .merge(crate::sender::routes())
@@ -196,6 +200,7 @@ pub fn router(state: AppState) -> Router {
         .merge(crate::boards::routes())
         .merge(crate::media::routes())
         .merge(crate::setup::routes())
+        .merge(crate::own_fields::routes())
         .merge(crate::screen_errors::routes())
         .merge(crate::usage::routes())
         .merge(crate::search::routes(state.clone()))
@@ -241,6 +246,7 @@ pub fn router(state: AppState) -> Router {
         .route("/o/{org}/files", post(files::upload))
         .merge(crate::sheets::upload_routes())
         .merge(crate::media::upload_routes())
+        .merge(crate::imports::upload_routes())
         .merge(own_uploads)
         .layer(DefaultBodyLimit::max(UPLOAD_LIMIT))
         .layer(RequestBodyLimitLayer::new(UPLOAD_LIMIT));
@@ -397,6 +403,7 @@ async fn session(State(s): State<AppState>, headers: HeaderMap) -> ApiResult<Jso
         "orgs": orgs,
         "stopped": tenancy::stopped_by_plan(&s.records.db, &user, &s.records.def.id, &s.portals()).await?,
         "apps": apps,
+        "bell": crate::bell::rings(&s.cfg),
         "superadmin": { "name": catalog().superadmin.name, "url": s.cfg.superadmin_url },
         "website": s.cfg.website_url,
         "tours": crate::tours::seen(&s.records, &user).await?,
@@ -445,6 +452,23 @@ async fn summary(
     let viewer = limited(&user, &access).then_some(user.email.as_str());
     Ok(Json(
         aggregate::summary(&s.records, &org, &tz, &today, viewer, user.admin).await?,
+    ))
+}
+
+/// How much waits on the pages of the menu that say so (`waiting` of a section): `{ section: count }`.
+async fn waiting(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(org): Path<String>,
+    Query(q): Query<SummaryQuery>,
+) -> ApiResult<Json<Value>> {
+    let (user, access) = s.org(&headers, &org).await?;
+    let today = q.today.unwrap_or_else(utc_today);
+    let viewer = limited(&user, &access).then_some(user.email.as_str());
+    let open = crate::access::modules(&s.records, &user, &org).await?;
+    let open = open.as_deref();
+    Ok(Json(
+        aggregate::waiting(&s.records, &org, &today, viewer, user.admin, open).await?,
     ))
 }
 

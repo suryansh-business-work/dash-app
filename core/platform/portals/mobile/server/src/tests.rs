@@ -777,7 +777,8 @@ async fn phones_tell_what_broke_without_saying_who() {
         "stack": "java.lang.IllegalStateException: Asha Rao\n\tat cloud.dashapp.mobile.Shell.draw(Shell.kt:88)\nCaused by: java.io.IOException: 9876543210", "fatal": true, "times": 2 });
     let odd = json!({ "name": " " });
     let body = |version: &str, errors: Vec<Value>| json!({ "device": "d-1", "platform": "ios", "version": version, "model": "iPhone15,3", "os": "iOS 18.1", "errors": errors });
-    let many = [vec![odd.clone()], vec![one; 9]].concat();
+    let step = json!({ "name": "ActionFailed", "message": "The server answered 503 to POST public/dine/acme/me/orders/:id/pay.", "screen": "cart" });
+    let many = [vec![odd.clone()], vec![one; 3], vec![step; 6]].concat();
     assert_eq!(tell(&code, body("1.4.0", many)).await, 202);
     // Nothing to pass on: no version, no kind of error. A stranger's app and unknown fields are refused.
     assert_eq!(tell(&code, body("next", vec![odd.clone()])).await, 202);
@@ -802,9 +803,92 @@ async fn phones_tell_what_broke_without_saying_who() {
             "stack": "Casa (acme), food app · iPhone15,3 · iOS 18.1 · ended the app, 2 times\nat cloud.dashapp.mobile.Shell.draw(Shell.kt:88)\nCaused by: java.io.IOException",
         })
     );
+    assert_eq!(
+        (&errors[3]["message"], &errors[3]["stack"]),
+        (
+            &json!("The server answered 503 to POST public/dine/acme/me/orders/:id/pay."),
+            &json!(
+                "Casa (acme), food app · iPhone15,3 · iOS 18.1 · a step failed and somebody reported it, 1 times"
+            )
+        )
+    );
     let all = sent[0].to_string();
     for secret in ["Asha", "asha@", "q=", "9876543210", "d-1"] {
         assert!(!all.contains(secret), "{secret}: {all}");
+    }
+    w.h.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn links_open_an_app_only_when_its_business_said_all_that_is_needed() {
+    let w = World::new().await;
+    let code = w.one("apps", &w.app).await.s("code").to_owned();
+    let at = |file: &str| format!("/api/public/mobile/{ORG}/apps/{code}/{file}");
+    let (play, apple) = (at("assetlinks.json"), at("apple-app-site-association"));
+    let set = async |v: Value| {
+        let app = w.one("apps", &w.app).await;
+        let (version, mut all) = (app.version, json!(app.values));
+        for (k, v) in v.as_object().unwrap() {
+            all[k] = v.clone();
+        }
+        w.call(
+            BOSS,
+            Method::PUT,
+            &format!("m/apps/{}", w.app),
+            json!({ "values": all, "version": version }),
+        )
+        .await
+    };
+    let cert = vec!["aB"; 32].join(":");
+    // The keys without an address, and the address without keys, are not enough.
+    for v in [
+        json!({ "androidCert": cert, "iosTeam": "A1B2C3D4E5" }),
+        json!({ "linkHost": "shop.casa.in", "androidCert": null, "iosTeam": null }),
+    ] {
+        ok(set(v).await);
+        assert_eq!(w.h.get(&play).await.0, 404);
+        assert_eq!(w.h.get(&apple).await.0, 404);
+    }
+    ok(set(json!({ "androidCert": format!("{cert}, {cert}"), "iosTeam": "A1B2C3D4E5" })).await);
+    let said = ok(w.h.get(&play).await);
+    let target = &said[0]["target"];
+    assert_eq!(target["package_name"], "in.casa.food");
+    let upper = cert.to_uppercase();
+    assert_eq!(target["sha256_cert_fingerprints"], json!([upper, upper]));
+    let said = ok(w.h.get(&apple).await);
+    assert_eq!(
+        said["applinks"]["details"],
+        json!([{ "appIDs": ["A1B2C3D4E5.in.casa.food"], "components": [{ "/": "/app/*" }] }])
+    );
+    assert_eq!(
+        w.h.get("/api/public/mobile/acme/apps/none/assetlinks.json")
+            .await
+            .0,
+        404
+    );
+    // A build brings both kinds of links along.
+    let inputs = w.starts("builds", json!({ "app": w.app })).await.1;
+    let work = w
+        .machine(&inputs[0]["args"]["inputs"], Method::GET, "", vec![])
+        .await
+        .1;
+    let work: Value = serde_json::from_slice(&work).unwrap();
+    assert_eq!(
+        (&work["app"]["scheme"], &work["app"]["linkHost"]),
+        (
+            &json!(format!("dashapp-acme-{code}").to_lowercase()),
+            &json!("shop.casa.in")
+        )
+    );
+    // Addresses that are none, or DashApp's own.
+    for host in [
+        "https://shop.casa.in",
+        "casa",
+        "dashapp.cloud",
+        "mobile.dashapp.cloud",
+    ] {
+        let said = set(json!({ "linkHost": host })).await;
+        assert!(said.1["fields"]["linkHost"].is_string(), "{host} {said:?}");
     }
     w.h.drop().await;
 }

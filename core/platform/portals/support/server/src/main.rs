@@ -11,16 +11,24 @@ mod answer_tests;
 mod approvals;
 mod ask;
 mod audience;
+mod canned;
+mod chat_clock;
+mod chat_desk;
+mod comments;
 mod customers;
 mod dashboard;
 #[cfg(test)]
 mod dashboard_tests;
+#[cfg(test)]
+mod desk_tests;
+mod escalate;
 mod feed;
 #[cfg(test)]
 mod feed_tests;
 #[cfg(test)]
 mod file_tests;
 mod help;
+mod hours;
 mod inbox;
 #[cfg(test)]
 mod inbox_tests;
@@ -40,11 +48,13 @@ mod my_tickets;
 #[cfg(test)]
 mod new_tests;
 mod orders;
+mod overdue;
 mod payments;
 mod playbook;
 mod playlists;
 mod probe;
 mod progress;
+mod promises;
 mod rating;
 mod rich;
 mod routes;
@@ -54,8 +64,10 @@ mod sos;
 mod subtitles;
 #[cfg(test)]
 mod subtitles_tests;
+mod suggest;
 mod sums;
 mod table;
+mod team;
 #[cfg(test)]
 mod tests;
 mod transcripts;
@@ -225,9 +237,12 @@ impl Extension for Support {
             sums::init(records).await?;
             orders::init(records).await?;
             video::init(records).await?;
+            canned::init(records).await?;
+            overdue::init(records).await?;
             feed::init(records).await?;
             subtitles::init(records).await?;
             progress::init(records).await?;
+            team::init(records).await?;
             slack::LINE
                 .ensure_indexes(&records.db)
                 .await
@@ -337,11 +352,23 @@ impl Extension for Support {
     }
 
     fn schedules(self: Arc<Self>) -> Vec<Schedule> {
-        vec![Schedule::every(
-            inbox::SCHEDULE,
-            Duration::from_secs(15),
-            |records| async move { inbox::sweep(&records).await.map_err(|e| e.message) },
-        )]
+        vec![
+            Schedule::every(
+                inbox::SCHEDULE,
+                Duration::from_secs(15),
+                |records| async move { inbox::sweep(&records).await.map_err(|e| e.message) },
+            ),
+            Schedule::every(
+                overdue::SCHEDULE,
+                Duration::from_secs(3600),
+                |records| async move { overdue::sweep(&records).await },
+            ),
+            Schedule::every(
+                chat_clock::SCHEDULE,
+                Duration::from_secs(15),
+                |records| async move { chat_clock::sweep(&records).await },
+            ),
+        ]
     }
 
     fn routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
@@ -351,6 +378,12 @@ impl Extension for Support {
             .merge(ask::router())
             .merge(approvals::router())
             .merge(playbook::router())
+            .merge(canned::router())
+            .merge(suggest::router())
+            .merge(escalate::router())
+            .merge(chat_desk::router())
+            .merge(comments::router())
+            .merge(team::router())
             .merge(rating::router())
             .merge(customers::router())
             .merge(dashboard::router())
@@ -395,6 +428,7 @@ impl Extension for Support {
         let mut all = ask::prompts();
         all.extend(subtitles::prompts());
         all.extend(playbook::prompts());
+        all.extend(suggest::prompts());
         all
     }
 

@@ -1,13 +1,14 @@
 /** How the scheduled jobs of dashapp's own portals are doing, for the platform team. */
-import { Card, formatDateTime } from '@dashapp/platform-ui';
+import { Card, formatDateTime, useConfirm } from '@dashapp/platform-ui';
+import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
 import MenuItem from '@mui/material/MenuItem';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
-import { scheduledJobsPath, type JobStatus, type ScheduledJobs as Report } from './api.ts';
-import { Loaded, Rows } from './common.tsx';
+import { runJob, scheduledJobsPath, type JobStatus, type ScheduledJob, type ScheduledJobs as Report } from './api.ts';
+import { Loaded, Rows, useAct } from './common.tsx';
 
 const SPANS = [[1, 'Today'], [7, 'Last 7 days'], [30, 'Last 30 days']] as const;
 
@@ -25,6 +26,12 @@ const count = (n: number | null) => (n === null ? '—' : n);
 
 export function ScheduledJobs({ org }: Readonly<{ org: string }>) {
   const [span, setSpan] = useState(7);
+  const { busy, act } = useAct();
+  const confirm = useConfirm();
+  const run = async (j: ScheduledJob, reload: () => void) => {
+    const sure = await confirm({ title: `Run ${j.job} now?`, message: `${j.about ?? 'It does what it does on its own clock.'} Its next run comes after this one.`, confirmLabel: 'Run now' });
+    if (sure) await act(() => runJob(org, j.id).then(reload), 'It starts within a minute.');
+  };
   return (
     <Card
       title="Scheduled jobs"
@@ -35,23 +42,24 @@ export function ScheduledJobs({ org }: Readonly<{ org: string }>) {
       }
     >
       <Loaded<Report> key={span} path={scheduledJobsPath(org, span)}>
-        {({ jobs, problems }) => (
+        {({ jobs, problems }, reload) => (
           <Stack spacing={1.5}>
             <Typography variant="body2" color={problems > 0 ? 'error' : 'text.secondary'} role="status">
               {problems === 0 ? 'No job has a problem.' : `${problems === 1 ? '1 job needs' : `${problems} jobs need`} a look.`}
             </Typography>
             <Rows
               label="Jobs"
-              head={['Job', 'State', 'Runs', 'Failed', 'In a row', 'Last worked', 'Last run took', 'Last error']}
+              head={['Job', 'State', 'Runs', 'Failed', 'In a row', 'Last worked', 'Last run took', 'Last error', '']}
               empty="No job is known yet."
               rows={jobs.map((j) => ({
                 key: j.id,
                 cells: [
-                  <div key="j">{j.job}<Typography variant="caption" color="text.secondary" component="div">{j.portal}</Typography></div>,
+                  <div key="j">{j.job}<Typography variant="caption" color="text.secondary" component="div">{[j.portal, j.about].filter(Boolean).join(' · ')}</Typography></div>,
                   <Chip key="s" size="small" label={STATUS[j.status].label} color={STATUS[j.status].color} />,
                   count(j.runs), j.failures, count(j.consecutive), when(j.lastOk),
                   j.lastSeconds === null ? '—' : `${j.lastSeconds} s`,
                   j.lastError ? <div key="e">{j.lastError}<Typography variant="caption" color="text.secondary" component="div">{when(j.lastFailure)}</Typography></div> : '—',
+                  <Button key="r" size="small" color="inherit" aria-label={`Run ${j.job} now`} disabled={busy || j.status === 'running'} onClick={() => void run(j, reload)}>Run now</Button>,
                 ],
               }))}
             />

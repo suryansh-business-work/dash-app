@@ -4,7 +4,7 @@
 use crate::desk::{Answer, manager};
 use crate::routes::viewer;
 use crate::scenarios::{self, Scenario};
-use crate::whatsapp;
+use crate::{ready, whatsapp};
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{delete, get, post, put};
@@ -23,6 +23,8 @@ pub fn router() -> Router<AppState> {
         .route("/o/{org}/whatsapp/catalogue/{id}", delete(take_away))
         .route("/o/{org}/whatsapp/scenarios", get(list).post(create))
         .route("/o/{org}/whatsapp/scenarios/preview", post(preview))
+        .route("/o/{org}/whatsapp/scenarios/ready", post(set_up))
+        .route("/o/{org}/whatsapp/scenarios/picture", put(picture))
         .route(
             "/o/{org}/whatsapp/scenarios/{id}",
             put(change).delete(remove),
@@ -108,6 +110,41 @@ async fn create(
     let actor = manager(&state, &headers, &org).await?;
     let all = scenarios::save(&state.records, &org, None, &s, &actor).await?;
     Ok((StatusCode::CREATED, Json(all)))
+}
+
+#[derive(Deserialize)]
+struct Ready {
+    event: String,
+    connection: String,
+}
+
+async fn set_up(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(org): Path<String>,
+    Json(b): Json<Ready>,
+) -> Answer {
+    let actor = manager(&state, &headers, &org).await?;
+    Ok(Json(
+        ready::set_up(&state.records, &org, &b.event, &b.connection, &actor).await?,
+    ))
+}
+
+#[derive(Deserialize)]
+struct Picture {
+    picture: String,
+}
+
+async fn picture(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(org): Path<String>,
+    Json(b): Json<Picture>,
+) -> Answer {
+    let actor = manager(&state, &headers, &org).await?;
+    Ok(Json(
+        ready::set_picture(&state.records, &org, &b.picture, &actor).await?,
+    ))
 }
 
 #[derive(Deserialize)]

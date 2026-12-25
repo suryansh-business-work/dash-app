@@ -178,6 +178,15 @@ describe('Social posts', () => {
     expect(await screen.findByText('Delete 2 posts? What is out stays on its network.')).toBeInTheDocument();
   });
 
+  it('shows the quality of what is planned and opens a post from there', async () => {
+    const weak = { id: 'p2', title: 'Offer', network: 'instagram', score: 50, scheduledAt: null, weakest: null };
+    open({ [`GET ${API}/planner/quality`]: { checked: 1, average: 50, low: 1, minScore: 70, byParameter: [], byNetwork: [], improveFirst: [weak], unchecked: 0, checkNext: [] } });
+    await screen.findByText('Offer');
+    await press('Quality report');
+    await press('Open Offer');
+    expect(await screen.findByRole('dialog', { name: 'Offer' })).toBeInTheDocument();
+  });
+
   it('saves the settings', async () => {
     const fields = { voice: 'Too long', parameters: 'List one', minScore: 'Pick a score', labels: 'Too many', labelColors: 'Pick a colour', goals: 'Pick 1 to 100', times: 'Use a time', hashtagGroups: 'Name it' };
     const api = open({ [`PUT ${API}/planner`]: { status: 422, body: { error: 'Check', fields } } });
@@ -187,7 +196,8 @@ describe('Social posts', () => {
     const write = (label: string, value: string) => fireEvent.change(field(label), { target: { value } });
     await press('Save', dialog);
     for (const text of Object.values(fields)) expect(await within(dialog).findByText(text)).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole('switch'));
+    await userEvent.click(within(dialog).getByRole('switch', { name: /approval/ }));
+    await userEvent.click(within(dialog).getByRole('switch', { name: /by itself/ }));
     write('How your captions sound', 'Short');
     write('What the AI checks', 'Clear\n \nTrue');
     write('Lowest good score', '60');
@@ -210,7 +220,7 @@ describe('Social posts', () => {
     await press('Save', dialog);
     expect(await screen.findByText('Settings saved.')).toBeInTheDocument();
     expect(api.to(`PUT ${API}/planner`)[1]?.body).toEqual({
-      approvalRequired: true, voice: 'Short', parameters: ['Clear', 'True'], minScore: 60, labels: ['one', 'two'], labelColors: { launch: '#1565c0', two: '#00aa00' }, goals: { x: 4 }, version: 2,
+      approvalRequired: true, voice: 'Short', parameters: ['Clear', 'True'], minScore: 60, autoCheck: true, labels: ['one', 'two'], labelColors: { launch: '#1565c0', two: '#00aa00' }, goals: { x: 4 }, version: 2,
       times: [{ weekday: 1, time: '09:30', network: '' }, { weekday: 5, time: '18:30', network: 'x' }],
       hashtagGroups: [{ name: 'Brand', tags: ['acme', 'new'] }, { name: 'Sale', tags: ['sale', 'now'] }],
     });

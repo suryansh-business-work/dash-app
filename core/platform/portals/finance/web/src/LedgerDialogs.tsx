@@ -22,7 +22,7 @@ export const billOf = (r: PortalRecord | null): FileValue[] => {
 
 type Draft = {
   description: string; date: string; category: string; amount: string; vendor: string; paymentMethod: string; reference: string;
-  relatedType: string; relatedTo: string; relatedRecord: string; paidBy: string; compensationMethod: string; compensatedAmount: string; compensationDate: string;
+  relatedType: string; relatedTo: string; relatedRecord: string; paidBy: string; costCentre: string; dueDate: string; compensationMethod: string; compensatedAmount: string; compensationDate: string;
   compensationReference: string; compensationRejected: boolean; attachment: FileValue[];
 };
 
@@ -30,6 +30,7 @@ const draftOf = (r: PortalRecord | null): Draft => ({
   description: str(r?.values.description), date: str(r?.values.date) || dates.todayKey(), category: str(r?.values.category),
   amount: r ? String(num(r.values.amount) ?? '') : '', vendor: str(r?.values.vendor), paymentMethod: str(r?.values.paymentMethod),
   reference: str(r?.values.reference), relatedType: str(r?.values.relatedType), relatedTo: str(r?.values.relatedTo), relatedRecord: str(r?.values.relatedRecord), paidBy: str(r?.values.paidBy),
+  costCentre: str(r?.values.costCentre), dueDate: str(r?.values.dueDate),
   compensationMethod: str(r?.values.compensationMethod), compensatedAmount: r && num(r.values.compensatedAmount) ? String(num(r.values.compensatedAmount)) : '',
   compensationDate: str(r?.values.compensationDate), compensationReference: str(r?.values.compensationReference),
   compensationRejected: r?.values.compensationStatus === 'rejected', attachment: billOf(r),
@@ -58,6 +59,8 @@ export function LedgerDialog({ entry, options, names, onClose, onDone }: Readonl
         <FormSelect name="paymentMethod" label="Paid with" options={list('payment-method', 'paymentMethod')} />
         <FormAutocomplete name="vendor" label="Vendor" freeSolo options={known(names?.vendors)} />
         <FormText name="reference" label="Bill or reference" />
+        <FormSelect name="costCentre" label="Cost centre" none="None" options={list('cost-centre', 'costCentre')} />
+        <FormDate name="dueDate" label="Pay the supplier by" hint="Fill it in for a bill that is not paid yet: it waits on Bills to pay." />
       </Two>
       <FormRecordInput field={billField} module="ledger" />
       <Two>

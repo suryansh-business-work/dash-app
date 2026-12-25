@@ -166,6 +166,30 @@ whose design the team changed is not written over. Each address has one page.
 
 `mail.rs` writes to the `notices` outbox: "we have your application", its status changed, "Tell HR", a new submission for the team, the automatic reply, the answer to a visitor's request, a partner's page that waits, and the newsletter's welcome with its own unsubscribe link. They go out when Communications listens to `website.notices.created`.
 
+## Languages (`languages.rs`)
+
+A site's settings name the language it is written in (`language`, blank is `en`), its markets (`markets`: `hi`, or with a country `de-at`; at most 20)
+and whether AI translates new texts by itself (`autoTranslate`, off at first). Every address is then also at `/{market}/…`: the same page with its
+texts, title and search words in the market's language, its links kept in that market, `lang` and `dir` set, a chooser at the end, and
+`hreflang` tags (also in `sitemap.xml`, and as `language` and `alternates` in the page's JSON). A choice in the chooser is kept in the cookie `cms_market`; a visitor
+who comes from outside to an address without a language is sent on to it. A market with the site's own language is a country only: nothing is translated.
+
+Translations are per text and language in `_site_texts`, found by the words themselves, so the same text needs one translation for all pages and a
+changed text counts as new. Without one, the text shows as it was written. What stands in an element with `translate="no"` is left alone. **Languages** (a tab of the site)
+reads the live pages for their texts (up to 300 addresses and 5,000 texts, `_site_words`), lets members write translations and owners and admins start the AI
+(job `translate-site`; it never replaces a translation). With `autoTranslate` the hourly schedule does both; the same missing texts are tried once.
+Not translated: texts a script writes (the words of the cookie box), structured data, and the emails of forms.
+
+| Route | What it does | Who |
+|---|---|---|
+| `GET sites/{id}/languages` | Markets, and how much is translated in each language | members |
+| `POST sites/{id}/languages/look` | Reads the live pages again | members |
+| `POST sites/{id}/languages/translate` | Starts the AI, for `{ language }` or all | owners, admins |
+| `GET sites/{id}/languages/{language}?state=&q=&page=` | The texts with their translation; `state` is `missing` or `translated` | members |
+| `PUT sites/{id}/languages/{language}/{text}` | Saves `{ translation }`; empty takes it away | members |
+
+MCP: `list_site_languages`, `list_site_texts`, `look_for_site_texts`, `translate_site`, `save_site_text`.
+
 ## Captions of videos (`captions.rs`)
 
 Captions are kept per video and language in `_video_captions`. **Write** (`POST videos/{id}/captions` with `language`) asks Integrations for

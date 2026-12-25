@@ -2348,3 +2348,187 @@ async fn a_seller_sends_with_the_shops_courier_when_it_lets_them() {
     );
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn a_seller_changes_stock_and_pauses_a_product_without_asking() {
+    let w = shop().await;
+    let (cookie, vendor) = w.seller(SOFIA, "Zed Ceramics").await;
+    let mug = w.listed(&cookie, "Mug", "ZM", 5).await;
+    let own = |what: &str| format!("/seller/products/{mug}{what}");
+    let (s, v) = w.call(&cookie, Method::GET, &own(""), None).await;
+    assert_eq!((s, v["paused"].clone()), (OK, json!(false)), "{v}");
+    let size = v["variants"][0]["id"].clone();
+    let before = v["variants"][0]["stock"].as_i64().unwrap();
+
+    let more = json!({ "lines": [{ "variant": size, "change": 7 }], "note": "A new batch" });
+    let (s, v) = w
+        .call(&cookie, Method::POST, &own("/stock"), Some(more))
+        .await;
+    assert_eq!(
+        (s, v["lines"][0]["stock"].clone()),
+        (OK, json!(before + 7)),
+        "{v}"
+    );
+    let count = json!({ "lines": [{ "variant": size, "count": 3 }] });
+    let (s, _) = w
+        .call(&cookie, Method::POST, &own("/stock"), Some(count))
+        .await;
+    assert_eq!(
+        (s, w.values("products", &mug).await["stock"].clone()),
+        (OK, json!(3))
+    );
+
+    // The shop's own products, and those of other sellers, stay out of reach.
+    let (other, _) = w.seller("zoe@acme.test", "Zoe Prints").await;
+    let print = w.listed(&other, "Print", "ZP", 9).await;
+    let (_, p) = w
+        .call(
+            &other,
+            Method::GET,
+            &format!("/seller/products/{print}"),
+            None,
+        )
+        .await;
+    let not_mine = json!({ "lines": [{ "variant": p["variants"][0]["id"], "count": 0 }] });
+    let (s, v) = w
+        .call(
+            &cookie,
+            Method::POST,
+            &own("/stock"),
+            Some(not_mine.clone()),
+        )
+        .await;
+    assert_eq!(
+        (s, v["fields"]["lines.0"].is_string()),
+        (INVALID, true),
+        "{v}"
+    );
+    let theirs = format!("/seller/products/{print}/stock");
+    let (s, _) = w.call(&cookie, Method::POST, &theirs, Some(not_mine)).await;
+    assert_eq!(s, NOT_FOUND);
+
+    let turn = async |on: bool| {
+        w.call(
+            &cookie,
+            Method::PUT,
+            &own("/on-sale"),
+            Some(json!({ "on": on })),
+        )
+        .await
+    };
+    for _ in 0..2 {
+        let (s, v) = turn(false).await;
+        assert_eq!((s, v["paused"].clone()), (OK, json!(true)), "{v}");
+    }
+    assert_eq!(w.values("products", &mug).await["status"], json!("draft"));
+    let (_, v) = w.call(&cookie, Method::GET, "/seller/products", None).await;
+    assert_eq!(v["items"][0]["paused"], json!(true));
+    // Hidden by the shop meanwhile: nothing comes back until the shop shows the seller again.
+    let seen = format!("/vendors/{vendor}");
+    w.owner_ok(Method::PUT, &seen, Some(json!({ "visible": false })))
+        .await;
+    assert_eq!(turn(true).await.0, CONFLICT);
+    w.owner_ok(Method::PUT, &seen, Some(json!({ "visible": true })))
+        .await;
+    assert_eq!(w.values("products", &mug).await["status"], json!("draft"));
+    for _ in 0..2 {
+        let (s, v) = turn(true).await;
+        assert_eq!((s, v["status"].clone()), (OK, json!("active")), "{v}");
+    }
+
+    // What the shop takes off, also after a pause, only the shop puts back.
+    turn(false).await;
+    for status in ["archived", "draft"] {
+        let body = json!({ "ids": [mug], "status": status });
+        w.owner_ok(Method::POST, "/products/status", Some(body))
+            .await;
+    }
+    assert_eq!(turn(true).await.0, CONFLICT);
+    assert_eq!(turn(false).await.0, CONFLICT);
+}
+
+#[tokio::test]
+async fn a_seller_asks_with_photos_sizes_and_the_parcel() {
+    const PIXEL: &[u8] = include_bytes!("pixel.png");
+    let w = shop().await;
+    let (cookie, _) = w.seller(SOFIA, "Zed Ceramics").await;
+    let files = format!("/api/o/{ORG}/files");
+    let (s, photo) = w.h.upload(&files, "mug.png", PIXEL, Some(&cookie)).await;
+    assert_eq!(s, axum::http::StatusCode::CREATED, "{photo}");
+    let photo = photo["id"].as_str().unwrap().to_owned();
+    let size = |name: &str, sku: &str, image: Value| json!({ "sku": sku, "options": [name], "price": "12.50", "stock": 4, "weight": 350, "length": 12, "width": 10, "height": 9, "image": image });
+    let ask = |images: Value, variants: Value| {
+        json!({ "input": { "values": { "name": "Mug", "images": images },
+            "options": [{ "name": "Size", "values": ["S", "L"] }], "variants": variants } })
+    };
+    let post = async |body: Value| {
+        w.call(&cookie, Method::POST, "/seller/listings", Some(body))
+            .await
+    };
+    // What is wrong is said to the seller, not to the staff who approve it.
+    let sizes = json!([size("S", "MS", json!(photo)), size("L", "ML", Value::Null)]);
+    for (images, variants, key) in [
+        (json!(["0123456789abcdef"]), sizes.clone(), "values.images"),
+        (json!(vec![&photo; 13]), sizes.clone(), "values.images"),
+        (
+            json!([photo]),
+            json!([size("XL", "MX", Value::Null)]),
+            "variants.0.options",
+        ),
+    ] {
+        let (s, v) = post(ask(images, variants)).await;
+        assert_eq!((s, v["fields"][key].is_string()), (INVALID, true), "{v}");
+    }
+    let (s, v) = post(ask(json!([photo]), sizes.clone())).await;
+    assert_eq!(s, OK, "{v}");
+    assert_eq!(v["input"]["values"]["images"][0]["name"], json!("mug.png"));
+    let id = v["id"].as_str().unwrap().to_owned();
+    let tomorrow = mongodb::bson::DateTime::from_millis(
+        mongodb::bson::DateTime::now().timestamp_millis() + 86_400_000,
+    );
+    let sweep = async || {
+        portal_engine::files::sweep(&w.h.records, tomorrow)
+            .await
+            .unwrap()
+    };
+    assert_eq!(sweep().await, 0, "the photo waits with the request");
+
+    let review = format!("/listings/{id}/review");
+    let more = json!({ "decision": "changes", "note": "Say what it is made of." });
+    w.owner_ok(Method::POST, &review, Some(more)).await;
+    let again = format!("/seller/listings/{id}");
+    let (s, v) = w
+        .call(
+            &cookie,
+            Method::PUT,
+            &again,
+            Some(ask(v["input"]["values"]["images"].clone(), sizes)),
+        )
+        .await;
+    assert_eq!(s, OK, "{v}");
+    let yes = json!({ "decision": "approve", "publish": true });
+    let v = w.owner_ok(Method::POST, &review, Some(yes)).await;
+    let product = format!("/seller/products/{}", v["product"].as_str().unwrap());
+    let (_, p) = w.call(&cookie, Method::GET, &product, None).await;
+    assert_eq!(p["record"]["values"]["images"][0]["id"], json!(photo));
+    let first = &p["variants"][0];
+    assert_eq!(
+        (
+            first["options"][0].clone(),
+            first["image"].clone(),
+            first["weight"].clone(),
+            first["stock"].clone()
+        ),
+        (json!("S"), json!(photo), json!(350), json!(4))
+    );
+    assert_eq!(sweep().await, 0, "the product has it now");
+
+    // The photo of a request that is taken back goes.
+    let (_, other) = w.h.upload(&files, "jug.png", PIXEL, Some(&cookie)).await;
+    let jug = json!({ "input": { "values": { "name": "Jug", "images": [other["id"]] }, "variants": [{ "sku": "J", "price": 5 }] } });
+    let (s, v) = post(jug).await;
+    assert_eq!(s, OK, "{v}");
+    let back = format!("/seller/listings/{}/withdraw", v["id"].as_str().unwrap());
+    w.call(&cookie, Method::POST, &back, Some(json!({}))).await;
+    assert_eq!(sweep().await, 1);
+}

@@ -29,6 +29,17 @@ Rules that always hold:
   (4 by default; 0 = until the chat is given back).
 - A run keeps the steps it started with; changing the bot changes only later runs.
 
+## Who waits for a person
+
+A chat waits when a bot gives it away (a handover step), when a bot gives up (a fault, its limit, or answers it does not
+understand with no step for that), or when somebody writes while bots are quiet. The queue is `GET chats?view=waiting`:
+the longest wait first, each with why and since when. A chat leaves it when a person answers, when it is given back, or
+when a bot goes on after one that gave up. Who opted out never waits.
+
+Every page has a bell with the chats that wait and that this person has not seen (`bot_seen`). When a chat comes into
+the queue the open pages ring: a sound, and a notice of the computer when the person allowed it. Both are switches on
+Live chats and count for that browser.
+
 ## What a bot is made of
 
 Steps: start, message, buttons (3 at most), list (10 at most), question (text, number, email, phone, date or file,
@@ -37,8 +48,14 @@ over to a person, end. Texts may use `{{message}}`, `{{contact.name}}`, `{{conta
 `{{business}}` and every saved answer. AI steps ask the model through the engine (`records.ai()`), never directly.
 
 A bot is a draft, live or paused. It goes live only without problems (no number, a step nothing leads to, an endless
-circle, a text WhatsApp would refuse, a template it rejected or one with the wrong number of values, …); a live bot that is saved with problems is paused. In test mode it answers only
+circle, a text WhatsApp would refuse, a template it rejected or one with the wrong number of values, …). In test mode it answers only
 its test contacts. Deleting a bot ends its runs.
+
+**Published and changed.** What people save on a live bot (steps and settings) waits in `bot_drafts` and changes nothing
+for customers until it is published; `values.draftAt` says that a bot has such changes. `publish` checks them, gives them
+to the customers and counts a new `publishedVersion`; `discard` throws them away. Pausing a bot and switching it on again
+leaves its changes unpublished. A bot that answers nobody and has no such changes is changed at once, and counts a new
+version when it goes live. A test run and a copy take the bot as it is drawn.
 
 ## What it holds (`portal.json`)
 
@@ -50,8 +67,8 @@ its test contacts. Deleting a bot ends its runs.
 | `messages` | Everything sent, with what became of it (filled by the reactions on deliveries). |
 | `handovers` | Chats a bot gave to a person, with what the bot learned first. |
 
-Beside them the server keeps `bot_flows` (the drawn steps), `bot_chats`, `bot_transcript`, `bot_runs`, `bot_inbox`
-(30 days), `bot_log` (180 days), `bot_settings` and `bot_templates` (what Integrations tells about the WhatsApp
+Beside them the server keeps `bot_flows` (the drawn steps), `bot_drafts` (unpublished changes), `bot_chats`, `bot_transcript`, `bot_runs`, `bot_inbox`
+(30 days), `bot_log` (180 days), `bot_settings`, `bot_seen`, `bot_ai` and `bot_templates` (what Integrations tells about the WhatsApp
 templates).
 
 ## API (`server/`, under `/api/o/{org}`)
@@ -59,7 +76,8 @@ templates).
 Every member may use these unless marked (A): owners and admins only.
 
 - `GET bots`, `GET bots/{id}`; (A) `POST bots`, `PUT bots/{id} {version, values, graph}`, `DELETE bots/{id}`,
-  `POST bots/{id}/status {status}`, `POST bots/{id}/duplicate`.
+  `POST bots/{id}/status {status}`, `POST bots/{id}/publish|discard {version}`, `POST bots/{id}/duplicate`. A bot is read
+  with its unpublished changes: `{ bot, graph, issues, published: { version, at }, draft: { at, by } }`.
 - `POST bots/check {values, graph}` (the problems of unsaved steps), `POST bots/{id}/test {graph, input}` (walks the steps,
   sends nothing), `POST bots/{id}/start {phone, number, name}`.
 - `GET numbers`; (A) `PUT numbers/{id} {bots, defaultBot}`.
@@ -67,11 +85,26 @@ Every member may use these unless marked (A): owners and admins only.
 - `GET chats?view=all|waiting|quiet|bot&q=&number=&page=&pageSize=`, `GET chats/{id}?before=`,
   `POST chats/{id}/reply {text, mediaUrl, mediaType, template}`, `POST chats/{id}/pause {hours}`,
   `POST chats/{id}/release`.
+- `GET waiting-chats` (the newest 30 chats that wait: `{ items: [{ id, name, phone, why, since, note, new }], total, new }`),
+  `PUT waiting-chats {seenAt}` (this person has seen them until then).
+- `GET report?from=&to=&offset=&bot=`: see Analytics below.
 - `GET runs?status=&bot=&q=`, `GET runs/{id}`, `POST runs/{id}/cancel`.
 - `GET log?type=&q=`; (A) `GET tool-log?outcome=&q=` (what AI assistants did through MCP).
 - `GET bot-settings`; (A) `PUT bot-settings {stopWords, startWords, stopText, startText, takeoverHours, version}`.
 
-Open pages hear `agents.chat {chat, waiting}` on the live stream when a chat moves.
+Open pages hear `agents.chat {chat, waiting, rings}` on the live stream when a chat moves; `rings` when it just came
+into the queue.
+
+## Analytics (`report.rs`)
+
+`GET report` counts the conversations that started in a range of days (the last 30 when left out, at most 366; `offset`
+is the minutes the days are ahead of UTC): people, chats, and how the runs ended, in total, per day and per bot. A run is
+**finished**, **given to a person**, **abandoned** (no answer in time, no answer the bot understands, or an opt-out),
+**failed**, **stopped** (by a person or another bot) or still going on; `rate` is the share of the ended ones that finished
+or were given to a person. `ai` counts what the AI steps asked the model (`bot_ai`, kept 400 days): calls, failures, time
+and tokens. With `bot` the answer has `steps`: how many people reached each step of the bot as it is drawn now, and how
+many conversations were lost there. Steps are counted from the runs, which remember where they were (`seen`). Runs in
+test mode are left out.
 
 ## Events
 
@@ -83,14 +116,14 @@ chat needs a person), and the usual record events of the modules.
 
 ## MCP tools
 
-`list_bots`, `get_bot`, `create_bot`, `save_bot`, `set_bot_status`*, `duplicate_bot`, `delete_bot`*, `test_bot`,
+`list_bots`, `get_bot`, `create_bot`, `save_bot`, `publish_bot`*, `discard_bot_changes`*, `set_bot_status`*, `duplicate_bot`, `delete_bot`*, `test_bot`,
 `start_bot_for_contact`*, `list_bot_numbers`, `link_number_bots`, `list_whatsapp_templates`, `list_chats`, `get_chat`, `reply_in_chat`*,
-`pause_bots_in_chat`, `release_chat`, `list_bot_runs`, `get_bot_run`, `cancel_bot_run`, `list_bot_events`,
+`pause_bots_in_chat`, `release_chat`, `list_bot_runs`, `get_bot_run`, `get_bot_report`, `cancel_bot_run`, `list_bot_events`,
 `get_bot_settings`, `save_bot_settings`. Those with * ask for confirmation. The permissions are those of the API.
 
 ## Pages (`web/src/`)
 
-Bots (list and builder: `Bots.tsx`, `Builder.tsx`, `Canvas.tsx`, `flowKinds.tsx`), numbers, live chats, runs, the event
+Bots (list and builder: `Bots.tsx`, `Builder.tsx`, `Canvas.tsx`, `flowKinds.tsx`), numbers, live chats, the bell of who waits (`Waiting.tsx`), analytics (`Report.tsx`), runs, the event
 log with the AI tools' log, and settings. The tests are beside them.
 
 ## Checks

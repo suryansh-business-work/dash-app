@@ -21,6 +21,8 @@ import { LinkedRecord } from './Related.tsx';
 
 /** A page of the ledger as the server takes it. */
 export const pageWords = (q: TableQuery) => ({ q: q.search, sort: q.sort?.field ?? '', dir: q.sort?.dir ?? '', page: String(q.page), pageSize: String(q.pageSize) });
+/** How far an expense is: a supplier's bill is to pay or paid, any other is paid back or not. */
+const stateOf = (r: PortalRecord) => r.values.billStatus || r.values.compensationStatus;
 const net = (r: PortalRecord) => num(r.values.netAmount) ?? num(r.values.amount);
 
 export function Ledger({ title }: Readonly<{ title: string }>) {
@@ -55,7 +57,8 @@ export function Ledger({ title }: Readonly<{ title: string }>) {
       column('paidBy', 'Paid by', { sortable: false }),
       column('amount', 'Amount', { type: 'number', render: (r) => formatMoney(num(r.values.amount)) }),
       column('netAmount', 'Net', { type: 'number', value: net, render: (r) => formatMoney(net(r)) }),
-      column('compensationStatus', 'Paid back', { sortable: false, render: (r) => <Status value={r.values.compensationStatus} /> }),
+      named('costCentre', 'Cost centre', 'cost-centre', { sortable: false, hidden: true }),
+      column('compensationStatus', 'Paid back', { sortable: false, render: (r) => <Status value={stateOf(r)} /> }),
       column('attachment', 'Bill', { sortable: false, value: (r) => (billOf(r).length ? 'Yes' : 'Missing') }),
     ];
   }, [options.data]);
@@ -111,7 +114,7 @@ function LedgerDrawer({ entry, options, onClose, onEdit, onRefunds, onDeleted }:
   };
   return (
     <DetailDrawer
-      open onClose={onClose} title={str(v.description)} subtitle={formatDate(str(v.date))} actions={<Status value={v.compensationStatus} />}
+      open onClose={onClose} title={str(v.description)} subtitle={formatDate(str(v.date))} actions={<Status value={stateOf(entry)} />}
       footer={(
         <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap' }}>
           <WriteButton variant="contained" onClick={onEdit}>Edit</WriteButton>
@@ -123,6 +126,7 @@ function LedgerDrawer({ entry, options, onClose, onEdit, onRefunds, onDeleted }:
       <KeyValues items={[
         ['Amount', formatMoney(num(v.amount))], ['Net of refunds', formatMoney(net(entry))], ['Category', name('category', 'category')], ['Paid with', name('payment-method', 'paymentMethod')],
         ['Vendor', str(v.vendor)], ['Bill or reference', str(v.reference)], ['Spent on a', name('related-type', 'relatedType')], ['Which one', str(v.relatedTo)],
+        ['Cost centre', name('cost-centre', 'costCentre')], ['Pay the supplier by', str(v.dueDate) && `${formatDate(str(v.dueDate))}${str(v.billPaidOn) ? `, paid on ${formatDate(str(v.billPaidOn))}` : ''}`],
         ['Added by', entry.createdBy],
       ]} />
       {str(v.relatedRecord) && <LinkedRecord type={str(v.relatedType)} record={str(v.relatedRecord)} />}

@@ -33,13 +33,36 @@ describe('The invoice draft', () => {
   it('reads a kept draft, and a new one has one empty line', () => {
     const d = draftFrom(invoice(), false);
     expect(d.items).toEqual([
-      { description: 'Consulting', unit: 'hour', quantity: '2', unitPrice: '500', discountPct: '10', tax: 'old' }, { description: 'Free sample', unit: '', quantity: '1', unitPrice: '0', discountPct: '0', tax: 'lost' },
-      { description: 'Travel', unit: '', quantity: '1', unitPrice: '20', discountPct: '0', tax: '' },
+      { description: 'Consulting', unit: 'hour', quantity: '2', unitPrice: '500', discountPct: '10', tax: 'old', hsn: '' }, { description: 'Free sample', unit: '', quantity: '1', unitPrice: '0', discountPct: '0', tax: 'lost', hsn: '' },
+      { description: 'Travel', unit: '', quantity: '1', unitPrice: '20', discountPct: '0', tax: '', hsn: '' },
     ]);
     expect(d.taxInclusive).toBe(true);
     expect(draftFrom(null, true)).toMatchObject({ taxInclusive: true, customer: '', items: [{ quantity: '1' }] });
     expect(draftFrom(record({}, { id: 'x' }), true)).toMatchObject({ taxInclusive: false });
   });
+
+  it('asks a business with a GST number for the state and the codes, and shows them', async () => {
+    const api = mockApi(routes({ [`GET ${FIN}/doc-settings`]: { ...docAnswer, gstStates: [{ code: '27', name: 'Maharashtra' }, { code: '29', name: 'Karnataka' }] }, [`POST ${I}`]: { status: 201, body: { record: invoice() } }, [`GET ${I}/i1`]: detail({ paper: paper({ placeOfSupply: 'Karnataka (29)', lines: [{ description: 'Consulting', quantity: 1, unitPrice: 400, amount: 400, hsn: '998311' }] }) }) }));
+    page();
+    const make = await screen.findByRole('button', { name: 'New invoice' });
+    await waitFor(() => expect(make).toBeEnabled());
+    await userEvent.click(make);
+    const form = await screen.findByRole('dialog', { name: 'New invoice' });
+    put(within(form).getByLabelText('Customer'), 'Kiran');
+    put(within(form).getByLabelText('Description'), 'Consulting');
+    put(within(form).getByLabelText('Price (₹)'), '400');
+    put(within(form).getByLabelText('HSN/SAC'), '12');
+    await userEvent.click(within(form).getByLabelText('Place of supply'));
+    await userEvent.click(await screen.findByRole('option', { name: 'Karnataka (29)' }));
+    await press(form, 'Save draft');
+    expect(await within(form).findByText('A code has 4 to 8 digits.')).toBeInTheDocument();
+    put(within(form).getByLabelText('HSN/SAC'), '998311');
+    await press(form, 'Save draft');
+    await gone('New invoice');
+    expect(api.to(`POST ${I}`)[0]?.body).toMatchObject({ placeOfSupply: '29', lines: [{ hsn: '998311' }] });
+    expect(await screen.findByText('HSN/SAC 998311')).toBeInTheDocument();
+    expect(screen.getByText('Karnataka (29)')).toBeInTheDocument();
+  }, 20_000);
 
   it('offers a removed rate only to the line that still has it', () => {
     expect(rateChoices(docAnswer.rates, null).map((r) => r.label)).toEqual(['No tax', 'GST 18 (18%)']);

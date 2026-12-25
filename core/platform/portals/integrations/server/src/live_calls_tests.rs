@@ -236,6 +236,32 @@ async fn a_call_is_followed_from_ring_to_end_and_hung_up() {
 }
 
 #[tokio::test]
+async fn a_portal_sees_the_connections_an_email_may_go_through() {
+    let ((h, _, _), _) = vobiz(vec![]).await;
+    let row = |id: &str, provider: &str, status: &str, portals: Vec<&str>| {
+        doc! { "_id": id, "org": "demo", "slot": "email", "provider": provider, "name": id, "status": status,
+        "portals": portals, "createdBy": "sam@acme.com", "account": { "name": "sam@acme.com" }, "isDefault": id == "ses" }
+    };
+    let rows = [
+        row("ses", "sendgrid", "connected", vec![]),
+        row("box", "gmail", "connected", vec!["crm", "communications"]),
+        row("alone", "gmail", "connected", vec!["crm"]),
+        row("broken", "resend", "error", vec![]),
+    ];
+    crate::store::coll(&h.records.db)
+        .insert_many(rows)
+        .await
+        .unwrap();
+    let v = ask(&h, "l1", "webmail.senders", json!({})).await;
+    let want = json!([
+        { "id": "box", "name": "box", "account": "sam@acme.com", "by": "sam@acme.com", "isDefault": false },
+        { "id": "ses", "name": "ses", "account": "sam@acme.com", "by": null, "isDefault": true },
+    ]);
+    assert_eq!(v["data"]["senders"], want, "{v}");
+    h.drop().await;
+}
+
+#[tokio::test]
 async fn a_portal_sees_the_connections_it_may_call_through() {
     let ((h, _, _), id) = vobiz(vec![]).await;
     let exotel = json!({ "api_key": "a", "api_token": "exo-secret", "account_sid": "S", "caller_id": "+918000000111", "subdomain": "api.in" });

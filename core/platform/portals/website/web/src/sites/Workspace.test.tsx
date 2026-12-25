@@ -93,6 +93,8 @@ describe('Site settings', () => {
     type(dialog, 'Structured data (JSON-LD)', '{"@type":"Organization"}');
     type(dialog, 'Paths search engines should skip', '/thanks, /internal /thanks');
     type(dialog, 'Share image', 'https://acme.com/og.png');
+    type(dialog, 'Written in', 'en');
+    type(dialog, 'Also shown in', 'HI, de_AT');
     type(dialog, 'Share title', 'Acme');
     type(dialog, 'Share description', 'We make things');
     type(dialog, 'SEO title', 'Acme');
@@ -106,7 +108,7 @@ describe('Site settings', () => {
     expect((api.to(`PUT ${R('sites', 's1')}`)[0]!.body as { values: unknown }).values).toMatchObject({
       headerFragment: 'f1', footerFragment: 'f2', twitterCard: 'summary-large-image', jsonLd: '{"@type":"Organization"}', blockedPaths: ['/thanks', '/internal'],
       ogImageUrl: 'https://acme.com/og.png', ogTitle: 'Acme', ogDescription: 'We make things', seoTitle: 'Acme', seoDescription: 'Things', keywords: 'things',
-      faviconUrl: 'https://acme.com/i.png', active: false, hideFromSearch: true,
+      faviconUrl: 'https://acme.com/i.png', active: false, hideFromSearch: true, language: 'en', markets: ['hi', 'de-at'],
     });
   });
 

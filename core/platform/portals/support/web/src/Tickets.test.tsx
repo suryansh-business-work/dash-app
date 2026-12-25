@@ -14,6 +14,22 @@ const detail = () => renderPage(<Tickets title="Tickets" />, { definition, sessi
 const staff = { items: [{ email: 'agent@acme.com', name: 'Asha Agent', role: 'member' }, { email: 'sam@acme.com', name: 'Sam Rao', role: 'member' }] };
 
 describe('Tickets queue', () => {
+  it('exports where each ticket stands against its time to resolve', async () => {
+    const files: Blob[] = [];
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: (file: Blob) => { files.push(file); return 'blob:x'; }, revokeObjectURL: () => {} }));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    mockApi({ [T('tickets')]: rows([{ ...ticket, values: { ...ticket.values, resolution: 'overdue' } }]) });
+    list();
+    await screen.findByText('ST-ABC123');
+    await userEvent.click(screen.getByRole('button', { name: 'Export' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'CSV: this page (1)' }));
+    await waitFor(() => expect(files).toHaveLength(1));
+    const lines = (await files[0]!.text()).trim().split('\r\n');
+    expect(lines[0]).toContain('Time to resolve');
+    expect(lines[1]).toContain('Overdue');
+    click.mockRestore();
+  });
+
   it('lists tickets and filters to the signed-in agent', async () => {
     const api = mockApi({ [T('tickets')]: rows([ticket]) });
     list();
@@ -75,7 +91,7 @@ describe('Ticket page', () => {
     detail();
     expect(await screen.findByText('I was charged twice.')).toBeInTheDocument();
     expect(screen.getByText(/internal note/)).toBeInTheDocument();
-    expect(screen.getAllByText('On track')).toHaveLength(2);
+    expect(screen.getAllByText('On track')).toHaveLength(3);
     await userEvent.click(screen.getByRole('button', { name: 'Transcript' }));
     expect(screen.getByRole('menuitem', { name: 'Word file' })).toHaveAttribute('href', `${API}/tickets/t1/transcript?format=docx`);
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
@@ -98,6 +114,31 @@ describe('Ticket page', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Add note' }));
     const sent = api.to(`POST ${API}/tickets/t1/replies`).map((c) => c.body);
     expect(sent).toEqual([{ bodyHtml: 'We are on it.', role: 'agent', attachments: [] }, { bodyHtml: 'Escalated to billing.', role: 'note', attachments: [] }]);
+  });
+
+  it('drafts a reply with AI into the reply box and names what it used', async () => {
+    const DRAFT = `POST ${API}/tickets/t1/draft`;
+    const api = mockApi({
+      [`GET ${API}/tickets/t1`]: ticketAnswer(),
+      [`POST ${API}/tickets/t1/replies`]: ticketAnswer(),
+      [DRAFT]: { reply: 'Hello Asha.', sources: [{ module: 'articles', id: 'a1', title: 'Refund times' }, { module: 'faqs', id: 'f1', title: 'When?' }] },
+    });
+    detail();
+    await userEvent.type(await screen.findByLabelText('Reply'), 'Hi');
+    await userEvent.click(screen.getByRole('button', { name: 'Suggest a reply' }));
+    expect(await screen.findByText(/It used: Refund times, When\?\./)).toBeInTheDocument();
+    expect(screen.getByLabelText('Reply')).toHaveValue('Hi<p>Hello Asha.</p>');
+    expect(api.to(`POST ${API}/tickets/t1/replies`)).toHaveLength(0);
+    await userEvent.click(screen.getByRole('button', { name: 'Send reply' }));
+    await waitFor(() => expect(screen.queryByText(/AI wrote this draft/)).not.toBeInTheDocument());
+    api.set(DRAFT, { reply: 'Which order?', sources: [] });
+    await userEvent.click(screen.getByRole('button', { name: 'Suggest a reply' }));
+    expect(await screen.findByText(/It found no help article that fits/)).toBeInTheDocument();
+    api.set(DRAFT, { status: 422, body: { error: 'AI is not connected.' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Suggest a reply' }));
+    expect(await screen.findByText('AI is not connected.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Internal note' }));
+    expect(screen.queryByRole('button', { name: 'Suggest a reply' })).not.toBeInTheDocument();
   });
 
   it('assigns to me and shows a refused change', async () => {
@@ -184,9 +225,9 @@ describe('Tickets queue, more', () => {
     list();
     const first = await screen.findByLabelText('Open By email only');
     expect(within(first).getByText('kiran@example.com')).toBeInTheDocument();
-    expect(within(first).getAllByText('—')).toHaveLength(3); // number, channel, last message
+    expect(within(first).getAllByText('—')).toHaveLength(4); // number, channel, last message
     const second = screen.getByLabelText('Open Nobody');
-    expect(within(second).getAllByText('—')).toHaveLength(4);
+    expect(within(second).getAllByText('—')).toHaveLength(5);
     expect(within(second).getByText('sam@acme.com')).toBeInTheDocument();
     expect(within(second).getByText('P9')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Subject, customer or email'), { target: { value: 'kiran' } });
@@ -210,7 +251,7 @@ describe('Ticket page, more', () => {
   it('shows a ticket with no messages, no contact details and a reply already made', async () => {
     mockApi({
       [`GET ${API}/tickets/t1`]: ticketAnswer(
-        { replies: [], sla: { state: 'met', dueAt: null, firstResponseAt: '2026-12-10T11:00:00Z', hours: 4 } },
+        { replies: [], sla: { state: 'met', dueAt: null, firstResponseAt: '2026-12-10T11:00:00Z', hours: 4 }, resolve: { state: 'none', dueAt: null, hours: null } },
         { customer: '', email: '', rating: 3, feedback: 'Slow but fine', status: 'resolved', channel: 'fax' },
       ),
     });
@@ -405,6 +446,28 @@ describe('Many tickets at once', () => {
   }, 20000);
 });
 
+describe('Escalating a ticket', () => {
+  it('asks why, then shows the level', async () => {
+    const api = mockApi({
+      [`GET ${API}/tickets/t1`]: ticketAnswer(),
+      [`POST ${API}/tickets/t1/escalate`]: ticketAnswer({}, { priority: 'urgent', escalation: 1, escalatedAt: '2026-12-10T12:00:00Z' }),
+    });
+    detail();
+    await userEvent.click(await screen.findByRole('button', { name: 'Escalate' }));
+    const dialog = screen.getByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Escalate' }));
+    expect(await within(dialog).findByText('Say why')).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText('Reason'), { target: { value: 'Waits since Monday' } });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Escalate' }));
+    expect(await screen.findByText(`Level 1, ${formatDateTime('2026-12-10T12:00:00Z')}`)).toBeInTheDocument();
+    expect(api.to(`POST ${API}/tickets/t1/escalate`)[0]?.body).toEqual({ reason: 'Waits since Monday' });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Escalate' }));
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+});
+
 describe('Tickets, live and with files', () => {
   const photo = { id: 'f1', name: 'crack.png', mime: 'image/png', size: 10 };
   const add = (box: HTMLElement) => fireEvent.change(within(box).getByLabelText('Upload Files'), { target: { files: [new File(['x'], 'crack.png', { type: 'image/png' })] } });
@@ -418,6 +481,9 @@ describe('Tickets, live and with files', () => {
     send('support.assigned', { ticket: 't1', ticketNo: 'ST-ABC123', subject: 'Refund not received', by: 'owner@acme.com' });
     expect(await screen.findByText('owner@acme.com gave you ticket ST-ABC123: Refund not received')).toBeInTheDocument();
     expect(sound).toEqual({ count: 1, closed: 1 });
+    send('support.escalated', { ticket: 't1', ticketNo: 'ST-ABC123', subject: 'Refund not received', by: 'Support' });
+    expect(await screen.findByText('Support escalated your ticket ST-ABC123: Refund not received')).toBeInTheDocument();
+    expect(sound).toEqual({ count: 2, closed: 2 });
   });
 
   it('shows a new ticket in the queue by itself, even one without a subject', async () => {

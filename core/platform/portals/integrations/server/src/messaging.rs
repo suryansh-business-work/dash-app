@@ -841,14 +841,18 @@ pub async fn send(ctx: &Ctx, conn: &mut Conn, out: &Outbound) -> Result<Sent, St
                 "twilio-voice" => {
                     let sid = c.cfg("account_sid");
                     // The customer's leg reports for itself: only it knows that the customer's phone rings.
-                    let number = if c.report_to.is_empty() {
-                        to
-                    } else {
-                        format!(
-                            "<Number statusCallback=\"{}\" statusCallbackEvent=\"ringing answered completed\">{to}</Number>",
+                    let mut about = String::new();
+                    if !c.report_to.is_empty() {
+                        about = format!(
+                            " statusCallback=\"{}\" statusCallbackEvent=\"ringing answered completed\"",
                             xml_escape(&c.report_to)
-                        )
-                    };
+                        );
+                    }
+                    let notice = crate::voice::notice_url(c);
+                    if !notice.is_empty() {
+                        about.push_str(&format!(" url=\"{}\"", xml_escape(&notice)));
+                    }
+                    let number = format!("<Number{about}>{to}</Number>");
                     let twiml = format!(
                         "<Response><Dial callerId=\"{}\"{}>{number}</Dial></Response>",
                         xml_escape(&c.cfg("from")),
@@ -908,6 +912,7 @@ pub async fn send(ctx: &Ctx, conn: &mut Conn, out: &Outbound) -> Result<Sent, St
                         from: c.cfg("from"),
                         to,
                         record,
+                        notice: crate::voice::notice_url(c),
                         report_to: c.report_to.clone(),
                     })
                     .ok_or("Calling is not set up on this server (PUBLIC_ORIGIN).")?;

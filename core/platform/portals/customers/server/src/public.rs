@@ -126,7 +126,7 @@ struct Verify {
     referral: String,
 }
 
-fn short(text: &str) -> String {
+pub fn short(text: &str) -> String {
     text.trim().chars().take(80).collect()
 }
 
@@ -395,24 +395,20 @@ async fn say(State(st): St, h: HeaderMap, Path(org): Path<String>, Json(s): Json
 
 async fn logout(State(st): St, h: HeaderMap, Path(org): Path<String>) -> Answer {
     customer(&st, &h, &org, WRITE).await?;
-    let key = h
-        .get(HEADER)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or_default();
-    for s in find(
-        &st.records,
-        &org,
-        "sign-ins",
-        json!({ "keyHash": fingerprint(key) }),
-    )
-    .await?
-    {
+    let this = json!({ "keyHash": key_hash(&h) });
+    for s in find(&st.records, &org, "sign-ins", this).await? {
         end(&st.records, &org, &s.id, &app()).await?;
     }
     Ok(Json(json!({ "signedOut": true })))
 }
 
-/// Ends a sign-in here and, by its event, in every other portal.
+/// The fingerprint of the key that came with the request: which sign-in it is.
+pub fn key_hash(h: &HeaderMap) -> String {
+    let key = h.get(HEADER).and_then(|v| v.to_str().ok());
+    fingerprint(key.unwrap_or_default())
+}
+
+/// Ends a sign-in here and, by its event, in every other portal. Its phone gets no push any more.
 pub async fn end(records: &Records, org: &str, id: &str, who: &Actor) -> ApiResult<RecordView> {
     let after = patch(
         records,
@@ -424,5 +420,6 @@ pub async fn end(records: &Records, org: &str, id: &str, who: &Actor) -> ApiResu
     )
     .await?;
     remember(records, org, &after.values).await?;
+    crate::phones::forget(records, org, after.s("keyHash")).await?;
     Ok(after)
 }

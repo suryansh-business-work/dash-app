@@ -56,6 +56,10 @@ pub async fn page(records: &Records, org: &str) -> ApiResult<Value> {
         .coll("manual-runs")
         .count_documents(doc! { "orgId": org, "deletedAt": Bson::Null, "values.status": "open" })
         .await?;
+    // A case in use whose day has passed; a case without a day is never late.
+    let late = doc! { "orgId": org, "deletedAt": Bson::Null, "values.retired": { "$ne": true },
+    "values.dueDate": { "$gt": "", "$lt": records.today(org).await } };
+    let late = records.coll("cases").count_documents(late).await?;
     let crashed = ScreenQuery {
         crashed: true,
         days: DAYS,
@@ -96,6 +100,7 @@ pub async fn page(records: &Records, org: &str) -> ApiResult<Value> {
         "failed": failed.iter().map(brief).collect::<Vec<_>>(),
         "crashed": screens.len(),
         "screens": screens.into_iter().take(SHOWN).collect::<Vec<_>>(),
+        "lateCases": late,
         "manual": { "open": by_hand, "items": manual },
         "code": scans,
     }))

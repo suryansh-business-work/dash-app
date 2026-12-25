@@ -3,7 +3,10 @@ package cloud.dashapp.sdui.compose
 import cloud.dashapp.sdui.ChatThread
 import cloud.dashapp.sdui.ListItem
 import cloud.dashapp.sdui.ListPage
+import cloud.dashapp.sdui.InEnglish
 import cloud.dashapp.sdui.Node
+import cloud.dashapp.sdui.Phrase
+import cloud.dashapp.sdui.Phrasebook
 import cloud.dashapp.sdui.Reply
 import cloud.dashapp.sdui.SignalStore
 import cloud.dashapp.sdui.Templates
@@ -149,6 +152,7 @@ class ListLoader(
     node: Node,
     private val store: SignalStore,
     private val client: SduiClient,
+    private val words: Phrasebook = InEnglish,
 ) {
     private val source: JsonObject = node.obj("source") ?: JsonObject(emptyMap())
     val url: String = source["url"]?.asText().orEmpty()
@@ -194,9 +198,9 @@ class ListLoader(
             if (reply.ok) {
                 parse(reply.body)?.let { p ->
                     ListView(items = if (more) current.items + p.items else p.items, total = p.total, page = page)
-                } ?: current.copy(loading = false, error = "This list could not be read.")
+                } ?: current.copy(loading = false, error = words(Phrase.ListUnreadable))
             } else {
-                current.copy(loading = false, error = reply.problem.error.ifEmpty { "This list could not be loaded." })
+                current.copy(loading = false, error = reply.problem.error.ifEmpty { words(Phrase.ListNotLoaded) })
             }
     }
 

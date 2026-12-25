@@ -25,6 +25,7 @@ async fn world() -> World {
     );
     let mut def: Value = serde_json::from_str(&def).unwrap();
     let pages = def["sections"].as_array_mut().unwrap();
+    pages[2]["waiting"] = json!("people");
     pages.push(json!({ "id": "report", "label": "Report", "kind": "custom", "paths": ["ai/usage", "POST ai/prompts/{key}/preview"] }));
     pages.push(json!({ "id": "secret", "label": "Secret", "kind": "custom" }));
     let h = Harness::new(&def.to_string(), true, true).await;
@@ -155,6 +156,34 @@ async fn a_member_opens_only_their_pages() {
     assert_eq!(w.ravi(Method::GET, "summary").await, OK);
     assert_ne!(w.ravi(Method::GET, "ai/usage").await, NO);
     assert_eq!(w.ravi(Method::GET, "m/teams").await, NO);
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn the_menu_says_how_much_waits_on_the_pages_a_person_may_open() {
+    let w = world().await;
+    let counts = async |who: &str| {
+        let today = "waiting?today=2026-12-12";
+        w.call(who, Method::GET, today, json!({})).await
+    };
+    assert_eq!(counts(&w.asha).await, (OK, json!({})), "nothing waits");
+    let team = json!({ "values": { "name": "Sales" } });
+    let (_, team) = w.call(&w.asha, Method::POST, "m/teams", team).await;
+    let person =
+        json!({ "values": { "name": "Mia", "email": "mia@acme.com", "team": team["id"] } });
+    let made = w.call(&w.asha, Method::POST, "m/employees", person).await;
+    assert_eq!(made.0, StatusCode::CREATED, "{}", made.1);
+    assert_eq!(counts(&w.asha).await.1, json!({ "employees": 1 }));
+    assert_eq!(counts(&w.ravi).await.1, json!({ "employees": 1 }));
+
+    assert_eq!(
+        w.limit("ravi@acme.com", json!({ "pages": ["teams"] }))
+            .await,
+        OK
+    );
+    assert_eq!(counts(&w.ravi).await, (OK, json!({})), "not their page");
+    let wrong = w.ravi(Method::GET, "waiting?today=soon").await;
+    assert_eq!(wrong, StatusCode::BAD_REQUEST);
     w.h.drop().await;
 }
 

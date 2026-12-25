@@ -1,10 +1,12 @@
 //! What the internet says about an organization's domains: the certificate each one shows, read from a real
-//! connection, and the date its registration runs out, read from the public registry (RDAP). Asked once a day and by a
+//! connection, and its registration, read from the public registry (RDAP): when it runs out, whether it is locked and
+//! who it is registered to. Asked once a day and by a
 //! button; the answers live in `tech_domain_checks`, so what people typed is never overwritten.
 
 use crate::clock::{DAY_MS, days_between, format, now_ms, parse, text, today};
 use crate::monitors::whole;
 use crate::probe::Net;
+use crate::registry;
 use crate::routes::every;
 use futures::{StreamExt, TryStreamExt};
 use mongodb::Collection;
@@ -26,40 +28,22 @@ fn table(records: &Records) -> Collection<Document> {
     records.db.collection(CHECKS)
 }
 
-/// The day a registration ends and who sold it, from a registry's answer.
-fn registration(answer: &Value) -> (Option<String>, Option<String>) {
-    let ends = answer["events"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .find(|e| e["eventAction"] == "expiration")
-        .and_then(|e| e["eventDate"].as_str())
-        .and_then(|d| d.get(..10))
-        .filter(|d| portal_engine::values::is_date(d))
-        .map(str::to_owned);
-    let seller = answer["entities"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .find(|e| {
-            e["roles"]
-                .as_array()
-                .is_some_and(|r| r.contains(&json!("registrar")))
-        })
-        .and_then(|e| {
-            let lines = e["vcardArray"][1].as_array()?;
-            let name = lines.iter().find(|l| l[0] == "fn")?;
-            name[3].as_str().map(|s| s.chars().take(120).collect())
-        });
-    (ends, seller)
-}
-
 async fn ask(records: &Records, net: &Net, org: &str, d: &RecordView) -> ApiResult<()> {
     let name = text(&d.values, "domain").unwrap_or_default();
     let host = name.trim_start_matches("*.");
     let seen = net.check(&format!("https://{host}/")).await;
     let registry = net.json(&format!("{REGISTRY}{host}")).await;
-    let (ends, seller) = registry.as_ref().map(registration).unwrap_or_default();
+    let (mut ends, mut seller, mut more) = (None, None, Bson::Null);
+    if let Ok(said) = &registry {
+        ends = registry::day(said, "expiration");
+        seller = registry::registrar(said);
+        let theirs = match registry::registrar_answer(said) {
+            Some(address) => net.json(address).await.ok(),
+            None => None,
+        };
+        let details = registry::details(said, theirs.as_ref());
+        more = mongodb::bson::to_bson(&details).unwrap_or(Bson::Null);
+    }
     let text = |t: Option<String>| t.map_or(Bson::Null, Bson::String);
     let (issuer, valid_to) = seen.certificate.map(|c| (c.issuer, c.valid_to)).unzip();
     table(records)
@@ -67,7 +51,7 @@ async fn ask(records: &Records, net: &Net, org: &str, d: &RecordView) -> ApiResu
             doc! { "_id": &d.id },
             doc! { "_id": &d.id, "orgId": org, "at": now_ms(), "status": seen.status.map_or(Bson::Null, |s| Bson::Int32(i32::from(s))),
                 "error": text(seen.error), "issuer": text(issuer), "validTo": valid_to.map_or(Bson::Null, Bson::Int64),
-                "registryEnds": text(ends), "registrar": text(seller), "registryError": text(registry.err()) },
+                "registryEnds": text(ends), "registrar": text(seller), "registryError": text(registry.err()), "registration": more },
         )
         .upsert(true)
         .await?;
@@ -116,6 +100,7 @@ pub async fn answers(records: &Records, org: &str) -> ApiResult<HashMap<String, 
                 "checkedAt": format(whole(d, "at")), "status": Some(whole(d, "status")).filter(|s| *s > 0), "error": word("error"),
                 "certificate": certificate, "registryEnds": ends, "registryDaysLeft": ends.and_then(|e| days_between(&now, e)),
                 "registrar": word("registrar"), "registryError": word("registryError"),
+                "registration": d.get_document("registration").ok(),
             });
             (d.get_str("_id").unwrap_or_default().to_owned(), shown)
         })
@@ -144,21 +129,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_registry_answer_is_read() {
-        let answer = json!({
-            "events": [{ "eventAction": "registration", "eventDate": "2020-01-01T00:00:00Z" }, { "eventAction": "expiration", "eventDate": "2027-03-04T05:06:07Z" }],
-            "entities": [{ "roles": ["abuse"] }, { "roles": ["registrar"], "vcardArray": ["vcard", [["version", {}, "text", "4.0"], ["fn", {}, "text", "Example Names"]]] }],
-        });
-        assert_eq!(
-            registration(&answer),
-            (Some("2027-03-04".into()), Some("Example Names".into()))
-        );
-        assert_eq!(
-            registration(
-                &json!({ "events": [{ "eventAction": "expiration", "eventDate": "soon" }] })
-            ),
-            (None, None)
-        );
+    fn the_registrys_day_counts_before_the_typed_one() {
         let live = json!({ "registryEnds": "2027-03-04" });
         assert_eq!(
             ends_on(Some("2026-01-01".into()), Some(&live)).unwrap(),

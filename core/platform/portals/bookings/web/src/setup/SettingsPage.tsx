@@ -23,6 +23,14 @@ export const settingsSchema = y.object({
   email: rules.email(), phone: rules.phone(), website: rules.url(),
   terms: rules.text(8000), privacyUrl: rules.url(), timeZone: y.string().default(''),
   payNote: rules.text(1000), payLink: rules.url(), payOnline: y.boolean().required(), holdMinutes: rules.whole(5, 10_080),
+  nudgeMinutes: rules.whole(0, 10_079).test('before', msg('Use fewer minutes than a place is kept.'), (n, { parent }) => !(n >= (parent as Facts).holdMinutes)),
+  upiId: rules.text(130).matches(/^([\w.-]{2,64}@[a-z0-9.]{2,64})?$/i, msg('Enter a UPI ID like name@bank.')),
+  tax: y.object({
+    on: y.boolean().required(), included: y.boolean().required(), number: rules.text(40),
+    rate: rules.money().required('Enter a rate above 0, up to 100.').max(100, msg('Enter a rate above 0, up to 100.'))
+      .test('some', msg('Enter a rate above 0, up to 100.'), (rate, { parent }) => !(parent as Facts['tax']).on || rate > 0),
+  }),
+  ratingHours: rules.whole(0, 168),
   offerHours: rules.whole(1, 168), reminders: y.array(y.string().required()).max(4, msg('Use at most 4 reminders.')).required(),
   whatsapp: y.boolean().required(), teamEmail: rules.email(), partnerApi: y.boolean().required(), seriesDays: rules.whole(7, 365),
 });
@@ -41,7 +49,7 @@ function Fields({ facts, onSaved }: Readonly<{ facts: Facts; onSaved: () => void
   const { api } = useDesk('settings');
   const { usedName, usedZone, address, canEdit, version, ...known } = facts;
   const form = useSchemaForm(settingsSchema, {
-    defaultValues: { ...known, holdMinutes: String(known.holdMinutes), offerHours: String(known.offerHours), seriesDays: String(known.seriesDays), reminders: known.reminders.map(String) },
+    defaultValues: { ...known, holdMinutes: String(known.holdMinutes), nudgeMinutes: String(known.nudgeMinutes), ratingHours: String(known.ratingHours), tax: { ...known.tax, rate: String(known.tax.rate) }, offerHours: String(known.offerHours), seriesDays: String(known.seriesDays), reminders: known.reminders.map(String) },
     onSubmit: async (v) => {
       await send('PUT', api('settings'), { ...v, reminders: v.reminders.map(Number), version });
       notifySuccess('The settings are saved.');
@@ -49,6 +57,7 @@ function Fields({ facts, onSaved }: Readonly<{ facts: Facts; onSaved: () => void
     },
   });
   const off = { disabled: !canEdit };
+  const taxed = form.watch('tax.on');
   // A reminder set by a tool may be at another hour.
   const before = [...BEFORE, ...known.reminders.map(String).filter((h) => !BEFORE.some((b) => b.value === h)).map((h) => ({ value: h, label: `${h} hours` }))];
   return (
@@ -85,7 +94,23 @@ function Fields({ facts, onSaved }: Readonly<{ facts: Facts; onSaved: () => void
           <Side>
             <FormText name="payLink" label="Link to pay" type="url" hint="Used when online payment is off or does not open. {number} and {amount} are filled in." {...off} />
             <FormNumber name="holdMinutes" label="Minutes a place is kept for who still has to pay" required {...off} />
+            <FormNumber name="nudgeMinutes" label="Minutes until a reminder to finish paying" hint="Sent once, while the place is still kept. 0: no reminder." required {...off} />
+            <FormText name="upiId" label="UPI ID" hint="Such as name@bank, for prices in INR. People pay with a QR code and give their bank reference; you confirm each payment." {...off} />
           </Side>
+        </Stack>
+      </Card>
+      <Card title="Tax">
+        <Stack spacing={2}>
+          <FormSwitch name="tax.on" label="Add tax (GST) to bookings" hint="It counts for new bookings; those made before keep their price." {...off} />
+          {taxed && (
+            <>
+              <Side>
+                <FormNumber name="tax.rate" label="Rate in percent" required slotProps={{ htmlInput: { step: 'any', min: 0, max: 100 } }} {...off} />
+                <FormText name="tax.number" label="Your tax number" hint="Such as your GSTIN. It stands on the tickets." {...off} />
+              </Side>
+              <FormSwitch name="tax.included" label="Your prices include the tax already" hint="Off: the tax comes on top of the price." {...off} />
+            </>
+          )}
         </Stack>
       </Card>
       <Card title="Messages and dates">
@@ -95,7 +120,9 @@ function Fields({ facts, onSaved }: Readonly<{ facts: Facts; onSaved: () => void
           <Side>
             <FormText name="teamEmail" label="Email that hears of every booking" type="email" {...off} />
             <FormSelect name="timeZone" label="Time zone" none={`As the organization: ${usedZone}`} options={zones()} {...off} />
-            <FormNumber name="offerHours" label="Hours a free place is offered to who waits" required {...off} /><FormNumber name="seriesDays" label="Days ahead repeating events are added" required {...off} />
+            <FormNumber name="offerHours" label="Hours a free place is offered to who waits" required {...off} />
+            <FormNumber name="ratingHours" label="Hours after a visit to ask for a rating" hint="0: nobody is asked." required {...off} />
+            <FormNumber name="seriesDays" label="Days ahead repeating events are added" required {...off} />
           </Side>
         </Stack>
       </Card>

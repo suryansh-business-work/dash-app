@@ -77,6 +77,25 @@ describe('Payments', () => {
     await waitFor(() => expect(api.to(`GET ${FIN}/payments/summary`).length).toBeGreaterThan(1));
   });
 
+  it('shows the order a shop payment is for, with ways to reach the customer', async () => {
+    const order = { number: 'ORD-7', status: 'paid', items: '2 x Mug', coupon: 'DIWALI', discount: 100, total: 1180, customer: 'Kiran', email: 'kiran@mail.in', phone: '+919800000000' };
+    mockApi({ ...routes(), [`GET ${FIN}/payments/p1`]: detail({ order }) });
+    page();
+    await userEvent.click(await screen.findByText('PAY-1'));
+    expect(await screen.findByText('Order ORD-7')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'kiran@mail.in' })).toHaveAttribute('href', 'mailto:kiran@mail.in');
+    expect(screen.getByRole('link', { name: '+919800000000' })).toHaveAttribute('href', 'tel:+919800000000');
+  });
+
+  it('shows an order without a coupon or a phone', async () => {
+    const order = { number: 'ORD-8', status: 'paid', items: 'Mug', coupon: '', discount: 0, total: 590, customer: 'Kiran', email: '', phone: '' };
+    mockApi({ ...routes(), [`GET ${FIN}/payments/p1`]: detail({ order }) });
+    page();
+    await userEvent.click(await screen.findByText('PAY-1'));
+    expect(await screen.findByText('Order ORD-8')).toBeInTheDocument();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+  });
+
   it('works out what goes back for a cancellation', async () => {
     const plan = (back: number) => ({ left: 1000, breakdown: { ...{ paid: 1180, before: 0, cancelled: 500, rulePct: 10, kept: 50, back: 450, price: 380, fee: 20, tax: 50, known: true }, back } });
     const api = mockApi(routes({

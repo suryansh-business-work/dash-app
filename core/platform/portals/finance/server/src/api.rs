@@ -4,6 +4,7 @@
 
 use crate::billing;
 use crate::documents::{self, DocSettings, Paper, Template, invoice_paper};
+use crate::gst;
 use crate::history::{self, HistoryQuery};
 use crate::invoices::{self, InvoiceInput, PaidInput, desk};
 use crate::notices::{self, STATEMENT};
@@ -109,6 +110,7 @@ pub async fn settings_answer(records: &Records, org: &str) -> ApiResult<Value> {
     Ok(json!({
         "settings": desk.docs, "version": version, "kinds": kinds, "rates": desk.docs.rates(&desk.tax),
         "business": desk.business(), "taxLabel": desk.tax.label(),
+        "gstStates": gst::choices(&desk.tax),
         "nextNumber": format!("{}{:0w$}", desk.docs.series(&today()).1, 1, w = desk.docs.number_digits),
     }))
 }

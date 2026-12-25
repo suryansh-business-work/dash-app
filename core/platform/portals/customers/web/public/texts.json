@@ -3,6 +3,7 @@
   "message": [
     "A code is for new customers, before their first order or visit.",
     "Choose 1 to 5.",
+    "Choose android or ios.",
     "Choose from the list.",
     "Choose someone who can open this portal.",
     "Choose used or cancelled.",
@@ -30,6 +31,7 @@
     "This code was used already. Ask for a new one.",
     "This device is not signed in.",
     "This is no photo. Take another one.",
+    "This is no push token.",
     "This is the same customer.",
     "This is your number already.",
     "This is your own code.",

@@ -46,8 +46,11 @@ export const actOnRows = (org: string, module: string, selection: TableSelection
 // ---- settings ----
 
 export type Category = { key: string; label: string; active: boolean; sortOrder: number };
+export type ChatDay = { open: boolean; from: string; to: string };
 export type SupportSettings = {
   sla: { urgent: number; high: number; medium: number; low: number };
+  /** Hours to resolve by priority, and the priorities without any promise. */
+  promises: { urgent: number; high: number; medium: number; low: number; off: string[]; warnings: boolean; escalate: boolean };
   reopenDays: number;
   utcOffsetMinutes: number;
   customerWhatsapp: boolean;
@@ -56,6 +59,14 @@ export type SupportSettings = {
   helpExtras: string[];
   chatAi: boolean;
   chatWelcome: string;
+  /** Emails of the colleagues new chats go to; with none, a chat waits for anyone. */
+  chatAgents: string[];
+  /** Seconds before AI steps in, minutes before a quiet chat closes; 0 is never. */
+  chatAiAfter: number;
+  chatIdleMinutes: number;
+  chatTranscript: boolean;
+  /** When people answer live chat, Monday first. */
+  chatHours: { on: boolean; zone: string; days: ChatDay[]; offline: string };
   problem: { categories: Category[]; question: string; hint: string; minLength: number; screenshots: boolean; maxScreenshots: number };
   learning: {
     maxVideoMb: number;
@@ -85,6 +96,7 @@ export type TicketDetail = {
   ticketNo: string;
   replies: PortalRecord[];
   sla: { state: SlaState; dueAt: string | null; firstResponseAt: string | null; hours: number };
+  resolve: { state: SlaState; dueAt: string | null; hours: number | null };
   reopen: { days: number; deadline: string | null; expired: boolean };
 };
 export type NewTicket = {
@@ -111,11 +123,16 @@ export const triageTicket = (org: string, ticket: string, body: { priority?: str
   request<TicketDetail>(`${ticketPath(org, ticket)}/triage`, { method: 'POST', body });
 export const reopenTicket = (org: string, ticket: string, reason: string) =>
   request<TicketDetail>(`${ticketPath(org, ticket)}/reopen`, { method: 'POST', body: { reason } });
+export const escalateTicket = (org: string, ticket: string, reason: string) =>
+  request<TicketDetail>(`${ticketPath(org, ticket)}/escalate`, { method: 'POST', body: { reason } });
 export const rateTicket = (org: string, ticket: string, body: { rating: number; comment: string }) =>
   request<TicketDetail>(`${ticketPath(org, ticket)}/feedback`, { method: 'POST', body });
 /** Says which payment, refund or order a ticket is about; '' takes it off. */
 export const linkPayment = (org: string, ticket: string, reference: string) =>
   request<TicketDetail>(`${ticketPath(org, ticket)}/payment`, { method: 'PUT', body: { reference } });
+/** A reply AI wrote for the agent to change and send, with the help texts it is from. */
+export type Draft = { reply: string; sources: Array<{ module: string; id: string; title: string }> };
+export const draftReply = (org: string, ticket: string) => request<Draft>(`${ticketPath(org, ticket)}/draft`, { method: 'POST', body: {} });
 /** Asks owners and admins for a yes, or takes the question back. */
 export const askApproval = (org: string, ticket: string, body: { what: string; why: string; kind: string }) =>
   request<TicketDetail>(`${ticketPath(org, ticket)}/approval`, { method: 'POST', body });
@@ -124,6 +141,17 @@ export const ratingLink = (org: string, ticket: string) =>
   request<{ url: string }>(`${ticketPath(org, ticket)}/rating-link`, { method: 'POST', body: {} });
 /** Emails a transcript (`path` is the ticket's or the chat's); the address it went to. */
 export const emailTranscript = (path: string, to: string) => request<{ to: string }>(`${path}/transcript/email`, { method: 'POST', body: { to } });
+
+// ---- canned replies ----
+
+/** An answer the team wrote once; `category` is a ticket category, or '' for any. */
+export type Canned = { id: string; title: string; category: string; body: string; active: boolean; updatedAt: string };
+const cannedAt = (org: string, reply: string) => `${supportApi(org)}/canned-replies/${id(reply)}`;
+/** The replies by name; `offered` leaves out the ones that are switched off. */
+export const cannedPath = (org: string, asked: Record<string, string> = {}) => withQuery(`${supportApi(org)}/canned-replies`, new URLSearchParams(asked).toString());
+export const saveCanned = (org: string, reply: string | null, body: { title: string; category: string; body: string; active: boolean }) =>
+  request<Canned>(reply ? cannedAt(org, reply) : cannedPath(org), { method: reply ? 'PUT' : 'POST', body });
+export const deleteCanned = (org: string, reply: string) => request<null>(cannedAt(org, reply), { method: 'DELETE' });
 
 // ---- customers ----
 
@@ -161,7 +189,7 @@ export const checkReason = (org: string, reason: string) =>
 
 /** `presence`: whether the visitor is there and typing; null for a chat an agent logged. */
 export type Presence = { online: boolean; typing: boolean };
-export type ChatDetail = { chat: PortalRecord; messages: PortalRecord[]; ticket?: PortalRecord; presence?: Presence | null };
+export type ChatDetail = { chat: PortalRecord; messages: PortalRecord[]; ticket?: PortalRecord; presence?: Presence | null; closesAt?: string | null };
 export const chatPath = (org: string, chat: string) => `${supportApi(org)}/chats/${id(chat)}`;
 export const sendChatMessage = (org: string, chat: string, body: string, attachments: FileValue[]) =>
   request<ChatDetail>(`${chatPath(org, chat)}/messages`, { method: 'POST', body: { body, role: 'agent', attachments } });
@@ -381,6 +409,17 @@ export type Insights = Metrics & {
 export const insightsPath = (org: string, from: string, to: string, learning = '') =>
   `${supportApi(org)}/insights?${new URLSearchParams({ from, to, ...(learning ? { learning } : {}) }).toString()}`;
 
+// ---- team training ----
+
+/** How far one colleague is with the videos meant for them, and what they watched in the days asked for. */
+export type TeamLine = { email: string; name: string; role: string; videos: number; done: number; started: number; percent: number; minutes: number; activeDays: number; streak: number; lastAt: string | null };
+export type TeamReport = { from: string; to: string; videos: number; areas: Array<{ value: string; label: string }>; people: TeamLine[] };
+/** `played`: the share of the video that really played; null when nobody can tell. `skipped`: finished without watching most of it. */
+export type TeamVideo = { id: string; title: string; durationSec: number; done: boolean; percent: number; played: number | null; skipped: boolean; lastAt: string | null };
+export type TeamPerson = { from: string; to: string; person: TeamLine; videos: TeamVideo[]; daily: Array<{ date: string; minutes: number }> };
+export const teamPath = (org: string, asked: { from: string; to: string; area: string }, email = '') =>
+  `${supportApi(org)}/team-training${email && `/${id(email)}`}?${new URLSearchParams(asked).toString()}`;
+
 // ---- dashboard ----
 
 /** A number, and the list it counts: the page and its filters as an address has them; no page when none lists it. */
@@ -464,3 +503,12 @@ export const askPlaybook = (org: string, question: string) =>
 
 export const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 export const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+
+/** Says that a Support page of this person is open, and hears whether new chats go to them. */
+export const sayHere = (org: string) => request<{ takesChats: boolean }>(`/api/o/${encodeURIComponent(org)}/support/here`, { method: 'POST' });
+
+/** A visitor's comment under a learning, as the team sees it. */
+export type LearningComment = { id: string; author: string; text: string; at: string };
+export const commentsPath = (org: string, learning: string) => `${learningPath(org, learning)}/comments`;
+export const removeComment = (org: string, learning: string, comment: string, reason: string) =>
+  request<{ items: LearningComment[] }>(`${commentsPath(org, learning)}/${encodeURIComponent(comment)}/remove`, { method: 'POST', body: { reason } });

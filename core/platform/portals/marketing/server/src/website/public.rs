@@ -7,7 +7,7 @@ use super::{WebCampaign, all, safety};
 use crate::api_public::{client_ip, header_str, visitor_key};
 use crate::common::fields;
 use crate::store::{self, Row};
-use crate::util::{DAY_MS, MINUTE_MS, day_key, email_key, now_ms};
+use crate::util::{DAY_MS, MINUTE_MS, day_key, email_key, instant, now_ms};
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, header};
 use axum::response::{IntoResponse, Response};
@@ -81,7 +81,10 @@ fn for_visitors(r: &Row<WebCampaign>) -> Value {
     }
     json!({
         "id": r.id, "kind": c.kind, "pages": c.pages, "exceptPages": c.except_pages, "device": c.device, "trigger": c.trigger,
-        "triggerValue": c.trigger_value, "againHours": c.again_hours, "variants": variants, "form": c.form, "accent": c.accent,
+        "triggerValue": c.trigger_value, "againHours": c.again_hours,
+        "maxViews": c.max_views, "onceDone": c.once_done, "variants": variants, "form": c.form, "accent": c.accent,
+        "place": c.place, "effect": c.effect, "logo": c.logo,
+        "until": c.countdown.then(|| c.days(now_ms()).1.map(instant)).flatten(),
     })
 }
 

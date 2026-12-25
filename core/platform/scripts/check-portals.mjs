@@ -135,7 +135,8 @@ function checkModule(portal, module) {
     if (!owner || owner.type !== 'email' || !owner.required) fail(where, 'owner must be a required email field');
   }
   if (module.writes !== undefined && !['api', 'extension'].includes(module.writes)) fail(where, 'writes must be "api" or "extension"');
-  for (const k of Object.keys(module)) if (!['id', 'name', 'singular', 'description', 'titleField', 'boardField', 'unique', 'defaultSort', 'fields', 'owner', 'writes'].includes(k)) fail(where, `unknown property ${k}`);
+  if (module.ownFields !== undefined && typeof module.ownFields !== 'boolean') fail(where, 'ownFields must be true or false');
+  for (const k of Object.keys(module)) if (!['id', 'name', 'singular', 'description', 'titleField', 'boardField', 'unique', 'defaultSort', 'fields', 'owner', 'writes', 'ownFields'].includes(k)) fail(where, `unknown property ${k}`);
 }
 
 /** Gives every field with an `optionList` that list's options after its own, as the engine does. */
@@ -212,7 +213,8 @@ export function checkPortal(portal, app) {
     if (s.group !== undefined && (typeof s.group !== 'string' || !s.group.trim())) fail(where, `section ${s.id}: group must be a label`);
     if (s.admin !== undefined && typeof s.admin !== 'boolean') fail(where, `section ${s.id}: admin must be true or false`);
     if (s.paths !== undefined && (s.kind !== 'custom' || !Array.isArray(s.paths) || s.paths.some((p) => !/^(POST )?[a-z][\w{}/-]*$/.test(p)))) fail(where, `section ${s.id}: paths are the routes of a custom page, without /o/{org}/`);
-    for (const k of Object.keys(s)) if (!['id', 'label', 'kind', 'module', 'group', 'admin', 'paths'].includes(k)) fail(where, `section ${s.id}: unknown property ${k}`);
+    if (s.waiting !== undefined && !portal.kpis?.some((k) => k.id === s.waiting && k.kind === 'count' && k.module === s.module)) fail(where, `section ${s.id}: waiting is a count KPI of its module`);
+    for (const k of Object.keys(s)) if (!['id', 'label', 'kind', 'module', 'group', 'admin', 'paths', 'waiting'].includes(k)) fail(where, `section ${s.id}: unknown property ${k}`);
     if (!SLUG.test(s.id ?? '') || !s.label) fail(where, `section ${s.id} needs a kebab id and a label`);
   }
   for (const m of portal.modules ?? []) if (!sections.some((s) => ['module', 'custom'].includes(s.kind) && s.module === m.id)) fail(where, `module ${m.id} has no section`);
@@ -231,10 +233,17 @@ export function checkPortal(portal, app) {
   }
 }
 
+// Events that are no record of a module, because their text is kept nowhere, with the values they carry.
+const text = (key) => ({ key, type: 'text' });
+const choice = (key, ...values) => ({ key, type: 'select', options: values.map((value) => ({ value })) });
+const SENT = {
+  'ai.meeting-deliveries': { fields: [...['recipient', 'subject', 'body', 'template', 'templateLanguage'].map(text), choice('channel', 'email', 'whatsapp'), choice('status', 'queued')] },
+};
+
 function sourceModule(portals, on) {
   const [pid, mid, action] = String(on).split('.');
   const portal = portals.get(pid);
-  return { module: portal?.modules.find((m) => m.id === mid), action, pid, mid };
+  return { module: portal?.modules.find((m) => m.id === mid) ?? SENT[`${pid}.${mid}`], action, pid, mid };
 }
 
 export function checkReactions(portals) {

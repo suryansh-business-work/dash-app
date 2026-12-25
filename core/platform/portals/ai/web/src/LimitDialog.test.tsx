@@ -67,6 +67,12 @@ describe('A limit that stopped a call', () => {
     expect(screen.getByText(/^All calls from: (?!web$)/)).toBeInTheDocument();
   });
 
+  it('names the budget of the organization, which nobody asks more of here', () => {
+    open(refusal({ scope: 'organization', key: 'organization' }));
+    expect(screen.getByText('The budget of your organization')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Ask for more' })).not.toBeInTheDocument();
+  });
+
   it('shows a channel it does not know as it is', () => {
     open(refusal({ scope: 'channel', key: 'fax' }));
     expect(screen.getByText('All calls from: fax')).toBeInTheDocument();

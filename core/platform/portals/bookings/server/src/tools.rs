@@ -3,11 +3,13 @@
 
 use crate::bookings::{Booking, Edit, MODULE};
 use crate::cx::{Cx, Read};
+use crate::days::{self, DayHours};
 use crate::events::{self, Plan};
 use crate::hours::{self, Hours};
 use crate::setup::{Settings, Setup};
 use crate::slots::Crew;
 use crate::staff::{self, NewBooking, NewSeries, Span, Step};
+use crate::visits::{self, Asked};
 use crate::{bookings, door, meetings, public, series};
 use mongodb::bson::{Document, doc};
 use portal_engine::error::{ApiError, ApiResult};
@@ -152,6 +154,26 @@ struct Pay {
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+struct No {
+    /// The booking's id.
+    id: String,
+    /// What the visitor is told.
+    #[serde(default)]
+    note: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct FoundUpi {
+    /// The booking's id.
+    id: String,
+    /// What arrived; leave it out when it is what was to be paid.
+    #[serde(default)]
+    amount: f64,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct AskBack {
     /// The booking's id.
     id: String,
@@ -272,6 +294,16 @@ struct NewHours {
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+struct OneDay {
+    /// Id of a place, person or room that has its own hours, or "common".
+    owner: String,
+    /// The day, such as 2027-03-28.
+    day: String,
+    hours: DayHours,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct NewCrew {
     /// Id of the service.
     service: String,
@@ -359,7 +391,7 @@ pub fn tools() -> Vec<McpTool> {
             let cx = cx(&c);
             staff::today(cx, &Setup::load(cx).await?).await
         }),
-        McpTool::read("bookings_calendar", "Appointments, events and days off between two days, for everybody or for one person, room or place.", |c: ToolCall, a: Span| async move {
+        McpTool::read("bookings_calendar", "Appointments, events, days off and closed times between two days, for everybody or for one person, room or place; with a service also its free times.", |c: ToolCall, a: Span| async move {
             let cx = cx(&c);
             staff::calendar(cx, &Setup::load(cx).await?, &a).await
         }),
@@ -391,6 +423,22 @@ pub fn tools() -> Vec<McpTool> {
         })
         .confirmed(),
         McpTool::write("confirm_booking", "Confirm a booking that waits for the team, or one that waits for money without it.", |c: ToolCall, a: One| async move { step(&c, &a.id, "confirm", Step::default()).await }),
+        McpTool::write("decline_booking", "Say no to somebody who asked for a place at an event or service that the team accepts people for. They are told, their place is free again and what they paid goes back.", |c: ToolCall, a: No| async move {
+            step(&c, &a.id, "decline", Step { note: a.note, ..Step::default() }).await
+        })
+        .confirmed(),
+        McpTool::write("confirm_upi_payment", "The UPI payment a guest gave a reference for is in the bank account: count it. Only after somebody looked there; the reference alone proves nothing.", |c: ToolCall, a: FoundUpi| async move {
+            step(&c, &a.id, "upi-confirm", Step { amount: a.amount, ..Step::default() }).await
+        })
+        .confirmed(),
+        McpTool::write("reject_upi_payment", "The UPI payment a guest gave a reference for is not in the bank account. They are told and can pay again.", |c: ToolCall, a: No| async move {
+            step(&c, &a.id, "upi-reject", Step { note: a.note, ..Step::default() }).await
+        })
+        .confirmed(),
+        McpTool::read("booking_insights", "How often the pages of events and services were opened and how many booked there, for each day and page, with the average rating.", |c: ToolCall, a: Asked| async move {
+            let cx = cx(&c);
+            visits::report(cx, &Setup::load(cx).await?, &a).await
+        }),
         McpTool::write("record_booking_payment", "Write down money received for a booking. Finance hears of it.", |c: ToolCall, a: Pay| async move { pay(&c, "pay", a).await }),
         McpTool::write("record_booking_refund", "Write down money given back for a booking (owners and admins, others after a yes to ask_booking_refund).", |c: ToolCall, a: Pay| async move { pay(&c, "refund", a).await }).confirmed(),
         McpTool::write("ask_booking_refund", "Ask owners and admins whether money may be given back for a booking. The request waits in the approvals of the Admin portal.", |c: ToolCall, a: AskBack| async move {
@@ -402,7 +450,7 @@ pub fn tools() -> Vec<McpTool> {
         })
         .confirmed(),
         McpTool::write("message_visitor", "Write to the visitor of a booking.", |c: ToolCall, a: Say| async move { step(&c, &a.id, "say", Step { text: a.text, ..Step::default() }).await }),
-        McpTool::write("edit_booking", "Change the name, phone, link to join, names of the people or the team's note of a booking.", |c: ToolCall, a: Change| async move {
+        McpTool::write("edit_booking", "Change the name, phone, link to join, names of the people, who else gets the invite, or the team's note of a booking.", |c: ToolCall, a: Change| async move {
             let cx = cx(&c);
             let setup = Setup::load(cx).await?;
             let b = bookings::edit(cx, &setup, &a.id, &a.changes).await?;
@@ -486,6 +534,20 @@ pub fn tools() -> Vec<McpTool> {
             hours::keep(cx, &a.owner, a.hours).await?;
             staff::hours_of(cx, &a.owner).await
         }),
+        McpTool::read("service_day", "One day of a service: its free times, the times that are closed for visitors, and whose hours count that day.", |c: ToolCall, a: days::Asked| async move {
+            let cx = cx(&c);
+            days::day(cx, &Setup::load(cx).await?, &a).await
+        }),
+        McpTool::write("close_time", "Close a time of a service's people and rooms for visitors. Bookings that were made stay, and the team can still book it.", |c: ToolCall, a: days::NewBlock| async move {
+            let cx = cx(&c);
+            days::close(cx, &Setup::load(cx).await?, &a).await?;
+            Ok(json!({ "closed": true }))
+        }),
+        McpTool::write("open_closed_time", "Open a time again that was closed for visitors (id from service_day or bookings_calendar).", |c: ToolCall, a: One| async move {
+            days::open(cx(&c), &a.id).await?;
+            Ok(json!({ "open": true }))
+        }),
+        McpTool::write("set_hours_of_day", "Set the hours of one day for a place, person or room with its own hours, or for everybody.", |c: ToolCall, a: OneDay| async move { days::change(cx(&c), &a.owner, &a.day, a.hours).await }),
         McpTool::read("get_service_crew", "Which people, rooms and equipment a service may take (id of the service).", |c: ToolCall, a: One| async move { staff::json_of(&Crew::of(cx(&c), &a.id).await?) }),
         McpTool::write("set_service_crew", "Set which people, rooms and equipment a service may take; it needs one of each list that is not empty.", |c: ToolCall, a: NewCrew| async move {
             let cx = cx(&c);

@@ -73,9 +73,11 @@ function BotList({ title, onOpen }: Readonly<{ title: string; onOpen: (id: strin
         <Stack direction="row" sx={{ gap: 0.5 }}>
           <BotChip status={str(b.values.status)} />
           {b.values.testMode === true && <StatusChip label="Test" tone="info" />}
+          {str(b.values.draftAt) && <StatusChip label="Changes not published" tone="warn" />}
         </Stack>
       ),
     },
+    { field: 'published.version', header: 'Version', type: 'number', align: 'right' },
     { field: 'numbers', header: 'Numbers', value: (b) => tags(b.values.numbers).map((n) => numberName(n, numbers)).join(', ') },
     { field: 'keywords', header: 'Trigger words', value: (b) => tags(b.values.keywords).join(', ') },
     { field: 'issues', header: 'Problems', type: 'number', align: 'right' },

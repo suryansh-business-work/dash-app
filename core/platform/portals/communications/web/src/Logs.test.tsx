@@ -362,6 +362,27 @@ describe('Slack, sign-in code and call logs', () => {
     expect(screen.getByText(/^Cost /)).toBeInTheDocument();
   });
 
+  it('writes down what was said in a recorded call', async () => {
+    const { CallDetail } = await import('./CallDetail.tsx');
+    const done = { status: 'completed', recordingUrl: 'https://r.example/1.mp3' };
+    const words = `POST ${API}/calls/c4/words`;
+    const api = mockApi({ [`GET ${M}/calls/c4`]: record(done, { id: 'c4' }), [`GET ${M}/call-events`]: page([]), [words]: { status: 400, body: { error: 'The AI is busy.' } } });
+    show(<CallDetail record={record(done, { id: 'c4' })} />);
+    api.set(`GET ${M}/calls/c4`, record({ ...done, transcript: 'Ravi: Friday' }, { id: 'c4' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Write down what was said' }));
+    expect(await screen.findByText('The AI is busy.')).toBeInTheDocument();
+    // What was heard is there already; only the summary is still missing.
+    const again = await screen.findByRole('button', { name: 'Write a summary' });
+    const finished = record({ ...done, transcript: 'Ravi: Friday', summary: 'Ravi wants it on Friday.', sentiment: 'positive', outcome: 'Agreed' }, { id: 'c4' });
+    api.set(words, finished);
+    api.set(`GET ${M}/calls/c4`, finished);
+    await userEvent.click(again);
+    expect(await screen.findByText('Ravi wants it on Friday.')).toBeInTheDocument();
+    expect(screen.getByText('Positive')).toBeInTheDocument();
+    expect(screen.getByText('Outcome: Agreed')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Write/ })).not.toBeInTheDocument();
+  });
+
   it('lists call events by level, with the call each belongs to', async () => {
     const withCall = { ...record({ message: 'Ringing', level: 'info', kind: 'ringing', provider: 'exotel', totalMs: 1200, call: 'c1' }, { id: 'e1' }), refs: { call: { id: 'c1', title: 'Ravi', module: 'calls' } } } as unknown as PortalRecord;
     const plain = { ...withCall, id: 'e3', values: { message: 'Placed', level: 'info', call: 'c1' } } as PortalRecord;

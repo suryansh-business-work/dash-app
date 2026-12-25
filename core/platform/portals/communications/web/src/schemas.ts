@@ -3,6 +3,7 @@
  * check, so a save they would refuse is caught here first.
  */
 import { dates, rules, y } from '@dashapp/platform-ui';
+import type { PreferenceChannel } from './api.ts';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 /** The longest text a long field keeps. */
@@ -39,8 +40,8 @@ export const REQUIRED = ['authentication', 'billing', 'legal', 'transactional'] 
 export const lookupSchema = y.object({ email: oneEmail('Enter one valid email address').lowercase() });
 export const preferenceSchema = y.object({
   email: oneEmail('Enter one valid email address'),
-  channel: y.string<'email' | 'whatsapp'>().defined(),
-  phone: y.string().trim().default('').when('channel', { is: 'whatsapp', then: (s) => s.test('phone', 'Enter the WhatsApp number this is about', (v) => /^0*[1-9]\d{6,14}$/.test(v.replace(/\D/g, ''))) }),
+  channel: y.string<PreferenceChannel>().defined(),
+  phone: y.string().trim().default('').when('channel', { is: 'email', otherwise: (s) => s.test('phone', 'Enter the number this is about', (v) => /^0*[1-9]\d{6,14}$/.test(v.replace(/\D/g, ''))) }),
   name: rules.text(),
   category: y.string().required('Choose a category').when('subscribed', {
     is: false, then: (s) => s.oneOf(OPTIONAL, 'This kind of email is sent whatever the preference says, so it cannot be switched off'),
@@ -109,13 +110,17 @@ const NUMBER = /^0*[1-9]\d{6,14}$/;
 const numbersOf = (v: string) => v.split(/[,;\n]+/).map((n) => n.trim()).filter(Boolean);
 
 /** What is switched on has to be complete; a draft may wait for its template. */
+const media = y.string().trim().default('').matches(/^(https:\/\/\S+)?$/i, 'Enter the https address of the file');
+
+export const readySchema = y.object({ connection: y.string().defined().required('Choose a WhatsApp connection'), picture: media });
+
 export const scenarioSchema = y.object({
   name: rules.text(120).required('Give it a name'),
   event: y.string().defined().required('Choose what starts it'),
   enabled: y.boolean().defined(),
   template: y.string().defined().when('enabled', { is: true, then: (s) => s.required('Choose an approved template') }),
   vars: y.mixed<Record<string, string>>().defined(),
-  mediaUrl: y.string().trim().default('').matches(/^(https:\/\/\S+)?$/i, 'Enter the https address of the file'),
+  mediaUrl: media,
   audience: y.string().defined(),
   numbers: y.string().trim().default('').when(['audience', 'enabled'], {
     is: (audience: string, enabled: boolean) => audience === 'team' && enabled,
@@ -127,6 +132,21 @@ export const scenarioSchema = y.object({
 });
 
 export const slackMessageSchema = y.object({ text: rules.text(4000).required('Write a message') });
+const isLayout = (raw: string) => {
+  try {
+    const given = JSON.parse(raw) as { blocks?: unknown } | null;
+    const list = given?.blocks ?? given;
+    return Array.isArray(list) && list.length > 0 && list.length <= 50;
+  } catch {
+    return false;
+  }
+};
+/** A new message: also its look. */
+export const slackPostSchema = slackMessageSchema.shape({
+  senderName: rules.text(80),
+  senderIcon: rules.text(510).matches(/^(:[a-z0-9_+-]{1,60}:|https:\/\/\S{3,500})?$/, 'An emoji such as :bell:, or an https address'),
+  layout: y.string().trim().default('').max(LONG_MAX).test('layout', 'Not a layout of Slack: copy it whole from the Block Kit Builder', (v) => !v || isLayout(v)),
+});
 
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 const clock = (message: string) => y.string().trim().required(message).matches(CLOCK, message);

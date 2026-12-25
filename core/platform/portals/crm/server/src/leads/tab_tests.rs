@@ -424,6 +424,88 @@ async fn website_pages_scrape_the_sitemap_fetch_content_and_feed_the_context() {
 }
 
 #[tokio::test]
+async fn a_first_email_is_written_in_tones_reworded_and_sent() {
+    let w = world(true).await;
+    let id = w.lead(json!({})).await;
+    let path = format!("/leads/{id}/cold-emails");
+    let empty = w.ok(&w.member, Method::GET, &path, None).await;
+    assert_eq!(
+        (&empty["items"], empty["tones"].as_array().unwrap().len()),
+        (&json!([]), 6)
+    );
+    let ask = json!({ "offer": "Menu photos", "brief": "Ask for a call", "tones": ["friendly", "direct"] });
+    for (key, value) in [
+        ("offer", json!(" ")),
+        ("brief", json!("x".repeat(2001))),
+        ("tones", json!(["rude"])),
+    ] {
+        let mut wrong = ask.clone();
+        wrong[key] = value;
+        let (s, v) = w.call(&w.member, Method::POST, &path, Some(wrong)).await;
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+        assert!(v["fields"][key].is_string(), "{v}");
+    }
+
+    // A tone that was not asked for, or a version without words, is left out.
+    let answer = json!({ "versions": [
+        { "tone": "Friendly", "subject": "Hello Blue Cafe", "body": "Hi Asha" },
+        { "tone": "direct", "subject": "Photos", "body": " " },
+        { "tone": "bold", "subject": "Wow", "body": "Best photos" },
+    ] })
+    .to_string();
+    let written = w.call(&w.member, Method::POST, &path, Some(ask.clone()));
+    let ((s, out), _) = tokio::join!(written, w.h.ai_reply(ORG, Ok(&answer), 50));
+    assert_eq!(s, StatusCode::OK, "{out}");
+    let items = out["items"].as_array().unwrap();
+    assert_eq!(
+        (items.len(), &items[0]["tone"], &items[0]["offer"]),
+        (1, &json!("friendly"), &json!("Menu photos"))
+    );
+    let draft = format!("{path}/{}", items[0]["id"].as_str().unwrap());
+    let nothing = w.call(&w.member, Method::POST, &path, Some(ask));
+    let ((s, _), _) = tokio::join!(nothing, w.h.ai_reply(ORG, Ok(r#"{ "versions": [] }"#), 50));
+    assert_eq!(s, StatusCode::BAD_GATEWAY);
+
+    let words = json!({ "subject": "Hello", "body": "Hi Asha, 2 photos?" });
+    let saved = w.ok(&w.member, Method::PUT, &draft, Some(words)).await;
+    assert_eq!(saved["body"], "Hi Asha, 2 photos?");
+    let again = format!("{draft}/rewrite");
+    let wish = Some(json!({ "wish": "Shorter" }));
+    let change = w.call(&w.member, Method::POST, &again, wish.clone());
+    let shorter = r#"{ "subject": "", "body": "2 photos?" }"#;
+    let ((s, v), _) = tokio::join!(change, w.h.ai_reply(ORG, Ok(shorter), 20));
+    assert_eq!(
+        (s, &v["subject"], &v["body"]),
+        (StatusCode::OK, &json!("Hello"), &json!("2 photos?")),
+        "{v}"
+    );
+
+    // Sent from the compose window: marked so, and no longer changed by the AI.
+    let email = json!({ "to": "asha@blue.in", "mode": "text", "subject": "Hello", "body": "2 photos?", "draft": saved["id"] });
+    w.ok(
+        &w.member,
+        Method::POST,
+        &format!("/leads/{id}/email"),
+        Some(email),
+    )
+    .await;
+    let list = w.ok(&w.member, Method::GET, &path, None).await;
+    assert!(list["items"][0]["sentAt"].is_string(), "{list}");
+    let (s, _) = w.call(&w.member, Method::POST, &again, wish).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    w.ok(&w.member, Method::DELETE, &draft, None).await;
+    let (s, _) = w
+        .call(
+            &w.member,
+            Method::PUT,
+            &draft,
+            Some(json!({ "subject": "a", "body": "b" })),
+        )
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
 async fn ask_ai_answers_from_the_context_keeps_the_thread_and_tracks_proposals() {
     let w = world(true).await;
     let id = w.lead(json!({})).await;

@@ -226,6 +226,110 @@ pub async fn distance(ctx: &Ctx, conn: &Conn, args: &Value) -> Result<Value, Str
     Ok(json!({ "items": items, "provider": who }))
 }
 
+/// The most places one address answers with.
+pub const MOST_FOUND: usize = 5;
+
+/// `maps.geocode`: the places a typed address may mean, the likeliest first.
+pub async fn geocode(ctx: &Ctx, conn: &Conn, args: &Value) -> Result<Value, String> {
+    let address = args["address"].as_str().unwrap_or_default().trim();
+    if address.chars().count() < 3 || address.chars().count() > 300 {
+        return Err("Give an address of 3 to 300 characters.".into());
+    }
+    let who = conn.provider.name.as_str();
+    let (key, most) = (conn.cfg("api_key"), MOST_FOUND.to_string());
+    let get = |url: &str| ctx.http.get(ctx.url(url));
+    let req = match conn.provider.id.as_str() {
+        "google-maps" => {
+            let key = conn.secret("server_api_key");
+            if key.is_empty() {
+                return Err("Finding an address needs the server key of the Google Maps connection, allowed to use the Geocoding API.".into());
+            }
+            get("https://maps.googleapis.com/maps/api/geocode/json")
+                .query(&[("address", address), ("key", key.as_str())])
+        }
+        "leaflet" => {
+            let base = conn.cfg("geocoder_url");
+            get(&format!("{}/search", base.trim_end_matches('/'))).query(&[
+                ("q", address),
+                ("format", "jsonv2"),
+                ("limit", &most),
+            ])
+        }
+        "mapbox" => {
+            let token = conn.cfg("public_token");
+            get("https://api.mapbox.com/search/geocode/v6/forward").query(&[
+                ("q", address),
+                ("limit", &most),
+                ("access_token", &token),
+            ])
+        }
+        "maptiler" => get(&format!(
+            "https://api.maptiler.com/geocoding/{}.json",
+            enc(address)
+        ))
+        .query(&[("key", key.as_str()), ("limit", &most)]),
+        "here" => get("https://geocode.search.hereapi.com/v1/geocode").query(&[
+            ("q", address),
+            ("limit", &most),
+            ("apiKey", &key),
+        ]),
+        "tomtom" => get("https://api.tomtom.com/maps/orbis/places/geocode")
+            .query(&[("query", address), ("maxResults", &most)])
+            .header("TomTom-Api-Key", key.as_str())
+            .header("TomTom-Api-Version", "2"),
+        _ => return Err(format!("{who} does not find addresses here.")),
+    };
+    let req = req.header("Referer", "https://integrations.dashapp.cloud/");
+    let v = read(who, req).await.map_err(|f| f.message)?;
+    if let Some(s @ ("REQUEST_DENIED" | "OVER_QUERY_LIMIT" | "INVALID_REQUEST")) =
+        v["status"].as_str()
+    {
+        return Err(format!("{who}: {s} {}", value_str(&v["error_message"])));
+    }
+    let list = [&v, &v["results"], &v["items"], &v["features"]]
+        .into_iter()
+        .find_map(Value::as_array);
+    let items: Vec<Value> = list.into_iter().flatten().filter_map(found).collect();
+    let items = &items[..items.len().min(MOST_FOUND)];
+    Ok(json!({ "items": items, "provider": who }))
+}
+
+/// One place of an answer, whichever provider's shape it has; None without a name or a point.
+fn found(v: &Value) -> Option<Value> {
+    let props = &v["properties"];
+    let name = [
+        &v["formatted_address"],
+        &v["display_name"],
+        &v["place_name"],
+        &props["full_address"],
+        &props["address"]["formattedAddress"],
+        &v["address"]["label"],
+        &v["title"],
+        &props["name"],
+    ]
+    .into_iter()
+    .find_map(Value::as_str)?;
+    // Nominatim writes its numbers as text.
+    let number = |v: &Value| v.as_f64().or_else(|| v.as_str()?.parse().ok());
+    let pairs = [
+        (
+            &v["geometry"]["location"]["lat"],
+            &v["geometry"]["location"]["lng"],
+        ),
+        (&v["position"]["lat"], &v["position"]["lng"]),
+        (
+            &v["geometry"]["coordinates"][1],
+            &v["geometry"]["coordinates"][0],
+        ),
+        (&v["center"][1], &v["center"][0]),
+        (&v["lat"], &v["lon"]),
+    ];
+    let (lat, lng) = pairs
+        .into_iter()
+        .find_map(|(lat, lng)| Some((number(lat)?, number(lng)?)))?;
+    Some(json!({ "name": name, "lat": lat, "lng": lng }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -267,6 +371,76 @@ mod tests {
             (&second, &odd, "lat, lng"),
         ] {
             let e = distance(&ctx, c, ask).await.unwrap_err();
+            assert!(e.contains(why), "{e}");
+        }
+    }
+
+    #[tokio::test]
+    async fn finds_an_address_with_every_provider() {
+        let point = json!({ "type": "Point", "coordinates": [73.78, 18.55] });
+        let feature = |props: Value| json!({ "features": [{ "properties": props, "geometry": point }, { "properties": {} }] });
+        let (ctx, seen) = mock(vec![
+            (
+                "/maps/api/geocode/json",
+                ok(json!({ "status": "OK", "results": [
+                { "formatted_address": "12 Baner Road", "geometry": { "location": { "lat": 18.55, "lng": 73.78 } } }] })),
+            ),
+            (
+                "/osm/search",
+                ok(json!([{ "display_name": "12 Baner Road", "lat": "18.55", "lon": "73.78" }])),
+            ),
+            (
+                "/search/geocode/v6/forward",
+                ok(feature(json!({ "full_address": "12 Baner Road" }))),
+            ),
+            (
+                "/geocoding/12%20Baner%20Road.json",
+                ok(json!({ "features": [{ "place_name": "12 Baner Road", "center": [73.78, 18.55] }] })),
+            ),
+            (
+                "/v1/geocode",
+                ok(json!({ "items": [
+                { "title": "12", "address": { "label": "12 Baner Road" }, "position": { "lat": 18.55, "lng": 73.78 } }] })),
+            ),
+            (
+                "/maps/orbis/places/geocode",
+                ok(feature(
+                    json!({ "address": { "formattedAddress": "12 Baner Road" } }),
+                )),
+            ),
+        ])
+        .await;
+        let ask = json!({ "address": " 12 Baner Road " });
+        let key = json!({ "api_key": "k", "public_token": "pk.1", "geocoder_url": "https://osm.example/osm/" });
+        for id in [
+            "google-maps",
+            "leaflet",
+            "mapbox",
+            "maptiler",
+            "here",
+            "tomtom",
+        ] {
+            let c = conn(id, key.clone(), json!({ "server_api_key": "sk-1" }));
+            let v = geocode(&ctx, &c, &ask).await.unwrap();
+            let want = json!([{ "name": "12 Baner Road", "lat": 18.55, "lng": 73.78 }]);
+            assert_eq!(v["items"], want, "{id}: {v}");
+        }
+        assert_eq!(seen.lock().unwrap().len(), 6);
+        let refused = json!({ "status": "REQUEST_DENIED", "error_message": "Not allowed" });
+        let (ctx, _) = mock(vec![("/maps/api/geocode/json", ok(refused))]).await;
+        let google = |secrets: Value| conn("google-maps", json!({}), secrets);
+        let short = json!({ "address": "ab" });
+        for (c, ask, why) in [
+            (
+                google(json!({ "server_api_key": "sk" })),
+                &ask,
+                "Not allowed",
+            ),
+            (google(json!({})), &ask, "server key"),
+            (google(json!({})), &short, "3 to 300"),
+            (conn("github", json!({}), json!({})), &ask, "does not find"),
+        ] {
+            let e = geocode(&ctx, &c, ask).await.unwrap_err();
             assert!(e.contains(why), "{e}");
         }
     }

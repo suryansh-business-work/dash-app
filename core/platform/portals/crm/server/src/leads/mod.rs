@@ -5,9 +5,13 @@
 pub mod activity;
 pub mod ai;
 pub mod ai_calls;
+pub mod answering;
+#[cfg(test)]
+mod answering_tests;
 pub mod audience;
 mod audience_routes;
 pub mod broadcasts;
+pub mod call_routing;
 mod call_steps;
 pub mod call_workflows;
 pub mod calling;
@@ -22,8 +26,10 @@ pub mod chats;
 pub mod choices;
 #[cfg(test)]
 mod choices_tests;
+pub mod cold;
 pub mod comms;
 pub mod conversations;
+pub mod desk;
 pub mod detail;
 mod detail_mcp;
 mod detail_routes;
@@ -39,12 +45,18 @@ pub mod inbound;
 mod inbound_tests;
 pub mod insights;
 pub mod joined;
+mod mailbox;
+#[cfg(test)]
+mod mailbox_tests;
 pub mod mcp;
 pub mod media;
 pub mod meetings;
 mod meetings_api;
 #[cfg(test)]
 mod meetings_tests;
+mod messages;
+#[cfg(test)]
+mod messages_tests;
 pub mod model;
 pub mod nearby;
 #[cfg(test)]
@@ -112,12 +124,14 @@ pub fn router() -> Router<AppState> {
         .merge(detail_routes::router())
         .merge(tab_routes::router())
         .merge(whatsapp::router())
+        .merge(messages::router())
         .merge(survey_routes::router())
         .merge(reports::router())
         .merge(activity::router())
         .merge(audience_routes::router())
         .merge(import::router())
         .merge(calling_routes::router())
+        .merge(mailbox::router())
         .merge(meetings_api::router())
         .merge(phone::router())
         .merge(due::router())
@@ -136,8 +150,11 @@ pub fn jobs() -> Vec<JobKind> {
 pub fn ai_prompts() -> Vec<PromptDef> {
     let mut list = settings::prompts();
     list.extend(comms::prompts());
+    list.extend(messages::prompts());
     list.extend(social::prompts());
     list.extend(ai::prompts());
+    list.extend(desk::prompts());
+    list.extend(cold::prompts());
     list.extend(reports::prompts());
     list.extend(audience::prompts());
     list.extend(broadcasts::prompts());
@@ -162,6 +179,7 @@ pub fn senders() -> Vec<portal_engine::sender::SenderKind> {
 pub fn schedules() -> Vec<portal_engine::schedule::Schedule> {
     let mut all = broadcasts::schedules();
     all.extend(ai_calls::schedules());
+    all.extend(answering::schedules());
     all.extend(due::schedules());
     all
 }

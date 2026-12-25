@@ -38,7 +38,7 @@ pub fn key_of(v: &Map<String, Value>) -> String {
         .to_lowercase()
 }
 
-fn kind_of(v: &Map<String, Value>) -> String {
+pub fn kind_of(v: &Map<String, Value>) -> String {
     text(v, "payeeType")
         .or_else(|| text(v, "kind"))
         .unwrap_or_default()
@@ -88,6 +88,26 @@ pub async fn due_day(
         settings,
         &kind_of(v),
         &rules::today(),
+    ))
+}
+
+/// A payee's cycle (`default` for that of their kind), its day of the week and the next day they are paid.
+pub async fn cycle_told(
+    records: &Records,
+    org: &str,
+    settings: &Map<String, Value>,
+    payee: &str,
+    kind: &str,
+) -> ApiResult<(String, String, String)> {
+    let coll: Collection<Document> = records.db.collection(CYCLES);
+    let own = coll
+        .find_one(doc! { "_id": format!("{org}|{payee}"), "orgId": org })
+        .await?;
+    let of = |k: &str| own.as_ref().map(|d| word(d, k).to_owned());
+    Ok((
+        of("cycle").unwrap_or_else(|| "default".into()),
+        of("day").unwrap_or_default(),
+        next_day(own.as_ref(), settings, kind, &rules::today()),
     ))
 }
 
@@ -270,7 +290,7 @@ pub struct AccountCheck {
     pub note: String,
 }
 
-fn check_problem(c: &AccountCheck, score: u32) -> ApiResult<()> {
+pub fn check_problem(c: &AccountCheck, score: u32) -> ApiResult<()> {
     let long = |s: &str, max: usize| s.chars().count() > max;
     if long(&c.registered_name, 200) || long(&c.reference, 200) || long(&c.note, 500) {
         return Err(one_error(

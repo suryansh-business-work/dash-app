@@ -8,7 +8,8 @@ export const DEFAULT_CURRENCY = 'INR';
 
 /**
  * The definition as an organization uses it: fields with an `optionList` get its options (the field's own first),
- * from the organization's list or else the definition's, and rupee fields take the organization's currency.
+ * from the organization's list or else the definition's, rupee fields take the organization's currency, and the fields
+ * it added itself come after a module's own.
  */
 export function withSetup(definition: PortalDefinition, setup: OrgSetup | null | undefined): PortalDefinition {
   const lists = new Map<string, FieldOption[]>((definition.optionLists ?? []).map((list) => [list.id, setup?.lists[list.id] ?? list.options]));
@@ -17,7 +18,7 @@ export function withSetup(definition: PortalDefinition, setup: OrgSetup | null |
     if (field.optionList) return { ...field, options: [...(field.options ?? []), ...(lists.get(field.optionList) ?? [])] };
     return field.currency === DEFAULT_CURRENCY ? { ...field, currency } : field;
   };
-  return { ...definition, modules: definition.modules.map((module) => ({ ...module, fields: module.fields.map(own) })) };
+  return { ...definition, modules: definition.modules.map((module) => ({ ...module, fields: [...module.fields, ...(setup?.fields?.[module.id] ?? [])].map(own) })) };
 }
 
 /** Amounts without a currency of their own show in the open organization's (one organization is open at a time). */

@@ -279,19 +279,26 @@ impl std::fmt::Debug for Hooks {
     }
 }
 
+/// The jobs every portal has.
+fn own_jobs() -> Vec<crate::jobs::JobKind> {
+    let mut all = crate::bulk::kinds();
+    all.extend(crate::imports::kinds());
+    all
+}
+
 impl Hooks {
     /// Reads and checks every building block the extension turns on; the error names the one that is wrong.
     pub fn build(def: &PortalDef, ext: Option<&Arc<dyn Extension>>) -> Result<Self, String> {
         let Some(ext) = ext else {
             return Ok(Self {
-                own_jobs: crate::bulk::kinds(),
+                own_jobs: own_jobs(),
                 prompts: crate::search::prompts(),
                 ..Self::default()
             });
         };
         let mut hooks = Self {
             jobs: ext.clone().jobs(),
-            own_jobs: crate::bulk::kinds(),
+            own_jobs: own_jobs(),
             schedules: ext.clone().schedules(),
             prompts: {
                 let mut prompts = ext.ai_prompts();

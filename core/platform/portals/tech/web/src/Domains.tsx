@@ -2,7 +2,7 @@
  * Domains and hosts: which hosts production answers for that staging does not (and syncing staging to match), where
  * each host's traffic goes, when registrations and certificates run out, and what the internet itself says about them.
  */
-import { Card, formatDateTime, ScrollBox, SectionHeader, Stat, StatusChip, useApi, usePortal } from '@dashapp/platform-ui';
+import { Card, DetailDrawer, formatDateTime, KeyValues, PanelSection, ScrollBox, SectionHeader, Stat, StatusChip, useApi, usePortal } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -150,16 +150,21 @@ export function PortMapping({ title }: Readonly<{ title: string }>) {
 export function Domains({ title }: Readonly<{ title: string }>) {
   const { org } = usePortal();
   const { busy, act } = useAct();
+  const [opened, setOpened] = useState('');
   const cells = (d: ExpiryRow) => {
     const { live } = d;
     const c = live?.certificate;
     const registration = <div key="r">{daysText(d)}<Box component="div" sx={{ color: 'text.secondary', fontSize: '0.8125rem' }}>{d.expiresOn ?? live?.registryError}</Box></div>;
-    if (!live) return [d.name, <Status key="s" value="waiting" />, '—', registration, '—', '—'];
+    if (!live) return [d.name, <Status key="s" value="waiting" />, '—', registration, '—', '—', '—', ''];
+    const r = live.registration;
     return [
       d.name,
       live.status ? `Answers ${live.status}` : live.error,
       c ? <div key="c">{c.daysLeft} days left<Box component="div" sx={{ color: 'text.secondary', fontSize: '0.8125rem' }}>{c.issuer}</Box></div> : 'None seen',
-      registration, live.registrar ?? '—', formatDateTime(live.checkedAt),
+      registration, live.registrar ?? '—',
+      r ? <StatusChip key="l" label={r.transferProtected ? 'Locked' : 'Not locked'} tone={r.transferProtected ? 'good' : 'warn'} /> : '—',
+      formatDateTime(live.checkedAt),
+      r && <Button key="d" size="small" color="inherit" aria-label={`Registration of ${d.name}`} onClick={() => setOpened(d.id)}>Details</Button>,
     ];
   };
   return (
@@ -172,14 +177,50 @@ export function Domains({ title }: Readonly<{ title: string }>) {
             action={<Button variant="outlined" color="inherit" disabled={busy || domains.length === 0} onClick={() => void act(() => checkDomains(org.slug).then(reload), 'Checked.')}>{busy ? 'Checking…' : 'Check now'}</Button>}
           >
             <Rows
-              label="Seen from the internet" head={['Domain', 'Website', 'Certificate', 'Registration', 'Registrar', 'Looked up']} empty="No domain yet. Add the first one below."
+              label="Seen from the internet" head={['Domain', 'Website', 'Certificate', 'Registration', 'Registrar', 'Transfer', 'Looked up', '']} empty="No domain yet. Add the first one below."
               rows={domains.map((d) => ({ key: d.id, cells: cells(d) }))}
             />
+            <Registered row={domains.find((d) => d.id === opened)} onClose={() => setOpened('')} />
           </Card>
         )}
       </Loaded>
       <EmbeddedModule module="domains" title="All domains" />
     </Stack>
+  );
+}
+
+/** What the registry says about one domain: who it belongs to and how safe it is from being moved away. */
+function Registered({ row, onClose }: Readonly<{ row: ExpiryRow | undefined; onClose: () => void }>) {
+  const live = row?.live;
+  const r = live?.registration;
+  const yes = (on: boolean) => <StatusChip label={on ? 'On' : 'Off'} tone={on ? 'good' : 'warn'} />;
+  return (
+    <DetailDrawer open={Boolean(r)} onClose={onClose} title={row?.name ?? ''} subtitle={live?.registrar ?? ''} width="md">
+      {row && r && (
+        <>
+          {r.after && <Alert severity="warning" sx={{ mb: 2 }}>{r.after}</Alert>}
+          {!r.transferProtected && <Alert severity="info" sx={{ mb: 2 }}>Nothing stops a move to another registrar. Turn on the transfer lock at the registrar.</Alert>}
+          <PanelSection title="Registration">
+            <KeyValues
+              items={[
+                ['Renew by', live!.registryEnds && `${live!.registryEnds} (${daysText(row)})`], ['Registered on', r.registeredOn], ['Last changed', r.changedOn],
+                ['Lock of the registrar', yes(r.locked)], ['Protected from a transfer', yes(r.transferProtected)], ['Protected from deletion', yes(r.deleteProtected)],
+                ['Owner hidden from the public', r.private === null ? 'The registry names nobody' : yes(r.private)], ['Signed (DNSSEC)', r.signed === null ? null : yes(r.signed)],
+                ['Name servers', r.nameservers.join(', ')], ['State at the registry', r.states.join(', ')],
+              ]}
+            />
+          </PanelSection>
+          {r.contacts.map((c) => (
+            <PanelSection key={c.role} title={`${c.role} contact`}>
+              {c.name || c.company || c.email || c.phone || c.address
+                ? <KeyValues items={[['Name', c.name], ['Company', c.company], ['Email', c.email], ['Phone', c.phone], ['Address', c.address]]} />
+                : <Empty>Hidden from the public.</Empty>}
+            </PanelSection>
+          ))}
+          {r.contacts.length === 0 && <PanelSection title="Contacts"><Empty>The registry does not name them. The registrar shows them after signing in there.</Empty></PanelSection>}
+        </>
+      )}
+    </DetailDrawer>
   );
 }
 

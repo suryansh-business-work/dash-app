@@ -274,6 +274,46 @@ async fn cancel_open_tasks(
     Ok(())
 }
 
+/// The person of a contact wrote to us (`replied`) or wants no more messages (`opted-out`): every sequence they were
+/// in by then ends for them at once. A reply leaves the sequences alone that go on after one.
+pub async fn stop_for(
+    records: &Records,
+    org: &str,
+    contact: &str,
+    status: &str,
+    what: &str,
+    at: i64,
+) -> ApiResult<()> {
+    let mut mine = Map::new();
+    mine.insert("contact".into(), json!(contact));
+    for e in records.all(org, "enrollments", &mine).await? {
+        let runs = text(&e.values, "status").is_some_and(|s| s == "active" || s == "paused");
+        // Somebody put in a sequence after they wrote is meant to get it.
+        let before = parse_instant(&e.created_at).is_none_or(|c| c <= at);
+        if !runs || !before {
+            continue;
+        }
+        let seq = text(&e.values, "sequence").unwrap_or_default();
+        let seq = records.get(org, "sequences", &seq).await?;
+        let goes_on = seq.is_some_and(|s| flag(&s.values, "stopOnReply") == Some(false));
+        if status == "replied" && goes_on {
+            continue;
+        }
+        cancel_open_tasks(records, org, &e.id, SYSTEM).await?;
+        let step = usize::try_from(int(&e.values, "stepIndex").unwrap_or(0)).unwrap_or(0);
+        let history = history_add(text(&e.values, "history"), at, status, step, what);
+        let set = crate::campaign_engine::set(vec![
+            ("status", json!(status)),
+            ("nextAt", Value::Null),
+            ("waitingTask", Value::Null),
+            ("lastEvent", json!(what)),
+            ("history", json!(history)),
+        ]);
+        crate::social::keep(records, org, "enrollments", &e.id, &set, SYSTEM).await?;
+    }
+    Ok(())
+}
+
 async fn enrollment_action(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -342,9 +382,12 @@ async fn enrollment_action(
 struct CompleteInput {
     #[serde(default)]
     note: String,
+    /// It was left out instead of done.
+    #[serde(default)]
+    skipped: bool,
 }
 
-/// A DM sent by hand: the task is done and the enrollment moves past any waits to its next step (or finishes).
+/// A task is done or left out. A DM sent by hand: the task is done and the enrollment moves past any waits to its next step (or finishes).
 async fn complete_task(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -364,9 +407,15 @@ async fn complete_task(
     if text(&task.values, "status").as_deref() != Some("open") {
         return Err(crate::common::conflict("This task is already closed."));
     }
+    if input.skipped && text(&task.values, "enrollment").is_some() {
+        return Err(refuse(
+            "A sequence waits for this one. Do it, or take the person off the sequence.",
+        ));
+    }
     let now = now_ms();
     let mut set = Map::new();
-    set.insert("status".into(), json!("done"));
+    let status = if input.skipped { "skipped" } else { "done" };
+    set.insert("status".into(), json!(status));
     set.insert("doneAt".into(), json!(instant(now)));
     if !input.note.trim().is_empty() {
         set.insert("note".into(), json!(input.note.trim()));
@@ -733,6 +782,17 @@ async fn send_step(
         return Ok(Some(Sent {
             counts: false,
             log: step_log(true, "Opted out of WhatsApp"),
+        }));
+    }
+    if matches!(step.kind.as_str(), "email" | "whatsapp")
+        && let Some(why) =
+            crate::do_not_contact::holds(records, org, &contact.values, &step.kind).await?
+    {
+        let set = stop("opted-out", why);
+        save(records, org, "enrollments", e, set, SYSTEM).await?;
+        return Ok(Some(Sent {
+            counts: false,
+            log: step_log(true, why),
         }));
     }
     let missing = match step.kind.as_str() {

@@ -6,11 +6,19 @@ use crate::leads::media::{self, AddMedia, UpdateMedia};
 use crate::leads::reminders::{self, Filter, ReminderInput};
 use crate::leads::surveys::{self, SurveyInput};
 use crate::leads::whatsapp::{self, SendWhatsapp};
-use crate::leads::{ai, site_emails, social, website};
+use crate::leads::{ai, cold, site_emails, social, website};
 use portal_engine::mcp::{McpTool, ToolCall};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
+
+#[derive(Deserialize, JsonSchema)]
+pub struct ColdArgs {
+    /// The lead's id.
+    pub lead: String,
+    #[serde(flatten)]
+    pub ask: cold::Ask,
+}
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -247,6 +255,21 @@ pub fn tools() -> Vec<McpTool> {
             "Asks the lead assistant a question; the answer may propose up to three actions (email draft, new reminder, reminder change) that nothing carries out by itself.",
             |call: ToolCall, a: Ask| async move {
                 ai::ask(&call.state.records, &call.org, &a.lead, &call.actor.email, &a.message).await
+            },
+        ),
+        McpTool::read(
+            "crm_lead_email_drafts",
+            "The drafts of a first email to a lead, one per tone, with which were sent.",
+            |call: ToolCall, a: LeadId| async move {
+                cold::list(&call.state.records, &call.org, &a.lead).await
+            },
+        ),
+        McpTool::write(
+            "crm_write_lead_email_drafts",
+            "Has the AI write a first email to a lead in 1 to 4 tones, from what the CRM knows of it, and keeps them as drafts. Nothing is sent.",
+            |call: ToolCall, a: ColdArgs| async move {
+                let by = (call.actor.email.as_str(), "");
+                cold::write(&call.state.records, &call.org, &a.lead, &a.ask, by).await
             },
         ),
         McpTool::write(

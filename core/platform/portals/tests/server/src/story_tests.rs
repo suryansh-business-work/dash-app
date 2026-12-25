@@ -494,6 +494,17 @@ async fn the_front_page_says_what_happened_lately() {
     .await;
     let priority = json!({ "title": "Pay", "project": project, "priority": "high" });
     w.add("cases", priority).await;
+    for (due, retired) in [
+        ("2020-01-31", false),
+        ("2020-01-31", true),
+        ("2999-01-31", false),
+    ] {
+        w.add(
+            "cases",
+            json!({ "title": "Due", "project": project, "priority": "low", "dueDate": due, "retired": retired }),
+        )
+        .await;
+    }
     w.post("/manual-runs", json!({ "name": "R", "project": project }))
         .await;
     w.h.send(report("f", 1, json!({ "component": "Cart" })))
@@ -502,6 +513,10 @@ async fn the_front_page_says_what_happened_lately() {
     assert_eq!(v["runs"], json!({ "passed": 1, "failed": 1 }));
     assert_eq!(v["failed"].as_array().unwrap().len(), 1);
     assert_eq!(v["openBugs"], json!({ "critical": 1 }));
+    assert_eq!(
+        (&empty["lateCases"], &v["lateCases"]),
+        (&json!(0), &json!(1))
+    );
     assert_eq!(
         (&v["crashed"], &v["screens"][0]["page"]),
         (&json!(1), &json!("/cart"))
@@ -654,4 +669,68 @@ async fn a_bug_has_its_own_page() {
         .unwrap();
     assert_eq!(told["lastDevice"], "android");
     w.h.drop().await;
+}
+
+#[tokio::test]
+async fn a_bug_is_read_by_an_outsider_through_a_link() {
+    let w = world().await;
+    let project = w.project("Shop").await;
+    let bug = w
+        .add(
+            "bugs",
+            json!({ "title": "Cart is empty", "project": project, "status": "open", "severity": "high",
+                "assignee": "mia@acme.com", "environment": "production", "dueDate": "2026-12-20",
+                "description": "It loses the items.", "steps": "1. Open the cart\n2. Press Pay => It opens" }),
+        )
+        .await;
+    let at = format!("/bugs/{bug}/share");
+    let (s, _) = w
+        .call(
+            &w.member,
+            axum::http::Method::POST,
+            &at,
+            json!({ "expiresInDays": 0 }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    let (s, _) = w
+        .call(
+            &portal_engine::testing::sso("sam@other.com", false),
+            axum::http::Method::POST,
+            &at,
+            json!({}),
+        )
+        .await;
+    assert!(s.is_client_error());
+    let made = w.post(&at, json!({ "expiresInDays": 30 })).await;
+    let token = made["url"].as_str().unwrap().rsplit('/').next().unwrap();
+    let path = format!("/api/t/{token}");
+    let (s, v) = w.h.call(axum::http::Method::GET, &path, None, None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let page = &v["page"];
+    assert_eq!(
+        (&page["title"], &page["project"], &page["statusLabel"]),
+        (&json!("Cart is empty"), &json!("Shop"), &json!("Open"))
+    );
+    assert_eq!(page["environment"], "Production");
+    assert_eq!(
+        page["steps"],
+        json!(["Open the cart", "Press Pay: It opens"])
+    );
+    assert!(!v.to_string().contains("mia@acme.com"));
+    let id = made["id"].as_str().unwrap();
+    let listed = w.get(&format!("/links?kind=bug&subject={bug}")).await;
+    assert_eq!(listed["items"][0]["id"], id);
+    assert!(listed["items"][0]["url"].is_null());
+    w.post(&format!("/links/{id}/revoke"), json!({})).await;
+    let (s, _) = w.h.call(axum::http::Method::GET, &path, None, None).await;
+    assert_eq!(s, StatusCode::GONE);
+    // Each bug has a limit of working links, and one that is deleted is gone for its links too.
+    for _ in 0..20 {
+        w.post(&at, json!({})).await;
+    }
+    let (s, _) = w
+        .call(&w.member, axum::http::Method::POST, &at, json!({}))
+        .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
 }

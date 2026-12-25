@@ -117,6 +117,9 @@ pub struct Field {
     /// and file events leave it out.
     #[serde(default)]
     pub private: bool,
+    /// Added by the organization itself (`own_fields`), never by a definition.
+    #[serde(skip)]
+    pub own: Option<std::sync::Arc<crate::own_fields::OwnField>>,
     #[serde(skip)]
     pub compiled: Option<Regex>,
 }
@@ -182,6 +185,9 @@ pub struct Module {
     /// (they call `Records` directly); the generic module API and the MCP write tools answer 403.
     #[serde(default)]
     pub writes: Writes,
+    /// Organizations may add fields of their own (`own_fields`).
+    #[serde(default)]
+    pub own_fields: bool,
 }
 
 /// Who writes a module's records (`"writes"` in the definition; default `api`).
@@ -331,6 +337,8 @@ pub struct Section {
     /// for one that only asks. With them (`[]` when the records of `module` are enough) an owner can give a member this
     /// page alone (`access`).
     pub paths: Option<Vec<String>>,
+    /// The `count` KPI of what waits on this page (tickets to answer); the menu shows it beside the section.
+    pub waiting: Option<String>,
 }
 
 /// A guided tour through the portal (`tours`).
@@ -520,13 +528,19 @@ impl PortalDef {
         self.option_lists = lists;
     }
 
-    /// The definition as one organization made it: its own lists (by id, the rest as defined) and its currency.
+    /// The definition as one organization made it: its own lists (by id, the rest as defined), the fields it added
+    /// and its currency.
     pub fn for_org(
         &self,
         lists: &std::collections::HashMap<String, Vec<FieldOption>>,
+        fields: &crate::own_fields::ByModule,
         currency: Option<&str>,
     ) -> Self {
         let mut def = self.clone();
+        for m in &mut def.modules {
+            let own = fields.get(&m.id).into_iter().flatten();
+            m.fields.extend(own.map(crate::own_fields::OwnField::field));
+        }
         for f in def.modules.iter_mut().flat_map(|m| &mut m.fields) {
             if let Some(own) = f.option_list.as_ref().and_then(|id| lists.get(id)) {
                 f.options.truncate(f.own_options);
@@ -638,6 +652,16 @@ impl PortalDef {
             }
             if s.paths.is_some() && s.kind != SectionKind::Custom {
                 p.push(format!("section {}: only custom sections have paths", s.id));
+            }
+            if let Some(id) = &s.waiting
+                && !self.kpis.iter().any(|k| {
+                    k.id == *id && k.kind == KpiKind::Count && s.module.as_ref() == Some(&k.module)
+                })
+            {
+                p.push(format!(
+                    "section {}: waiting is a count KPI of its module",
+                    s.id
+                ));
             }
         }
         for (i, t) in self.tours.iter().enumerate() {
@@ -945,6 +969,19 @@ mod tests {
         let logo = def.module("teams").unwrap().field("logo").unwrap();
         assert_eq!(logo.max_bytes(), 1024 * 1024);
         assert!(!logo.accepts("application/pdf"));
+    }
+
+    #[test]
+    fn what_waits_on_a_page_is_a_count_of_its_records() {
+        let teams = r#""kind": "module", "module": "teams""#;
+        let employees = r#""kind": "module", "module": "employees""#;
+        let with = |page: &str| {
+            let waits = format!(r#"{page}, "waiting": "people""#);
+            PortalDef::parse(&crate::testdata::LINKED.replace(page, &waits))
+        };
+        assert!(with(employees).is_ok());
+        let err = with(teams).unwrap_err();
+        assert!(err.contains("section teams: waiting is a count"), "{err}");
     }
 
     #[test]

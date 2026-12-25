@@ -767,8 +767,12 @@ async fn tell(tx: &mut Tx<'_>, p: &Parcel, old: &Parcel, settings: &Settings) ->
     let owed = d.due(false) > 0 && !yes(&values, "payOnDelivery");
     let words = p.named(&p.words());
     let missed = p.status == "failed-delivery" && WAYS.contains(&status.as_str());
+    let leaves = p.status == "out-for-delivery" && old.status != p.status && status != "delivered";
+    // Communications can start a WhatsApp message with these two.
+    if leaves {
+        values.insert("outForDeliveryAt".into(), json!(now_iso()));
+    }
     if missed {
-        // Communications can start a WhatsApp message with this.
         values.insert("deliveryFailedAt".into(), json!(now_iso()));
     }
     let back = steps::ahead(&status, "delivered") && all_back(&d, p, &others);
@@ -790,7 +794,7 @@ async fn tell(tx: &mut Tx<'_>, p: &Parcel, old: &Parcel, settings: &Settings) ->
             x.save(tx).await?;
         }
     }
-    if p.status == "out-for-delivery" && old.status != p.status && status != "delivered" {
+    if leaves {
         notices::arriving(tx, settings, &saved, d.due(false)).await?;
     }
     if missed {

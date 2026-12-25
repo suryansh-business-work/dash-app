@@ -2,7 +2,7 @@
 //! of every status, deleting old rows, sending failed messages again, and one message's story from queued to read
 //! with what to do about a failure.
 
-use crate::{outbox, rules, secrets};
+use crate::{outbox, own_mailboxes, rules, secrets};
 use mongodb::bson::{Bson, Document, doc};
 use portal_engine::def::{Dir, FieldType, Module};
 use portal_engine::error::{ApiError, ApiResult};
@@ -279,6 +279,10 @@ pub async fn retry(
     let (mut queued, mut held, mut items) = (0, 0, Vec::new());
     for id in ids {
         let (status, reason) = match records.get(org, "messages", id).await? {
+            Some(m) if own_mailboxes::is_anothers(&m.values, &actor.email) => (
+                "refused".to_owned(),
+                "It went from somebody's own mailbox, so only they can send it again.".to_owned(),
+            ),
             Some(m) if m.deleted_at.is_none() => match retry_block(&m.values) {
                 Some(why) => ("refused".to_owned(), why.to_owned()),
                 None => match outbox::requeue(records, org, &m, actor).await? {

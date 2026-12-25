@@ -241,6 +241,27 @@ async fn the_settings_hold_for_everybody() {
 }
 
 #[tokio::test]
+async fn the_budget_of_the_organization_stops_every_call() {
+    let w = world(seven()).await;
+    let set = async |budget: Value| {
+        let v = json!({ "name": "default", "defaultPersonUsd": 100, "defaultChannelUsd": 100, "monthlyBudgetUsd": budget });
+        w.says("limit-settings.updated", "s1", v).await;
+        w.may_for("").await.map(|s| s.message)
+    };
+    w.spent("u1", json!({ "cost": 6.0 })).await;
+    w.spent("u2", json!({ "cost": 50.0, "channel": "own-ai-app" }))
+        .await;
+    assert_eq!(set(json!(null)).await, None);
+    assert_eq!(set(json!(7)).await, None, "own AI apps are not counted");
+    let why = set(json!(6)).await.unwrap();
+    assert!(
+        why.starts_with("The AI budget of your organization for this month, $6.00, is used up."),
+        "{why}"
+    );
+    w.h.drop().await;
+}
+
+#[tokio::test]
 async fn the_diagnostics_of_a_model_name_what_is_stopped() {
     let w = world(seven()).await;
     w.connect(&[]).await;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { planner } from './fixtures.ts';
-import { bulkText, mediaOf, nextAt, places, staysOut, stillNeeds, withTags, type Draft } from './rules.ts';
+import { bulkText, mediaOf, nextAt, places, shapeProblem, staysOut, stillNeeds, withTags, type Draft } from './rules.ts';
 
 describe('planner rules', () => {
   it('says what a network still needs', () => {
@@ -59,5 +59,20 @@ describe('planner rules', () => {
     expect(bulkText({ done: 1, failed: 0, results: [] }, 'changed')).toBe('1 post changed.');
     const bad = { ok: false, message: 'Too late.' };
     expect(bulkText({ done: 2, failed: 2, results: [{ id: '1', ok: true }, { id: '2', ...bad }, { id: '3', ...bad }] }, 'changed')).toBe('2 posts changed. 2 could not: Too late.');
+  });
+});
+
+describe('the shape of a picture', () => {
+  it.each([
+    ['instagram', 'post', 1080, 1080, null],
+    ['instagram', 'post', 1080, 1350, null],
+    ['instagram', 'post', 1080, 1920, 'This network takes pictures from 4:5 to 1.91:1. This one is 1080 by 1920: crop it first.'],
+    ['instagram', 'carousel', 2000, 800, 'This network takes pictures from 4:5 to 1.91:1. This one is 2000 by 800: crop it first.'],
+    ['instagram', 'story', 1080, 1920, null],
+    ['facebook', 'story', 1080, 1080, 'A story fits best at 9:16, like 1080 by 1920. This one gets bars or is cut.'],
+    ['linkedin', 'post', 2000, 500, null],
+    ['x', 'post', 200, 200, 'It is only 200 pixels wide; use at least 320, better 1080.'],
+  ])('%s %s %i by %i', (network, format, w, h, says) => {
+    expect(shapeProblem(network, format, w, h)).toBe(says);
   });
 });

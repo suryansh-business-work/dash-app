@@ -4,7 +4,9 @@
 //! quarter of it may be unreadable) holds, so the encoder here knows that one size and nothing else.
 
 use crate::bookings::Booking;
-use crate::cx::{DAY, Read, iso};
+use crate::cx::{DAY, Read, Rec, iso};
+use crate::notices;
+use crate::price;
 use crate::setup::Setup;
 use portal_engine::error::ApiResult;
 use portal_engine::pdf::{Pdf, or_print};
@@ -238,12 +240,30 @@ pub fn spaced(code: &str) -> String {
     parts.join(" ")
 }
 
+/// The price with the tax in it and the tax number of the organization; empty without tax.
+fn tax_line(setup: &Setup, b: &Booking) -> String {
+    let taxed = notices::taxed(setup, b);
+    if taxed.is_empty() {
+        return taxed;
+    }
+    let price = setup.money(b.rec.v.cents("price"));
+    let number = match setup.settings.tax.number.as_str() {
+        "" => String::new(),
+        n => format!(" {} number: {n}.", price::word(&setup.currency)),
+    };
+    format!(
+        "Price for the booking {price}, {} {taxed}.{number}",
+        price::word(&setup.currency)
+    )
+}
+
 /// One page for each person of a booking.
 pub fn pdf(setup: &Setup, b: &Booking) -> ApiResult<Vec<u8>> {
     let v = &b.rec.v;
     let zone = setup.zone_of(v.s("place"));
     let place = setup.place(v.s("place"));
     let total = b.detail.guests.len();
+    let tax = tax_line(setup, b);
     let mut pdf = Pdf::new();
     for (i, g) in b.detail.guests.iter().enumerate() {
         if i > 0 {
@@ -278,7 +298,11 @@ pub fn pdf(setup: &Setup, b: &Booking) -> ApiResult<Vec<u8>> {
         )];
         // The booking is paid once, so its price is on the first page only.
         if i == 0 && v.cents("price") > 0 {
-            under.push(format!("Price: {}", setup.money(v.cents("price"))));
+            under.push(if tax.is_empty() {
+                format!("Price: {}", setup.money(v.cents("price")))
+            } else {
+                tax.clone()
+            });
             let fee = crate::notices::fee_in_price(setup, b);
             if !fee.is_empty() {
                 under.push(format!("Cleaning fee: {fee}"));
@@ -294,38 +318,96 @@ pub fn pdf(setup: &Setup, b: &Booking) -> ApiResult<Vec<u8>> {
 
 /// The visit for a calendar program.
 pub fn ics(setup: &Setup, b: &Booking) -> String {
-    let v = &b.rec.v;
-    let at = |ms: i64| iso(ms).replace(['-', ':'], "");
-    let safe = |t: &str| {
-        t.replace('\\', "\\\\")
-            .replace(';', "\\;")
-            .replace(',', "\\,")
-            .replace('\n', "\\n")
+    let gone = b.rec.v.s("status") == "cancelled";
+    let mut visit = entry(setup, &b.rec, b.rec.v.s("what"));
+    visit.push(format!(
+        "STATUS:{}",
+        if gone { "CANCELLED" } else { "CONFIRMED" }
+    ));
+    calendar(&[], [visit])
+}
+
+/// Every one of these events as a calendar people subscribe to: programs read its address again and again, so it is
+/// always as it is now. `address` gives the page of an event. The link to join is not in it.
+pub fn feed(setup: &Setup, events: &[Rec], address: impl Fn(&Rec) -> String) -> String {
+    let about = [
+        "METHOD:PUBLISH".to_owned(),
+        format!("X-WR-CALNAME:{}", safe(&setup.name)),
+        "REFRESH-INTERVAL;VALUE=DURATION:PT1H".to_owned(),
+        "X-PUBLISHED-TTL:PT1H".to_owned(),
+    ];
+    let one = |e: &Rec| {
+        let page = address(e);
+        let text: String = e.v.s("description").chars().take(1000).collect();
+        let mut lines = entry(setup, e, e.v.s("title"));
+        lines.push(format!(
+            "DESCRIPTION:{}",
+            safe(format!("{text}\n\n{page}").trim())
+        ));
+        lines.push(format!("URL:{page}"));
+        lines.push("STATUS:CONFIRMED".to_owned());
+        lines
     };
+    calendar(&about, events.iter().map(one))
+}
+
+/// A text as a calendar file takes it.
+fn safe(t: &str) -> String {
+    t.replace('\\', "\\\\")
+        .replace(';', "\\;")
+        .replace(',', "\\,")
+        .replace('\r', "")
+        .replace('\n', "\\n")
+}
+
+/// What both a booking and an event say: when, where and what.
+fn entry(setup: &Setup, rec: &Rec, what: &str) -> Vec<String> {
+    let v = &rec.v;
+    let at = |ms: i64| iso(ms).replace(['-', ':'], "");
     let place = setup.place(v.s("place")).map_or(String::new(), |p| {
         format!("{}, {}", p.v.s("name"), p.v.s("address"))
     });
-    let gone = v.s("status") == "cancelled";
-    let lines = [
-        "BEGIN:VCALENDAR".to_owned(),
-        "VERSION:2.0".to_owned(),
-        "PRODID:-//DashApp//Bookings//EN".to_owned(),
-        "BEGIN:VEVENT".to_owned(),
-        format!("UID:{}@bookings", b.rec.id),
-        format!("SEQUENCE:{}", b.rec.version),
+    let end = v.at("endsAt").min(v.at("startsAt") + 14 * DAY);
+    vec![
+        format!("UID:{}@bookings", rec.id),
+        format!("SEQUENCE:{}", rec.version),
         format!("DTSTAMP:{}", at(crate::cx::now())),
         format!("DTSTART:{}", at(v.at("startsAt"))),
-        format!(
-            "DTEND:{}",
-            at(v.at("endsAt").min(v.at("startsAt") + 14 * DAY))
-        ),
-        format!("SUMMARY:{}", safe(v.s("what"))),
+        format!("DTEND:{}", at(end)),
+        format!("SUMMARY:{}", safe(what)),
         format!("LOCATION:{}", safe(&place)),
-        format!("STATUS:{}", if gone { "CANCELLED" } else { "CONFIRMED" }),
-        "END:VEVENT".to_owned(),
-        "END:VCALENDAR".to_owned(),
+    ]
+}
+
+/// A calendar file: `about` it, then each entry. Lines of more than 75 bytes go on in the next one, as the standard asks.
+fn calendar(about: &[String], entries: impl IntoIterator<Item = Vec<String>>) -> String {
+    let word = |t: &str| t.to_owned();
+    let mut lines = vec![
+        word("BEGIN:VCALENDAR"),
+        word("VERSION:2.0"),
+        word("PRODID:-//DashApp//Bookings//EN"),
     ];
-    lines.join("\r\n") + "\r\n"
+    lines.extend_from_slice(about);
+    for one in entries {
+        lines.push(word("BEGIN:VEVENT"));
+        lines.extend(one);
+        lines.push(word("END:VEVENT"));
+    }
+    lines.push(word("END:VCALENDAR"));
+    let mut out = String::new();
+    for line in lines {
+        let mut used = 0;
+        for c in line.chars() {
+            if used + c.len_utf8() > 74 {
+                out += "\r\n ";
+                used = 1;
+            }
+            out.push(c);
+            used += c.len_utf8();
+        }
+        out += "\r\n";
+    }
+    out
 }
 
 #[cfg(test)]

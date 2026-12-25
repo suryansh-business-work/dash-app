@@ -22,6 +22,8 @@ const POLL: Duration = Duration::from_millis(100);
 const WAIT: Duration = Duration::from_secs(50);
 /// What Integrations knows without asking a provider is there at once, or Integrations is not.
 const LOOK: Duration = Duration::from_secs(10);
+/// What a page can do without does not hold it up for long.
+const GLANCE: Duration = Duration::from_secs(4);
 
 pub async fn ensure(records: &Records) -> Result<(), String> {
     let forget = IndexOptions::builder()
@@ -50,6 +52,19 @@ pub async fn ask(
 /// Asks for a list Integrations keeps itself.
 pub async fn look(records: &Records, org: &str, kind: &str, actor: &Actor) -> ApiResult<Value> {
     wait(records, org, kind, json!({}), actor, LOOK).await
+}
+
+/// Asks for a list a page can do without: none when Integrations does not answer soon.
+pub async fn glance(
+    records: &Records,
+    org: &str,
+    kind: &str,
+    actor: &Actor,
+) -> ApiResult<Option<Value>> {
+    match wait(records, org, kind, json!({}), actor, GLANCE).await {
+        Err(e) if e.status == axum::http::StatusCode::GATEWAY_TIMEOUT => Ok(None),
+        said => said.map(Some),
+    }
 }
 
 async fn wait(

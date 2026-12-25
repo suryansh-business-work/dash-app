@@ -4,6 +4,7 @@
 
 use crate::leads::calls::{self, StartCall};
 use crate::leads::campaigns::{CampaignQuery, of_lead};
+use crate::leads::cold;
 use crate::leads::comms::{self, Filter};
 use crate::leads::conversations;
 use crate::leads::detail::{self, SendEmail};
@@ -29,6 +30,7 @@ pub fn router() -> Router<AppState> {
         .route("/o/{org}/crm/leads/{id}/nearby", get(nearby))
         .route("/o/{org}/crm/leads/{id}/nearby/roads", post(roads))
         .route("/o/{org}/crm/leads/{id}/nearby/{other}", put(shortlist))
+        .route("/o/{org}/crm/places/find", post(find_address))
         .route(
             "/o/{org}/crm/leads/{id}/notes",
             get(list_notes).post(add_note),
@@ -40,12 +42,29 @@ pub fn router() -> Router<AppState> {
         .route("/o/{org}/crm/leads/{id}/compose", get(compose))
         .route("/o/{org}/crm/leads/{id}/compose/preview", post(preview))
         .route("/o/{org}/crm/leads/{id}/email", post(send_email))
+        .route("/o/{org}/crm/email-senders", get(email_senders))
+        .route(
+            "/o/{org}/crm/leads/{id}/cold-emails",
+            get(cold_emails).post(write_cold_emails),
+        )
+        .route(
+            "/o/{org}/crm/leads/{id}/cold-emails/{draft}",
+            put(save_cold_email).delete(remove_cold_email),
+        )
+        .route(
+            "/o/{org}/crm/leads/{id}/cold-emails/{draft}/rewrite",
+            post(rewrite_cold_email),
+        )
         .route("/o/{org}/crm/comms", get(list_comms))
         .route("/o/{org}/crm/comms/{log}", get(get_comm))
         .route("/o/{org}/crm/comms/{log}/conversation", get(conversation))
         .route(
             "/crm-mail-files/{key}",
             get(crate::leads::conversations::open_file),
+        )
+        .route(
+            "/crm-mail-files/{key}/{name}",
+            get(crate::leads::conversations::open_named),
         )
         .route(
             "/o/{org}/crm/comms/{log}/transcript",
@@ -133,6 +152,22 @@ async fn roads(
 }
 
 #[derive(Deserialize)]
+struct Address {
+    address: String,
+}
+
+async fn find_address(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(org): Path<String>,
+    Json(a): Json<Address>,
+) -> Res {
+    let who = author(&state, &headers, &org).await?;
+    let found = crate::leads::nearby::find_address(&state.records, &org, &a.address, &who.email);
+    Ok(Json(found.await?))
+}
+
+#[derive(Deserialize)]
 struct Keep {
     shortlisted: bool,
 }
@@ -153,6 +188,70 @@ async fn shortlist(
         &who.email,
     );
     Ok(Json(done.await?))
+}
+
+async fn cold_emails(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+) -> Res {
+    author(&state, &headers, &org).await?;
+    Ok(Json(cold::list(&state.records, &org, &id).await?))
+}
+
+async fn write_cold_emails(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+    Json(ask): Json<cold::Ask>,
+) -> Res {
+    let who = author(&state, &headers, &org).await?;
+    let by = (who.email.as_str(), who.name.as_str());
+    let written = cold::write(&state.records, &org, &id, &ask, by);
+    Ok(Json(written.await?))
+}
+
+#[derive(Deserialize)]
+struct Wording {
+    subject: String,
+    body: String,
+}
+
+async fn save_cold_email(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((org, id, draft)): Path<(String, String, String)>,
+    Json(w): Json<Wording>,
+) -> Res {
+    author(&state, &headers, &org).await?;
+    let saved = cold::save(&state.records, &org, &id, &draft, &w.subject, &w.body);
+    Ok(Json(saved.await?))
+}
+
+#[derive(Deserialize)]
+struct Wish {
+    wish: String,
+}
+
+async fn rewrite_cold_email(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((org, id, draft)): Path<(String, String, String)>,
+    Json(w): Json<Wish>,
+) -> Res {
+    let who = author(&state, &headers, &org).await?;
+    let done = cold::rewrite(&state.records, &org, &id, &draft, &w.wish, &who.email);
+    Ok(Json(done.await?))
+}
+
+async fn remove_cold_email(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((org, id, draft)): Path<(String, String, String)>,
+) -> Res {
+    author(&state, &headers, &org).await?;
+    cold::remove(&state.records, &org, &id, &draft).await?;
+    Ok(Json(json!({ "ok": true })))
 }
 
 async fn list_notes(
@@ -227,6 +326,15 @@ async fn preview(
     ))
 }
 
+async fn email_senders(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(org): Path<String>,
+) -> Res {
+    let who = author(&state, &headers, &org).await?;
+    Ok(Json(detail::senders(&state.records, &org, &who).await))
+}
+
 async fn send_email(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -234,9 +342,7 @@ async fn send_email(
     Json(b): Json<SendEmail>,
 ) -> Res {
     let who = author(&state, &headers, &org).await?;
-    Ok(Json(
-        detail::send_email(&state, &org, &id, &b, &who.email).await?,
-    ))
+    Ok(Json(detail::send_email(&state, &org, &id, &b, &who).await?))
 }
 
 async fn list_comms(

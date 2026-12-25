@@ -172,7 +172,7 @@ describe('an email address', () => {
 
 describe('booking a service', () => {
   const BEN = { id: 'r1', name: 'Ben', title: 'Barber', bio: 'Ten years of cuts.', photo: 'f3' };
-  const full = service({ maxGuests: 3, image: 'f1', approval: true, people: [BEN, { ...BEN, id: 'r2', name: 'Ada', title: '', photo: null }], questions: [{ question: 'Allergies?', needed: true }, { question: 'Music?', needed: false }] });
+  const full = service({ maxGuests: 3, image: 'f1', approval: true, people: [BEN, { ...BEN, id: 'r2', name: 'Ada', title: '', photo: null }], questions: [{ question: 'Allergies?', needed: true, kind: 'text', options: [] }, { question: 'Music?', needed: false, kind: 'text', options: [] }] });
   const book = { [POST('/book')]: { ...mine(), key: 'key1' }, [GET('/my')]: mine() };
 
   it('goes from the time to the booking', async () => {
@@ -186,13 +186,13 @@ describe('booking a service', () => {
     await prove();
     type(await screen.findByLabelText(/^Your name/).then(() => /^Your name/), 'Ida Moe');
     type('Name of person 2', 'Olaf');
-    click('Book');
+    click('Send the request');
     expect(await screen.findByText('Please answer this.')).toBeInTheDocument();
     expect(screen.getByText('Please accept the rules to book.')).toBeInTheDocument();
     type(/^Allergies\?/, 'None');
     expect(await screen.findByText('You pay at your visit.')).toBeInTheDocument();
     click('I accept these rules and terms', 'checkbox');
-    click('Book');
+    click('Send the request');
     await waitFor(() => expect(here()).toBe('/my#key1'));
     expect(api.to(POST('/book'))[0]!.body).toMatchObject({
       service: 's1', start: '2027-03-01T10:00:00Z', with: 'r1', guests: 2, names: ['Ida Moe', 'Olaf'], answers: ['None', ''], proof: 'proof1', accepted: true, overlapOk: false, offer: '',
@@ -292,7 +292,7 @@ describe('an event', () => {
   });
 
   it('puts people on the waiting list when it is too full for them', async () => {
-    const { api } = open(eventFacts({ left: 1, questions: [{ question: 'Level?', needed: true }] }), '/e/e1', { [POST('/wait')]: { place: 3 } });
+    const { api } = open(eventFacts({ left: 1, questions: [{ question: 'Level?', needed: true, kind: 'text', options: [] }] }), '/e/e1', { [POST('/wait')]: { place: 3 } });
     await pick('How many people?', '2 people');
     expect(await screen.findByText(/^There is only room for 1 person\./)).toBeInTheDocument();
     await prove();

@@ -42,6 +42,7 @@ import { AskAiPanel, NewConversation } from './AskAi.tsx';
 import { viewPath, waDigits, type LeadView as View } from './api.ts';
 import { useCall } from './CallWindow.tsx';
 import { CommsTab } from './CommsTab.tsx';
+import { SmsButton } from '../../shared/Sms.tsx';
 import { ComposeWindow, type ComposeTarget } from './ComposeWindow.tsx';
 import { ManualLogsTab, UserDetailsDialog } from './ManualLogs.tsx';
 import { NearbyTab } from './NearbyTab.tsx';
@@ -168,6 +169,7 @@ export function LeadView({ id, sectionPath, onEdit }: Readonly<{ id: string; sec
             onClick={() => email && emailContact(email)}
             disabledReason={values.doNotContact ? 'This lead asked not to be contacted.' : email ? null : 'No email on file'}
           />
+          <SmsButton module="leads" id={id} name={name} numbers={[...new Set(numbers)]} reason={values.doNotContact ? 'This lead asked not to be contacted.' : null} onSent={reload} />
           <ActionButton label="Ask AI" icon={<AutoAwesomeOutlined />} onClick={() => setAsking(true)} />
           <ActionButton
             label="Change stage"

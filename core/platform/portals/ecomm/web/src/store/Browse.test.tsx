@@ -279,6 +279,16 @@ describe('a product', () => {
     expect(kept('cart')).toEqual([{ variant: 'mb', quantity: 4 }]);
   });
 
+  test('what was looked at before stands under a product, the last one first', async () => {
+    keep('seen', ['cup', 'gone', 'mug', 'jug']);
+    const reviews = { items: [], stars: {}, total: 0, pages: 0 };
+    const { api } = visit('/item/mug', { [GET('/products/mug')]: item(), [GET('/products/mug/reviews')]: reviews, [GET('/products')]: listing({ items: [card({ id: 'p3', slug: 'jug', name: 'Jug' }), card({ id: 'p2', slug: 'cup', name: 'Cup' })] }) });
+    const row = await screen.findByRole('list', { name: 'You looked at' });
+    expect(within(row).getAllByRole('heading').map((h) => h.textContent)).toEqual(['Cup', 'Jug']);
+    expect(api.to(GET('/products'))[0]!.query.get('slugs')).toBe('cup,gone,jug');
+    expect(kept('seen')).toEqual(['mug', 'cup', 'gone', 'jug']);
+  });
+
   test('plays the video of a product after its photos', async () => {
     const show = (change: object) => visit('/item/mug', { [GET('/products/mug')]: item(change), [GET('/products/mug/reviews')]: { items: [], stars: {}, total: 0, pages: 0 }, [POST('/cart')]: { status: 500, body: {} } });
     const src = 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ';

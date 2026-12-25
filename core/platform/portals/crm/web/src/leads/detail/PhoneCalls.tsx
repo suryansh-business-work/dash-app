@@ -12,9 +12,10 @@ import Button from '@mui/material/Button';
 import Link from '@mui/material/Link';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import { crmPath } from '../../api.ts';
+import { CallPromptDialog } from '../../data/CallPrompts.tsx';
 import { listCallPrompts, type CallPrompt } from '../../data/api.ts';
 import type { CommLog } from './api.ts';
 import {
@@ -58,14 +59,16 @@ export function PhoneCallDialog({ target, onClose, onLogged }: Readonly<{ target
 export function AiCallDialog({ target, onClose, onStarted }: Readonly<{ target: PhoneTarget; onClose: () => void; onStarted: (log: CommLog) => void }>) {
   const { org } = usePortal();
   const [prompts, setPrompts] = useState<CallPrompt[]>([]);
-  useEffect(() => {
+  const [writing, setWriting] = useState(false);
+  const load = useCallback(() => {
     listCallPrompts(org.slug, { search: '', page: 1, pageSize: 100, sort: null, filters: [] }).then((p) => setPrompts(p.rows)).catch(() => setPrompts([]));
   }, [org.slug]);
+  useEffect(load, [load]);
   const workflows = useApi<{ workflows: CallWorkflow[] }>(`${crmPath(org.slug)}/call-workflows`);
   const form = useSchemaForm(aiCallSchema, {
-    defaultValues: { to: target.to, prompt: '', workflow: '', goal: '', firstMessage: '' },
+    defaultValues: { to: target.to, prompt: '', workflow: '', goal: '', firstMessage: '', voice: '' },
     onSubmit: async (v) => {
-      const log = await startAiCall(org.slug, { lead: target.leadId, to: v.to, contactName: target.contactName, prompt: v.prompt, workflow: v.workflow, goal: v.goal, firstMessage: v.firstMessage });
+      const log = await startAiCall(org.slug, { lead: target.leadId, to: v.to, contactName: target.contactName, prompt: v.prompt, workflow: v.workflow, goal: v.goal, firstMessage: v.firstMessage, voice: v.voice || undefined });
       if (log.status === 'FAILED') throw new Error(log.errorMessage || 'The AI call could not start.');
       onStarted(log);
     },
@@ -73,14 +76,19 @@ export function AiCallDialog({ target, onClose, onStarted }: Readonly<{ target: 
   const promptOptions = prompts.filter((p) => p.active).map((p) => ({ value: p.id, label: p.name }));
   const workflowOptions = (workflows.data?.workflows ?? []).filter((w) => w.active).map((w) => ({ value: w.id, label: w.name }));
   return (
-    <FormDialog title={`AI Call · ${target.leadName}`} submitLabel="Start AI call" form={form} onClose={onClose}>
-      <Alert severity="info">The AI voice agent set up in Integrations makes the call. Its recording, transcript and summary land on the lead&apos;s timeline.</Alert>
-      <FormText name="to" label="Call to" required />
-      <FormSelect name="prompt" label="Call prompt" none="None" options={promptOptions} />
-      <FormSelect name="workflow" label="Call workflow" none="Every active workflow" options={workflowOptions} />
-      <FormText name="goal" label="Goal of the call" multiline minRows={2} hint="What the AI should find out or agree; needed when no call prompt is picked." />
-      <FormText name="firstMessage" label="First sentence" hint="Optional: what the AI says when they pick up." />
-    </FormDialog>
+    <>
+      <FormDialog title={`AI Call · ${target.leadName}`} submitLabel="Start AI call" form={form} onClose={onClose}>
+        <Alert severity="info">The AI voice agent set up in Integrations makes the call. Its recording, transcript and summary land on the lead&apos;s timeline.</Alert>
+        <FormText name="to" label="Call to" required />
+        <FormSelect name="prompt" label="Call prompt" none="None" options={promptOptions} />
+        <Button size="small" sx={{ alignSelf: 'flex-start' }} onClick={() => setWriting(true)}>New call prompt</Button>
+        <FormSelect name="workflow" label="Call workflow" none="Every active workflow" options={workflowOptions} />
+        <FormText name="goal" label="Goal of the call" multiline minRows={2} hint="What the AI should find out or agree; needed when no call prompt is picked." />
+        <FormText name="firstMessage" label="First sentence" hint="Optional: what the AI says when they pick up." />
+        <FormText name="voice" label="Voice id" hint="Optional: another voice for this call, by its id at the voice provider. Empty: the voice set in Integrations." />
+      </FormDialog>
+      {writing && <CallPromptDialog prompt={null} onClose={() => setWriting(false)} onSaved={() => { setWriting(false); load(); }} />}
+    </>
   );
 }
 

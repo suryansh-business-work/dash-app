@@ -2,13 +2,17 @@
 //! services, dynamic values, resolved assignee, stages and quality summary in one answer; the campaigns it was part
 //! of; and the email compose window (templates with their placeholders filled from the lead, rendering, sending).
 
+use crate::leads::calling::LINE;
+use crate::leads::calls::SOON;
 use crate::leads::comms::{self, NewLog};
 use crate::leads::model::{contacts_of, profile_of};
+use crate::leads::notes::Author;
 use crate::leads::{conversations, form, notes, service, settings, table};
 use crate::rules::{self, text};
 use crate::stages;
 use crate::store;
 use crate::templates::{mjml, service as tpl};
+use portal_engine::asks::Asked;
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::files::FileMeta;
 use portal_engine::http::AppState;
@@ -205,7 +209,8 @@ pub async fn compose_options(state: &AppState, org: &str, id: &str) -> ApiResult
     Ok(json!({
         "templates": templates,
         "variables": vars,
-        "providers": [{ "id": "default", "name": "Default email connection", "isDefault": true }],
+        "providers": [{ "id": "default", "name": "Default email connection", "isDefault": true },
+            { "id": MINE, "name": "My own mailbox", "isDefault": false }],
         "to": contacts_of(&l.values).iter().map(|c| c.email.trim().to_owned()).filter(|e| !e.is_empty()).collect::<Vec<_>>(),
         "subject": format!("Regarding {}", text(&l.values, "name").unwrap_or_default()),
     }))
@@ -245,6 +250,9 @@ pub async fn render(
     }))
 }
 
+/// The choice of the sender's own mailbox.
+const MINE: &str = "mine";
+
 /// An email to one of the lead's contacts.
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 #[serde(default, rename_all = "camelCase")]
@@ -269,8 +277,11 @@ pub struct SendEmail {
     pub files: Vec<String>,
     /// The email in the lead's log this one answers: it goes in the same conversation.
     pub answers: Option<String>,
-    /// Which connection sends it; only the organization's default email connection ("default") is offered.
+    /// What sends it: an id of `email-senders`, "mine" (the sender's own mailbox, connected in Communications under My
+    /// mailboxes), or empty or "default" for the organization's default connection.
     pub provider: Option<String>,
+    /// The draft of `cold-emails` this is: it is marked sent.
+    pub draft: Option<String>,
 }
 
 /// A plain-text message as the HTML body that is sent: escaped, each line break a `<br/>`.
@@ -280,16 +291,35 @@ pub fn text_to_html(text: &str) -> String {
         .replace('\n', "<br/>")
 }
 
-/// Sends an email to a lead's contact through the outbox (Communications sends it on the default email connection),
+/// The email connections a person may send through: the shared ones and the mailboxes they connected themselves (an
+/// owner or admin: every one). Without an answer of Integrations the list is empty and says why.
+pub async fn senders(records: &Records, org: &str, who: &Author) -> Value {
+    let asked = Asked {
+        kind: "webmail.senders",
+        connection: "",
+        args: json!({}),
+        by: &who.email,
+    };
+    match LINE.ask_within(records, org, asked, SOON).await {
+        Ok(v) => {
+            let mut all = v["senders"].as_array().cloned().unwrap_or_default();
+            all.retain(|s| who.manager || s["by"].is_null() || s["by"] == who.email.as_str());
+            json!({ "senders": all, "reason": null })
+        }
+        Err(why) => json!({ "senders": [], "reason": why.0 }),
+    }
+}
+
+/// Sends an email to a lead's contact through the outbox (Communications sends it on the connection picked),
 /// then writes the communication log and the lead's activity entry.
 pub async fn send_email(
     state: &AppState,
     org: &str,
     id: &str,
     input: &SendEmail,
-    by: &str,
+    who: &Author,
 ) -> ApiResult<Value> {
-    let records = &state.records;
+    let (records, by) = (&state.records, who.email.as_str());
     let l = service::lead(records, org, id).await?;
     if l.values.get("doNotContact").and_then(Value::as_bool) == Some(true) {
         return Err(ApiError::bad_request(
@@ -305,16 +335,21 @@ pub async fn send_email(
         Some(log) => Some(conversations::answer(records, org, id, log).await?),
         None => None,
     };
-    if input
-        .provider
-        .as_deref()
-        .is_some_and(|p| !p.is_empty() && p != "default")
-    {
-        return Err(field_error(
-            "provider",
-            "Pick the default email connection.",
-        ));
-    }
+    let picked = input.provider.as_deref().unwrap_or_default();
+    let own = picked == MINE;
+    let sender = if own || picked.is_empty() || picked == "default" {
+        None
+    } else {
+        let all = senders(records, org, who).await;
+        let mut all = all["senders"].as_array().into_iter().flatten();
+        let found = all.find(|s| s["id"] == picked).cloned();
+        Some(found.ok_or_else(|| {
+            field_error(
+                "provider",
+                "This connection cannot send for you. Pick another one.",
+            )
+        })?)
+    };
     let (subject, html, attachments) = match input.mode.as_str() {
         "template" => {
             let t = input
@@ -397,6 +432,12 @@ pub async fn send_email(
         let links = conversations::addresses(records, org, &ids).await?;
         values.insert("fileLinks".into(), json!(links));
     }
+    if let Some(s) = &sender {
+        values.insert("connection".into(), s["id"].clone());
+    }
+    if own {
+        values.insert("sendAs".into(), json!(by));
+    }
     if !cc.is_empty() {
         values.insert("cc".into(), json!(cc.join(", ")));
     }
@@ -415,6 +456,9 @@ pub async fn send_email(
     let msg = records
         .create(org, "broadcast-messages", &values, None, &Actor::person(by))
         .await?;
+    if let Some(draft) = &input.draft {
+        crate::leads::cold::sent(records, org, id, draft).await?;
+    }
     let contact = if input.contact_name.trim().is_empty() {
         contacts_of(&l.values)
             .into_iter()
@@ -435,7 +479,16 @@ pub async fn send_email(
             subject: subject.clone(),
             body: html,
             status: "QUEUED".into(),
-            provider: "Default email connection".into(),
+            provider: sender
+                .and_then(|s| s["name"].as_str().map(str::to_owned))
+                .unwrap_or_else(|| {
+                    if own {
+                        "Own mailbox"
+                    } else {
+                        "Default email connection"
+                    }
+                    .into()
+                }),
             record: Some(msg.id.clone()),
             by: by.to_owned(),
             cc: cc.join(", "),

@@ -179,16 +179,16 @@ describe('requests, places and removals', () => {
   test('a product request is approved, sent back or turned down', async () => {
     const api = mockApi({
       [REQUESTS]: list([request(), request({ id: 'r3', title: 'Lost one', status: 'pending' }), request({ id: 'r2', kind: 'change', product: 'p1', title: 'Mug', status: 'approved' })]),
-      [`GET ${SHOP}/listings/r1`]: request({ note: 'Earlier note', input: { values: { name: 'Hand made mug', description: 'Blue' }, variants: [{ sku: 'ZM', price: 100, stock: 10 }, {}] } }),
+      [`GET ${SHOP}/listings/r1`]: request({ note: 'Earlier note', names: { category: 'Cups' }, input: { values: { name: 'Hand made mug', description: 'Blue', brand: '', category: 'c1', returnable: false, video: 'a link', images: [{ id: 'f1', name: 'mug.png', mime: 'image/png', size: 9 }] }, variants: [{ sku: 'ZM', price: 100, stock: 10 }, {}, { id: 'v3', sku: 'ZL', options: ['L'], price: 120, weight: 300, length: 12, width: 10, height: 9 }] } }),
       [`GET ${SHOP}/listings/r3`]: { status: 404, body: { error: 'No such request.' } },
-      [`GET ${SHOP}/listings/r2`]: request({ id: 'r2', kind: 'change', product: 'p1', title: 'Mug', status: 'approved', current: { values: { name: 'Mug' } }, input: { values: { name: 'Mug' }, variants: [] } }),
+      [`GET ${SHOP}/listings/r2`]: request({ id: 'r2', kind: 'change', product: 'p1', title: 'Mug', status: 'approved', current: { record: { values: { name: 'Old mug' } } }, input: { values: { name: 'Mug', returnable: true }, variants: [] } }),
       [`POST ${SHOP}/listings/r1/review`]: {},
     });
     show('requests');
     fireEvent.click(await screen.findByText('Hand made mug'));
     let box = await dialog();
     expect(await within(box).findByText('Last answer: Earlier note')).toBeInTheDocument();
-    expect(within(box).getByText('description: Blue')).toBeInTheDocument();
+    for (const line of ['Description: Blue', 'Category: Cups', 'Can be returned: No', 'video: a link', 'mug.png', 'L / ZL: ₹120.00, 300 g, 12 × 10 × 9 cm']) expect(within(box).getByText(line)).toBeInTheDocument();
     expect(within(box).getByText('ZM: ₹100.00, 10 in stock')).toBeInTheDocument();
     expect(within(box).getByText('No SKU: ₹0.00, 0 in stock')).toBeInTheDocument();
     click('Turn down', box);
@@ -223,7 +223,8 @@ describe('requests, places and removals', () => {
     expect(api.to(`POST ${SHOP}/listings/r1/review`)[3]!.body).toEqual({ decision: 'approve', note: '', publish: true });
     fireEvent.click(screen.getByText('Mug'));
     box = await dialog();
-    expect(await within(box).findByText('Now in the shop: Mug')).toBeInTheDocument();
+    expect(await within(box).findByText('Now in the shop: Old mug')).toBeInTheDocument();
+    expect(within(box).getByText('Can be returned: Yes')).toBeInTheDocument();
     expect(within(box).queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
     click('Close', box);
     fireEvent.click(screen.getByText('Lost one'));

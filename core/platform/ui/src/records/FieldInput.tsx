@@ -3,7 +3,11 @@ import Chip from '@mui/material/Chip';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import FormHelperText from '@mui/material/FormHelperText';
 import InputAdornment from '@mui/material/InputAdornment';
+import FormControl from '@mui/material/FormControl';
+import FormLabel from '@mui/material/FormLabel';
 import MenuItem from '@mui/material/MenuItem';
+import Radio from '@mui/material/Radio';
+import RadioGroup from '@mui/material/RadioGroup';
 import Stack from '@mui/material/Stack';
 import Switch from '@mui/material/Switch';
 import TextField from '@mui/material/TextField';
@@ -52,6 +56,21 @@ export function FieldInput({ field, value, onChange, error, org, module, link, .
         <FormControlLabel control={<Switch name={input.name} size="small" checked={value === true} onBlur={input.onBlur} onChange={(event) => onChange(event.target.checked)} slotProps={{ input: { ref: input.inputRef, 'aria-describedby': help ? id : undefined } }} />} label={field.label} />
         {help && <FormHelperText id={id} error={!!error} sx={{ mt: 0 }}>{help}</FormHelperText>}
       </Stack>
+    );
+  }
+
+  if (field.type === 'select' && field.radio) {
+    const choices = [...offered(field, [text]), ...(field.required ? [] : [{ value: '', label: t('None') }])];
+    return (
+      <FormControl error={!!error}>
+        <FormLabel id={id}>{label}</FormLabel>
+        <RadioGroup row name={input.name} value={text} aria-labelledby={id} onBlur={input.onBlur} onChange={(_, next) => onChange(next)}>
+          {choices.map((option, index) => (
+            <FormControlLabel key={option.value} value={option.value} label={option.label} control={<Radio size="small" slotProps={{ input: { ref: index === 0 ? input.inputRef : undefined } }} />} />
+          ))}
+        </RadioGroup>
+        {help && <FormHelperText sx={{ mx: 0 }}>{help}</FormHelperText>}
+      </FormControl>
     );
   }
 

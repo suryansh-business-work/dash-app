@@ -124,12 +124,17 @@ impl Hours {
         Ok(self)
     }
 
+    /// The hours its weekday always has.
+    pub fn usual(&self, day: &str) -> Vec<Span> {
+        let usual = weekday(day).and_then(|w| self.week.get(usize::try_from(w).ok()?));
+        usual.cloned().unwrap_or_default()
+    }
+
     /// The hours of one day in minutes.
     pub fn of(&self, day: &str) -> Vec<Stretch> {
         let special = self.days.iter().find(|d| d.date == day);
-        let usual = weekday(day).and_then(|w| self.week.get(usize::try_from(w).ok()?));
-        let spans = special.map(|d| &d.spans).or(usual);
-        spans.into_iter().flatten().filter_map(stretch).collect()
+        let spans = special.map_or_else(|| self.usual(day), |d| d.spans.clone());
+        spans.iter().filter_map(stretch).collect()
     }
 }
 

@@ -4,7 +4,9 @@
 
 use crate::bookings::{Booking, Detail};
 use crate::cx::{Read, Tx, code, iso, now, values};
+use crate::price;
 use crate::setup::Setup;
+use crate::upi;
 use portal_engine::config::portal_url;
 use portal_engine::error::ApiResult;
 use portal_engine::links::token_hash;
@@ -136,7 +138,7 @@ impl Letter {
 }
 
 /// What a booking is about, for a message.
-fn facts(setup: &Setup, b: &Booking) -> Vec<(&'static str, String)> {
+pub fn facts(setup: &Setup, b: &Booking) -> Vec<(&'static str, String)> {
     let v = &b.rec.v;
     let zone = setup.zone_of(v.s("place"));
     let place = setup.place(v.s("place")).map(|p| {
@@ -169,6 +171,7 @@ fn facts(setup: &Setup, b: &Booking) -> Vec<(&'static str, String)> {
             },
         ),
         ("Cleaning fee", fee_in_price(setup, b)),
+        (price::word(&setup.currency), taxed(setup, b)),
     ]
 }
 
@@ -180,6 +183,18 @@ pub fn fee_in_price(setup: &Setup, b: &Booking) -> String {
     }
 }
 
+/// The tax in the price of a booking, in words; empty without one.
+pub fn taxed(setup: &Setup, b: &Booking) -> String {
+    let tax = b.rec.v.cents("tax");
+    if tax == 0 {
+        return String::new();
+    }
+    let rate = b.rec.v.cents("taxRate");
+    let rate = format!("{}.{:02}", rate / 100, rate % 100);
+    let rate = rate.trim_end_matches('0').trim_end_matches('.').to_owned();
+    format!("{} ({rate}%) in the price", setup.money(tax))
+}
+
 /// How to pay what is still owed.
 fn paying(setup: &Setup, b: &Booking) -> (Vec<String>, Option<String>) {
     let owed = b.owed();
@@ -187,13 +202,19 @@ fn paying(setup: &Setup, b: &Booking) -> (Vec<String>, Option<String>) {
         return (Vec::new(), None);
     }
     let until = Setup::when(&setup.zone_of(b.rec.v.s("place")), b.rec.v.at("holdUntil"));
-    let lines = vec![
+    let mut lines = vec![
         format!(
             "Please pay {} by {until}. After that the place goes to somebody else.",
             setup.money(owed)
         ),
         setup.settings.pay_note.clone(),
     ];
+    if !upi::code(setup, b).is_empty() {
+        lines.push(format!(
+            "You can pay by UPI to {}. Open your booking to scan the code, and enter the reference of your bank there.",
+            setup.settings.upi_id
+        ));
+    }
     (lines, pay_link(setup, b))
 }
 
@@ -228,16 +249,19 @@ pub fn about(
         "moved" => format!("New time: {what}"),
         "cancelled" => format!("Cancelled: {what}"),
         "payment" => format!("Payment for {number}"),
+        "nudge" => format!("Do you still want to come? {what}"),
+        "rating" => format!("How was it? {what}"),
         "reminder" => format!("Coming up: {what}"),
         _ => format!("About {number}: {what}"),
     };
-    if kind == "pending" {
+    let owes = matches!(kind, "pending" | "nudge");
+    if owes {
         let (how, link) = paying(setup, b);
         lines.extend(how);
         lines.extend(link.map(|l| format!("Pay here: {l}")));
-        if b.detail.wait_team {
-            lines.push("We look at it and tell you soon.".into());
-        }
+    }
+    if b.detail.wait_team && matches!(kind, "pending" | "moved") {
+        lines.push("We look at it and tell you soon.".into());
     }
     if matches!(kind, "booked" | "reminder") {
         lines.extend([b.detail.prepare.clone()]);
@@ -255,9 +279,10 @@ pub fn about(
         lines,
         rows: facts(setup, b),
         link: Some((
-            if kind == "pending" && setup.settings.pay_online && b.owed() > 0 && !b.detail.wait_team
-            {
+            if owes && setup.settings.pay_online && b.owed() > 0 && !b.detail.wait_team {
                 "Pay, see or cancel it"
+            } else if kind == "rating" {
+                "Rate it"
             } else {
                 "See, move or cancel it"
             },

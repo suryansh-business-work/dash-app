@@ -144,6 +144,7 @@ class SchemaTest {
                 Action.Emit("e"),
                 Action.Set("s", JsonPrimitive(1)),
                 Action.OpenUrl("https://dashapp.cloud"),
+                Action.Share("Green tea", "/shop/acme/p/tea"),
                 Action.SwitchOrg("acme"),
                 Action.Confirm("Sure?", then = listOf(Action.Back)),
                 Action.Unknown("later"),

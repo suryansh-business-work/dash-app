@@ -18,12 +18,12 @@ import { Pager, personState } from './parts.tsx';
 import { PersonHistory } from './PersonHistory.tsx';
 
 const GROUPS: Record<string, string> = {
-  all: 'Everyone', waiting: 'Waiting', reached: 'Sent', delivered: 'Delivered', opened: 'Opened', 'not-opened': 'Did not open', clicked: 'Clicked', converted: 'Brought a result',
+  all: 'Everyone', waiting: 'Waiting', reached: 'Sent', delivered: 'Delivered', opened: 'Opened', 'not-opened': 'Did not open', clicked: 'Clicked', replied: 'Replied', converted: 'Brought a result',
   unsubscribed: 'Unsubscribed', failed: 'Failed', skipped: 'Left out', cancelled: 'Cancelled',
 };
 const HAPPENED: Record<string, string> = {
   listed: 'Put on the list', queued: 'Handed over for sending', sent: 'Sent', delivered: 'Delivered', open: 'Opened it', 'machine-open': 'Loaded by a mail app (not counted)',
-  click: 'Pressed a link', unsubscribed: 'Unsubscribed',
+  click: 'Pressed a link', replied: 'Wrote back', unsubscribed: 'Unsubscribed',
 };
 
 type Props = Readonly<{ campaign: string; name: string; counts: Record<string, number>; onOpen: (id: string) => void }>;

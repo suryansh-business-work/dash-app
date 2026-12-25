@@ -7,14 +7,15 @@ the last run, and which bugs are open.
 The portal never runs tests, never executes code and never opens a link it is given. Nothing about any repository is
 built in: projects, suites, kinds of tests, case types, board columns and environments are the organization's own.
 
-- `portal.json`: 12 modules, 5 option lists, KPIs, charts and sections.
+- `portal.json`: 12 modules, 6 option lists, KPIs, charts and sections.
 - `server/`: the engine plus an `Extension`. `intake.rs` is the public API a CI posts to, with `tokens.rs`, `report.rs`
   (the JSON shape), `junit.rs` on `xml.rs` (a small XML reader without DTDs or entities of its own) and `coverage.rs`.
   `code.rs` keeps what a code scanner found, `load.rs` the figures of load tests, `errors.rs` turns errors of the
   organization's apps into bugs and crashed screens, `scenarios.rs` lists every automated test with its last result,
   `case_log.rs` says who changed what on a case, `overview.rs` answers the front page.
   `runs.rs` reads, compares and finds flaky tests, `confidence.rs` scores, `manual.rs` and `steps.rs` run cases by hand,
-  `desk.rs` has a case's page and comments, `bugs.rs`, `settings.rs`, `routes.rs`, `mcp.rs`. End-to-end tests are in
+  `desk.rs` has a case's page and comments (only the writer of a comment may change it), `bug_share.rs` the link that
+  lets somebody without an account read one bug (`/s/<token>`; never people, files, the stack or the ticket), `bugs.rs`, `settings.rs`, `routes.rs`, `mcp.rs`. End-to-end tests are in
   `src/tests.rs` and `src/story_tests.rs`. The platform team's end to end and stress tests are `e2e.rs`, `stress.rs`,
   `safety.rs`, `github.rs` (what is asked of Integrations), `prefs.rs`, `platform.rs` (routes) and `platform_mcp.rs`, with
   tests in `platform_tests.rs`.
@@ -27,11 +28,11 @@ built in: projects, suites, kinds of tests, case types, board columns and enviro
 | `projects` | An app, website or service: its main branch, owner, and whether it is archived (then its CI is refused). |
 | `suites` | Groups of test cases of a project. |
 | `flows` | The catalogue of flows by part of the business and feature: who does it, the steps, the review, the manual case and the automated test that check it. |
-| `cases` | Manual test cases: what to do and what should happen per step, priority, type, stage (the board's column), assignee, files, and the automated test that covers it. |
+| `cases` | Manual test cases: what to do and what should happen per step, priority, type, stage (the board's column), app or area, environment, day it is due, assignee, files, and the automated test that covers it. |
 | `plans` | A saved choice of cases (suite, types, priorities, stages, tags). |
 | `manual-runs`, `case-results` | A run of chosen cases and the result of each: steps as they were when the run began, a mark and note per step, evidence, who and when. |
 | `test-runs` | An automated run in short. Its tests, files and metrics are in collections of the portal's own. |
-| `bugs` | Bugs, by severity and status. One failure has one open bug: raising it again counts it. |
+| `bugs` | Bugs, by severity and status, with the steps to see them and the day they are due. One failure has one open bug: raising it again counts it. |
 | `e2e-runs` | Every end to end run started from here: who, when, trigger (by hand or schedule), branch, suites, status and result. |
 | `safety-mode` | One record per organization: whether outgoing messages are held for a run, which, until when, and what to clear after. |
 | `alerts` | A failure message for a Slack channel; Communications posts it. |
@@ -115,9 +116,9 @@ workflow (`github.workflow-dispatch`) and to list the Slack channels (`slack.cha
 | `GET/PUT e2e/settings` | The project, repository, workflow file and branch, suites, the schedule (daily or weekly, time in UTC), the safety mode (hold messages, hold one-time codes, clear the test accounts' held messages, their email domain and phone, the longest a run may take) and the failure alert (a channel of `slack.channels`). A save names the version it read; a stale one answers 409. |
 | `GET e2e/runs`, `POST e2e/runs` | The newest runs and the safety mode; start one (`{ ref?, suites?, project? }`; what is left out comes from the settings). The portal makes the run's `dispatch_id` and gives it to the workflow as an input, with `suites` (comma separated) and `safety_mode`. One run at a time: 409 while one is going. |
 | `POST e2e/safety/end`, `GET e2e/channels` | End the safety mode by hand; the channels of the Slack workspace. |
-| `GET/PUT stress/settings` | Switch stress tests on, the workflow, the one allowed host (it must have a label called `staging`; its subdomains are allowed too), most users, longest run, and the percent of failing requests that stops a run. |
+| `GET/PUT stress/settings` | Switch stress tests on, the workflow, the one allowed host (it must have a label called `staging`; its subdomains are allowed too), most users, longest run, the percent of failing requests that stops a run, and how full the server may be. |
 | `GET stress/runs`, `POST stress/runs` | The newest stress tests with the limits; start one (`{ scenario, users, durationSeconds, rampSeconds, target }`). The limits are checked here and again when the runner begins: https only, no credentials, port 443, the allowed host or below it. The workflow gets `dispatch_id, scenario, users, duration_seconds, ramp_seconds, target`. |
-| `GET stress/runs/:id`, `POST stress/runs/:id/stop` | The live view (the run and a point per report; the page asks again every 3 seconds while it is on); ask the runner to stop. |
+| `GET stress/runs/:id`, `POST stress/runs/:id/stop` | The live view (the run and a point per report; the page asks again every 3 seconds while it is on); ask the runner to stop. After each report of a running test Tech answers how full DashApp's own server is (`tech.server-load.created`): it is shown with the report, and a processor or memory at the limit in two reports after each other stops the run. |
 
 **Results.** The workflow sends its test results as always (`POST ci/results?run=<dispatch_id>&kind=e2e`, with its project's
 token). A finished test run whose `run` is a started run's id settles it (passed or failed), ends the safety mode and, if

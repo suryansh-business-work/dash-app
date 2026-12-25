@@ -19,13 +19,14 @@ describe('Stress test settings', () => {
     write('Most users at once', '80');
     write('Longest run (seconds)', '300');
     write('Stop when this many percent fail', '25');
+    write('Stop when the server is this full (percent)', '80');
     write('Workflow file', 'load.yml');
     await userEvent.click(screen.getByRole('switch', { name: 'Allow stress tests' }));
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Settings saved.')).toBeInTheDocument();
     expect(api.to(PUT)[0]?.body).toEqual({
       version: 2,
-      settings: { ...stressSettings.settings, enabled: false, allowedHost: 'api.staging.example.com', maxUsers: 80, maxDurationSeconds: 300, abortErrorPercent: 25, workflow: 'load.yml' },
+      settings: { ...stressSettings.settings, enabled: false, allowedHost: 'api.staging.example.com', maxUsers: 80, maxDurationSeconds: 300, abortErrorPercent: 25, stopServerPercent: 80, workflow: 'load.yml' },
     });
     await waitFor(() => expect(api.to(GET)).toHaveLength(2));
   });

@@ -23,7 +23,7 @@ import { Loading, Problem } from '../../common.tsx';
 
 export type ImportField = { key: string; label: string; required: boolean; aliases: string[] };
 export type Sheet = { sheet: string; headers: string[]; rows: string[][]; total: number; truncated: boolean };
-export type ImportResult = { inserted: number; failed: number; errors: Array<{ row: number; message: string }>; ids: string[] };
+export type ImportResult = { inserted: number; updated?: number; failed: number; errors: Array<{ row: number; message: string }>; ids: string[] };
 type Row = Record<string, string>;
 
 const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
@@ -50,7 +50,12 @@ export const missingRequired = (map: Record<number, string>, fields: ImportField
 export const mappedRows = (sheet: Sheet, map: Record<number, string>): Row[] =>
   sheet.rows.map((r) => Object.fromEntries(Object.entries(map).filter(([, f]) => f).map(([i, f]) => [f, r[Number(i)] ?? ''])));
 
-const importRows = (org: string, rows: Row[], firstRow = 2, module = 'leads') => request<ImportResult>(`${crmPath(org)}/${module === 'leads' ? 'leads/import' : `import/${module}`}`, { method: 'POST', body: { rows, firstRow } });
+type Mode = 'create' | 'update' | 'both';
+const MODES: Record<Mode, string> = { create: 'Add new ones only', update: 'Change the ones that are here', both: 'Add new ones and change the ones here' };
+/** How a row finds the record it changes. */
+const FOUND_BY: Record<string, string> = { leads: 'phone, email or website', contacts: 'email', companies: 'website or name', deals: 'name and company' };
+
+const importRows = (org: string, rows: Row[], firstRow = 2, module = 'leads', mode: Mode = 'create') => request<ImportResult>(`${crmPath(org)}/${module === 'leads' ? 'leads/import' : `import/${module}`}`, { method: 'POST', body: { rows, firstRow, ...(mode === 'create' ? {} : { mode }) } });
 
 async function inspect(org: string, file: File): Promise<Sheet> {
   const body = new FormData();
@@ -64,7 +69,7 @@ async function inspect(org: string, file: File): Promise<Sheet> {
 function Result({ r, onAgain, what = 'leads' }: Readonly<{ r: ImportResult; onAgain: () => void; what?: string }>) {
   return (
     <Stack spacing={1} aria-label="Import result">
-      <Alert severity={r.failed === 0 ? 'success' : r.inserted === 0 ? 'error' : 'warning'}>Imported {r.inserted} {what}. {r.failed} rows failed.</Alert>
+      <Alert severity={r.failed === 0 ? 'success' : r.inserted + (r.updated ?? 0) === 0 ? 'error' : 'warning'}>Imported {r.inserted} {what}.{r.updated ? ` ${r.updated} changed.` : ''} {r.failed} rows failed.</Alert>
       {r.errors.length > 0 && (
         <ScrollBox label="Row errors">
           <Table size="small" aria-label="Row errors">
@@ -84,6 +89,7 @@ export function FileImport({ fields, module = 'leads' }: Readonly<{ fields: Impo
   const [step, setStep] = useState<'file' | 'map' | 'done'>('file');
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [map, setMap] = useState<Record<number, string>>({});
+  const [mode, setMode] = useState<Mode>('create');
   const [result, setResult] = useState<ImportResult | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -107,12 +113,13 @@ export function FileImport({ fields, module = 'leads' }: Readonly<{ fields: Impo
       setBusy(false);
     }
   };
-  const missing = missingRequired(map, fields);
+  // A row that only changes a record may leave out what the record has.
+  const missing = mode === 'update' ? [] : missingRequired(map, fields);
   const run = async () => {
     setBusy(true);
     setError('');
     try {
-      setResult(await importRows(org.slug, mappedRows(sheet!, map), 2, module));
+      setResult(await importRows(org.slug, mappedRows(sheet!, map), 2, module, mode));
       setStep('done');
     } catch (e) {
       setError((e as Error).message);
@@ -159,6 +166,10 @@ export function FileImport({ fields, module = 'leads' }: Readonly<{ fields: Impo
               </TableBody>
             </Table>
           </ScrollBox>
+          <TextField select size="small" label="What to do" value={mode} onChange={(e) => setMode(e.target.value as Mode)} sx={{ maxWidth: 420 }}
+            helperText={mode === 'create' ? undefined : `Found by ${FOUND_BY[module]}. Empty cells change nothing.`}>
+            {Object.entries(MODES).map(([value, label]) => <MenuItem key={value} value={value}>{label}</MenuItem>)}
+          </TextField>
           {missing.length > 0 && <Alert severity="warning">Match a column to {missing.join(', ')} first.</Alert>}
           <Stack direction="row" spacing={1}>
             <Button onClick={() => { setStep('file'); setSheet(null); }}>Back</Button>

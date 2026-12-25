@@ -53,7 +53,7 @@ describe('the calendar', () => {
   const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const facts: Calendar = {
     timeZone: 'UTC', closed: [day], visits: [row({ startsAt: `${day}T09:00:00Z`, endsAt: `${day}T10:00:00Z`, timeZone: 'UTC', status: 'pending' })],
-    events: [{ ...eventRow({ startsAt: `${day}T17:00:00Z`, endsAt: `${day}T18:00:00Z`, timeZone: 'UTC' }), status: 'draft' }],
+    events: [{ ...eventRow({ startsAt: `${day}T17:00:00Z`, endsAt: `${day}T18:00:00Z`, timeZone: 'UTC' }), status: 'draft' }], blocks: [], free: [],
   };
 
   it('draws each at the hours of its place', () => {

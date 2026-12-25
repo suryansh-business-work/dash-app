@@ -129,7 +129,7 @@ function ToAnswer() {
             end={<>
               <Choice module="reviews" value={r.values.status} />
               <Button size="small" variant="contained" aria-label={`Answer ${String(r.values.author)}`} onClick={() => setOpen(r)}>Answer</Button>
-              <Button size="small" aria-label={`Close ${String(r.values.author)} without an answer`} onClick={() => void close(r.id)}>Needs no answer</Button>
+              <Button size="small" aria-label={`Needs no answer: ${String(r.values.author)}`} onClick={() => void close(r.id)}>Needs no answer</Button>
             </>}
           />
         ))}

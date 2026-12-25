@@ -19,7 +19,7 @@ const TONES: Readonly<Record<string, Tone>> = {
   queued: 'warn', running: 'info', built: 'good', failed: 'bad', cancelled: 'warn', asked: 'warn', sending: 'info', live: 'good', halted: 'bad', declined: 'bad',
 };
 const Status = ({ module, of }: Readonly<{ module: string; of: PortalRecord }>) => <RecordChoice module={module} value={of.values.status} tones={TONES} />;
-const text = (r: PortalRecord, key: string) => String(r.values[key] ?? '');
+export const text = (r: PortalRecord, key: string) => String(r.values[key] ?? '');
 const FILES: readonly FileKind[] = ['apk', 'aab', 'ipa'];
 const PHONES = [{ value: '', label: 'Both' }, { value: 'android', label: 'Android' }, { value: 'ios', label: 'iPhone' }];
 const TRACKS = [{ value: 'internal', label: 'Testers' }, { value: 'production', label: 'Everyone, after an owner or admin says yes' }];
@@ -161,21 +161,42 @@ function Releases({ releases, setOpen, reload }: Readonly<{ releases: PortalReco
   );
 }
 
-function AppCard({ app, onBuild }: Readonly<{ app: PortalRecord; onBuild: () => void }>) {
-  const { org, boss, open } = useDesk('studio');
+/** The app's icon, its newest version and its places in the stores. */
+export function AppFace({ app, children }: Readonly<{ app: PortalRecord; children: ReactNode }>) {
+  const { org } = useDesk('studio');
   const icon = app.values.icon as { id: string } | undefined;
   const store = (key: string, label: string) => (app.values[key] ? <Link href={text(app, key)} target="_blank" rel="noreferrer">{label}</Link> : null);
   return (
+    <>
+      {icon
+        ? <Box component="img" alt="" src={`/api/o/${org}/files/${icon.id}`} sx={{ width: 64, height: 64, borderRadius: 2 }} />
+        : <Box sx={{ width: 64, height: 64, borderRadius: 2, bgcolor: text(app, 'color') || 'action.hover' }} />}
+      <Stack sx={{ flex: 1, minWidth: 0 }}>
+        {children}
+        <Stack direction="row" spacing={1}>{store('playUrl', 'Google Play')}{store('appStoreUrl', 'App Store')}</Stack>
+      </Stack>
+    </>
+  );
+}
+
+/** A file's link, for this device or as a code for a phone. */
+export function FileLink({ title, url, onClose }: Readonly<{ title: string; url: string; onClose: () => void }>) {
+  return (
+    <Shown title={title} onClose={onClose}>
+      <Stack spacing={2} sx={{ alignItems: 'center' }}><QrCode text={url} size={200} /><Typography>Scan it with the phone, or open the link.</Typography><Link href={url} sx={{ overflowWrap: 'anywhere' }}>Download the file</Link></Stack>
+    </Shown>
+  );
+}
+
+function AppCard({ app, onBuild }: Readonly<{ app: PortalRecord; onBuild: () => void }>) {
+  const { boss, open } = useDesk('studio');
+  return (
     <Card title={text(app, 'name')} action={<Button size="small" color="inherit" onClick={() => open('apps', `/${app.id}`)}>Edit</Button>}>
       <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
-        {icon
-          ? <Box component="img" alt="" src={`/api/o/${org}/files/${icon.id}`} sx={{ width: 64, height: 64, borderRadius: 2 }} />
-          : <Box sx={{ width: 64, height: 64, borderRadius: 2, bgcolor: text(app, 'color') || 'action.hover' }} />}
-        <Stack sx={{ flex: 1, minWidth: 0 }}>
+        <AppFace app={app}>
           <Typography variant="body2">{text(app, 'latest') ? `Version ${text(app, 'latest')}` : 'Not in a store yet'}</Typography>
           <Typography variant="body2" color="text.secondary">{`${Number(app.values.devices ?? 0)} phones in the last 30 days`}</Typography>
-          <Stack direction="row" spacing={1}>{store('playUrl', 'Google Play')}{store('appStoreUrl', 'App Store')}</Stack>
-        </Stack>
+        </AppFace>
         <Button variant="contained" disabled={!boss} onClick={onBuild}>Make it</Button>
       </Stack>
     </Card>
@@ -196,11 +217,7 @@ function Desk({ data, reload }: Readonly<{ data: Data; reload: () => void }>) {
       {open?.kind === 'more' && <MoreDialog release={open.of} {...asking} />}
       {open?.kind === 'no' && <NoDialog release={open.of} {...asking} />}
       {open?.kind === 'log' && <Shown title={text(open.of, 'label')} onClose={onClose}><Box component="pre" sx={{ m: 0, fontSize: 12, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{text(open.of, 'log')}</Box></Shown>}
-      {open?.url && (
-        <Shown title={text(open.of, 'label')} onClose={onClose}>
-          <Stack spacing={2} sx={{ alignItems: 'center' }}><QrCode text={open.url} size={200} /><Typography>Scan it with the phone, or open the link.</Typography><Link href={open.url} sx={{ overflowWrap: 'anywhere' }}>Download the file</Link></Stack>
-        </Shown>
-      )}
+      {open?.url && <FileLink title={text(open.of, 'label')} url={open.url} onClose={onClose} />}
     </>
   );
 }

@@ -44,6 +44,42 @@ describe('Sessions', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  it('makes a test case out of a visit', async () => {
+    const landed = { ...session, platform: 'web', landing: '/shop' };
+    const visit = { session: landed, events: [ev({ screenName: 'Shop' }), ev({ name: 'element_click', elementName: 'Pay' }), ev({ name: 'app_crash' })] };
+    const api = mockApi({ [`GET ${API}/sessions`]: { window: window2, total: 1, sessions: [landed] }, [`GET ${API}/sessions/s1`]: visit });
+    const written: string[] = [];
+    const write = vi.fn((text: string) => { written.push(text); return Promise.resolve(); });
+    const open = async () => {
+      await userEvent.click(await screen.findByText('Home → Checkout'));
+      await userEvent.click(await screen.findByRole('button', { name: 'Make a test case' }));
+    };
+    const user = userEvent.setup();
+    vi.spyOn(navigator.clipboard, 'writeText').mockImplementation(write);
+    show(<Sessions title="Sessions" />);
+    await open();
+    expect(screen.getByText('90% exact.')).toBeInTheDocument();
+    expect(screen.getByText('(found by its words only)')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Copy the test' }));
+    await toast('The draft test is copied.');
+    write.mockImplementation(() => Promise.reject(new Error('no')));
+    await user.click(screen.getByRole('button', { name: 'Copy the steps' }));
+    await toast('It could not be copied. Select the text instead.');
+    expect(written[0]).toContain('page.goto("/shop")');
+    await user.click(screen.getByRole('button', { name: 'Back to the timeline' }));
+    expect(screen.getByRole('table', { name: 'Timeline' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+
+    api.set(`GET ${API}/sessions/s1`, { session: { ...landed, platform: 'ios' }, events: [ev({ screenName: 'Shop' })] });
+    await open();
+    expect(screen.getByText('A draft test is made for visits to a website only.')).toBeInTheDocument();
+    expect(screen.getByText(/^Nothing went wrong|Nothing went wrong/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    api.set(`GET ${API}/sessions/s1`, { session: landed, events: [] });
+    await open();
+    expect(screen.getByText('This visit has no steps to repeat.')).toBeInTheDocument();
+  });
+
   it('opens the person behind a visit', async () => {
     const api = mockApi({
       [`GET ${API}/sessions`]: { window: window2, total: 1, sessions: [session] },

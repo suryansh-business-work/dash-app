@@ -362,6 +362,11 @@ export type Reading = {
 export type ServerInfo = Reading | { readable: false };
 export const serverPath = (org: string, days: number) => at(org, `/server?days=${days}`);
 
+type Pace = { requests: number; failed: number; averageMs: number; p95Ms: number; longestMs: number };
+/** What the portals answered: together, over time, and each of them. */
+export type Traffic = { total: Pace; points: Array<Pace & { at: string }>; portals: Array<Pace & { name: string }> };
+export const trafficPath = (org: string, days: number) => at(org, `/server/traffic?days=${days}`);
+
 /** Sizes in bytes; `parts` are the collections of a database, the indexes of a collection. Null where this portal may not ask. */
 export type Measured = { name: string; parts: number | null; records: number | null; data: number | null; stored: number | null; indexes: number | null };
 export type DatabaseInfo = {
@@ -477,6 +482,9 @@ export type DayCount = { day: string; count: number };
 export type ErrorSummary = { open: number; newToday: number; cameBack: number; today: number; usual: number; days: DayCount[] };
 export type ErrorDetail = { error: PortalRecord; days: DayCount[] };
 export const errorsPath = (org: string, errorId: string) => at(org, `/errors/${id(errorId)}`);
+/** Words for a coding assistant about one error, or about all open ones. */
+export const fixPrompt = (org: string, errorId?: string) =>
+  request<{ text: string; errors: number; open: number }>(at(org, `/errors/fix-prompt${errorId ? `?id=${id(errorId)}` : ''}`));
 export const errorSummaryPath = (org: string) => at(org, '/errors/summary');
 export const triageError = (org: string, errorId: string, body: { status?: string; assignee?: string; version: number }) =>
   request<unknown>(errorsPath(org, errorId), { method: 'PUT', body });
@@ -488,6 +496,11 @@ export type ReleaseRow = {
   name: string | null;
   environment: string;
   status: string;
+  smokeTest?: string | null;
+  services?: string[] | null;
+  startedAt?: string | null;
+  finishedAt?: string | null;
+  runUrl?: string | null;
   releaseDate: string;
   before: number;
   after: number;
@@ -506,6 +519,14 @@ export type Live = {
   registryEnds: string | null;
   registrar: string | null;
   registryError: string | null;
+  registration?: Registration | null;
+};
+/** Somebody a registration names, as far as the registry shows them. */
+export type RegistryContact = { role: string; name: string | null; company: string | null; email: string | null; phone: string | null; address: string | null; hidden: boolean };
+/** `private`: null when the registry names nobody. `after`: where a registration stands once its last day has passed. */
+export type Registration = {
+  states: string[]; locked: boolean; transferProtected: boolean; deleteProtected: boolean; private: boolean | null; after: string | null; signed: boolean | null;
+  contacts: RegistryContact[]; nameservers: string[]; registeredOn: string | null; changedOn: string | null;
 };
 export const checkDomains = (org: string) => request<{ checked: number }>(at(org, '/domains/check'), { method: 'POST' });
 
@@ -564,12 +585,13 @@ export const ownErrorsPath = (org: string, span: number) => at(org, `/runtime/ow
 
 export type JobStatus = 'ok' | 'running' | 'waiting' | 'failing' | 'overdue' | 'stalled';
 export type ScheduledJob = {
-  id: string; portal: string; job: string; own: boolean; status: JobStatus;
+  id: string; portal: string; job: string; own: boolean; about?: string | null; status: JobStatus;
   runs: number | null; failures: number; consecutive: number | null; lastOk: string | null; lastFailure: string | null;
   lastError: string | null; lastSeconds: number | null; next: string | null;
 };
 export type ScheduledJobs = { days: number; problems: number; jobs: ScheduledJob[] };
 export const scheduledJobsPath = (org: string, span: number) => at(org, `/runtime/jobs?days=${span}`);
+export const runJob = (org: string, job: string) => request<unknown>(at(org, '/runtime/jobs'), { method: 'POST', body: { id: job } });
 
 // ---- Apps in stores ----
 

@@ -77,6 +77,15 @@ describe('JobProgressCard', () => {
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
   });
 
+  it('gives whoever imported a list the rows to fix', () => {
+    const done = job({ kind: 'import-list', status: 'completed', canCancel: false, mine: true, failed: 2 });
+    card({ job: done, toFix: '/rows' });
+    expect(screen.getByRole('link', { name: 'Download the rows to fix' })).toHaveAttribute('href', '/rows');
+    card({ job: { ...done, failed: 0 }, toFix: '/rows' });
+    card({ job: { ...done, mine: false }, toFix: '/rows' });
+    expect(screen.getAllByRole('link')).toHaveLength(1);
+  });
+
   it('offers "Run again" for a done job with failures, and nothing when nothing failed', () => {
     const view = card({ job: job({ status: 'completed', canCancel: false, succeeded: 238, failed: 2, percent: 1 }), onRetry: vi.fn() });
     expect(screen.getByText('Done')).toBeInTheDocument();

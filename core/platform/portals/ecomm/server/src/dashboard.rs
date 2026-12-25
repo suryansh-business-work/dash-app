@@ -2,6 +2,7 @@
 
 use crate::money;
 use crate::own::{rows, whole};
+use crate::parcels::desk;
 use crate::settings::Settings;
 use crate::stock::{self, LevelQuery};
 use crate::util::{bad_field, iso};
@@ -201,6 +202,9 @@ pub async fn dashboard(records: &Records, org: &str, q: &Query) -> ApiResult<Val
     };
     let expiring = stock::levels(records, org, &expiring).await?;
     todo.insert("expiring".into(), expiring["total"].clone());
+
+    // Parcels that wait for an answer: booking, pickup, delivery and back.
+    todo.extend(desk::counts(records, org).await?);
 
     let of = |d: &Document, k: &str| whole(d, k);
     let average = |d: &Document| money::mul_div(whole(d, "total"), 1, whole(d, "orders"));

@@ -520,6 +520,25 @@ async fn an_email_to_a_lead_is_queued_logged_and_never_sent_with_raw_placeholder
         .await;
     assert_eq!(searched["total"], 0);
 
+    // From the mailbox of who sends it.
+    let email = |via: &str| json!({ "to": "asha@blue.in", "mode": "text", "subject": "Mine", "body": "x", "provider": via });
+    let path = format!("/leads/{id}/email");
+    let sent = w
+        .ok(&w.member, Method::POST, &path, Some(email("mine")))
+        .await;
+    assert_eq!(sent["log"]["providerName"], "Own mailbox");
+    let out =
+        w.h.records
+            .all(ORG, "broadcast-messages", &q)
+            .await
+            .unwrap();
+    let own = out.iter().find(|m| m.values["subject"] == "Mine").unwrap();
+    assert_eq!(own.values["sendAs"], own.created_by.as_str());
+    let (s, _) = w
+        .call(&w.member, Method::POST, &path, Some(email("c9")))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+
     // A lead that asked not to be contacted is refused.
     let quiet = w.lead(json!({ "name": "Quiet Cafe", "doNotContact": true, "contacts": [{ "name": "", "role": "", "phone": "+91 91234 56789", "whatsapp": "", "email": "q@quiet.in" }] })).await;
     let (s, e) = w

@@ -1,6 +1,6 @@
 /**
  * Sites: every site of the organization, and one site's workspace (its pages, components, collections, design system,
- * code, search engines and domains) with the design screen for a page or component (`?site=<id>&tab=<tab>&doc=<id>`).
+ * code, search engines, languages and domains) with the design screen for a page or component (`?site=<id>&tab=<tab>&doc=<id>`).
  */
 import { SectionHeader, StatusChip, useApi } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
@@ -17,13 +17,14 @@ import { CollectionsTab } from './CollectionsTab.tsx';
 import { ComponentsTab } from './ComponentsTab.tsx';
 import { Designer } from './Designer.tsx';
 import { Domains } from './Domains.tsx';
+import { Languages } from './Languages.tsx';
 import { PagesTab } from './PagesTab.tsx';
 import { SearchEngines } from './SearchEngines.tsx';
 import { SiteDesign } from './SiteDesign.tsx';
 import { SettingsHistory } from './SettingsHistory.tsx';
 import { COLLECTIONS, SiteDialog } from './SiteDialog.tsx';
 
-const TABS = [['pages', 'Pages'], ['components', 'Components'], ['collections', 'Collections'], ['design', 'Design system'], ['code', 'Code'], ['search', 'Search engines'], ['domains', 'Domains']] as const;
+const TABS = [['pages', 'Pages'], ['components', 'Components'], ['collections', 'Collections'], ['design', 'Design system'], ['code', 'Code'], ['search', 'Search engines'], ['languages', 'Languages'], ['domains', 'Domains']] as const;
 type TabId = (typeof TABS)[number][0];
 
 export function Sites({ title }: Readonly<{ title: string }>) {
@@ -124,6 +125,7 @@ function Workspace({ site, onBack, onEdit, onChanged }: Readonly<{ site: Rec; on
       {current === 'design' && <SiteDesign site={site.id} section="design" />}
       {current === 'code' && <SiteDesign site={site.id} section="code" />}
       {current === 'search' && <SearchEngines site={site.id} />}
+      {current === 'languages' && <Languages site={site.id} />}
       {current === 'domains' && <Domains site={site.id} />}
       {history && <SettingsHistory site={site} onClose={() => setHistory(false)} onRestored={() => { setHistory(false); onChanged(); }} />}
     </Stack>

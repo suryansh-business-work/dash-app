@@ -1,4 +1,4 @@
-/* Website campaigns: top bars, pop-ups, corner cards and seasonal looks, and what follows a short-link click.
+/* Website campaigns: bars, pop-ups, corner cards, banners, full pages and seasonal looks, and what follows a short-link click.
  * Add it once: <script async src="https://…/api/p/<organization>/site.js"></script>
  * It keeps a random number for this browser, and none when the browser asks not to be followed. */
 (function () {
@@ -11,6 +11,9 @@
   var HOUR = 3600000;
   var waiting = [];
   var open = [];
+  /** Takes away what a seasonal look put on the page. */
+  var undo = [];
+  var still = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
   // ---- What the browser remembers ----
 
@@ -98,13 +101,22 @@
   }
   function closed(item) {
     var at = read('localStorage', 'c.' + item.id);
+    if (item.onceDone && read('localStorage', 'd.' + item.id)) return true;
+    if (item.maxViews && Number(read('localStorage', 'n.' + item.id)) >= item.maxViews) return true;
     return at !== null && (item.againHours === 0 || Date.now() - Number(at) < item.againHours * HOUR);
+  }
+  /** The person did what the campaign is for. */
+  function finished(item) {
+    keep('localStorage', 'c.' + item.id, Date.now());
+    if (item.onceDone) keep('localStorage', 'd.' + item.id, 1);
   }
   function shows(item) {
     return (
       (!item.pages.length || fits(item.pages)) &&
       !fits(item.exceptPages) &&
       (item.device === 'any' || item.device === (small() ? 'mobile' : 'desktop')) &&
+      // A banner needs its place in the page.
+      (item.kind !== 'banner' || Boolean(document.getElementById(item.place))) &&
       !closed(item)
     );
   }
@@ -171,18 +183,84 @@
     return input;
   }
 
+  // ---- What a seasonal look does besides its colour ----
+
+  /** A layer over the page nobody can press or hears of. */
+  function layer(style) {
+    var all = el('div', Object.assign({ position: 'fixed', left: '0', right: '0', top: '0', pointerEvents: 'none', zIndex: '2147481000' }, style));
+    all.setAttribute('aria-hidden', 'true');
+    all.setAttribute('data-dash-effect', '');
+    document.body.appendChild(all);
+    undo.push(function () {
+      all.remove();
+    });
+    return all;
+  }
+  function lights(accent) {
+    var all = layer({ display: 'flex', justifyContent: 'space-around' });
+    for (var n = 0; n < 24; n += 1) {
+      var colour = [accent, '#f9a825', '#2e7d32', '#1565c0'][n % 4];
+      var bulb = el('span', { width: '10px', height: '14px', borderRadius: '50%', background: colour, boxShadow: '0 0 8px ' + colour });
+      if (!still && bulb.animate) bulb.animate([{ opacity: 1 }, { opacity: 0.35 }, { opacity: 1 }], { duration: 2000, delay: (n % 4) * 500, iterations: Infinity });
+      all.appendChild(bulb);
+    }
+  }
+  /** Once a visit, and never for people who asked for less movement. */
+  function confetti(accent) {
+    if (still || !document.body.animate || read('sessionStorage', 'confetti')) return;
+    keep('sessionStorage', 'confetti', 1);
+    var all = layer({ bottom: '0', overflow: 'hidden' });
+    for (var n = 0; n < 60; n += 1) {
+      var piece = el('span', { position: 'absolute', top: '-16px', left: Math.random() * 100 + '%', width: '8px', height: '12px', background: [accent, '#f9a825', '#2e7d32', '#1565c0'][n % 4] });
+      all.appendChild(piece);
+      piece.animate([{ transform: 'none' }, { transform: 'translateY(105vh) rotate(' + (360 + Math.random() * 360) + 'deg)' }], { duration: 2500 + Math.random() * 2000, fill: 'forwards' });
+    }
+    setTimeout(function () {
+      all.remove();
+    }, 5000);
+  }
+  function season(item) {
+    document.documentElement.style.setProperty('--brand-accent', item.accent);
+    if (item.effect === 'lights') lights(item.accent);
+    if (item.effect === 'confetti') confetti(item.accent);
+    if (!item.logo) return;
+    Array.prototype.forEach.call(document.querySelectorAll('img[data-dash-logo]'), function (logo) {
+      var was = logo.getAttribute('src');
+      logo.src = item.logo;
+      undo.push(function () {
+        logo.setAttribute('src', was);
+      });
+    });
+  }
+
+  /** The time that is left, like 2 days 03:04:05. */
+  function left(until) {
+    var s = Math.max(0, Math.floor((Date.parse(until) - Date.now()) / 1000));
+    var two = function (n) {
+      return ('0' + n).slice(-2);
+    };
+    var days = Math.floor(s / 86400);
+    var clock = [Math.floor(s / 3600) % 24, Math.floor(s / 60) % 60, s % 60].map(two).join(':');
+    return days ? days + (days === 1 ? ' day ' : ' days ') + clock : clock;
+  }
+
   function draw(item) {
     var v = pick(item);
+    if (item.maxViews) keep('localStorage', 'n.' + item.id, Number(read('localStorage', 'n.' + item.id)) + 1);
     if (item.kind === 'look') {
-      document.documentElement.style.setProperty('--brand-accent', item.accent);
+      season(item);
       if (!v.title && !v.text) {
         tell('view', item, v);
         return;
       }
     }
     var look = item.kind === 'look';
-    var bar = item.kind === 'bar' || look;
-    var popup = item.kind === 'popup';
+    var bottom = item.kind === 'bottom';
+    var bar = item.kind === 'bar' || bottom || look;
+    var banner = item.kind === 'banner';
+    var full = item.kind === 'page';
+    // Takes the focus until it is closed.
+    var popup = item.kind === 'popup' || full;
     var back = v.background || (look ? item.accent : bar ? '#111111' : '#ffffff');
     var front = v.color || ink(back);
     var before = document.activeElement;
@@ -197,22 +275,29 @@
         display: 'flex', flexWrap: 'wrap', gap: '8px 16px', alignItems: 'center', justifyContent: 'center', width: '100%',
         padding: '8px 60px 8px 16px'
       });
+      if (bottom) Object.assign(box.style, { position: 'fixed', left: '0', right: '0', bottom: '0', zIndex: '2147481500', boxShadow: '0 -4px 20px rgba(0,0,0,.25)' });
+    } else if (banner) {
+      box.setAttribute('role', 'region');
+      Object.assign(box.style, { width: '100%', padding: '24px', borderRadius: '14px' });
     } else {
       box.setAttribute('role', 'dialog');
       Object.assign(box.style, {
         width: popup ? 'min(440px, calc(100vw - 32px))' : 'min(340px, calc(100vw - 32px))', maxHeight: 'calc(100vh - 32px)',
         overflow: 'auto', padding: '20px', borderRadius: '14px', boxShadow: '0 12px 40px rgba(0,0,0,.35)'
       });
+      if (full) Object.assign(box.style, { width: 'min(720px, 100vw)', textAlign: 'center', boxShadow: 'none' });
       shell = el('div', popup ? {
         position: 'fixed', inset: '0', zIndex: '2147483000', display: 'flex', alignItems: 'center', justifyContent: 'center',
-        background: 'rgba(0,0,0,.55)'
+        background: full ? back : 'rgba(0,0,0,.55)'
       } : { position: 'fixed', right: '16px', bottom: '16px', zIndex: '2147482000' });
       shell.appendChild(box);
       if (popup) box.setAttribute('aria-modal', 'true');
     }
     shell.setAttribute('data-dash-campaign', item.id);
 
+    var clock;
     function away() {
+      clearInterval(clock);
       document.removeEventListener('keydown', keys);
       if (shell.parentNode) shell.parentNode.removeChild(shell);
       open = open.filter(function (o) {
@@ -228,7 +313,7 @@
     function keys(e) {
       if (e.key === 'Escape') close();
       if (e.key !== 'Tab') return;
-      var all = box.querySelectorAll('a, button, input, textarea');
+      var all = box.querySelectorAll('a, button, input, textarea, video');
       var last = all[all.length - 1];
       if (e.shiftKey && document.activeElement === all[0]) {
         e.preventDefault();
@@ -250,8 +335,23 @@
       img.src = v.image;
       box.appendChild(img);
     }
+    if (v.video && !bar) {
+      var film = el('video', { display: 'block', width: '100%', borderRadius: '10px', margin: '0 0 12px' });
+      film.controls = true;
+      film.muted = true;
+      film.playsInline = true;
+      film.loop = true;
+      film.autoplay = !still;
+      film.src = v.video;
+      box.appendChild(film);
+    }
     if (v.title) box.appendChild(el('strong', { display: 'block', fontSize: bar ? '16px' : '20px', paddingRight: bar ? '0' : '36px' }, v.title));
     if (v.text) box.appendChild(el(bar ? 'span' : 'p', bar ? {} : { margin: '8px 0 0' }, v.text));
+    var time = item.until && el(bar ? 'span' : 'p', { margin: bar ? '0' : '10px 0 0', fontSize: bar ? '16px' : '24px', fontWeight: '700', fontVariantNumeric: 'tabular-nums' }, left(item.until));
+    if (time) {
+      time.setAttribute('role', 'timer');
+      box.appendChild(time);
+    }
     if (item.form.on) box.appendChild(ask(item, v, front, back, close));
     else if (v.buttonLink) {
       var a = el('a', {
@@ -261,18 +361,25 @@
       a.href = v.buttonLink;
       a.addEventListener('click', function () {
         tell('click', item, v);
-        keep('localStorage', 'c.' + item.id, Date.now());
+        finished(item);
       });
       box.appendChild(a);
     }
 
-    if (bar) document.body.insertBefore(shell, document.body.firstChild);
+    if (banner) document.getElementById(item.place).appendChild(shell);
+    else if (bar && !bottom) document.body.insertBefore(shell, document.body.firstChild);
     else document.body.appendChild(shell);
     if (popup) {
       document.addEventListener('keydown', keys);
       x.focus();
     }
     open.push({ id: item.id, kind: item.kind, away: away });
+    if (time) {
+      clock = setInterval(function () {
+        time.textContent = left(item.until);
+        if (Date.parse(item.until) <= Date.now()) away();
+      }, 1000);
+    }
     tell('view', item, v);
   }
 
@@ -311,7 +418,7 @@
       }).then(function (r) {
         return r.json().then(function (b) {
           if (!r.ok) throw new Error(Object.values(b.fields || {})[0] || b.error || 'It was not sent. Try again.');
-          keep('localStorage', 'c.' + item.id, Date.now());
+          finished(item);
           journey('lead');
           var done = button('Close', front, back);
           done.addEventListener('click', close);
@@ -329,7 +436,7 @@
   // ---- When it shows ----
 
   function plan(item, max) {
-    var counted = item.kind === 'popup' || item.kind === 'card';
+    var counted = item.kind === 'popup' || item.kind === 'card' || item.kind === 'page';
     var off = quiet;
     var done = false;
     var go = safely(function () {
@@ -362,12 +469,12 @@
         window.removeEventListener('scroll', look);
       };
     } else if (trigger === 'exit') {
-      var left = function (e) {
+      var leaves = function (e) {
         if (e.clientY <= 0) go();
       };
-      document.documentElement.addEventListener('mouseleave', left);
+      document.documentElement.addEventListener('mouseleave', leaves);
       off = function () {
-        document.documentElement.removeEventListener('mouseleave', left);
+        document.documentElement.removeEventListener('mouseleave', leaves);
       };
     } else {
       go();
@@ -386,14 +493,19 @@
     open.slice().forEach(function (o) {
       o.away();
     });
+    undo.splice(0).forEach(function (back) {
+      back();
+    });
     document.documentElement.style.removeProperty('--brand-accent');
     return window.fetch(base + 'web-campaigns', { credentials: 'omit' }).then(function (r) {
       return r.ok ? r.json() : { items: [] };
     }).then(safely(function (b) {
       var kinds = {};
       b.items.forEach(function (item) {
-        if (kinds[item.kind] || !shows(item)) return;
-        kinds[item.kind] = true;
+        // One a place; each banner may have a place of its own.
+        var slot = item.kind + ' ' + (item.place || '');
+        if (kinds[slot] || !shows(item)) return;
+        kinds[slot] = true;
         plan(item, b.maxPerVisit);
       });
     })).catch(quiet);

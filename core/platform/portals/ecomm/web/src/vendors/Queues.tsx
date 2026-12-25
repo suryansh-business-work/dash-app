@@ -1,5 +1,5 @@
 /** What sellers ask the shop for, in a line to work through: new products and changes, places with their postal codes, and removals. */
-import { formatMoney, Loading, notifySuccess, Problem, useApi, type DataColumn } from '@dashapp/platform-ui';
+import { FileChips, fileList, formatMoney, Loading, notifySuccess, Problem, useApi, type DataColumn } from '@dashapp/platform-ui';
 import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
 import { useRef, useState, type ReactNode } from 'react';
@@ -54,21 +54,34 @@ const REQUEST_COLUMNS: Array<DataColumn<Request>> = plain([
   { field: 'createdAt', header: 'Sent', render: (r) => when(r.createdAt) },
 ]);
 
+const ASKED: Record<string, string> = { shortDescription: 'Short description', description: 'Description', category: 'Category', brand: 'Brand', returnable: 'Can be returned' };
+
+/** One variant of a request: what it is, its price, how many there are and its parcel. */
+function variantLine(v: Record<string, unknown>): string {
+  const parcel = [v.weight ? `${String(v.weight)} g` : '', v.length ? `${String(v.length)} × ${String(v.width)} × ${String(v.height)} cm` : ''].filter(Boolean);
+  const what = [...((v.options as string[] | undefined) ?? []), String(v.sku || 'No SKU')].join(' / ');
+  // A variant that is in the shop keeps its stock whatever the request says.
+  return [`${what}: ${formatMoney(Number(v.price ?? 0))}`, ...(v.id ? [] : [`${String(v.stock ?? 0)} in stock`]), ...parcel].join(', ');
+}
+
 function RequestBody({ row }: Readonly<{ row: Request }>) {
-  const { api } = useShop();
+  const { api, org } = useShop();
   const found = useApi<Request>(`${api}/listings/${row.id}`);
   const r = found.data;
   if (found.error) return <Problem error={found.error} retry={found.reload} />;
   if (!r) return <Loading />;
-  const now = r.current?.values;
-  const name = String(r.input.values.name);
+  const now = r.current?.record.values;
+  const { images, name, ...values } = r.input.values;
+  const photos = fileList(images);
+  const named: Record<string, unknown> = { ...values, ...r.names };
   return (
     <>
       <Typography variant="body2">{r.vendorName} sent {r.kind === 'new' ? 'a new product' : 'a change'} on {when(r.createdAt)}.</Typography>
       {now && <Typography variant="body2">Now in the shop: {String(now.name)}</Typography>}
-      <Heading>{name}</Heading>
-      {Object.entries(r.input.values).filter(([key]) => key !== 'name').map(([key, value]) => <Typography key={key} variant="body2">{key}: {String(value)}</Typography>)}
-      <ul>{r.input.variants.map((v, i) => <li key={`${v.sku}-${i}`}>{v.sku ?? 'No SKU'}: {formatMoney(Number(v.price ?? 0))}, {String(v.stock ?? 0)} in stock</li>)}</ul>
+      <Heading>{String(name)}</Heading>
+      {photos.length > 0 && <FileChips files={photos} org={org} />}
+      {Object.entries(named).filter(([, value]) => value !== '').map(([key, value]) => <Typography key={key} variant="body2">{ASKED[key] ?? key}: {typeof value === 'boolean' ? (value ? 'Yes' : 'No') : String(value)}</Typography>)}
+      <ul>{r.input.variants.map((v, i) => <li key={`${String(v.sku)}-${i}`}>{variantLine(v)}</li>)}</ul>
       {r.note && <Typography variant="body2">Last answer: {r.note}</Typography>}
     </>
   );

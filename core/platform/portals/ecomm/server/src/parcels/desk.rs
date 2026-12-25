@@ -69,19 +69,24 @@ fn waiting(org: &str) -> Vec<Document> {
     ]
 }
 
-/// The parcels that need somebody, the oldest first, and how many of each case there are.
-pub async fn needs(records: &Records, org: &str, q: &Find) -> ApiResult<Value> {
-    let mut found = waiting(org);
+/// How many parcels need somebody, by case.
+pub async fn counts(records: &Records, org: &str) -> ApiResult<Map<String, Value>> {
     let count = doc! { "$group": { "_id": "$case", "n": { "$sum": 1_i64 } } };
-    let counted = rows(records, COLL, [found.clone(), vec![count]].concat()).await?;
+    let counted = rows(records, COLL, [waiting(org), vec![count]].concat()).await?;
     let of = |case: &str| {
         let row = counted.iter().find(|r| r.get_str("_id") == Ok(case));
         row.map_or(0, |r| whole(r, "n"))
     };
-    let counts: Map<String, Value> = CASES
+    Ok(CASES
         .iter()
         .map(|c| ((*c).to_owned(), json!(of(c))))
-        .collect();
+        .collect())
+}
+
+/// The parcels that need somebody, the oldest first, and how many of each case there are.
+pub async fn needs(records: &Records, org: &str, q: &Find) -> ApiResult<Value> {
+    let mut found = waiting(org);
+    let counts = counts(records, org).await?;
     let mut filter = Document::new();
     if let Some(case) = q.status(&CASES)? {
         filter.insert("case", case);

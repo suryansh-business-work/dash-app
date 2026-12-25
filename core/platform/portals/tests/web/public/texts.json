@@ -1,5 +1,6 @@
 {
   "screen": [
+    "area",
     "assignee",
     "author",
     "automatedBy",
@@ -30,6 +31,7 @@
     "stage",
     "startedAt",
     "status",
+    "steps",
     "testName",
     "ticket",
     "ticketLink",
@@ -50,6 +52,7 @@
     "Choose a project.",
     "Choose a scenario.",
     "Choose daily or weekly.",
+    "Choose from 1 to 365 days.",
     "Choose from 1 to 3650 days.",
     "Choose low, medium, high or critical.",
     "Choose someone who can open Tests in this organization.",
@@ -67,6 +70,7 @@
     "No run has this test.",
     "No stress test matches this id.",
     "No test case matches, so there is nothing to run.",
+    "Only its writer can change a comment.",
     "Only its writer, an owner or an admin can delete a comment.",
     "Say what it is for, in at most 80 characters.",
     "Say what went wrong, here or on the step.",
@@ -88,6 +92,7 @@
     "The report is empty.",
     "These cases are retired, deleted or of another project.",
     "This XML is not a JUnit report: it has no testsuite.",
+    "This bug has 20 working links. Revoke one you no longer need first.",
     "This bug is settled. Open it again before you make a ticket.",
     "This case did not fail, so there is no bug to raise.",
     "This case has as many comments as it can hold.",

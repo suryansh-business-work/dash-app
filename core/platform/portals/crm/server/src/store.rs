@@ -45,6 +45,7 @@ pub async fn ensure_indexes(db: &Database) -> Result<(), mongodb::error::Error> 
     crate::leads::conversations::ensure_indexes(db).await?;
     crate::leads::website::ensure_indexes(db).await?;
     crate::leads::ai::ensure_indexes(db).await?;
+    crate::leads::cold::ensure_indexes(db).await?;
     crate::leads::social::ensure_indexes(db).await?;
     crate::leads::chats::ensure_indexes(db).await?;
     crate::leads::campaigns::ensure_indexes(db).await?;

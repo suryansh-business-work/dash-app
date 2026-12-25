@@ -4,7 +4,7 @@
  * is wrong and what it looks like; only a checked message can be sent.
  */
 import {
-  ApiError, Card, Form, formatDateTime, formatMoney, FormDateTime, FormSubmit, FormText, notifySuccess, rules, SectionHeader, sectionPath, useConfirm, usePortal, useSchemaForm, y,
+  ApiError, Card, Form, formatDateTime, formatMoney, FormDateTime, FormSubmit, FormText, notifySuccess, rules, SectionHeader, sectionPath, useApi, useConfirm, usePortal, useSchemaForm, y,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -16,6 +16,7 @@ import { useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 import { categoryLabel, count, Loading, Problem } from './common.tsx';
 import { checkMessage, sendMessage, type Channel, type ComposeCheck } from './deskApi.ts';
+import { type OwnMailboxes, ownMailboxesPath } from './mailboxApi.ts';
 import { atFields, bodyOf, emptyDraft, MessageFields, messageSchema, Preview, TYPED, useSources } from './MessageFields.tsx';
 import { LONG_MAX } from './schemas.ts';
 
@@ -87,6 +88,9 @@ export function Compose({ title }: Readonly<{ title: string }>) {
   const sources = useSources(org.slug, draft);
   const { channel } = draft;
   const email = channel === 'email';
+  // Without an answer an email goes the usual way, so nothing waits for it.
+  const own = useApi<OwnMailboxes>(email ? ownMailboxesPath(org.slug) : null);
+  const mine = own.data?.items.find((m) => m.usual && m.state === 'connected')?.address;
   // A change makes the last check worthless.
   const result = checked?.of === JSON.stringify(draft) ? checked.result : null;
   const send = async (r: ComposeCheck) => {
@@ -105,7 +109,7 @@ export function Compose({ title }: Readonly<{ title: string }>) {
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'repeat(2, minmax(0, 1fr))' }, gap: 2, alignItems: 'start' }}>
         <Card title="Message">
           <Form form={form}>
-            <MessageFields form={form} sources={sources} copies>
+            <MessageFields form={form} sources={sources} copies mine={mine}>
               <FormText size="small" name="to" label="To" hint={email ? 'Addresses, separated by commas or lines; at most 200.' : 'Numbers with their country code, separated by commas or lines; at most 200.'} multiline maxRows={6} />
             </MessageFields>
             <FormDateTime size="small" name="sendAt" label="Send at (optional)" hint="Leave it empty to send now." />

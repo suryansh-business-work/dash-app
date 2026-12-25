@@ -4315,7 +4315,8 @@
       "label": "Buyers",
       "kind": "module",
       "module": "buyers",
-      "group": "Sales"
+      "group": "Sales",
+      "waiting": "new-buyers"
     },
     {
       "id": "matching",
@@ -4359,7 +4360,8 @@
       "label": "Channel partners",
       "kind": "module",
       "module": "partners",
-      "group": "Sales"
+      "group": "Sales",
+      "waiting": "partners-waiting"
     },
     {
       "id": "listings",
@@ -4384,7 +4386,8 @@
       "label": "Dues",
       "kind": "module",
       "module": "dues",
-      "group": "After sales"
+      "group": "After sales",
+      "waiting": "overdue"
     },
     {
       "id": "receipts",
@@ -4416,7 +4419,8 @@
       "label": "Snags",
       "kind": "module",
       "module": "snags",
-      "group": "After sales"
+      "group": "After sales",
+      "waiting": "open-snags"
     },
     {
       "id": "notices",
@@ -4451,7 +4455,8 @@
       "label": "RERA and approvals",
       "kind": "module",
       "module": "compliance",
-      "group": "Projects"
+      "group": "Projects",
+      "waiting": "compliance-late"
     },
     {
       "id": "land",
@@ -4465,7 +4470,8 @@
       "label": "Construction",
       "kind": "module",
       "module": "works",
-      "group": "Construction"
+      "group": "Construction",
+      "waiting": "works-late"
     },
     {
       "id": "vendors",

@@ -3,6 +3,7 @@
 //! admins.
 
 use super::actions::{ScheduleInput, TranscriptInput};
+use super::deliveries::ChangeInput;
 use super::notes::Notes;
 use super::speakers::RenameInput;
 use crate::desk::{Desk, Member, pick};
@@ -19,7 +20,7 @@ type Query = Params<HashMap<String, String>>;
 type Answer = ApiResult<Json<Value>>;
 
 pub fn router() -> Router<AppState> {
-    let routes: [(&str, MethodRouter<AppState>); 17] = [
+    let routes: [(&str, MethodRouter<AppState>); 18] = [
         ("meetings", get(list).post(schedule)),
         ("meetings/{id}", get(detail).merge(delete(remove))),
         ("meetings/{id}/join", post(join)),
@@ -39,6 +40,10 @@ pub fn router() -> Router<AppState> {
         ("meetings/{id}/export", get(export)),
         ("meetings/{id}/sharing", get(sharing).put(share)),
         ("meetings/{id}/speakers", get(speakers).put(rename_speaker)),
+        (
+            "meetings/{id}/deliveries",
+            get(deliveries).post(change_delivery),
+        ),
         ("settings", get(settings).put(save_settings)),
         ("calendars", get(calendars).post(read_calendars)),
         ("options", get(options)),
@@ -148,6 +153,14 @@ async fn speakers(Member(d): Member) -> Answer {
 
 async fn rename_speaker(Member(d): Member, Json(input): Json<RenameInput>) -> Answer {
     Ok(Json(d.rename_speaker(&input).await?))
+}
+
+async fn deliveries(Member(d): Member) -> Answer {
+    Ok(Json(d.read_deliveries().await?))
+}
+
+async fn change_delivery(Member(d): Member, Json(input): Json<ChangeInput>) -> Answer {
+    Ok(Json(d.change_delivery(&input).await?))
 }
 
 async fn settings(Member(d): Member) -> Answer {

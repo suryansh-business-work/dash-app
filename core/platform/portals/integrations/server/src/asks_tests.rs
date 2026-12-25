@@ -394,6 +394,13 @@ async fn tells_how_the_connections_of_the_channels_stand() {
     let of = |slot: &str| items.iter().find(|i| i["slot"] == slot).unwrap();
     assert_eq!(of("email")["state"], "none");
     assert_eq!(of("chat")["connection"], "Team");
+    assert_eq!(of("email")["choices"], json!([]));
+    let one = &of("chat")["choices"][0];
+    assert_eq!(
+        (&one["name"], &one["isDefault"]),
+        (&json!("Team"), &json!(true))
+    );
+    assert!(one["id"].is_string());
     assert!(!v.to_string().contains(TOKEN));
     d.h.drop().await;
 }

@@ -114,6 +114,9 @@ pub fn bindings(records: &Records) -> Vec<String> {
     keys.extend(crate::definitions::bindings(records));
     keys.push(crate::limits::RULES.to_owned());
     keys.extend(crate::modes::bindings(records));
+    if records.def.id != "tech" {
+        keys.push(crate::schedule::RUN.to_owned());
+    }
     keys.push(crate::brand::EVENT.to_owned());
     keys.push(crate::access::BY_ROLE.to_owned());
     // What an organization made its own (`setup`): its currency, and the lists this portal shares with others.
@@ -537,6 +540,7 @@ pub async fn handle(records: &Records, ev: &Envelope) -> Result<(), String> {
     crate::definitions::on_event(records, ev).await?;
     crate::limits::on_event(records, ev).await?;
     crate::modes::on_event(records, ev).await?;
+    crate::schedule::on_event(records, ev).await?;
     crate::brand::on_event(records, ev).await?;
     crate::access::on_event(records, ev).await?;
     if records.ext.as_ref().is_some_and(|e| e.customers()) {

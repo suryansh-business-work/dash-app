@@ -9,7 +9,7 @@ import { API, definition, M, member, page, PROJECTS, STAFF } from './fixtures.ts
 
 const refs = { project: { id: 'p1', title: 'Shop', deleted: false }, case: { id: 'c1', title: 'Pay with a card', deleted: false } };
 const bugRecord = record({
-  title: 'Cart is empty', project: 'p1', status: 'open', severity: 'high', assignee: 'ravi@acme.com', environment: '', build: '1.4.0', description: 'TypeError at cart.ts\nPage: /cart',
+  title: 'Cart is empty', project: 'p1', status: 'open', severity: 'high', assignee: 'ravi@acme.com', environment: '', build: '1.4.0', dueDate: '2020-01-31', steps: 'Open the cart\nPress Pay', description: 'TypeError at cart.ts\nPage: /cart',
   link: 'https://tickets.example.com/4', found: 'error', case: 'c1', occurrences: 9, people: 3, lastSeenAt: '2026-12-10T10:00:00Z', testName: 'empties the cart',
   evidence: [{ id: 'f9', name: 'crash.png', mime: 'image/png', size: 4 }],
 }, { id: 'b1', version: 7, refs });
@@ -90,6 +90,9 @@ describe('One bug', () => {
     expect(changes).toHaveTextContent('asha@acme.com——');
     await userEvent.click(screen.getByRole('tab', { name: /What happens/ }));
     expect(screen.getByText(/TypeError at cart.ts/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: 'Steps to see it' }));
+    expect(screen.getByText(/Open the cart/)).toBeInTheDocument();
+    expect(screen.getByText('Late')).toBeInTheDocument();
   });
 
   it('says what a hand-written bug lacks', async () => {
@@ -105,6 +108,8 @@ describe('One bug', () => {
     expect(screen.getByText('The status has not changed since the bug was raised.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('tab', { name: /What happens/ }));
     expect(screen.getByText('No description.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: 'Steps to see it' }));
+    expect(screen.getByText(/No steps yet/)).toBeInTheDocument();
   });
 
   it('names a bug with no project, and a case that has no title', async () => {

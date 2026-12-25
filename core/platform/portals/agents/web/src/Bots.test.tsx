@@ -13,13 +13,13 @@ const table = () => screen.findByRole('table', { name: 'Bots' });
 
 describe('the bots', () => {
   it('have a page for every custom section', () => {
-    expect(Object.keys(custom)).toEqual(['bots', 'numbers', 'settings', 'chats', 'runs', 'log']);
+    expect(Object.keys(custom)).toEqual(['header', 'bots', 'numbers', 'settings', 'chats', 'report', 'runs', 'log']);
   });
 
   it('show what each did and open in the builder', async () => {
     mockApi({
       ...NUMBERS, ...builder,
-      [LIST]: { items: [bot({ description: 'Answers first', keywords: ['hi', 'hello'] }), { ...bot({ name: 'Sales', status: 'live', testMode: true }, { issues: 2 }), id: 'b2' }] },
+      [LIST]: { items: [bot({ description: 'Answers first', keywords: ['hi', 'hello'] }), { ...bot({ name: 'Sales', status: 'live', testMode: true, draftAt: '2026-12-10T10:00:00Z' }, { issues: 2, published: { version: 7, at: null } }), id: 'b2' }] },
     });
     renderAt(<Bots title="Bots" />);
     const rows = within(await table());
@@ -28,6 +28,8 @@ describe('the bots', () => {
     expect((await rows.findAllByText('Shop · +919800000000'))).toHaveLength(2);
     expect(rows.getByText('Live')).toBeInTheDocument();
     expect(rows.getByText('Test')).toBeInTheDocument();
+    expect(rows.getByText('Changes not published')).toBeInTheDocument();
+    expect(rows.getByText('7')).toBeInTheDocument();
     fireEvent.click(rows.getByText('Front desk'));
     expect(await screen.findByRole('button', { name: 'All bots' })).toBeInTheDocument();
     expect(screen.getByLabelText('address')).toHaveTextContent('/o/acme?bot=b1');

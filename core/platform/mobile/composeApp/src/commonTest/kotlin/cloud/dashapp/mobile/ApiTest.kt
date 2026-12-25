@@ -170,7 +170,7 @@ class ApiTest {
         kind: Kind,
         store: SecureStore,
         onUnauthorized: () -> Unit = {},
-    ) = Api(portal.engine, Brand(kind, "Fresh"), store, onUnauthorized, language = "hi-IN")
+    ) = Api(portal.engine, Brand(kind, "Fresh"), store, onUnauthorized, language = { "hi-IN" })
 
     @Test
     fun staffRequestsCarryTheTokenAndWritesTheGuard() =

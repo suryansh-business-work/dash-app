@@ -4,7 +4,7 @@ import { financeApi } from './api.ts';
 import type { Progress } from './desk.ts';
 
 export type TaxRate = { id: string; name: string; pct: number; parts: Array<{ name: string; pct: number }> };
-export type Line = { description: string; unit?: string; quantity: number; unitPrice: number; discountPct?: number; tax?: string; taxName?: string; taxPct?: number; amount: number };
+export type Line = { description: string; unit?: string; quantity: number; unitPrice: number; discountPct?: number; tax?: string; taxName?: string; taxPct?: number; hsn?: string; amount: number };
 export type TaxLine = { name: string; pct: number; taxable: number; amount: number };
 export type Totals = { subtotal: number; discount: number; tax: number; roundOff: number; total: number; taxes: TaxLine[] };
 type Party = { name: string; address: string; email: string; phone: string; taxLabel: string; taxNumber: string };
@@ -13,22 +13,26 @@ export type PaperData = {
   heading: string; number: string; status: string; issueDate: string; dueDate: string; reference: string; currency: string;
   from: Party; to: Party; lines: Line[]; inclusive: boolean; subtotal: number; discount: number; taxes: TaxLine[]; roundOff: number;
   total: number; paid: number; balance: number; payInstructions: string; paymentUrl: string; notes: string; terms: string; footer: string;
+  /** The state of the supply, for an organization with a GST number. */
+  placeOfSupply?: string;
 };
 
 export type Template = { heading: string; terms: string; footer: string; note: string };
 export type DocSettings = {
   businessName: string; address: string; supportEmail: string; supportPhone: string; invoicePrefix: string; yearStartMonth: number; numberDigits: number;
   paymentTermsDays: number; taxInclusive: boolean; roundTotal: boolean; taxRates: TaxRate[]; payInstructions: string; remindersOn: boolean;
-  reminderDays: number[]; notifyPayees: boolean; templates: Record<string, Template>;
+  reminderDays: number[]; notifyPayees: boolean; payOnline: boolean; templates: Record<string, Template>;
 };
 export type DocSettingsAnswer = {
   settings: DocSettings; version: number; kinds: Array<{ id: string; label: string; heading: string }>; rates: TaxRate[]; business: string; taxLabel: string; nextNumber: string;
+  /** The states a supply can be made in; empty without a GST number. */
+  gstStates: Array<{ code: string; name: string }>;
 };
 
-export type LineDraft = { description: string; unit: string; quantity: string; unitPrice: string; discountPct: string; tax: string };
+export type LineDraft = { description: string; unit: string; quantity: string; unitPrice: string; discountPct: string; tax: string; hsn: string };
 export type InvoiceDraft = {
   customer: string; customerEmail: string; customerPhone: string; billingAddress: string; customerTaxId: string; reference: string; items: LineDraft[];
-  taxInclusive: boolean; issueDate: string; dueDate: string; paymentUrl: string; terms: string; notes: string;
+  taxInclusive: boolean; issueDate: string; dueDate: string; paymentUrl: string; terms: string; notes: string; placeOfSupply: string;
 };
 export type InvoiceDetail = {
   record: PortalRecord;
@@ -81,6 +85,8 @@ export type PaymentFilter = { q: string; status: string; method: string; from: s
 export type Step = { at: string; kind: string; what: string; by: string; amount: number | null };
 export type PaymentDetailData = {
   record: PortalRecord; free: number; invoices: Array<{ id: string; number: string; amount: number; status: string }>; refunds: PortalRecord[]; cases: PortalRecord[]; story: Step[]; progress: Progress;
+  /** The shop order it paid for, when there is one. */
+  order?: { number: string; status: string; items: string; coupon: string; discount: number; total: number; customer: string; email: string; phone: string } | null;
   /** When the gateway was asked about it, and what it said. */
   asked: Array<{ at: string; by: string; said: string }>;
 };

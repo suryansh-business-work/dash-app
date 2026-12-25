@@ -17,6 +17,12 @@ export class ApiError extends Error {
   }
 }
 
+/** The newer version of what was being saved, when somebody else saved it meanwhile (a 409 answer carries it). */
+export function newerOf<T>(error: unknown): T | null {
+  if (!(error instanceof ApiError) || error.status !== 409) return null;
+  return (error.body as { current?: T } | null)?.current ?? null;
+}
+
 /** Adds `return=<current page>` to the sign-in URL unless it already names one. */
 export function loginUrl(login: string, current: string): string {
   const url = new URL(login, current);
@@ -49,12 +55,14 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   const method = options.method ?? 'GET';
   const headers: Record<string, string> = { accept: 'application/json' };
   if (method !== 'GET') headers['x-portal-request'] = '1';
-  if (options.body !== undefined) headers['content-type'] = 'application/json';
+  // The browser itself names the boundary of a form with files.
+  const form = options.body instanceof FormData ? options.body : null;
+  if (options.body !== undefined && !form) headers['content-type'] = 'application/json';
   const response = await fetch(path, {
     method,
     headers,
     credentials: 'same-origin',
-    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    body: form ?? (options.body === undefined ? undefined : JSON.stringify(options.body)),
     signal: options.signal,
   });
   const text = response.status === 204 ? '' : await response.text();
@@ -229,6 +237,9 @@ export function summaryPath(org: string, now = new Date()): string {
   const params = new URLSearchParams({ tz: viewerTimeZone(), today: localToday(now) });
   return `${orgApi(org)}/summary?${params.toString()}`;
 }
+
+/** How much waits on the pages of the menu: `{ section: count }`. */
+export const waitingPath = (org: string, now = new Date()): string => `${orgApi(org)}/waiting?today=${localToday(now)}`;
 
 export type EventsQuery = { q?: string; type?: string; source?: string; page: number; pageSize: number };
 

@@ -67,26 +67,49 @@ class AppModel(
     private val lookFlow = MutableStateFlow(store[SecureStore.LOOK].let { id -> looks.firstOrNull { it.id == id } } ?: looks.first())
     val look: StateFlow<Look> = lookFlow.asStateFlow()
 
-    val api = Api(platform.engine, brand, store, onUnauthorized = ::expired, endpoints = endpoints, language = platform.language, camera = platform::photo)
+    /** The language of the app. */
+    val speech = Speech(store) { platform.language }
+
+    private val words: Words get() = speech.words
+
+    /** The first look around, before the first sign-in. */
+    val tour = Tour(store, known = store[if (kind.staff) SecureStore.TOKEN else SecureStore.SESSION] != null)
+
+    val api = Api(platform.engine, brand, store, ::expired, endpoints, { speech.tag }, { words }, platform::photo)
+
+    init {
+        platform.speaks { words }
+    }
 
     private val crashes = Crashes(platform.crashes).also { kept -> platform.onCrash { kept.crashed(it, route) } }
 
-    private val watched = crashes.watching(api)
+    private val reach = Reach(crashes.watching(api))
 
-    private val outbox = Outbox(watched, store)
+    /** True while the server cannot be reached. */
+    val offline: StateFlow<Boolean> = reach.offline
+
+    private val troubles = Troubles(reach)
+
+    private val outbox = Outbox(Fresh(troubles), store)
+
+    /** What a customer saw last, for when there is no connection. What the staff sees is about others: never kept. */
+    private val lastSeen: LastSeen? = if (kind.staff) null else LastSeen(troubles, platform.screens)
 
     /** What screens talk to: a rider's app keeps the steps of a stop when there is no connection. */
-    val client: SduiClient = if (kind == Kind.Rider) outbox else watched
+    val client: SduiClient = if (kind == Kind.Rider) outbox else Fresh(lastSeen ?: troubles)
 
     /** What a rider's app does by itself; nothing in the other apps. */
     val riding: Riding? = if (kind == Kind.Rider) Riding(platform, api, outbox) else null
 
     /** The customer's sign-in steps (unused by the staff apps). */
-    val customer = CustomerSignIn(api, store, brand.org.trim(), onSignedIn = { entered(it) })
+    val customer = CustomerSignIn(api, store, brand.org.trim(), { words }, { entered(it) })
 
     /** The page of restaurants, in the one app with those of many businesses; nothing in the others. */
     val market: Market? =
         if (brand.market) Market(api, store, customer, show = { phaseFlow.value = it }, open = ::openCustomer) else null
+
+    /** The page a link asked for, until somebody is signed in. */
+    private var wanted: String? = null
 
     private val updateFlow = MutableStateFlow(Hello())
 
@@ -110,6 +133,7 @@ class AppModel(
         } else {
             val org = store[SecureStore.ORG]
             if (store[SecureStore.SESSION] == null || org.isNullOrEmpty()) {
+                lastSeen?.forget()
                 phaseFlow.value = if (market == null) Phase.SignedOut() else Phase.Market
             } else {
                 openCustomer(org)
@@ -129,9 +153,9 @@ class AppModel(
         val address = email.trim()
         val problem =
             when {
-                address.isEmpty() -> "Enter your email address."
-                !EMAIL.matches(address) -> "Enter a valid email address, like name@company.com."
-                password.isEmpty() -> "Enter your password."
+                address.isEmpty() -> words(Word.NeedEmail)
+                !EMAIL.matches(address) -> words(Word.WrongEmail)
+                password.isEmpty() -> words(Word.NeedPassword)
                 else -> null
             }
         if (problem != null) return problem
@@ -143,7 +167,7 @@ class AppModel(
             } catch (
                 @Suppress("TooGenericExceptionCaught", "SwallowedException") e: Exception,
             ) {
-                return "DashApp could not be reached. Check your connection and try again."
+                return words(Word.Unreachable)
             }
         return when (result) {
             is PasswordResult.Refused -> result.message
@@ -175,7 +199,7 @@ class AppModel(
         } catch (
             @Suppress("TooGenericExceptionCaught", "SwallowedException") e: Exception,
         ) {
-            phaseFlow.value = Phase.Failed("DashApp could not be reached. Check your connection and try again.")
+            phaseFlow.value = Phase.Failed(words(Word.Unreachable))
         }
     }
 
@@ -189,6 +213,24 @@ class AppModel(
     /** Tells the Mobile Apps portal what broke before this start. An app made by hand has nobody to tell. */
     suspend fun tellCrashes() {
         if (brand.code.isNotEmpty()) crashes.send { api.crashes(Crashes.report(it, device(), brand.version, platform)) }
+    }
+
+    /** The step that just failed at the server, once, when it can be reported. */
+    fun trouble(): Trouble? = troubles.taken().takeIf { brand.code.isNotEmpty() }
+
+    /** Tells DashApp of a [trouble]; answers what to say to the person. */
+    suspend fun report(trouble: Trouble): String {
+        val status =
+            try {
+                api.crashes(Crashes.report(listOf(trouble.broken(route)), device(), brand.version, platform))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (
+                @Suppress("TooGenericExceptionCaught", "SwallowedException") e: Exception,
+            ) {
+                0
+            }
+        return words(if (status in REPORTED) Word.Reported else Word.NotReported)
     }
 
     /** Says hello to the Mobile Apps portal: it counts the versions in use, and says when this one is too old. */
@@ -227,7 +269,16 @@ class AppModel(
                 null
             }
         file?.let { platform.openFile(it.first, it.second) }
-        return if (file == null) "The file could not be opened. Try again." else null
+        return if (file == null) words(Word.FileFailed) else null
+    }
+
+    /** Hands a page to the phone's share sheet: a full `https` address, or a path of the portal's website. */
+    fun share(
+        text: String,
+        url: String,
+    ) {
+        val page = endpoints.resolve(url)
+        if (page.startsWith("https://")) platform.share(text, page)
     }
 
     private fun openStaff(
@@ -237,6 +288,7 @@ class AppModel(
         store[SecureStore.ORG] = org.slug
         stack.value = listOf(HOME)
         phaseFlow.value = Phase.Ready(org.slug, org.name, session)
+        openWanted()
     }
 
     private fun openCustomer(
@@ -245,9 +297,27 @@ class AppModel(
     ) {
         stack.value = listOfNotNull(HOME, route)
         phaseFlow.value = Phase.Ready(org, brand.name)
+        openWanted()
     }
 
-    private fun entered(org: String) = market?.signedIn(org) ?: openCustomer(org)
+    /** The phone opened the app with the link [url]. Its page opens now, or once somebody has signed in; never without. */
+    fun linkOpened(url: String) {
+        wanted = Links.route(url, brand) ?: return
+        openWanted()
+    }
+
+    private fun openWanted() {
+        val route = wanted
+        if (route == null || phaseFlow.value !is Phase.Ready) return
+        wanted = null
+        navigate(route)
+    }
+
+    /** Somebody signed in with a code: what is kept may be another person's, or of another business. */
+    private fun entered(org: String) {
+        lastSeen?.forget()
+        market?.signedIn(org) ?: openCustomer(org)
+    }
 
     /** True when a restaurant is open behind the page of restaurants. */
     val hasRestaurant: Boolean get() = market != null && store[SecureStore.SESSION] != null
@@ -304,7 +374,7 @@ class AppModel(
     }
 
     /** The name of [look] on the settings page. */
-    fun nameOf(look: Look): String = if (look == Look.Brand) "${brand.name}'s colour" else look.label
+    fun nameOf(look: Look): String = Word.of(look)?.let { words(it, brand.name) } ?: look.label
 
     /** The app's own settings page goes on the stack like a screen, so back closes it. */
     fun openSettings() = navigate(SETTINGS)
@@ -331,6 +401,8 @@ class AppModel(
             store[SecureStore.TOKEN] = null
             store[SecureStore.ORG] = null
         } else {
+            lastSeen?.forget()
+            speech.left()
             customer.signedOut(message)
         }
         stack.value = listOf(HOME)
@@ -341,8 +413,8 @@ class AppModel(
     private fun expired() {
         val phase = phaseFlow.value
         if (phase is Phase.SignedOut || phase is Phase.Market) return
-        clear(ENDED)
-        if (phase is Phase.Ready) market?.ended(phase.org)
+        clear(words(Word.SignInEnded))
+        if (phase is Phase.Ready) market?.ended(phase.org, words(Word.SignInEnded))
     }
 
     companion object {
@@ -353,8 +425,8 @@ class AppModel(
 
         /** The one page that is not a server's; the colon keeps it apart from a server's routes. */
         const val SETTINGS = "app:settings"
-        const val ENDED = "Your sign-in has ended. Sign in again."
         private const val UNAUTHORIZED = 401
+        private val REPORTED = 200..299
         private val EMAIL = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
     }
 }

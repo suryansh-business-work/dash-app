@@ -201,7 +201,10 @@ async fn the_channels_follow_the_workspace() {
 #[tokio::test]
 async fn a_workspace_is_read_again_after_an_hour() {
     let (w, _, _) = world().await;
-    w.h.run_schedules().await;
+    crate::slack::sweep(&w.h.records)
+        .await
+        .map_err(|e| e.message)
+        .unwrap();
     assert_eq!(asked(&w).await, 0, "nobody connected Slack yet");
     synced(&w, &[channel("C01", "support")]).await;
     let hours_ago = DateTime::from_millis(DateTime::now().timestamp_millis() - 7_200_000);

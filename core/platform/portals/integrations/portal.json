@@ -271,10 +271,10 @@
     { "id": "shipments", "label": "Parcels", "kind": "custom", "module": "shipments" },
     { "id": "templates", "label": "WhatsApp templates", "kind": "module", "module": "templates" },
     { "id": "message-rates", "label": "Message prices", "kind": "module", "module": "message-rates" },
-    { "id": "tests", "label": "Test log", "kind": "module", "module": "tests" },
+    { "id": "tests", "label": "Test log", "kind": "module", "module": "tests", "waiting": "tests-failed" },
     { "id": "alerts", "label": "Alerts", "kind": "module", "module": "alerts" },
     { "id": "slots", "label": "Status by kind", "kind": "module", "module": "slots" },
-    { "id": "requests", "label": "Requests", "kind": "module", "module": "requests" },
+    { "id": "requests", "label": "Requests", "kind": "module", "module": "requests", "waiting": "open-requests" },
     { "id": "guide", "label": "How it works", "kind": "custom" }
   ],
   "reactions": []

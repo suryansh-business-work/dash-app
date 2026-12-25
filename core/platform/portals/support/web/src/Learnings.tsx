@@ -22,6 +22,7 @@ import {
   type SubtitleTracks,
 } from './api.ts';
 import { Chip, filesOf, Loading, Problem, SelectField, useParam, type Option } from './common.tsx';
+import { LearningComments } from './LearningComments.tsx';
 import { QueueTable, type Cells } from './QueueTable.tsx';
 import { clockOf, learningSchema, MOST_CHAPTERS, MOST_VERSIONS, msOf } from './schemas.ts';
 import { Subtitles } from './Subtitles.tsx';
@@ -180,6 +181,7 @@ function Preview({ id, topics, playlists, onClose, onEdit, onChanged }: Readonly
             ]}
           />
           {problem && <Alert severity="error">{problem}</Alert>}
+          {(num(v.comments) ?? 0) > 0 && <LearningComments learning={id} onChanged={loaded.reload} />}
           {subtitles.data ? <Subtitles learning={id} tracks={subtitles.data} onChanged={subtitles.reload} /> : subtitles.error && <Problem error={subtitles.error} retry={subtitles.reload} />}
         </Stack>
       </DialogContent>

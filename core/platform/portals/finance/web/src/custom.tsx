@@ -3,9 +3,11 @@ import Alert from '@mui/material/Alert';
 import { Access } from './Access.tsx';
 import { Alerts } from './Alerts.tsx';
 import { BankChecks } from './BankChecks.tsx';
+import { Bills } from './Bills.tsx';
 import { Budgets } from './Budgets.tsx';
 import { Cancellations } from './Cancellations.tsx';
 import { RightsProvider, useManager } from './common.tsx';
+import { Company } from './Company.tsx';
 import { Deductions } from './Deductions.tsx';
 import { ExpenseDashboard } from './ExpenseDashboard.tsx';
 import { myAccessPath } from './desk.ts';
@@ -18,12 +20,16 @@ import { History } from './History.tsx';
 import { Invoices } from './Invoices.tsx';
 import { Ledger } from './Ledger.tsx';
 import { OrderRefunds } from './OrderRefunds.tsx';
+import { PayeeAccounts } from './PayeeAccounts.tsx';
 import { Payees } from './Payees.tsx';
 import { Payments } from './Payments.tsx';
 import { Payouts } from './Payouts.tsx';
 import { Payroll } from './Payroll.tsx';
 import { ProfitCalculator } from './ProfitCalculator.tsx';
+import { Rates } from './Rates.tsx';
+import { Receivables } from './Receivables.tsx';
 import { Reconcile } from './Reconcile.tsx';
+import { Recurring } from './Recurring.tsx';
 import { Refunds } from './Refunds.tsx';
 import { RentalDesk } from './RentalDesk.tsx';
 import { Rentals } from './Rentals.tsx';
@@ -38,6 +44,11 @@ import { Withdrawals } from './Withdrawals.tsx';
 export const PAGES: CustomSections = {
   budgets: Budgets,
   month: ThisMonth,
+  company: Company,
+  receivables: Receivables,
+  recurring: Recurring,
+  bills: Bills,
+  'payee-accounts': PayeeAccounts,
   startup: Startup,
   cancellations: Cancellations,
   'expense-dashboard': ExpenseDashboard,
@@ -64,6 +75,7 @@ export const PAGES: CustomSections = {
   expenses: Expenses,
   'expense-settings': ExpenseSettings,
   'profit-calculator': ProfitCalculator,
+  rates: Rates,
   gateway: Gateway,
   deductions: Deductions,
   alerts: Alerts,

@@ -405,6 +405,7 @@
         "field": "name",
         "dir": "asc"
       },
+      "ownFields": true,
       "fields": [
         {
           "key": "name",
@@ -442,6 +443,7 @@
           ],
           "help": "A won deal makes the company a client."
         },
+        {"key": "lifecycle", "label": "Lifecycle stage", "type": "select", "filter": true, "options": [{"value": "subscriber", "label": "Subscriber"}, {"value": "lead", "label": "Lead"}, {"value": "opportunity", "label": "In a deal"}, {"value": "customer", "label": "Customer"}, {"value": "fan", "label": "Recommends us"}, {"value": "former", "label": "Former customer"}], "help": "How far they are with you. A deal moves it forward by itself."},
         {
           "key": "industry",
           "label": "Industry",
@@ -482,6 +484,9 @@
           "label": "Website",
           "type": "url"
         },
+        {"key": "rating", "label": "Google rating", "type": "number", "help": "Out of 5. Taken from Google with the button on the company's page."},
+        {"key": "reviews", "label": "Google reviews", "type": "number"},
+        {"key": "mapsUrl", "label": "Google profile", "type": "url"},
         {
           "key": "email",
           "label": "Email",
@@ -564,6 +569,7 @@
           "type": "ref",
           "module": "leads"
         },
+        {"key": "origin", "label": "Came from", "type": "text", "search": true, "help": "Kept by itself: the person, lead, chat, booking or file that brought them."},
         {
           "key": "tags",
           "label": "Tags",
@@ -587,6 +593,7 @@
         "field": "expectedClose",
         "dir": "asc"
       },
+      "ownFields": true,
       "fields": [
         {
           "key": "name",
@@ -676,6 +683,18 @@
           "label": "Expected close",
           "type": "date",
           "list": true
+        },
+        {
+          "key": "stageSince",
+          "label": "In this stage since",
+          "type": "date",
+          "help": "Set by itself when the stage changes."
+        },
+        {
+          "key": "closedOn",
+          "label": "Closed on",
+          "type": "date",
+          "help": "Set by itself when the deal is won or lost."
         },
         {
           "key": "owner",
@@ -815,7 +834,8 @@
           "label": "Notes",
           "type": "longtext",
           "search": true
-        }
+        },
+        {"key": "files", "label": "Files and recordings", "type": "file", "multiple": true, "maxSizeMb": 25, "accept": ["image/*", "application/pdf", "video/mp4", "video/webm", "video/quicktime"]}
       ]
     },
     {
@@ -833,6 +853,7 @@
         "field": "name",
         "dir": "asc"
       },
+      "ownFields": true,
       "fields": [
         {
           "key": "name",
@@ -892,6 +913,7 @@
           "filter": true,
           "optionList": "contact-types"
         },
+        {"key": "lifecycle", "label": "Lifecycle stage", "type": "select", "filter": true, "options": [{"value": "subscriber", "label": "Subscriber"}, {"value": "lead", "label": "Lead"}, {"value": "opportunity", "label": "In a deal"}, {"value": "customer", "label": "Customer"}, {"value": "fan", "label": "Recommends us"}, {"value": "former", "label": "Former customer"}], "help": "How far they are with you. A deal moves it forward by itself."},
         {
           "key": "lastContacted",
           "label": "Last contacted",
@@ -909,6 +931,7 @@
           "type": "ref",
           "module": "leads"
         },
+        {"key": "origin", "label": "Came from", "type": "text", "search": true, "help": "Kept by itself: the person, lead, chat, booking or file that brought them."},
         {
           "key": "notes",
           "label": "Notes",
@@ -1398,6 +1421,7 @@
           "type": "longtext",
           "help": "Variables such as {{ first_name }} are filled per lead."
         },
+        { "key": "file", "label": "File", "type": "file", "maxSizeMb": 7, "help": "A picture or document that goes with a WhatsApp message." },
         {
           "key": "audienceType",
           "label": "Lead type",
@@ -1644,10 +1668,12 @@
         },
         { "key": "fileLinks", "label": "Addresses of the files", "type": "longtext", "help": "Where the mail service reads the attached files; they stop working after a week." },
         { "key": "cc", "label": "Copy to (cc)", "type": "text" },
+        { "key": "sendAs", "label": "From the mailbox of", "type": "email", "help": "The person whose own mailbox it goes from. Only that person can write it." },
         { "key": "answers", "label": "Answers the email", "type": "text", "help": "The email in the lead's log this one answers." },
         { "key": "replyTo", "label": "Answers go to", "type": "email" },
         { "key": "inReplyTo", "label": "Message it answers", "type": "text" },
         { "key": "references", "label": "Messages before it", "type": "longtext" },
+        { "key": "connection", "label": "Sent through", "type": "text", "help": "The email connection of Integrations it goes out through; empty: the default one." },
         { "key": "template", "label": "WhatsApp template", "type": "text", "help": "The approved template a WhatsApp chat message uses." },
         { "key": "templateLanguage", "label": "Template language", "type": "text", "pattern": "^[a-z]{2,3}([_-][A-Za-z]{2,4})?$", "patternMessage": "A language code, for example en or en_US." },
         { "key": "variables", "label": "Template values", "type": "longtext", "help": "The values of the template's placeholders, as a JSON list." },
@@ -2533,18 +2559,26 @@
       "id": "reminders",
       "label": "Reminders",
       "kind": "custom",
-      "module": "reminders"
+      "module": "reminders",
+      "waiting": "reminders-due"
     },
     {
       "id": "leads",
       "label": "Leads",
       "kind": "custom",
       "module": "leads",
-      "group": "Leads"
+      "group": "Leads",
+      "waiting": "follow-ups-due"
     },
     {
       "id": "pipeline",
       "label": "Pipeline",
+      "kind": "custom",
+      "group": "Leads"
+    },
+    {
+      "id": "mail",
+      "label": "Mail",
       "kind": "custom",
       "group": "Leads"
     },
@@ -2674,6 +2708,13 @@
       "label": "Deals",
       "kind": "custom",
       "module": "deals",
+      "group": "Sales",
+      "waiting": "closing-overdue"
+    },
+    {
+      "id": "deal-forecast",
+      "label": "Deal forecast",
+      "kind": "custom",
       "group": "Sales"
     },
     {
@@ -2742,6 +2783,12 @@
     {
       "id": "call-workflows",
       "label": "Call workflows",
+      "kind": "custom",
+      "group": "AI call prompts"
+    },
+    {
+      "id": "ai-answering",
+      "label": "Incoming calls",
       "kind": "custom",
       "group": "AI call prompts"
     },

@@ -36,8 +36,8 @@ internal object LastWords : Thread.UncaughtExceptionHandler {
 }
 
 /**
- * One file of the app per key, written before [set] returns: an app that is ending has no time for more. It is not
- * encrypted, so it is only for what is nobody's.
+ * One file of the app per key, written before [set] returns: an app that is ending has no time for more. No other app can
+ * read them and no backup takes them, but they have no key of their own as [KeystoreStore] has: never for a sign-in.
  */
 internal class FileStore(
     private val folder: File,

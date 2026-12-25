@@ -9,10 +9,11 @@ use crate::rings;
 use crate::routes::{Ext, find, manager};
 use crate::signatures::{self, Post, Signature, same};
 use crate::store::{self, Conn};
-use crate::{Integrations, payments, social_sync, templates};
+use crate::{Integrations, payments, pickup, social_sync, templates};
 use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, Method, StatusCode};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
 use futures::TryStreamExt;
@@ -313,7 +314,7 @@ async fn receive(
     uri: axum::http::Uri,
     headers: HeaderMap,
     body: Bytes,
-) -> ApiResult<(StatusCode, String)> {
+) -> ApiResult<Response> {
     let ip = client_ip(&headers);
     state.limiter.check("inbound", ip.as_deref(), &id, POSTS)?;
     let d = match connection(&state, &id, &token).await {
@@ -330,7 +331,7 @@ async fn receive(
     if method == Method::GET
         && let Some(answer) = challenge(&token, &query)
     {
-        return answer.map(|text| (StatusCode::OK, text));
+        return answer.map(|text| (StatusCode::OK, text).into_response());
     }
     let conn = store::open(&ext.vault, &d).map_err(ApiError::bad_request)?;
     let records = &state.records;
@@ -371,6 +372,7 @@ async fn receive(
     // Switched off, a connection neither sends nor receives. What was sent before still gets its reports, and the
     // provider its 200, or it would post again.
     let active = d.get_bool("active").unwrap_or(true);
+    let ring = rings::read(&conn, &posted).filter(|_| active && pickup::on(&conn));
     let end = process(&ext, records, &conn, active, &posted).await;
     let row = row(&conn, sign, body.len(), &end);
     let key = row.get_str("_id").unwrap_or_default().to_owned();
@@ -392,7 +394,12 @@ async fn receive(
         .insert_one(row)
         .await?;
     receipts::heard(records, &id).await?;
-    end.map(|_| (StatusCode::OK, String::new()))
+    end?;
+    // A call that rings people is answered with what the carrier does next; every other post with nothing.
+    Ok(match ring {
+        Some(ring) => pickup::xml(pickup::first(&conn, &ring)),
+        None => StatusCode::OK.into_response(),
+    })
 }
 
 #[derive(Deserialize, Default)]

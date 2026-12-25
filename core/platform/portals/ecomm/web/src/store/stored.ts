@@ -62,6 +62,7 @@ const NO_LINES: Want[] = [];
 const NO_SLUGS: string[] = [];
 const NO_ORDERS: OwnOrder[] = [];
 const MOST_SAVED = 60;
+const MOST_SEEN = 13;
 
 export type StoredState = {
   cart: Want[]; pieces: number; coupon: string; saved: string[]; orders: OwnOrder[]; contact: Contact | null;
@@ -77,6 +78,8 @@ export type StoredState = {
   /** The subscription the cart is ordered for, '' for none. */
   subscription: string; setSubscription: (id: string) => void;
   toggleSaved: (slug: string) => void;
+  /** The products looked at before, the last one first. They stay in this browser. */
+  seen: string[]; look: (slug: string) => void;
   /** What proved an order that was looked up by hand, for when its shopper comes back from paying it. */
   paying: Proof | null; setPaying: (proof: Proof) => void;
   synced: Synced | null; setSynced: (synced: Synced) => void;
@@ -92,12 +95,14 @@ export function useStored(org: string): StoredState {
   const [cart, setCart] = useKept(org, 'cart', NO_LINES);
   const [coupon, changeCoupon] = useKept(org, 'coupon', '');
   const [saved, setSaved] = useKept(org, 'saved', NO_SLUGS);
+  const [seen, setSeen] = useKept(org, 'seen', NO_SLUGS);
   const [orders, setOrders] = useKept(org, 'orders', NO_ORDERS);
   const [contact, setContact] = useKept<Contact | null>(org, 'contact', null);
   const [subscription, changeSubscription] = useKept(org, 'subscription', '');
   const [friend, changeFriend] = useKept(org, 'friend', '');
   const [paying, changePaying] = useKept<Proof | null>(org, 'paying', null);
   const [synced, changeSynced] = useKept<Synced | null>(org, 'synced', null);
+  const look = useCallback((slug: string) => setSeen((now) => [slug, ...now.filter((s) => s !== slug)].slice(0, MOST_SEEN)), [setSeen]);
   const fill = (bag: Bag, next: Synced | null) => {
     setSaved(() => bag.saved);
     setCart(() => bag.cart);
@@ -107,12 +112,13 @@ export function useStored(org: string): StoredState {
     ? now.map((l) => (l.variant === variant ? { variant, quantity } : l))
     : now.filter((l) => l.variant !== variant)));
   return {
-    cart, coupon, saved, orders, contact, friend, subscription, synced, paying, setQuantity,
+    cart, coupon, saved, seen, orders, contact, friend, subscription, synced, paying, setQuantity,
     setPaying: (proof) => changePaying(() => proof),
     setSynced: (next) => changeSynced(() => next),
     takeBag: (of, { saved: slugs, cart: lines }) => fill({ saved: slugs, cart: lines }, { of, bag: JSON.stringify({ saved: slugs, cart: lines }) }),
     emptyBag: () => {
       fill({ saved: NO_SLUGS, cart: NO_LINES }, null);
+      setSeen(() => NO_SLUGS);
       changeCoupon(() => '');
       changeSubscription(() => '');
       changePaying(() => null);
@@ -126,6 +132,7 @@ export function useStored(org: string): StoredState {
       : [...now, { variant, quantity }])),
     setCoupon: (code) => changeCoupon(() => code),
     toggleSaved: (slug) => setSaved((now) => (now.includes(slug) ? now.filter((s) => s !== slug) : [slug, ...now].slice(0, MOST_SAVED))),
+    look,
     ordered: (order, details) => {
       setCart(() => NO_LINES);
       changeCoupon(() => '');

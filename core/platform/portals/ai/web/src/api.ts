@@ -270,8 +270,12 @@ export type LimitSettings = {
   keepTexts: boolean;
 };
 
+/** The organization's own budget for the calendar month. */
+export type Budget = { limitUsd: number | null; warnPercent: number; usedUsd: number; percent: number; state: AllowanceState; month: string; resetsAt: string };
+
 export type LimitsOverview = {
   settings: LimitSettings;
+  budget: Budget;
   period: string;
   periodStart: string;
   resetsAt: string;
@@ -292,6 +296,8 @@ export type MyLimit = {
   period: string;
   resetsAt: string;
   enabled: boolean;
+  /** Members see whether the organization's budget is used up, not what it is. */
+  budget: Pick<Budget, 'state' | 'resetsAt'>;
   requests: PortalRecord[];
 };
 
@@ -339,7 +345,7 @@ export type OwnTools = {
 export type Subscriptions = { rangeDays: number; totals: Totals; daily: Day[]; byPerson: Group[]; byModel: Group[]; tools: OwnTools };
 /** The limit that stopped a call. */
 export type Refusal = {
-  scope: 'person' | 'channel' | 'app'; key: string; reason: 'usd' | 'tokens' | 'blocked'; limitUsd: number | null; limitTokens: number | null; usedUsd: number; usedTokens: number;
+  scope: 'person' | 'channel' | 'app' | 'organization'; key: string; reason: 'usd' | 'tokens' | 'blocked'; limitUsd: number | null; limitTokens: number | null; usedUsd: number; usedTokens: number;
   period: 'day' | 'week' | 'month'; resetsAt: string; message: string;
 };
 
@@ -419,6 +425,8 @@ export const setLimit = (org: string, body: TargetBody) => request<Allowance>(`$
 export const giveExtra = (org: string, body: TargetBody) => request<Allowance>(`${limitsPath(org)}/extra`, { method: 'POST', body });
 export const blockLimit = (org: string, body: TargetBody) => request<Allowance>(`${limitsPath(org)}/block`, { method: 'POST', body });
 export const resetLimit = (org: string, body: TargetBody) => request<Allowance>(`${limitsPath(org)}/reset`, { method: 'POST', body });
+
+export const setBudget = (org: string, body: { limitUsd: number | null; warnPercent: number }) => request<Budget>(`${limitsPath(org)}/budget`, { method: 'POST', body });
 
 export const askForMore = (org: string, body: { amountUsd: number; reason: string; scope?: Scope; target?: string; app?: string }) =>
   request<PortalRecord>(`${api(org)}/limit-requests`, { method: 'POST', body });

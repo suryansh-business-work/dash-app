@@ -9,6 +9,7 @@ import Stack from '@mui/material/Stack';
 import { useState } from 'react';
 import { count, useAct, when } from './common.tsx';
 import { ShareDialog, WordsDialog } from './meetingForms.tsx';
+import { DeliveriesTab } from './MeetingDeliveries.tsx';
 import { ActionItemsTab, ActivityTab, NotesTab, SpeakersTab, TranscriptTab } from './meetingTabs.tsx';
 import { exportMeeting, meetingAction, meetingPath, removeMeeting, removeWords, type MeetingDetail } from './notetakerApi.ts';
 import { lengthOf, MeetingStatus, NotesStatus } from './notetakerParts.tsx';
@@ -118,6 +119,7 @@ function Opened({ meeting, reload, onOpen }: Page & Open) {
     { value: 'actions', label: 'Action items', count: open, content: <ActionItemsTab {...tab} /> },
     { value: 'words', label: 'Transcript', content: <TranscriptTab {...tab} /> },
     { value: 'speakers', label: 'Speakers', content: <SpeakersTab {...tab} /> },
+    ...(meeting.canChange ? [{ value: 'sent', label: 'Sent', content: <DeliveriesTab {...tab} /> }] : []),
     { value: 'activity', label: 'Activity', content: <ActivityTab {...tab} /> },
   ];
   const now = NOW[meeting.status];
@@ -128,7 +130,7 @@ function Opened({ meeting, reload, onOpen }: Page & Open) {
         <Stack spacing={1.5}>
           <DetailHero
             title={meeting.title}
-            subtitle={[uses.label(meeting.use), languages.label(meeting.language), meeting.linked && `About ${meeting.linked.label || meeting.linked.id}`].filter(Boolean).join(' · ')}
+            subtitle={[uses.label(meeting.use), languages.label(meeting.language), meeting.linked && `About ${meeting.linked.label || meeting.linked.id}`, meeting.guests.length > 0 && `With ${meeting.guests.join(', ')}`].filter(Boolean).join(' · ')}
             chips={<><MeetingStatus status={meeting.status} /><NotesStatus status={meeting.notesStatus} />{meeting.reviewedAt && <StatusChip label="Reviewed" tone="good" />}{meeting.sharing.sharedWith.length > 0 && <StatusChip label={`Shared with ${meeting.sharing.sharedWith.length}`} tone="info" />}</>}
             actions={<Actions {...tab} onOpen={onOpen} />}
             stats={(

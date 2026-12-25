@@ -15,13 +15,13 @@ export const action = (more: Partial<Action> = {}): Action => ({
   id: 'a1', kind: 'reply', state: 'waiting', source: 'ai', ruleName: '', network: 'instagram', to: 'Asha', about: 'Are you open?', text: 'Yes, from 9!', picture: '', due: AT, sent: null, error: '', createdAt: '2026-12-01T10:00:00Z', ...more,
 });
 export const settings: Automation = {
-  read: false, answer: false, rules: false, accounts: [], approve: true, sentiments: ['positive'], hide: false, answerChats: false, followUp: false, followAfter: 6, followText: 'Still there, {first_name}?', daily: 50, gap: 24, maxAge: 24, delay: 5, quietOn: false, quietFrom: 21, quietTo: 8, offset: 0,
-  hold: ['refund'], stop: ['stop'], guidelines: '', late: false, since: 0, version: 3,
+  read: false, answer: false, rules: false, accounts: [], approve: true, sentiments: ['positive'], hide: false, answerChats: false, followUp: false, followAfter: 6, closeAfter: 0, followText: 'Still there, {first_name}?', daily: 50, gap: 24, maxAge: 24, delay: 5, quietOn: false, quietFrom: 21, quietTo: 8, offset: 0,
+  hold: ['refund'], stop: ['stop'], guidelines: '', chatHours: 'always', chatFrom: 9, chatTo: 18, tone: '', language: '', knowledge: '', assistantLine: '', pauseChats: true, late: false, since: 0, version: 3,
 };
 export const rule = (more: Partial<Rule> = {}): Rule => ({ id: 'r1', rev: 2, name: 'Prices', on: true, trigger: 'comment', words: ['price', 'cost'], exact: false, action: 'reply', text: 'See our list', accounts: [], approve: false, sentThisWeek: 1, ...more });
 export const saved = (more: Partial<Saved> = {}): Saved => ({ id: 's1', rev: 1, title: 'Hours', text: 'We open at 9.', picture: '', ...more });
 export const chat = (more: Partial<Chat> = {}): Chat => ({
-  id: 'c1', connection: 'k1', network: 'instagram', name: 'Asha', handle: '@asha', picture: '', lastText: 'Hello?', lastAt: AT, unread: 0, waiting: AT, status: 'open', assignee: null, lead: null, leadReason: '', stopped: false, judged: null, judgedAt: 0, passedOn: 0, ...more,
+  id: 'c1', connection: 'k1', network: 'instagram', name: 'Asha', handle: '@asha', picture: '', lastText: 'Hello?', lastAt: AT, unread: 0, waiting: AT, status: 'open', assignee: null, lead: null, leadReason: '', stopped: false, paused: '', judged: null, judgedAt: 0, passedOn: 0, ...more,
 });
 export const thread = (more: Partial<Thread> = {}): Thread => ({
   chat: chat(), messages: [{ id: 'm2', text: 'Hello?', files: [], out: false, at: AT, sender: '', auto: '' }], more: false, pending: [], window: 'open', account: 'Acme Café', ready: true, limit: 1000, ...more,

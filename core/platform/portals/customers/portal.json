@@ -60,6 +60,13 @@
         {"key": "optOut", "label": "Why fewer messages", "type": "longtext", "maxLength": 500},
         {"key": "tracking", "label": "May be grouped by what they buy", "type": "boolean", "defaultValue": true, "help": "When this is off, the customer is in no segment."},
         {
+          "key": "language",
+          "label": "Language",
+          "type": "select",
+          "options": [{"value": "en", "label": "English"}, {"value": "hi", "label": "Hindi"}],
+          "help": "Chosen by the customer in an app."
+        },
+        {
           "key": "portals",
           "label": "Known from",
           "type": "multiselect",
@@ -728,7 +735,7 @@
     {"id": "rewards", "label": "Rewards", "kind": "module", "group": "Loyalty", "module": "rewards"},
     {"id": "vouchers", "label": "Vouchers", "kind": "custom", "group": "Loyalty", "module": "vouchers", "paths": ["customers"]},
     {"id": "referrals", "label": "Friends", "kind": "module", "group": "Loyalty", "module": "referrals"},
-    {"id": "feedback", "label": "Feedback", "kind": "custom", "group": "Listening", "module": "feedback", "paths": ["customers"]},
+    {"id": "feedback", "label": "Feedback", "kind": "custom", "group": "Listening", "module": "feedback", "paths": ["customers"], "waiting": "feedback-new"},
     {"id": "notices", "label": "Messages", "kind": "module", "group": "Listening", "module": "notices"},
     {"id": "reviews", "label": "Reviews", "kind": "custom", "group": "Reviews", "module": "reviews", "paths": ["customers"]},
     {"id": "complaints", "label": "Complaints", "kind": "custom", "group": "Reviews", "module": "complaints", "paths": ["customers"]},

@@ -9,11 +9,12 @@ import Typography from '@mui/material/Typography';
 import { useRef } from 'react';
 import { isAmount, isCount, linesOf, numbersOf, type Settings } from './api.ts';
 import { act, Loaded, Row, useShop } from './common.tsx';
+import { FormPicture } from './page/fields.tsx';
 
 type Key = Exclude<keyof Settings, 'version' | 'publishNeeds'>;
 type Values = Record<Key, string | boolean> & { publishNeeds: string[] };
 type Item = {
-  key: Key; label: string; help?: string; kind?: 'long' | 'lines' | 'amounts' | 'counts' | 'amount' | 'count' | 'switch' | 'choice'; options?: Array<{ value: string; label: string }>;
+  key: Key; label: string; help?: string; kind?: 'long' | 'lines' | 'amounts' | 'counts' | 'amount' | 'count' | 'switch' | 'choice' | 'picture'; options?: Array<{ value: string; label: string }>;
   /** Shown only while this is on, or while this says so. */
   when?: Key | ((form: Values) => boolean);
 };
@@ -32,6 +33,9 @@ const CARDS: Array<[string, Item[]]> = [
   ['Shop page', [
     { key: 'pageOn', label: 'Let shoppers open the shop page', kind: 'switch', help: 'Everyone with its address can look and order.' },
     { key: 'tagline', label: 'Line under the shop’s name', when: 'pageOn' },
+    { key: 'seoTitle', label: 'Title in search engines and messengers', help: 'Left empty, the shop’s name.', when: 'pageOn' },
+    { key: 'seoDescription', label: 'What they show under it', help: 'One or two sentences. Left empty, the line under the shop’s name.', kind: 'long', when: 'pageOn' },
+    { key: 'sharePicture', label: 'Picture with a link to the shop', help: 'Such as in WhatsApp: best 1200 × 630. Left empty, the logo.', kind: 'picture', when: 'pageOn' },
     { key: 'whatsapp', label: 'WhatsApp number', help: 'With the country code.', when: 'pageOn' },
     { key: 'announcement', label: 'Announcement over every page', help: 'Such as a sale or closing days.', kind: 'long', when: 'pageOn' },
     { key: 'socialLinks', label: 'Social links', kind: 'lines', help: 'One address per line, starting with https://.', when: 'pageOn' },
@@ -170,6 +174,7 @@ const CHECKS: Partial<Record<NonNullable<Item['kind']>, [ok: (text: string) => b
 /** What is hidden is not checked. */
 const ruleOf = (item: Item) => {
   if (item.kind === 'switch') return y.boolean().defined();
+  if (item.kind === 'picture') return y.string().nullable().defined();
   const [ok, message] = CHECKS[item.kind ?? 'long'] ?? [() => true, ''];
   return y.string().trim().defined().test('fits', message, (value, { parent }) => !shown(item, parent as Values) || ok(value));
 };
@@ -187,6 +192,7 @@ function SettingsForm({ start, manager }: Readonly<{ start: Settings; manager: b
         const value = typed[key];
         if (kind === 'lines' || kind === 'amounts') return [key, linesOf(String(value))];
         if (kind === 'counts') return [key, numbersOf(String(value)).map(Number)];
+        if (kind === 'picture') return [key, value ?? ''];
         return [key, kind === 'count' ? Number(value) : value];
       }));
       const saved = await request<Settings>(`${api}/settings`, { method: 'PUT', body: { version: version.current, ...values, publishNeeds: typed.publishNeeds } });
@@ -206,6 +212,7 @@ function SettingsForm({ start, manager }: Readonly<{ start: Settings; manager: b
     const common = { name: key, hint: help, disabled: !manager };
     const wide = WIDE.includes(kind ?? '');
     if (kind === 'switch') return <FormSwitch {...common} label={label} />;
+    if (kind === 'picture') return manager ? <FormPicture name={key} label={label} hint={help} /> : null;
     if (kind === 'choice') return <FormSelect {...common} label={label} size="small" options={options} />;
     return <FormText {...common} label={moneyLabel(label)} size="small" multiline={wide} minRows={wide ? 2 : undefined} />;
   };

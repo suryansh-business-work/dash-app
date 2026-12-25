@@ -7,6 +7,7 @@ mod chats;
 mod engine;
 mod flow;
 mod mcp;
+mod report;
 mod routes;
 mod store;
 mod templates;

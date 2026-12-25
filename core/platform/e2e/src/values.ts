@@ -47,6 +47,12 @@ const SPECIAL: Readonly<Record<string, (n: number, module: Module) => unknown>> 
     if (channel === 'email') return `person${n}@customer.example`;
     return channel === 'slack' ? '#support' : '+919876543213';
   },
+  // Who gets the notes of a meeting depends on the channel too: email, Slack, WhatsApp.
+  'meeting-rules.recipients': (n) => [[`person${n}@customer.example`], ['#sales'], ['+919876543213']][(n - 1) % 3],
+  'meeting-rules.atTime': () => '18:30',
+  // A Slack answer needs a message there to answer, and nobody writes from the mailbox of another person.
+  'slack-messages.thread': () => undefined,
+  'messages.sendAs': () => undefined,
   // The video a learning was sent from a device is kept by the Learnings page, which has none here: a made-up key would lead to a video that is not there.
   'learnings.videoFile': () => undefined,
   // A reel's shape is one of the four the studio knows.
@@ -56,9 +62,14 @@ const SPECIAL: Readonly<Record<string, (n: number, module: Module) => unknown>> 
   // Planned work is still to come: the server completes a scheduled window whose end has passed, so its status would change under the test.
   'maintenance.startsAt': (n) => day(n * 3),
   'maintenance.endsAt': (n) => day(n * 3 + 2),
+  // An objective moves a number away from where it started.
+  'objectives.target': (n) => n + 10,
   'videos.url': (n) => `https://www.youtube.com/watch?v=sample0000${n}`,
   // A visit is five minutes or longer, and the pages of Bookings tell times where they happen.
   'services.duration': () => 60,
+  // The SHA-256 fingerprint of a signing certificate, and a team at Apple.
+  'apps.androidCert': (n) => Array.from({ length: 32 }, () => `A${n % 10}`).join(':'),
+  'apps.iosTeam': (n) => `A1B2C3D4E${n % 10}`,
   // Salon: a branch closes after it opens, and a service takes minutes, not seconds.
   'branches.opens': () => '10:00',
   'branches.closes': () => '20:00',
@@ -97,6 +108,9 @@ const SPECIAL: Readonly<Record<string, (n: number, module: Module) => unknown>> 
   // (The test plans of the Tests portal have a list of stages too, which is a choice: it keeps what is made for it.)
   'plans.stages': (_n, module) => (module.fields.find((f) => f.key === 'stages')!.type === 'longtext' ? 'On booking | 20 | booking\nWithin 45 days | 30 | days 45\nOn possession | 50 | possession' : KEEP),
 };
+/** Fields a form lets out by itself while the portal's server wants them, or another one in their place (a video: its file or its link). */
+const WANTED: ReadonlySet<string> = new Set(['meeting-rules.recipients', 'videos.url']);
+export const mustFill = (module: Module, field: Field): boolean => !!field.required || WANTED.has(`${module.id}.${field.key}`);
 /** A long text that holds JSON for the portal's own screens, as its help says: left out. */
 const isJson = (field: Field) => field.type === 'longtext' && /\bJSON\b/.test(field.help ?? '');
 
@@ -132,7 +146,7 @@ export function recordValues(module: Module, n: number, refs: ReadonlyMap<string
   // The records are the owner's own, unless one person may have only one.
   const ownsOne = module.unique?.some((keys) => keys.length === 1 && keys[0] === module.owner);
   for (const field of module.fields) {
-    if (options.only === 'required' && !field.required) continue;
+    if (options.only === 'required' && !mustFill(module, field)) continue;
     const special = SPECIAL[`${module.id}.${field.key}`];
     const made = special ? special(n, module) : KEEP;
     if (made !== KEEP) values[field.key] = made;

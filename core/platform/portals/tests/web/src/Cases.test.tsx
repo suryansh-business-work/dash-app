@@ -127,6 +127,18 @@ describe('Test cases', () => {
       expect(await screen.findByText('Before you start')).toBeInTheDocument();
     });
 
+    it('narrows by app and environment, and marks what is late', async () => {
+      const api = mockApi({ ...PROJECTS, [BOARD]: board });
+      open(path);
+      expect(within(await screen.findByRole('article', { name: 'Pay with a card' })).getByText('Late')).toBeInTheDocument();
+      expect(within(screen.getByRole('article', { name: 'Open the shop' })).queryByText(/Due/)).not.toBeInTheDocument();
+      for (const [name, option] of [['App or area', 'Website'], ['Environment', 'Staging']]) {
+        fireEvent.mouseDown(screen.getByRole('combobox', { name }));
+        await userEvent.click(await screen.findByRole('option', { name: option }));
+      }
+      await waitFor(() => expect(Object.fromEntries(api.to(BOARD).at(-1)!.query)).toEqual({ 'f.area': 'website', 'f.environment': 'staging', 'f.retired': 'false' }));
+    });
+
     it('asks before a full column takes one more card', async () => {
       const limits = { ...settings, settings: { ...settings.settings, columnLimits: { ready: 1, 'to-write': 10 } } };
       const api = mockApi({ ...PROJECTS, [BOARD]: board, [`GET ${API}/tests-settings`]: limits, [`PUT ${M('cases')}/c2`]: bare });
@@ -169,7 +181,7 @@ describe('One test case', () => {
     open(path());
     expect(await screen.findByText('The receipt opens')).toBeInTheDocument();
     expect(screen.getByText('Shop · Checkout')).toBeInTheDocument();
-    for (const text of ['Ready', 'High', 'Smoke', 'Retired', '#checkout', 'pays with a card']) expect(screen.getByText(text)).toBeInTheDocument();
+    for (const text of ['Ready', 'High', 'Smoke', 'Retired', 'Website', 'Staging', '#checkout', 'pays with a card']) expect(screen.getByText(text)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'cart.png' })).toHaveAttribute('href', `${API}/files/f1`);
     expect(screen.getByText('Pictures and files (1 of 10)')).toBeInTheDocument();
     expect(within(screen.getByRole('list', { name: 'Pictures and files' })).getByRole('link', { name: 'cart.png' }).querySelector('img')).toHaveAttribute('src', `${API}/files/f1`);
@@ -256,6 +268,25 @@ describe('One test case', () => {
     await userEvent.click(within(screen.getByRole('article', { name: 'Comment by asha@acme.com' })).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(api.to(`DELETE ${API}/cases/c1/comments/n1`)).toHaveLength(1));
     await waitFor(() => expect(api.to(PAGE)).toHaveLength(3));
+  });
+
+  it('lets the writer of a comment change it, and nobody else', async () => {
+    const CHANGE = `PUT ${API}/cases/c1/comments/n1`;
+    const api = mockApi({ [PAGE]: casePage(), [CHANGE]: { id: 'n1' } });
+    open(path('comments'), owner);
+    const mine = await screen.findByRole('article', { name: 'Comment by asha@acme.com' });
+    const theirs = screen.getByRole('article', { name: 'Comment by ravi@acme.com' });
+    expect(theirs).toHaveTextContent('edited');
+    expect(within(theirs).queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+    await userEvent.click(within(mine).getByRole('button', { name: 'Edit' }));
+    await userEvent.click(within(mine).getByRole('button', { name: 'Cancel' }));
+    expect(within(mine).queryByLabelText('Your comment')).not.toBeInTheDocument();
+    await userEvent.click(within(mine).getByRole('button', { name: 'Edit' }));
+    await userEvent.type(within(mine).getByLabelText('Your comment'), ', and a new one');
+    await userEvent.click(within(mine).getByRole('button', { name: 'Save comment' }));
+    expect(await screen.findByText('Comment changed.')).toBeInTheDocument();
+    expect(api.to(CHANGE)[0]?.body).toEqual({ body: 'Try with a saved card too, and a new one' });
+    await waitFor(() => expect(within(mine).queryByLabelText('Your comment')).not.toBeInTheDocument());
   });
 
   it('is edited with its steps', async () => {

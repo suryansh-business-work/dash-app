@@ -17,8 +17,12 @@ import Stack from '@mui/material/Stack';
 import { useState, type ComponentType } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { str } from '../api.ts';
+import { SmsButton } from '../shared/Sms.tsx';
 import { FindEmailsButton } from '../shared/FindEmails.tsx';
+import { GoogleRatingButton } from '../shared/GoogleRating.tsx';
 import { salesPagePath, type SalesModule, type SalesPageAnswer } from './api.ts';
+import { BusinessCards } from './Business.tsx';
+import { RecordingDialog } from './RecordingDialog.tsx';
 import { Timeline } from './Timeline.tsx';
 
 const TONE: Record<string, Tone> = { won: 'good', client: 'good', done: 'good', lost: 'bad', former: 'neutral', proposal: 'info', negotiation: 'info', open: 'warn' };
@@ -51,6 +55,7 @@ function RecordView({ module: id, recordId }: Readonly<{ module: SalesModule; re
   const module = useModule(id);
   const [activities, contacts, deals] = [useModule('activities'), useModule('contacts'), useModule('deals')];
   const [form, setForm] = useState<Form | null>(null);
+  const [recording, setRecording] = useState(false);
   const [adding, setAdding] = useState<HTMLElement | null>(null);
   const go = (section: string, one: string) => navigate(`${sectionPath(org.slug, section)}/${one}`);
   const p = page.data;
@@ -59,9 +64,9 @@ function RecordView({ module: id, recordId }: Readonly<{ module: SalesModule; re
   const name = str(v.name);
   const link = { [LINK[id]]: { id: recordId, title: name, deleted: false } };
 
-  const add = (kind: string) => {
+  const add = (kind: string, more: PortalRecord['values'] = {}) => {
     setAdding(null);
-    setForm({ module: activities, record: null, start: { values: { [LINK[id]]: recordId, kind, assignedTo: session.user.email }, refs: link } });
+    setForm({ module: activities, record: null, start: { values: { [LINK[id]]: recordId, kind, assignedTo: session.user.email, ...more }, refs: link } });
   };
   /** A new contact of the company, or a new deal with the company or contact (and the company the contact is at). */
   const start = (at: Module) => setForm({
@@ -119,6 +124,7 @@ function RecordView({ module: id, recordId }: Readonly<{ module: SalesModule; re
         </Card>
       ),
     }]),
+    ...(p.business.length > 0 ? [{ value: 'business', label: 'Invoices and projects', count: p.business.length, content: <BusinessCards all={p.business} /> }] : []),
     {
       value: 'activities', label: 'Activities', count: p.activities.length,
       content: (
@@ -172,7 +178,9 @@ function RecordView({ module: id, recordId }: Readonly<{ module: SalesModule; re
                     <Button component="a" href={`mailto:${email}`} disabled={!email} color="inherit" variant="outlined" startIcon={<EmailOutlined />}>Email</Button>
                   </>
                 )}
+                {id === 'contacts' && <SmsButton module="contacts" id={recordId} name={name} numbers={phone ? [phone] : []} onSent={page.reload} />}
                 {id === 'companies' && str(v.website) && <FindEmailsButton module="companies" id={recordId} onKept={page.reload} />}
+                {id === 'companies' && <GoogleRatingButton id={recordId} onKept={page.reload} />}
                 <Button color="inherit" variant="outlined" startIcon={<Add />} aria-haspopup="menu" onClick={(e) => setAdding(e.currentTarget)}>Add</Button>
                 <ActionButton label="Edit" icon={<EditOutlined />} variant="contained" onClick={() => setForm({ module, record: r })} />
               </>
@@ -187,6 +195,7 @@ function RecordView({ module: id, recordId }: Readonly<{ module: SalesModule; re
               <>
                 <StatTile label="Open deals" value={formatMoney(p.totals.open)} />
                 <StatTile label="Won" value={formatMoney(p.totals.won)} />
+                {p.totals.owed > 0 && <StatTile label="Owed" value={formatMoney(p.totals.owed)} hint="On invoices that are not paid yet" />}
                 {id === 'companies' && <StatTile label="Contacts" value={p.contacts.length} />}
               </>
             )}
@@ -195,7 +204,17 @@ function RecordView({ module: id, recordId }: Readonly<{ module: SalesModule; re
       />
       <Menu open={!!adding} anchorEl={adding} onClose={() => setAdding(null)}>
         {NEW.map(([kind, label]) => <MenuItem key={kind} onClick={() => add(kind)}>{label}</MenuItem>)}
+        <MenuItem onClick={() => { setAdding(null); setRecording(true); }}>Recording</MenuItem>
       </Menu>
+      {recording && (
+        <RecordingDialog
+          onClose={() => setRecording(false)}
+          onReady={(what, file) => {
+            setRecording(false);
+            add('note', { title: what === 'voice' ? 'Voice recording' : 'Video recording', files: [file] });
+          }}
+        />
+      )}
       {form && (
         <RecordDialog
           org={org.slug} apps={session.apps} {...form} onClose={() => setForm(null)}

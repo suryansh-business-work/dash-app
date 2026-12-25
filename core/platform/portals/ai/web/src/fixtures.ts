@@ -4,7 +4,7 @@ import { renderPage, sessionAs } from '@dashapp/platform-ui/testing';
 import type { ReactElement } from 'react';
 import { vi } from 'vitest';
 import portal from '../../portal.json';
-import type { Allowance, CallDetail, CallRow, Day, FeatureRow, Group, PromptDetail, PromptRow, Totals } from './api.ts';
+import type { Allowance, Budget, CallDetail, CallRow, Day, FeatureRow, Group, PromptDetail, PromptRow, Totals } from './api.ts';
 
 export const admin = sessionAs('ai', 'admin', 'dev@acme.com');
 export const member = sessionAs('ai', 'member', 'asha@acme.com');
@@ -47,6 +47,11 @@ export const feature = (over: Partial<FeatureRow> = {}): FeatureRow => ({
 export const allowance = (over: Partial<Allowance> = {}): Allowance => ({
   scope: 'person', key: 'asha@acme.com', limitUsd: 5, limitTokens: null, bonusUsd: 0, usedUsd: 4.2, usedTokens: 1000, calls: 12, blockedCalls: 0,
   percent: 84, state: 'near', custom: false, note: '', lastAt: '2026-12-02T10:00:00Z', ...over,
+});
+
+/** The organization's budget; members read only part of it. */
+export const budget = (over: Partial<Budget> = {}): Budget => ({
+  limitUsd: 20, warnPercent: 80, usedUsd: 5, percent: 25, state: 'ok', month: '2026-12', resetsAt: '2026-12-31T18:30:00Z', ...over,
 });
 
 export const call = (over: Partial<CallRow> = {}): CallRow => ({

@@ -23,12 +23,15 @@ pub const PEOPLE: &str = "crm_people";
 pub const LINKS: &str = "crm_people_links";
 /// The portals and lists that tell of people, and what kind of person each one holds. Only what these events carry
 /// is known: a portal that does not tell of its people is not matched.
-pub const SOURCES: [(&str, &str, &str); 4] = [
+pub const SOURCES: [(&str, &str, &str); 5] = [
     ("admin", "member-profiles", "team"),
     ("admin", "membership-subscribers", "member"),
     ("ecomm", "customers", "customer"),
     ("laundry", "customers", "customer"),
+    ("customers", "customers", "customer"),
 ];
+/// The phones on which customers are signed in to an app of the organization.
+const SIGN_INS: &str = "customers.sign-ins.";
 /// The most people one search answers.
 const MOST: i64 = 30;
 /// Keys asked of the database at once.
@@ -41,6 +44,7 @@ pub fn events() -> Vec<String> {
     SOURCES
         .iter()
         .map(|(portal, module, _)| format!("{portal}.{module}.*"))
+        .chain([format!("{SIGN_INS}*")])
         .collect()
 }
 
@@ -73,8 +77,37 @@ fn clip(s: String, n: usize) -> String {
     s.chars().take(n).collect()
 }
 
+/// Keeps on which phones a customer is signed in, and with the newest of them when they were last active.
+async fn signed_in(records: &Records, ev: &Envelope, action: &str) -> Result<(), String> {
+    let v = &ev.data["values"];
+    let of = |k: &str| v[k].as_str().unwrap_or_default();
+    let (Some(id), customer) = (ev.data["id"].as_str(), of("customer")) else {
+        return Ok(());
+    };
+    if customer.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return Ok(());
+    }
+    let at = format!("devices.{id}");
+    let change = if action == "deleted" || of("status") == "ended" {
+        doc! { "$unset": { at: "" } }
+    } else {
+        let one = doc! { "app": clip(of("app").into(), 60), "device": clip(of("device").into(), 60), "until": of("until") };
+        doc! { "$set": { at: one }, "$max": { "seen": ev.occurred_at.as_str() } }
+    };
+    let person = doc! { "_id": format!("{}:customers.customers:{customer}", ev.org_id) };
+    let done = store::coll(&records.db, PEOPLE)
+        .update_one(person, change)
+        .await;
+    done.map(|_| ()).map_err(|e| e.to_string())
+}
+
 /// Keeps the CRM's copy of a person up to date. Other events are ignored.
 pub async fn on_event(records: &Records, ev: &Envelope) -> Result<(), String> {
+    if let Some(action) = ev.kind.strip_prefix(SIGN_INS)
+        && ev.source == "customers"
+    {
+        return signed_in(records, ev, action).await;
+    }
     let Some((portal, module, kind, action)) = SOURCES.iter().find_map(|(p, m, k)| {
         let rest = ev.kind.strip_prefix(&format!("{p}.{m}."))?;
         (ev.source == *p).then_some((*p, *m, *k, rest))
@@ -102,7 +135,8 @@ pub async fn on_event(records: &Records, ev: &Envelope) -> Result<(), String> {
             "name": clip(vs(v, "name"), 120), "email": email.unwrap_or_default(),
             "phone": clip(phone.unwrap_or_default(), 40), "tail": tail, "at": DateTime::now(),
         };
-        coll.update_one(key, doc! { "$set": set })
+        let seen = vs(v, "lastSeen");
+        coll.update_one(key, doc! { "$set": set, "$max": { "seen": seen } })
             .upsert(true)
             .await
             .map(|_| ())
@@ -120,6 +154,32 @@ struct Person {
     name: String,
     email: String,
     phone: String,
+    /// When another portal last saw them; empty when none tells.
+    seen: String,
+    /// The phones they are signed in on: `{ app, device }`.
+    devices: Vec<Value>,
+}
+
+/// The sign-ins that did not run out, by app and device, each pair once.
+fn devices(d: &Document) -> Vec<Value> {
+    let now = DateTime::now();
+    let live = |one: &Document| {
+        let until = one.get_str("until").unwrap_or_default();
+        DateTime::parse_rfc3339_str(until).is_ok_and(|t| t > now)
+    };
+    let all = d
+        .get_document("devices")
+        .into_iter()
+        .flat_map(Document::values);
+    let mut out: Vec<Value> = Vec::new();
+    for one in all.filter_map(|v| v.as_document()).filter(|one| live(one)) {
+        let of = |k: &str| one.get_str(k).unwrap_or_default();
+        let shown = json!({ "app": of("app"), "device": of("device") });
+        if !out.contains(&shown) {
+            out.push(shown);
+        }
+    }
+    out
 }
 
 impl Person {
@@ -135,6 +195,8 @@ impl Person {
             name: text("name"),
             email: text("email"),
             phone: text("phone"),
+            seen: text("seen"),
+            devices: devices(d),
         }
     }
 
@@ -142,6 +204,7 @@ impl Person {
         json!({
             "key": self.key, "kind": self.kind, "label": label(&self.kind), "portal": self.portal, "module": self.module,
             "name": self.name, "email": self.email, "phone": self.phone, "via": via, "byHand": by_hand,
+            "lastSeen": self.seen, "devices": self.devices,
         })
     }
 }
@@ -297,7 +360,15 @@ impl Index {
 /// What the leads table shows beside a lead: the first person it is the same as, and how many there are.
 pub fn summary(found: &[Value]) -> Option<Value> {
     let first = found.first()?;
-    Some(json!({ "kind": first["kind"], "label": first["label"], "count": found.len() }))
+    let seen = found.iter().filter_map(|p| p["lastSeen"].as_str()).max();
+    let devices: Vec<&Value> = found
+        .iter()
+        .flat_map(|p| p["devices"].as_array().into_iter().flatten())
+        .collect();
+    Some(json!({
+        "kind": first["kind"], "label": first["label"], "count": found.len(), "lastSeen": seen.unwrap_or_default(),
+        "devices": devices,
+    }))
 }
 
 /// The people a lead is the same as, and the matches somebody turned down.
@@ -307,6 +378,15 @@ pub async fn of_lead(records: &Records, org: &str, id: &str) -> ApiResult<Value>
     let index = Index::load(records, org, &keys).await?;
     let m = index.of(&lead.id, &keys);
     Ok(json!({ "items": m.found, "rejected": m.rejected }))
+}
+
+/// What a team member is called; their address when Admin told no name.
+pub async fn team_name(records: &Records, org: &str, email: &str) -> ApiResult<String> {
+    let found = store::coll(&records.db, PEOPLE)
+        .find_one(doc! { "org": org, "kind": "team", "email": email.to_lowercase() })
+        .await?;
+    let name = found.map(|d| Person::of(&d).name).filter(|n| !n.is_empty());
+    Ok(name.unwrap_or_else(|| email.to_owned()))
 }
 
 /// People the CRM knows, by a part of their name, email address or phone number.

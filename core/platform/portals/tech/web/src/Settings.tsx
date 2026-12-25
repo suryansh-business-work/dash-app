@@ -108,7 +108,7 @@ function StatusPageForm({ initial, disabled, onSaved }: SectionProps<StatusPageS
       <FormText name="title" label="Title" hint="The heading of the page your customers open." disabled={disabled} />
       <FormText name="intro" label="Introduction" hint="A line or two under the title. Leave it empty for none." multiline minRows={2} disabled={disabled} />
       <FormSwitch name="acceptReports" label="Visitors can report a problem" disabled={disabled} />
-      <FormSwitch name="acceptSubscribers" label="Visitors can ask for emails about incidents" disabled={disabled} />
+      <FormSwitch name="acceptSubscribers" label="Visitors can ask for emails about incidents and planned work" disabled={disabled} />
     </Section>
   );
 }

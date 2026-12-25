@@ -14,3 +14,7 @@ APP_ORG=
 // Its code at the Mobile Apps portal, and its colour as aa3300 (without the #).
 APP_CODE=
 APP_COLOR=
+// Links that open the app: <scheme>://orders, and https://<host>/app/orders. An app with a host is signed with
+// CODE_SIGN_ENTITLEMENTS=Configuration/Links.entitlements.
+APP_SCHEME=dashapp
+APP_LINK_HOST=

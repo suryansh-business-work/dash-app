@@ -1,6 +1,7 @@
 //! How an organization's shop works: one document per organization, with defaults for what nobody chose yet.
 
 use crate::money::{self, Money};
+use crate::pictures;
 use crate::util::{Values, bad_field, conflict};
 use mongodb::bson::{self, DateTime, Document, doc};
 use portal_engine::error::{ApiError, ApiResult};
@@ -55,6 +56,11 @@ impl Default for Loyalty {
 pub struct ShopPage {
     pub on: bool,
     pub tagline: String,
+    /// What search engines and messengers show of the shop: a title and a few words (empty: its name and tagline), and
+    /// the id of a picture (empty: its logo).
+    pub seo_title: String,
+    pub seo_description: String,
+    pub share_picture: String,
     /// A line over every page.
     pub announcement: String,
     pub whatsapp: String,
@@ -95,6 +101,9 @@ impl Default for ShopPage {
         Self {
             on: false,
             tagline: String::new(),
+            seo_title: String::new(),
+            seo_description: String::new(),
+            share_picture: String::new(),
             announcement: String::new(),
             whatsapp: String::new(),
             social_links: Vec::new(),
@@ -513,6 +522,12 @@ pub struct Patch {
     /// The shop page is open to everyone with its address.
     pub page_on: Option<bool>,
     pub tagline: Option<String>,
+    /// The title of the shop's first page for search engines and messengers. Empty: the shop's name.
+    pub seo_title: Option<String>,
+    /// What they show under it. Empty: the tagline.
+    pub seo_description: Option<String>,
+    /// The id of an uploaded picture they show with a link to the shop. Empty: the logo.
+    pub share_picture: Option<String>,
     /// The tabs of the deals page: up to 6 whole percentages from 1 to 99. Empty: no tabs.
     pub deal_steps: Option<Vec<i64>>,
     /// A line over every page of the shop.
@@ -650,7 +665,7 @@ impl Settings {
         });
         let p = &self.page;
         let page = json!({
-            "pageOn": p.on, "tagline": p.tagline, "dealSteps": p.deals, "announcement": p.announcement, "whatsapp": p.whatsapp,
+            "pageOn": p.on, "tagline": p.tagline, "seoTitle": p.seo_title, "seoDescription": p.seo_description, "sharePicture": p.share_picture, "dealSteps": p.deals, "announcement": p.announcement, "whatsapp": p.whatsapp,
             "socialLinks": p.social_links, "codOn": p.cod, "codFee": money::major(p.cod_fee),
             "codMin": money::major(p.cod_min), "codMax": money::major(p.cod_max), "codBlocked": p.cod_blocked,
             "payLaterOn": p.pay_later, "payNote": p.pay_note, "holdDays": p.hold_days,
@@ -924,6 +939,11 @@ impl Settings {
         text(&mut shipping.from, p.pickup_postcode, "pickupPostcode", 10);
         let page = &mut n.page;
         text(&mut page.tagline, p.tagline, "tagline", 160);
+        text(&mut page.seo_title, p.seo_title, "seoTitle", 120);
+        let about = &mut page.seo_description;
+        text(about, p.seo_description, "seoDescription", 320);
+        let picture = &mut page.share_picture;
+        text(picture, p.share_picture, "sharePicture", 64);
         text(&mut page.announcement, p.announcement, "announcement", 200);
         text(&mut page.whatsapp, p.whatsapp, "whatsapp", 40);
         text(&mut page.pay_note, p.pay_note, "payNote", 1000);
@@ -1147,6 +1167,11 @@ impl Settings {
             return Err(ApiError::conflict(current.json()));
         }
         let mut next = current.with(p)?;
+        let (was, picture) = (&current.page.share_picture, &next.page.share_picture);
+        let other = was != picture;
+        if other && !picture.is_empty() {
+            pictures::keep(records, org, picture, "sharePicture").await?;
+        }
         next.version = current.version + 1;
         let mut d = bson::to_document(&next).map_err(|e| ApiError::internal(&e))?;
         d.insert("updatedAt", DateTime::now());
@@ -1162,6 +1187,9 @@ impl Settings {
                 == 1
         };
         if saved {
+            if other && !was.is_empty() {
+                pictures::forget(records, org, std::slice::from_ref(was)).await?;
+            }
             Ok(next)
         } else {
             Err(conflict(

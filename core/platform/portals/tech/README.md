@@ -9,7 +9,7 @@ Engineering issues, releases and incidents, plus the technical records an organi
 | Module | What it holds |
 | --- | --- |
 | `issues`, `releases` | Engineering work and versions shipped (Support bug tickets become issues by reaction). |
-| `monitors`, `incidents`, `maintenance` | Addresses checked around the clock, outages with their updates, planned work. `public` puts each on the status page. |
+| `monitors`, `incidents`, `incident-actions`, `maintenance` | Addresses checked around the clock, outages with their updates and follow-ups, planned work. `public` puts each on the status page. |
 | `error-groups` | The errors of the organization's own apps, the same one counted together (written by the extension, from the Logs portal's events). |
 | `status-reports` | Reports of something not working, with screenshots; visitors of the status page write them too. |
 | `runtime-errors` | Errors, crashes and warnings the apps report. |
@@ -57,6 +57,8 @@ the holder of a device, change the seats used or decide a request; `before_write
 - Results stay in `tech_monitor_state`, `tech_monitor_days` (uptime per day) and `tech_monitor_checks`, so a check
   writes no record version. Going down and coming back publish `tech.monitor-changes.created`.
 - The same schedule starts and completes `maintenance` at its times.
+- An incident keeps why it happened (`category`, `systems`, `rootCause`). What is left to do because of it is a list of its own,
+  `incident-actions`, each with an owner and a day; the ones past their day are marked. No reminder is sent for them.
 - The page itself is an engine link (`/s/<token>`, kind `status`), without sign-in. Owners and admins publish it, give
   it a new address or take it offline. It shows public monitors, incidents and planned work only, and no internal
   addresses, names of people or error texts. Visitors may report a problem when Settings allows it, with up to three
@@ -65,6 +67,9 @@ the holder of a device, change the seats used or decide a request; `before_write
   once it is confirmed there (`tech_subscribers`; an address that does not confirm is forgotten after 7 days). The
   schedule `tech.status-emails` sends one email when a public incident starts, has a new update or is over, and
   `tech_told` remembers what was said, so nothing is said twice. Every email has a link (kind `status-mail`) that stops them.
+  Planned work is told the same way: when it is planned, when it starts and when it is over.
+- Who reports a problem gets a number (`PR-XXXX-XXXX-XXXX`) and looks up there how far it is. When they left an address,
+  an email says so once it is closed, with the words of the resolution.
 
 ## Emails
 
@@ -176,11 +181,17 @@ ignored. "Create an issue" writes an issue here. "Create a bug" publishes `tech.
 `error` (the group's id): the Tests portal can make its bug from it. dashapp's own `runtime-errors` stay apart. What goes wrong inside the portals
 themselves is counted per day for the platform team (`tech_own_errors`, 30 days) and shown under Runtime health.
 
+"Copy a fix prompt" gives a ready text about one error, or about the 20 most frequent open ones, to paste into a coding assistant
+(`GET errors/fix-prompt?id=`). It holds what the error list holds and is sent nowhere.
+
+A release also keeps how it was put online: when it started and finished, its smoke test, the parts it holds and a link to the run.
+Whatever deploys an app tells this with a server key of the scope `releases`.
+
 ### Scheduled jobs (`jobs.rs`)
 
 Under Runtime health the platform team also sees how the scheduled jobs of dashapp's own portals are doing
 (`GET runtime/jobs?days=`, 1 to 30, platform admins only; MCP `tech_scheduled_jobs`, owners, admins and the operator, and
-the person must be a platform admin). Nothing in the engine was changed for it. Two sources are read:
+the person must be a platform admin). Two sources are read:
 
 - Tech's own jobs have a row each in the engine's `_schedules` (runs, start and end of the last run, last error, next due
   time, lease). The job `tech.job-health` (every minute) remembers from those rows when a job last worked and how many
@@ -194,10 +205,15 @@ the person must be a platform admin). Nothing in the engine was changed for it. 
 A portal does not report a run that worked, so for the jobs of other portals only failures are known: no run count,
 last good run, run length or streak (those show as a dash).
 
+"Run now" makes a job due at once (`POST runtime/jobs {id}`, platform admins only, written into the history). A job of another
+portal is told by `tech.job-runs.created`, which the engine of every portal hears for its own schedules (`schedule.rs`).
+
 ## Domains from the internet
 
 Once a day (`tech.domains`), and on "Check now", each domain is asked for its website and certificate, and the public
 registry service `rdap.org` for the end of its registration. Only the domain name is sent there.
+The answer also says whether the domain is locked against a transfer, whether its owner's details are hidden, who the
+registrar is and its name servers (`registry.rs`). "Renew by" is the registry's own last day; a registrar may ask earlier.
 
 With the same schedule every DNS record is looked up at `dns.google` (DNS over HTTPS; only the host name is sent).
 `tech_dns_checks` keeps the answer next to the record: as written, different, not there, behind a proxy or no answer.
@@ -239,7 +255,10 @@ shows as failed ("It took too long"). An answer for a job stopped meanwhile is d
 Routes (members): `GET|POST speech/jobs` (`?status=`, `?session=`; the body of a POST is the file itself, with
 `?name=&language=&session=&part=`), `GET|DELETE speech/jobs/{id}`, `POST speech/jobs/{id}/retry`,
 `POST speech/jobs/{id}/cancel`, `PUT speech/jobs/{id}/lines`, `GET speech/jobs/{id}/media`,
-`GET speech/jobs/{id}/export/{txt|timestamped|srt|vtt|json}`. MCP: `list_transcriptions`, `get_transcription`,
+`GET speech/jobs/{id}/export/{txt|timestamped|srt|vtt|json}`. `GET|POST|PUT speech/jobs/{id}/review` (`speech_review.rs`): the pace, pauses, filler words and interruptions counted from the
+lines; a review by AI (summary, promises, objections, next steps, a score for each criterion with a quote that is really in
+the transcript); another score by an owner or admin, with the reason. MCP: `get_conversation_review`,
+`review_conversation`, `list_transcriptions`, `get_transcription`,
 `export_transcription`, `retry_transcription`, `cancel_transcription`, `edit_transcription`,
 `delete_transcription` (retry, edit and delete are confirmed first).
 
@@ -372,6 +391,7 @@ body (10 a minute per visitor) and answers the id the report names in `screensho
 | `GET verifications`, `POST verifications/{id}/decide` | Exception requests (members: their own); decided once, never by the person who asked. |
 | `GET environments`, `POST environments/names`, `POST environments/server` | Keys by service and environment: set, missing or not used; adding names; comparing with this server's keys file. |
 | `GET server?days=`, `GET database?name=` | The machine now and over 1, 7 or 30 days, with advice; health, sizes and collections of the database. |
+| `GET server/traffic?days=` | Requests, errors of the server and answer times of all portals together, over time and by portal. Every portal tells its sums every five minutes (`<portal>.pace.snapshot`); what never reached a portal is not in it. |
 | `GET server-tools`, `GET/POST server-tools/{path}`, `GET server-tools-file/{id}`, `POST server-tools-piece/{id}?at=` | Platform admins: the [server tools](#server-tools). |
 | `GET note-taker` | Platform admins: the [note taker](#note-taker) of every organization. |
 | `GET/POST/DELETE table-token`, `GET /api/tech/table/{org}/{module}?token=` | A personal token (stored hashed, shown once) that reads a module's records as its owner. |
@@ -413,6 +433,7 @@ needs a reason. The worker writes each action into a file before and after it; T
   and put back database by database after typing what is replaced. A restore first makes a backup of how things are and closes the
   portals of those databases while it works. Backups are kept on the same server, so download one now and then.
 - **Containers**: state, use, log (secrets are hidden), start, stop, restart. The databases, RabbitMQ, the website server, Tech and the tools themselves can be restarted, not stopped.
+  How much each one used is kept per hour for 31 days (`tech.container-usage`, `GET container-usage?days=&service=`).
 - **Commands**: ready-made ones only. Free typing was left out on purpose: whoever can type in a terminal here owns the server.
 - **Data clone**: copies production to staging with personal details made unreadable. It works only when the server says which database is staging.
 - **App downloads**: the files of every app to download (all phone apps, the Client app, the Time Tracker), a build of one Android app

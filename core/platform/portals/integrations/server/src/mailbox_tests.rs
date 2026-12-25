@@ -394,6 +394,8 @@ fn only_a_mailbox_that_is_read_asks_to_be_read() {
     assert!(!url("gmail", "no").contains("gmail.readonly"));
     assert!(url("microsoft365", "yes").contains("Mail.Read"));
     assert!(!url("microsoft365", "").contains("Mail.Read"));
+    assert!(url("gmail", mailbox::SORT).contains("gmail.modify"));
+    assert!(url("microsoft365", mailbox::SORT).contains("Mail.ReadWrite"));
 }
 
 #[tokio::test]

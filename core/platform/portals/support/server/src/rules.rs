@@ -3,6 +3,9 @@
 //! reply template, the Report a Problem form, learnings and their insights, and the settings. Messages are the ones
 //! the pages show.
 
+use crate::chat_clock::or_never;
+use crate::hours::{self, Hours, HoursInput};
+use crate::promises::{self, Promises, PromisesInput};
 use mongodb::bson::DateTime;
 use portal_engine::calendar::add_days;
 use portal_engine::values::{FieldErrors, is_date, is_email};
@@ -167,6 +170,8 @@ pub const MAX_LEARNING_SECONDS: i64 = 15 * 60;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
     pub sla: Sla,
+    /// By when a ticket has to be resolved, and which priorities have no promise.
+    pub promises: Promises,
     pub reopen_days: i64,
     pub utc_offset_minutes: i64,
     /// Ticket updates also go to the customer's phone on WhatsApp.
@@ -182,6 +187,15 @@ pub struct Settings {
     pub chat_ai: bool,
     /// The first line a visitor reads in the chat.
     pub chat_welcome: String,
+    /// When people answer the chat.
+    pub chat_hours: Hours,
+    /// Emails of the colleagues new chats go to (`chat_desk.rs`); with none, a chat waits for anyone.
+    pub chat_agents: Vec<String>,
+    /// Seconds a visitor waits for a person before AI answers, minutes without a message before a chat closes; 0 is never.
+    pub chat_ai_after: i64,
+    pub chat_idle: i64,
+    /// A closed chat is emailed to its visitor.
+    pub chat_transcript: bool,
     pub problem: ProblemForm,
     pub learning: LearningRules,
 }
@@ -232,6 +246,7 @@ impl Settings {
                 medium: hours("slaMediumHours", defaults.medium),
                 low: hours("slaLowHours", defaults.low),
             },
+            promises: Promises::read(text(v, "promises").as_deref()),
             reopen_days: int("reopenDays", 3).max(0),
             utc_offset_minutes: int("utcOffsetMinutes", 330),
             customer_whatsapp: yes("customerWhatsapp", false),
@@ -240,6 +255,11 @@ impl Settings {
             help_extras: words(v, "helpExtras"),
             chat_ai: yes("chatAi", false),
             chat_welcome: text(v, "chatWelcome").unwrap_or_else(|| WELCOME.into()),
+            chat_hours: Hours::read(text(v, "chatHours").as_deref()),
+            chat_agents: words(v, "chatAgents"),
+            chat_ai_after: int("chatAiAfter", 0),
+            chat_idle: int("chatIdleMinutes", 0),
+            chat_transcript: yes("chatTranscript", false),
             problem: ProblemForm {
                 categories,
                 question: text(v, "problemQuestion").unwrap_or_else(|| "What's going on?".into()),
@@ -273,6 +293,7 @@ impl Settings {
         let l = &self.learning;
         json!({
             "sla": { "urgent": self.sla.urgent, "high": self.sla.high, "medium": self.sla.medium, "low": self.sla.low },
+            "promises": self.promises,
             "reopenDays": self.reopen_days,
             "utcOffsetMinutes": self.utc_offset_minutes,
             "customerWhatsapp": self.customer_whatsapp,
@@ -281,6 +302,9 @@ impl Settings {
             "helpExtras": self.help_extras,
             "chatAi": self.chat_ai,
             "chatWelcome": self.chat_welcome,
+            "chatHours": self.chat_hours,
+            "chatAgents": self.chat_agents,
+            "chatAiAfter": self.chat_ai_after, "chatIdleMinutes": self.chat_idle, "chatTranscript": self.chat_transcript,
             "problem": {
                 "categories": p.categories, "question": p.question, "hint": p.hint, "minLength": p.min_length,
                 "screenshots": p.screenshots, "maxScreenshots": p.max_screenshots,
@@ -301,10 +325,14 @@ impl Settings {
             "name": "Support settings",
             "slaUrgentHours": self.sla.urgent, "slaHighHours": self.sla.high,
             "slaMediumHours": self.sla.medium, "slaLowHours": self.sla.low,
+            "promises": serde_json::to_string(&self.promises).unwrap_or_default(),
             "reopenDays": self.reopen_days, "utcOffsetMinutes": self.utc_offset_minutes,
             "customerWhatsapp": self.customer_whatsapp, "callbackAiCheck": self.callback_ai_check,
             "publicHelp": self.public_help, "helpExtras": self.help_extras,
             "chatAi": self.chat_ai, "chatWelcome": self.chat_welcome,
+            "chatAgents": self.chat_agents,
+            "chatAiAfter": self.chat_ai_after, "chatIdleMinutes": self.chat_idle, "chatTranscript": self.chat_transcript,
+            "chatHours": serde_json::to_string(&self.chat_hours).unwrap_or_default(),
             "problemCategories": serde_json::to_string(&p.categories).unwrap_or_default(),
             "problemQuestion": p.question, "problemHint": p.hint, "problemMinLength": p.min_length,
             "problemScreenshots": p.screenshots, "problemMaxScreenshots": p.max_screenshots,
@@ -375,6 +403,8 @@ pub struct SettingsInput {
     pub sla_high_hours: Option<f64>,
     pub sla_medium_hours: Option<f64>,
     pub sla_low_hours: Option<f64>,
+    #[serde(flatten)]
+    pub promises: PromisesInput,
     pub reopen_days: Option<f64>,
     pub utc_offset_minutes: Option<f64>,
     pub customer_whatsapp: Option<bool>,
@@ -383,6 +413,12 @@ pub struct SettingsInput {
     pub help_extras: Option<Vec<String>>,
     pub chat_ai: Option<bool>,
     pub chat_welcome: Option<String>,
+    #[serde(flatten)]
+    pub chat_hours: HoursInput,
+    pub chat_agents: Option<Vec<String>>,
+    pub chat_ai_after: Option<f64>,
+    pub chat_idle_minutes: Option<f64>,
+    pub chat_transcript: Option<bool>,
     pub problem_categories: Option<Vec<CategoryInput>>,
     pub problem_question: Option<String>,
     pub problem_hint: Option<String>,
@@ -441,6 +477,7 @@ pub fn apply_settings(current: &Settings, input: &SettingsInput) -> Result<Setti
             }
         }
     }
+    promises::apply(&mut s.promises, &input.promises, &mut e);
     s.reopen_days = int_in(
         &mut e,
         "reopenDays",
@@ -460,6 +497,7 @@ pub fn apply_settings(current: &Settings, input: &SettingsInput) -> Result<Setti
         (input.callback_ai_check, &mut s.callback_ai_check),
         (input.public_help, &mut s.public_help),
         (input.chat_ai, &mut s.chat_ai),
+        (input.chat_transcript, &mut s.chat_transcript),
     ] {
         if let Some(b) = raw {
             *slot = b;
@@ -479,6 +517,29 @@ pub fn apply_settings(current: &Settings, input: &SettingsInput) -> Result<Setti
             s.chat_welcome = if w.is_empty() { WELCOME } else { w }.to_owned();
         }
     }
+    s.chat_ai_after = or_never(
+        &mut e,
+        "chatAiAfter",
+        input.chat_ai_after,
+        (30, 3600),
+        s.chat_ai_after,
+    );
+    s.chat_idle = or_never(
+        &mut e,
+        "chatIdleMinutes",
+        input.chat_idle_minutes,
+        (5, 1440),
+        s.chat_idle,
+    );
+    if let Some(emails) = &input.chat_agents {
+        let mut seen = BTreeSet::new();
+        s.chat_agents = emails
+            .iter()
+            .map(|e| e.trim().to_lowercase())
+            .filter(|e| !e.is_empty() && seen.insert(e.clone()))
+            .collect();
+    }
+    hours::apply(&mut s.chat_hours, &input.chat_hours, &mut e);
     if let Some(rows) = &input.problem_categories {
         match normalize_categories(rows) {
             Ok(c) => s.problem.categories = c,
@@ -1392,9 +1453,11 @@ pub fn insights(days: &[String], learnings: &[LearningFacts], activity: &[Activi
 
 // ---------- alerts ----------
 
-pub const ALERT_EVENTS: [&str; 14] = [
+pub const ALERT_EVENTS: [&str; 16] = [
     "ticket-created",
     "ticket-reopened",
+    "ticket-due-soon",
+    "ticket-overdue",
     "low-rating",
     "callback-requested",
     "chat-started",
@@ -1414,6 +1477,8 @@ pub fn alert_message(event: &str, title: &str, detail: &str) -> (String, String)
     let what = match event {
         "ticket-created" => "New ticket",
         "ticket-reopened" => "Ticket reopened",
+        "ticket-due-soon" => "Ticket due soon",
+        "ticket-overdue" => "Ticket overdue",
         "low-rating" => "Low rating",
         "callback-requested" => "Callback requested",
         "chat-started" => "New chat",

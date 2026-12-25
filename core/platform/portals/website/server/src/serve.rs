@@ -3,6 +3,7 @@
 //! document (`…/html`).
 
 use crate::items::{self, Shelf};
+use crate::languages::{self, Languages};
 use crate::live::{self, Shown};
 use crate::preview::{self, Document};
 use crate::public::{Chrome, compose, open_org, site_by_key};
@@ -43,6 +44,10 @@ pub struct Served {
     pub body_end_html: String,
     pub fonts_href: Option<String>,
     pub font_urls: Vec<String>,
+    /// The language the page is in, like `de-AT`.
+    pub language: String,
+    /// The same page in every language: the language and its whole address.
+    pub alternates: Vec<(String, String)>,
 }
 
 impl Served {
@@ -59,6 +64,8 @@ impl Served {
             "bodyEndHtml": self.body_end_html,
             "fontsHref": self.fonts_href,
             "fontUrls": self.font_urls,
+            "language": self.language,
+            "alternates": self.alternates.iter().map(|(l, url)| json!({ "language": l, "url": url })).collect::<Vec<_>>(),
         })
     }
 }
@@ -187,9 +194,29 @@ async fn seo(
     Ok((title, out))
 }
 
-/// Draws the address `a` of the site `key`.
+/// Draws the address `a` of the site `key`, in the language the address names.
 pub async fn at(records: &Records, org: &str, key: &str, a: &Address) -> ApiResult<Served> {
     let site = site_by_key(records, org, key).await?;
+    let l = Languages::of(&site.values);
+    let path = a.path.trim().to_lowercase();
+    let (market, rest) = l.split(&path);
+    let bare = Address {
+        path: rest.to_owned(),
+        page: a.page,
+        category: a.category.clone(),
+    };
+    let mut s = drawn(records, org, &site, &bare).await?;
+    languages::dress(records, org, &site, &l, (market, rest), &mut s).await?;
+    Ok(s)
+}
+
+/// Draws the address `a` as it was written.
+pub async fn drawn(
+    records: &Records,
+    org: &str,
+    site: &RecordView,
+    a: &Address,
+) -> ApiResult<Served> {
     let mut live_pages = Map::new();
     live_pages.insert("site".into(), json!(site.id));
     live_pages.insert("status".into(), json!("published"));
@@ -207,7 +234,7 @@ pub async fn at(records: &Records, org: &str, key: &str, a: &Address) -> ApiResu
             shown: None,
             status: rules::error_code_of(&path).unwrap_or(200),
         }),
-        None => collection(records, org, &site, &pages, a, &path).await?,
+        None => collection(records, org, site, &pages, a, &path).await?,
     };
     if found.is_none() {
         found = page_at("/404").map(|p| Found {
@@ -233,12 +260,12 @@ pub async fn at(records: &Records, org: &str, key: &str, a: &Address) -> ApiResu
         ),
     };
     // The banners of this address, and the box that asks what visitors allow.
-    let placed = banners::placed(records, org, &site, &path).await?;
+    let placed = banners::placed(records, org, site, &path).await?;
     body.html = placed.around(&body.html);
     let (mut part, s) = compose(
         records,
         org,
-        Some(&site),
+        Some(site),
         &body,
         chrome,
         found.shown.as_ref(),
@@ -249,8 +276,8 @@ pub async fn at(records: &Records, org: &str, key: &str, a: &Address) -> ApiResu
         part.css = format!("{}\n{}", banners::CSS, part.css);
         part.js = format!("{}\n{}", banners::JS, part.js);
     }
-    consent::add(&mut part, org, &site);
-    let (title, seo) = seo(records, org, &site, &found).await?;
+    consent::add(&mut part, org, site);
+    let (title, seo) = seo(records, org, site, &found).await?;
     Ok(Served {
         status: found.status,
         kind: match &found.shown {
@@ -265,6 +292,8 @@ pub async fn at(records: &Records, org: &str, key: &str, a: &Address) -> ApiResu
         body_end_html: s.code.body_end_html,
         fonts_href: rules::google_fonts_href(&s.design.fonts),
         font_urls: s.design.font_urls,
+        language: String::new(),
+        alternates: Vec::new(),
     })
 }
 
@@ -352,14 +381,23 @@ pub async fn document(
     let s = at(records, org, key, a).await?;
     let mut stylesheets: Vec<String> = s.fonts_href.into_iter().collect();
     stylesheets.extend(s.font_urls);
+    let mut head = head_of(&s.seo);
+    for (language, url) in &s.alternates {
+        let _ = write!(
+            head,
+            "<link rel=\"alternate\" hreflang=\"{language}\" href=\"{}\">",
+            escape(url)
+        );
+    }
     let title = s.seo["title"].as_str().unwrap_or(&s.title).to_owned();
     let page = preview::document(&Document {
         title,
         note: None,
         part: s.part,
-        head: format!("{}{}", head_of(&s.seo), s.head_html),
+        head: format!("{head}{}", s.head_html),
         body_end: s.body_end_html,
         stylesheets,
+        language: s.language,
     });
     let status = StatusCode::from_u16(s.status).unwrap_or(StatusCode::OK);
     let mut res = (status, Html(page)).into_response();

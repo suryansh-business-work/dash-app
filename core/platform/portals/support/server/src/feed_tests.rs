@@ -466,3 +466,55 @@ async fn the_media_of_a_video_is_public_only_when_it_is() {
     let path = format!("/api/public/o/{ORG}/support/learnings/{draft}/video");
     assert_eq!(get(path).await.status(), StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn the_team_takes_a_comment_off_with_a_reason() {
+    let w = open_world().await;
+    let id = w.video_of_help("Start", json!({})).await;
+    let at = format!("/{id}/comments");
+    let mut lines = Vec::new();
+    for text in ["Buy my shoes", "Buy my hats"] {
+        let said = json!({ "visitor": ME, "name": "Troll", "text": text });
+        let (_, v) = w.feed(Method::POST, &at, Some(said)).await;
+        lines.push(v["comment"]["id"].as_str().unwrap().to_owned());
+    }
+    let team = format!("/learnings/{id}/comments");
+    let (s, v) = w.get(&team).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(v["items"].as_array().unwrap().len(), 2);
+    assert_eq!(v["items"][0]["author"], "Troll");
+    let remove = format!("{team}/{}/remove", lines[0]);
+    for reason in ["", &"x".repeat(501)] {
+        let (s, _) = w.post(&remove, json!({ "reason": reason })).await;
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    let why = json!({ "reason": "Advert" });
+    let other = w.video_of_help("Other", json!({})).await;
+    let elsewhere = format!("/learnings/{other}/comments/{}/remove", lines[0]);
+    let (s, _) = w.post(&elsewhere, why.clone()).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    w.closed_to_others(Method::GET, &team, None).await;
+    w.closed_to_others(Method::POST, &remove, Some(why.clone()))
+        .await;
+    let (s, v) = w.post(&remove, why.clone()).await;
+    assert_eq!(
+        (s, v["items"].as_array().unwrap().len()),
+        (StatusCode::OK, 1)
+    );
+    assert_eq!(w.post(&remove, why).await.0, StatusCode::NOT_FOUND);
+    let (_, seen) = w.feed(Method::GET, &at, None).await;
+    assert_eq!(seen["items"].as_array().unwrap().len(), 1);
+    assert_eq!(w.counted(&id, "comments").await, 1);
+    let gone = w.h.records.get(ORG, "learning-activity", &lines[0]).await;
+    assert_eq!(gone.unwrap().unwrap().values["removedWhy"], "Advert");
+
+    let mut mcp = w.h.mcp().await;
+    let list = json!({ "org": ORG, "learning": id });
+    let v = mcp.call("support_learning_comments", list).await.unwrap();
+    assert_eq!(v["items"][0]["id"], json!(lines[1]));
+    let take = json!({ "org": ORG, "reason": "Asked by the team", "confirm": true, "learning": id, "comment": lines[1], "why": "Advert" });
+    let done = mcp.call("support_remove_learning_comment", take).await;
+    assert_eq!(done.unwrap()["removed"], true);
+    assert_eq!(w.counted(&id, "comments").await, 0);
+    w.h.drop().await;
+}

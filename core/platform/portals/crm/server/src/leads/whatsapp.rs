@@ -8,7 +8,7 @@
 //! typed and Integrations refuses what the provider would.
 
 use super::social::{digits, phone_tail, vs};
-use super::{chats, model, service};
+use super::{chats, conversations, model, service};
 use crate::rules::text;
 use crate::store;
 use axum::extract::{Path, State};
@@ -238,6 +238,21 @@ async fn chat_of(records: &Records, org: &str, lead: &str) -> ApiResult<Chat> {
     })
 }
 
+/// The chat as text, oldest first, for the AI.
+pub async fn talk(records: &Records, org: &str, lead: &str) -> ApiResult<String> {
+    let chat = chat_of(records, org, lead).await?;
+    let lines = chat.messages.iter().filter_map(|m| {
+        let who = if m["direction"] == "IN" {
+            "Lead"
+        } else {
+            "Team"
+        };
+        let said = m["text"].as_str().filter(|t| !t.is_empty())?;
+        Some(format!("{who}: {said}"))
+    });
+    Ok(lines.collect::<Vec<_>>().join("\n"))
+}
+
 /// The approved templates the CRM knows, by name.
 async fn templates(records: &Records, org: &str) -> ApiResult<Vec<Document>> {
     Ok(store::coll(&records.db, TEMPLATES)
@@ -319,6 +334,8 @@ pub struct SendWhatsapp {
     pub variables: Vec<String>,
     /// A picture, video or document on top of the message: an https address.
     pub media_url: String,
+    /// The id of an uploaded file to send instead of a link.
+    pub file: String,
 }
 
 /// `{{1}}` or `{{name}}` filled by position.
@@ -474,6 +491,10 @@ pub async fn send(
             ));
         }
         values.insert("mediaUrl".into(), json!(media));
+    }
+    if !input.file.is_empty() {
+        let at = conversations::chat_file(records, org, &input.file, by).await?;
+        values.insert("mediaUrl".into(), json!(at));
     }
     values.insert(
         "recipient".into(),

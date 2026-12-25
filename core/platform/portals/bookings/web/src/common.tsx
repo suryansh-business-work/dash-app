@@ -4,6 +4,7 @@ import {
   uiLocale, useApi, useChoices, usePortal, withQuery, type FormOption, type RecordPage, type Tone,
 } from '@dashapp/platform-ui';
 import { useLocation, useNavigate } from 'react-router-dom';
+import type { Average } from './api.ts';
 
 export { act, Line, Lines, Loaded, Page, Side } from '@dashapp/platform-ui';
 
@@ -77,5 +78,10 @@ export const money = (amount: number): string => formatMoney(amount);
 /** `1 h 30 min` */
 export const length = (minutes: number): string => [minutes >= 60 && `${Math.floor(minutes / 60)} h`, minutes % 60 > 0 && `${minutes % 60} min`].filter(Boolean).join(' ');
 export const lengthOptions = (all: readonly number[]): FormOption[] => all.map((n) => ({ value: String(n), label: length(n) }));
+/** Addresses typed one on each line, or with commas between them. */
+export const emails = (typed: string): string[] => typed.split(/[\s,;]+/).filter(Boolean);
+/** "4.5 of 5", or a dash without any. */
+export const stars = ({ average, count }: Average): string => (count > 0 ? `${average} of 5` : '—');
+export const ratings = (n: number): string => (n === 1 ? '1 rating' : `${n} ratings`);
 export const people = (n: number): string => (n === 1 ? '1 person' : `${n} people`);
 export const free = (price: number, tell: (n: number) => string = money): string => (price > 0 ? tell(price) : 'Free');

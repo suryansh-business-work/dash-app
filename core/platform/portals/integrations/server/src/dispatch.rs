@@ -265,7 +265,7 @@ fn rich(to: &str, body: &str, values: &Map<String, Value>) -> Result<Option<Outb
 }
 
 /// A message to a channel of the chat workspace.
-fn slack_plan(channel: &str, title: &str, body: String, link: String) -> Plan {
+fn slack_plan(channel: &str, title: &str, body: String, options: Options) -> Plan {
     Plan {
         channel: "slack",
         slot: "chat",
@@ -281,10 +281,7 @@ fn slack_plan(channel: &str, title: &str, body: String, link: String) -> Plan {
             body,
             template: None,
             params: Vec::new(),
-            options: Box::new(Options {
-                link,
-                ..Options::default()
-            }),
+            options: Box::new(options),
         },
     }
 }
@@ -296,7 +293,7 @@ pub fn plan(portal: &str, module: &str, values: &Map<String, Value>) -> Result<P
             &s(values, "recipient"),
             &s(values, "subject"),
             s(values, "body"),
-            String::new(),
+            Options::default(),
         )),
         ("communications" | "workflows" | "agents", "messages") => {
             let channel = match s(values, "channel").as_str() {
@@ -363,12 +360,22 @@ pub fn plan(portal: &str, module: &str, values: &Map<String, Value>) -> Result<P
                 },
             })
         }
-        ("communications" | "tech", "slack-messages") => Ok(slack_plan(
-            &s(values, "channel"),
-            &s(values, "title"),
-            s(values, "text"),
-            s(values, "link"),
-        )),
+        ("communications" | "tech", "slack-messages") => {
+            let options = Options {
+                link: s(values, "link"),
+                thread: s(values, "thread"),
+                sender: s(values, "senderName"),
+                icon: s(values, "senderIcon"),
+                layout: crate::slack::layout(&s(values, "layout"))?,
+                ..Options::default()
+            };
+            Ok(slack_plan(
+                &s(values, "channel"),
+                &s(values, "title"),
+                s(values, "text"),
+                options,
+            ))
+        }
         ("communications", "otp-logs") => {
             let to = s(values, "identifier");
             if to.is_empty() {
@@ -1014,6 +1021,24 @@ mod tests {
                 }),
             }
         );
+        let layout = json!([{ "type": "divider" }]);
+        let reply = json!({ "channel": "C1", "text": "Yes", "thread": "17.1", "senderName": "Deploys", "senderIcon": ":rocket:",
+            "layout": layout.to_string() });
+        let Outbound::Message { options, .. } =
+            plan("communications", "slack-messages", &v(reply.clone()))
+                .unwrap()
+                .outbound
+        else {
+            panic!("a message");
+        };
+        assert_eq!(
+            (&*options.thread, &*options.sender, &*options.icon),
+            ("17.1", "Deploys", ":rocket:")
+        );
+        assert_eq!(options.layout, Some(layout));
+        let mut wrong = v(reply);
+        wrong.insert("layout".into(), json!("[]"));
+        assert!(plan("communications", "slack-messages", &wrong).is_err());
         let flow = plan(
             "workflows",
             "messages",

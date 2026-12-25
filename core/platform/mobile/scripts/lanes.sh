@@ -73,6 +73,10 @@ platform :ios do
       "APP_COLOR" => ENV.fetch("APP_COLOR").delete("#"), "CODE_SIGN_STYLE" => "Manual", "CODE_SIGN_IDENTITY" => "Apple Distribution",
       "PROVISIONING_PROFILE_SPECIFIER" => profile
     }
+    set["APP_SCHEME"] = ENV.fetch("APP_SCHEME")
+    host = ENV.fetch("APP_LINK_HOST")
+    # Only an app with an address for links needs Apple's "Associated Domains", which its profile must have then.
+    set.merge!("APP_LINK_HOST" => host, "CODE_SIGN_ENTITLEMENTS" => "Configuration/Links.entitlements") unless host.empty?
     set["DEVELOPMENT_TEAM"] = team unless team.empty?
     build_app(
       project: File.join(APP_ROOT, "iosApp/iosApp.xcodeproj"), scheme: "iosApp", configuration: "Release", export_method: "app-store",

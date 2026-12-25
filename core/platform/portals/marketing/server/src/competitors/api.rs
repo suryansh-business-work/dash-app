@@ -3,6 +3,7 @@
 
 use super::advice::{self, Decision};
 use super::find::{self, Search};
+use super::site;
 use super::{
     Figures, Input, Setup, board, by_hand, change, create, detail, forget, setup, store_setup,
 };
@@ -15,12 +16,15 @@ use portal_engine::error::ApiResult;
 use portal_engine::http::AppState;
 use portal_engine::mcp::schemars::JsonSchema;
 use portal_engine::mcp::{McpTool, ToolCall};
+use portal_engine::ratelimit::Limit;
 use portal_engine::records::Records;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 type Res = ApiResult<Json<Value>>;
 type At = Path<(String, String)>;
+/// Websites one organization may check in a minute.
+const CHECKS: Limit = Limit::per_minute(10, 10);
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -33,6 +37,7 @@ pub fn router() -> Router<AppState> {
         .route("/o/{org}/competitors/{id}/figures", post(figures_route))
         .route("/o/{org}/competitors/{id}/refresh", post(refresh_route))
         .route("/o/{org}/competitors/{id}/analyse", post(analyse_route))
+        .route("/o/{org}/competitors/{id}/website", post(site_route))
         .route(
             "/o/{org}/competitor-settings",
             get(setup_route).put(store_route),
@@ -111,6 +116,19 @@ async fn analyse_route(State(st): State<AppState>, h: HeaderMap, Path((org, id))
     Ok(Json(
         advice::analyse(&st.records, &org, &id, &who.email).await?,
     ))
+}
+
+/// Opens the website once and keeps what the checks say.
+async fn look(st: &AppState, org: &str, id: &str, by: &str) -> ApiResult<Value> {
+    st.limiter
+        .check("marketing-competitor-site", None, org, CHECKS)?;
+    site::check(&st.records, org, id, by).await?;
+    detail(&st.records, org, id).await
+}
+
+async fn site_route(State(st): State<AppState>, h: HeaderMap, Path((org, id)): At) -> Res {
+    let who = manager(&st, &h, &org).await?;
+    Ok(Json(look(&st, &org, &id, &who.email).await?))
 }
 
 /// The settings, and which searches the organization connected.
@@ -252,7 +270,7 @@ pub fn tools() -> Vec<McpTool> {
         ),
         McpTool::read(
             "get_competitor",
-            "One competitor: scores, figures over time, pages of its website, AI analyses and suggestions.",
+            "One competitor: scores, figures over time, pages and checks of its website, AI analyses and suggestions.",
             |c: ToolCall, a: One| async move { detail(&c.state.records, &c.org, &a.competitor_id).await },
         ),
         McpTool::read(
@@ -306,6 +324,11 @@ pub fn tools() -> Vec<McpTool> {
             |c: ToolCall, a: One| async move {
                 advice::analyse(&c.state.records, &c.org, &a.competitor_id, &c.actor.email).await
             },
+        ),
+        McpTool::write(
+            "check_competitor_website",
+            "Opens the first page of a competitor's website (or of our own, on the list as own) and checks twelve things visitors and search engines look for, next to ours.",
+            |c: ToolCall, a: One| async move { look(&c.state, &c.org, &a.competitor_id, &c.actor.email).await },
         ),
         McpTool::write(
             "find_competitors",

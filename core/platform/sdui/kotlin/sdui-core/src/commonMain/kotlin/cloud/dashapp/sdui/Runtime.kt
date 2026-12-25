@@ -153,6 +153,11 @@ interface ActionHost {
 
     fun openUrl(url: String)
 
+    fun share(
+        text: String,
+        url: String,
+    )
+
     fun switchOrg(org: String)
 
     suspend fun confirm(
@@ -170,6 +175,7 @@ class ActionRunner(
     private val store: SignalStore,
     private val bus: SignalBus,
     private val host: ActionHost,
+    private val words: Phrasebook = InEnglish,
 ) {
     suspend fun run(
         actions: List<Action>,
@@ -194,6 +200,7 @@ class ActionRunner(
             is Action.Set -> store[a.signal] = Templates.resolve(a.value ?: JsonNull, store, event)
             is Action.Toast -> host.toast(a.text, a.tone)
             is Action.OpenUrl -> host.openUrl(route(a.url, event))
+            is Action.Share -> route(a.url, event).takeIf { it.isNotEmpty() }?.let { host.share(route(a.text, event), it) }
             is Action.SwitchOrg -> host.switchOrg(a.org)
             is Action.Confirm ->
                 if (host.confirm(a.title, a.text, a.confirmLabel)) run(a.then, event) else return false
@@ -222,9 +229,10 @@ class ActionRunner(
                 a.busy?.let { store[it] = JsonPrimitive(false) }
                 throw e
             } catch (
-                @Suppress("TooGenericExceptionCaught") e: Exception,
+                @Suppress("TooGenericExceptionCaught", "SwallowedException") e: Exception,
             ) {
-                Reply(0, JsonObject(mapOf("error" to JsonPrimitive(e.message ?: "The network is not reachable."))))
+                // What the library says of it is for nobody who uses the app.
+                Reply(0, JsonObject(mapOf("error" to JsonPrimitive(words(Phrase.Offline)))))
             }
         a.busy?.let { store[it] = JsonPrimitive(false) }
         if (reply.ok) {
@@ -237,21 +245,12 @@ class ActionRunner(
         if (a.onError.isNotEmpty()) {
             run(a.onError, reply.body)
         } else {
-            host.toast(problem.error.ifEmpty { errorText(reply.status) }, Tone.ERROR)
+            host.toast(problem.error.ifEmpty { words(Phrase.of(reply.status)) }, Tone.ERROR)
         }
     }
 
     companion object {
-        fun errorText(status: Int): String =
-            when (status) {
-                0 -> "You seem to be offline. Try again in a moment."
-                401 -> "Your sign-in has ended. Sign in again."
-                403 -> "You do not have access to this."
-                404 -> "This no longer exists."
-                409 -> "Someone changed this a moment ago. Reload and try again."
-                422 -> "Check the highlighted fields."
-                else -> "Something went wrong. Try again."
-            }
+        fun errorText(status: Int): String = Phrase.of(status).text
     }
 }
 

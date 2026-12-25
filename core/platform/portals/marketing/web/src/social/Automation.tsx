@@ -1,11 +1,15 @@
 /** What goes out without a person: answers that wait for a yes, AI and keyword rules with their limits, and the accounts behind them. */
 import {
-  Card, Form, formatValue, FormCheckboxes, FormNumber, FormSubmit, FormSwitch, FormTags, FormText, notifySuccess, SectionHeader, StatusChip, UrlTabs, useApi, usePortal, useSchemaForm, withQuery,
+  canManage, Card, Form, formatValue, FormCheckboxes, FormNumber, FormSelect, FormSubmit, FormSwitch, FormTags, FormText, notifySuccess, SectionHeader, StatusChip, UrlTabs, useApi, usePortal, useSchemaForm, withQuery,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Avatar from '@mui/material/Avatar';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
+import Dialog from '@mui/material/Dialog';
+import DialogActions from '@mui/material/DialogActions';
+import DialogContent from '@mui/material/DialogContent';
+import DialogTitle from '@mui/material/DialogTitle';
 import Link from '@mui/material/Link';
 import MenuItem from '@mui/material/MenuItem';
 import Paper from '@mui/material/Paper';
@@ -14,11 +18,11 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { QuietHours } from '../campaigns/CampaignSettings.tsx';
-import { choices, Empty, Loading, networkName, Problem, Status, useRun } from '../common.tsx';
+import { choices, Empty, HOURS, Loading, networkName, Problem, Status, useRun } from '../common.tsx';
 import { automationSchema } from '../schemas.ts';
 import {
-  accountName, accountPosts, decideAction, saveAutomation, social, syncAccount, when,
-  type Account, type Accounts as AccountList, type Action, type Actions, type Automation as Settings, type AutomationView, type NetworkPost,
+  accountName, accountPosts, choosePage, decideAction, LANGUAGES, pagesOf, saveAutomation, social, syncAccount, when,
+  type Account, type Accounts as AccountList, type Action, type Actions, type Automation as Settings, type AutomationView, type NetworkPage, type NetworkPost,
 } from './api.ts';
 import { Rules } from './Rules.tsx';
 
@@ -108,7 +112,7 @@ function SettingsForm({ view: { settings: s, accounts, canManage, reading }, rel
   const text = (n: number) => String(n);
   const form = useSchemaForm(automationSchema, {
     defaultValues: {
-      ...s, daily: text(s.daily), gap: text(s.gap), maxAge: text(s.maxAge), delay: text(s.delay), quietFrom: text(s.quietFrom), quietTo: text(s.quietTo), offset: text(s.offset), followAfter: text(s.followAfter),
+      ...s, daily: text(s.daily), gap: text(s.gap), maxAge: text(s.maxAge), delay: text(s.delay), quietFrom: text(s.quietFrom), quietTo: text(s.quietTo), offset: text(s.offset), followAfter: text(s.followAfter), closeAfter: text(s.closeAfter), chatFrom: text(s.chatFrom), chatTo: text(s.chatTo),
     },
     onSubmit: async (v) => {
       await saveAutomation(org.slug, { ...s, ...(v as unknown as Settings) });
@@ -141,6 +145,7 @@ function SettingsForm({ view: { settings: s, accounts, canManage, reading }, rel
           <FormText name="guidelines" label="What AI should keep to" hint="For example: answer in the language they write in; never talk about prices." multiline minRows={3} {...locked} />
         </Stack>
       </Card>
+      {form.watch('answerChats') && <ChatAnswers own={form.watch('chatHours') !== 'always'} locked={!canManage} />}
       {form.watch('followUp') && (
         <Card title="Follow-up">
           <Stack spacing={2}>
@@ -156,6 +161,7 @@ function SettingsForm({ view: { settings: s, accounts, canManage, reading }, rel
             <FormNumber name="gap" label="Hours before the same person gets another" {...locked} />
             <FormNumber name="maxAge" label="Leave comments older than (hours)" {...locked} />
             <FormNumber name="delay" label="Wait before answering (minutes)" {...locked} />
+            <FormNumber name="closeAfter" label="Close quiet chats after (days)" hint="0 closes none. Who waits for an answer stays open; a new message opens a chat again." {...locked} />
           </Box>
           <FormSwitch name="quietOn" label="Send nothing at night; it goes out in the morning" {...locked} />
           <QuietHours offset={s.offset} locked={!canManage} off={!form.watch('quietOn')} />
@@ -173,6 +179,29 @@ function SettingsForm({ view: { settings: s, accounts, canManage, reading }, rel
   );
 }
 
+const HOURS_OF_AI = choices({ always: 'At any hour', between: 'Only between these hours', outside: 'Only outside these hours' });
+
+/** How AI answers direct messages: when, how it sounds, what it knows, and when it leaves a chat alone. */
+function ChatAnswers({ own, locked }: Readonly<{ own: boolean; locked: boolean }>) {
+  const lock = { disabled: locked };
+  return (
+    <Card title="AI in direct messages">
+      <Stack spacing={2}>
+        <Box sx={two}>
+          <FormSelect name="chatHours" label="When AI answers" options={HOURS_OF_AI} hint={own ? 'These hours count instead of the night rest below.' : undefined} {...lock} />
+          <FormSelect name="language" label="Language" none="The one the person writes in" options={LANGUAGES.map((l) => ({ value: l, label: l }))} {...lock} />
+          {own && <FormSelect name="chatFrom" label="AI starts at" options={HOURS} {...lock} />}
+          {own && <FormSelect name="chatTo" label="AI stops at" options={HOURS} {...lock} />}
+        </Box>
+        <FormText name="tone" label="How it sounds" hint="For example: friendly, short, no jargon." {...lock} />
+        <FormText name="knowledge" label="What it knows" hint="Facts it may use: opening hours, prices, address, rules. It leaves to people what is not here." multiline minRows={4} {...lock} />
+        <FormText name="assistantLine" label="Line that says it is an assistant" hint="Stands above its first message in a chat. For example: I am the assistant of the café; a person reads along." {...lock} />
+        <FormSwitch name="pauseChats" label="Stay out of a chat it left to people" hint="Until somebody presses “Let AI answer again” in the chat." {...lock} />
+      </Stack>
+    </Card>
+  );
+}
+
 // ---- Accounts ----
 
 const HEALTH: Record<string, ['good' | 'warn' | 'bad' | 'neutral', string]> = { connected: ['good', 'Connected'], reconnect: ['warn', 'Reconnect needed'], error: ['bad', 'Not working'], off: ['neutral', 'Switched off'] };
@@ -187,7 +216,8 @@ export function hooksText({ possible, address, signed, lastAt }: Account['webhoo
 }
 
 function Accounts() {
-  const { org } = usePortal();
+  const { org, session } = usePortal();
+  const manages = canManage(session, org);
   const list = useApi<AccountList>(social(org.slug, 'accounts'));
   if (!list.data) return list.error ? <Problem error={list.error} retry={list.reload} /> : <Loading />;
   return (
@@ -195,12 +225,13 @@ function Accounts() {
       {list.data.accounts.length === 0 && (
         <Empty>No account is connected. Connect one in the Integrations portal and switch on “Read figures and comments” there; followers, posts and comments come here by themselves.</Empty>
       )}
-      {list.data.accounts.map((a) => <AccountCard key={a.connection} account={a} reload={list.reload} />)}
+      {list.data.accounts.map((a) => <AccountCard key={a.connection} account={a} canManage={manages} reload={list.reload} />)}
     </Stack>
   );
 }
 
-function AccountCard({ account: a, reload }: Readonly<{ account: Account; reload: () => void }>) {
+function AccountCard({ account: a, canManage, reload }: Readonly<{ account: Account; canManage: boolean; reload: () => void }>) {
+  const [choosing, setChoosing] = useState(false);
   const { org } = usePortal();
   const [busy, run] = useRun();
   const [open, setOpen] = useState(false);
@@ -220,6 +251,7 @@ function AccountCard({ account: a, reload }: Readonly<{ account: Account; reload
           </Box>
           <StatusChip label={label} tone={tone} />
           <Button disabled={busy || a.status === 'off'} onClick={() => run(() => syncAccount(org.slug, a.connection), 'It is being read. New figures show up in a moment.').then(reload)} aria-label={`Read ${name} now`}>Read now</Button>
+          {canManage && a.status === 'connected' && ['facebook', 'linkedin'].includes(a.network) && <Button onClick={() => setChoosing(true)} aria-label={`Choose the Page of ${name}`}>Choose the Page</Button>}
           <Button onClick={() => setOpen(!open)} aria-expanded={open} aria-label={`Posts of ${name}`}>Posts</Button>
         </Stack>
         {a.error && <Alert severity="warning">{a.error}</Alert>}
@@ -232,8 +264,34 @@ function AccountCard({ account: a, reload }: Readonly<{ account: Account; reload
         </Stack>
         <Typography variant="caption" color="text.secondary">{a.synced ? `Last read ${when(a.synced)}` : 'Not read yet'}</Typography>
         {open && <Posts account={a.connection} />}
+        {choosing && <PageDialog account={a} onClose={() => setChoosing(false)} onDone={() => { setChoosing(false); reload(); }} />}
       </Stack>
     </Paper>
+  );
+}
+
+/** One sign-in may reach several Pages; the account posts as the one picked here. */
+function PageDialog({ account: a, onClose, onDone }: Readonly<{ account: Account; onClose: () => void; onDone: () => void }>) {
+  const { org } = usePortal();
+  const list = useApi<{ pages: NetworkPage[] }>(pagesOf(org.slug, a.connection));
+  const [busy, run] = useRun();
+  const choose = async (p: NetworkPage) => {
+    if (await run(() => choosePage(org.slug, a.connection, p.id), `Posts as ${p.name} from now on. Its figures come with the next read.`)) onDone();
+  };
+  return (
+    <Dialog open onClose={onClose} fullWidth maxWidth="xs" aria-labelledby="pages-title">
+      <DialogTitle id="pages-title">Choose the Page</DialogTitle>
+      <DialogContent>
+        {!list.data && (list.error ? <Problem error={list.error} retry={list.reload} /> : <Loading />)}
+        {list.data?.pages.length === 0 && <Empty>This sign-in reaches no Page you may post to.</Empty>}
+        <Stack spacing={1}>
+          {list.data?.pages.map((p) => (
+            <Button key={p.id} variant="outlined" disabled={busy || p.chosen} onClick={() => void choose(p)}>{p.chosen ? `${p.name} (chosen)` : p.name}</Button>
+          ))}
+        </Stack>
+      </DialogContent>
+      <DialogActions><Button onClick={onClose}>Close</Button></DialogActions>
+    </Dialog>
   );
 }
 

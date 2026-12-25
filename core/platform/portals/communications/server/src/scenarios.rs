@@ -5,7 +5,7 @@
 
 use crate::compose::{self, Columns, Compose, Written};
 use crate::rules::{self, text};
-use crate::{outbox, routes};
+use crate::{catalogue, outbox, phones, ready, routes};
 use mongodb::IndexModel;
 use mongodb::bson::{DateTime, Document, doc};
 use mongodb::error::{ErrorKind, WriteFailure};
@@ -27,7 +27,7 @@ const MOST: usize = 100;
 const NUMBERS: usize = 10;
 
 /// The events of the other portals that can start a scenario.
-pub const EVENTS: [&str; 10] = [
+pub const EVENTS: [&str; 22] = [
     "ecomm.orders.created",
     "ecomm.orders.updated",
     "bookings.bookings.created",
@@ -38,6 +38,18 @@ pub const EVENTS: [&str; 10] = [
     "support.tickets.updated",
     "support.callbacks.created",
     "hr.candidates.updated",
+    "ecomm.returns.updated",
+    "ecomm.customers.created",
+    "ecomm.customers.updated",
+    "bookings.waitlist.updated",
+    "finance.failed-payments.created",
+    "finance.failed-payments.updated",
+    "finance.refunds.created",
+    "finance.refunds.updated",
+    "finance.payouts.updated",
+    "finance.withdrawals.updated",
+    "finance.transfers.created",
+    "finance.transfers.updated",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -91,22 +103,33 @@ enum When {
     Created,
     /// The field holds this value now, and did not before.
     Becomes(&'static str, &'static str),
+    /// The field holds one of these now, and did not before. Each of them is a happening of its own.
+    BecomesOne(&'static str, &'static [&'static str]),
     /// The field holds something new.
     Changes(&'static str),
     /// The field changed while another holds this value.
     Moves(&'static str, &'static str, &'static str),
 }
 
+/// Where the number of the person comes from.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Reach {
+    /// The event says it in this field.
+    Phone(&'static str),
+    /// The event only has an email address, in this field: the number is the one Customers has for it.
+    Email(&'static str),
+}
+
 /// Something that happens in another portal.
 #[derive(Debug)]
-struct Happening {
-    id: &'static str,
+pub struct Happening {
+    pub id: &'static str,
     /// `<portal>.<module>`
     of: &'static str,
     group: &'static str,
-    label: &'static str,
+    pub label: &'static str,
     when: When,
-    phone: &'static str,
+    reach: Reach,
     vars: &'static [Var],
 }
 
@@ -115,6 +138,7 @@ const ORDER: &[Var] = &[
     var("number", "Order number", "number", "1042"),
     money("total", "Total", "total"),
     money("due", "Still to pay", "due"),
+    money("refunded", "Given back", "refunded"),
     var("courier", "Courier", "courier", "Fast Post"),
     var("tracking", "Tracking number", "trackingNumber", "AB123"),
     var(
@@ -162,6 +186,53 @@ const CANDIDATE: &[Var] = &[
     var("day", "Interview day", "interviewDate", "2026-12-31"),
 ];
 
+const RETURN: &[Var] = &[
+    var("name", "Customer", "customerName", "Asha"),
+    var("number", "Return number", "number", "R-17"),
+    var("order", "Order number", "orderNumber", "1042"),
+    money("amount", "Refund", "refundAmount"),
+];
+const ACCOUNT: &[Var] = &[
+    var("name", "Customer", "name", "Asha"),
+    var("city", "City", "city", "Pune"),
+];
+const PLACE: &[Var] = &[
+    var("name", "Guest", "name", "Asha"),
+    var("guests", "Guests", "guests", "2"),
+    moment("until", "Kept until", "offeredUntil"),
+];
+const FAILED: &[Var] = &[
+    var("name", "Customer", "customer", "Asha"),
+    money("amount", "Amount", "amount"),
+    var("ticket", "Ticket number", "ticketNo", "T-88"),
+    var("reference", "Refund reference", "refundReference", "RF-31"),
+];
+const REFUND: &[Var] = &[
+    var("name", "Customer", "customer", "Asha"),
+    var("number", "Refund number", "reference", "RF-31"),
+    money("amount", "Amount", "amount"),
+    var("payment", "Payment number", "paymentReference", "PAY-7"),
+];
+const PAYOUT: &[Var] = &[
+    var("name", "Paid to", "payee", "Asha"),
+    money("asked", "Amount asked for", "amountRequested"),
+    money("amount", "Amount approved", "approvedAmount"),
+    var("reference", "Bank reference", "payoutReference", "UTR123"),
+];
+const WITHDRAWAL: &[Var] = &[
+    var("name", "Paid to", "payee", "Asha"),
+    money("asked", "Amount asked for", "amountRequested"),
+    money("amount", "Amount approved", "approvedAmount"),
+    var("reason", "Reason", "decisionReason", "All papers are there"),
+    var("reference", "Bank reference", "utr", "UTR123"),
+];
+const TRANSFER: &[Var] = &[
+    var("name", "Paid to", "recipient", "Asha"),
+    money("amount", "Amount", "amount"),
+    var("reason", "What for", "reason", "Travel costs"),
+    var("reference", "Bank reference", "utr", "UTR123"),
+];
+
 const ORDERS: &str = "ecomm.orders";
 const BOOKINGS: &str = "bookings.bookings";
 const INVOICES: &str = "finance.invoices";
@@ -173,7 +244,7 @@ const fn on(
     (of, group): (&'static str, &'static str),
     label: &'static str,
     when: When,
-    (phone, vars): (&'static str, &'static [Var]),
+    (reach, vars): (Reach, &'static [Var]),
 ) -> Happening {
     Happening {
         id,
@@ -181,7 +252,7 @@ const fn on(
         group,
         label,
         when,
-        phone,
+        reach,
         vars,
     }
 }
@@ -191,13 +262,20 @@ const VISIT: (&str, &str) = (BOOKINGS, "Bookings");
 const BILL: (&str, &str) = (INVOICES, "Invoices");
 const HELP: (&str, &str) = (TICKETS, "Support");
 const HIRING: (&str, &str) = (CANDIDATES, "Applicants");
-const BUYER: (&str, &[Var]) = ("phone", ORDER);
-const GUEST: (&str, &[Var]) = ("phone", BOOKING);
-const PAYER: (&str, &[Var]) = ("customerPhone", INVOICE);
-const ASKER: (&str, &[Var]) = ("phone", TICKET);
-const APPLICANT: (&str, &[Var]) = ("phone", CANDIDATE);
+const BUYER: (Reach, &[Var]) = (Reach::Phone("phone"), ORDER);
+const GUEST: (Reach, &[Var]) = (Reach::Phone("phone"), BOOKING);
+const PAYER: (Reach, &[Var]) = (Reach::Phone("customerPhone"), INVOICE);
+const ASKER: (Reach, &[Var]) = (Reach::Phone("phone"), TICKET);
+const APPLICANT: (Reach, &[Var]) = (Reach::Phone("phone"), CANDIDATE);
 
-const HAPPENINGS: [Happening; 19] = [
+const SEND_BACK: (&str, &str) = ("ecomm.returns", "Returns");
+const CLAIM: (&str, &str) = ("finance.failed-payments", "Payments");
+const MONEY_OUT: (&str, &str) = ("finance.withdrawals", "Payouts");
+const RETURNER: (Reach, &[Var]) = (Reach::Email("email"), RETURN);
+const CLAIMER: (Reach, &[Var]) = (Reach::Email("customerEmail"), FAILED);
+const PAYEE: (Reach, &[Var]) = (Reach::Email("payeeEmail"), WITHDRAWAL);
+
+pub static HAPPENINGS: [Happening; 34] = [
     on(
         "order-placed",
         SHOP,
@@ -217,6 +295,20 @@ const HAPPENINGS: [Happening; 19] = [
         SHOP,
         "An order is on its way",
         When::Becomes("status", "shipped"),
+        BUYER,
+    ),
+    on(
+        "order-out-for-delivery",
+        SHOP,
+        "An order is out for delivery",
+        When::Changes("outForDeliveryAt"),
+        BUYER,
+    ),
+    on(
+        "order-refunded",
+        SHOP,
+        "Money of an order was given back",
+        When::BecomesOne("paymentStatus", &["partly-refunded", "refunded"]),
         BUYER,
     ),
     on(
@@ -308,7 +400,7 @@ const HAPPENINGS: [Happening; 19] = [
         ("support.callbacks", "Support"),
         "Somebody asked to be called back",
         When::Created,
-        ("phone", CALLBACK),
+        (Reach::Phone("phone"), CALLBACK),
     ),
     on(
         "applicant-interview",
@@ -331,9 +423,100 @@ const HAPPENINGS: [Happening; 19] = [
         When::Becomes("stage", "offer"),
         APPLICANT,
     ),
+    on(
+        "return-approved",
+        SEND_BACK,
+        "A return is approved",
+        When::Becomes("status", "approved"),
+        RETURNER,
+    ),
+    on(
+        "return-received",
+        SEND_BACK,
+        "A return arrived",
+        When::Becomes("status", "received"),
+        RETURNER,
+    ),
+    on(
+        "return-rejected",
+        SEND_BACK,
+        "A return is refused",
+        When::Becomes("status", "rejected"),
+        RETURNER,
+    ),
+    on(
+        "shop-account",
+        ("ecomm.customers", "Customers"),
+        "A customer made an account in the shop",
+        When::Becomes("account", "true"),
+        (Reach::Phone("phone"), ACCOUNT),
+    ),
+    on(
+        "waitlist-offered",
+        ("bookings.waitlist", "Bookings"),
+        "A place came free for somebody on the waiting list",
+        When::Changes("offeredUntil"),
+        (Reach::Phone("phone"), PLACE),
+    ),
+    on(
+        "ticket-answered",
+        HELP,
+        "A ticket got its first answer",
+        When::Changes("firstResponseAt"),
+        ASKER,
+    ),
+    on(
+        "payment-failed",
+        CLAIM,
+        "A payment failed",
+        When::Created,
+        CLAIMER,
+    ),
+    on(
+        "payment-claim-decided",
+        CLAIM,
+        "A failed payment was looked at",
+        When::BecomesOne("status", &["approved", "rejected"]),
+        CLAIMER,
+    ),
+    on(
+        "refund-paid",
+        ("finance.refunds", "Payments"),
+        "A refund was paid",
+        When::Becomes("status", "refunded"),
+        (Reach::Email("customerEmail"), REFUND),
+    ),
+    on(
+        "payout-paid",
+        ("finance.payouts", "Payouts"),
+        "A payout was paid",
+        When::Becomes("status", "paid"),
+        (Reach::Email("payeeEmail"), PAYOUT),
+    ),
+    on(
+        "withdrawal-decided",
+        MONEY_OUT,
+        "A withdrawal was approved or refused",
+        When::BecomesOne("status", &["approved", "partially-approved", "rejected"]),
+        PAYEE,
+    ),
+    on(
+        "withdrawal-paid",
+        MONEY_OUT,
+        "A withdrawal was paid",
+        When::Becomes("status", "paid"),
+        PAYEE,
+    ),
+    on(
+        "transfer-paid",
+        ("finance.transfers", "Payouts"),
+        "A transfer was paid",
+        When::Becomes("status", "paid"),
+        (Reach::Email("recipientEmail"), TRANSFER),
+    ),
 ];
 
-fn find(id: &str) -> Option<&'static Happening> {
+pub fn find(id: &str) -> Option<&'static Happening> {
     HAPPENINGS.iter().find(|h| h.id == id)
 }
 
@@ -344,7 +527,10 @@ impl Happening {
         if !ev.kind.starts_with(&format!("{}.", ev.source)) {
             return None;
         }
-        let is = |k: &str, v: &str| text(values, k) == v;
+        let is = |k: &str, v: &str| match values.get(k) {
+            Some(Value::Bool(b)) => b.to_string() == v,
+            _ => text(values, k) == v,
+        };
         let changed = |k: &str| {
             let all = ev.data["changed"].as_array();
             all.is_some_and(|all| all.iter().any(|c| c == k))
@@ -353,6 +539,12 @@ impl Happening {
             (When::Created, "created") => Some(self.id.to_owned()),
             (When::Becomes(k, v), "created") if is(k, v) => Some(self.id.to_owned()),
             (When::Becomes(k, v), "updated") if is(k, v) && changed(k) => Some(self.id.to_owned()),
+            (When::BecomesOne(k, all), "created" | "updated")
+                if all.contains(&text(values, k).as_str())
+                    && (action == "created" || changed(k)) =>
+            {
+                Some(format!("{}:{}", self.id, text(values, k)))
+            }
             (When::Changes(k), "updated") if changed(k) && !is(k, "") => {
                 Some(format!("{}:{}", self.id, text(values, k)))
             }
@@ -366,7 +558,8 @@ impl Happening {
         }
     }
 
-    fn samples(&self, currency: &str) -> Columns {
+    /// Its values by name, each with a sample.
+    pub fn samples(&self, currency: &str) -> Columns {
         let one = |v: &Var| (v.key.to_owned(), shown(v.how, v.sample, currency));
         self.vars.iter().map(one).collect()
     }
@@ -391,7 +584,10 @@ impl Happening {
             .iter()
             .map(|v| json!({ "key": v.key, "label": v.label, "sample": shown(v.how, v.sample, currency) }))
             .collect();
-        json!({ "id": self.id, "group": self.group, "label": self.label, "vars": vars })
+        json!({
+            "id": self.id, "group": self.group, "label": self.label, "vars": vars,
+            "ready": ready::shown(self, currency), "byEmail": matches!(self.reach, Reach::Email(_)),
+        })
     }
 }
 
@@ -429,7 +625,7 @@ pub struct Scenario {
 }
 
 impl Scenario {
-    fn of(r: &RecordView) -> Self {
+    pub fn of(r: &RecordView) -> Self {
         let t = |k: &str| text(&r.values, k);
         Self {
             name: t("name"),
@@ -469,6 +665,12 @@ pub async fn ensure(records: &Records) -> Result<(), String> {
     Ok(())
 }
 
+/// Does the template show a picture above its text?
+async fn pictured(records: &Records, org: &str, template: &str) -> ApiResult<bool> {
+    let t = records.get(org, catalogue::MODULE, template).await?;
+    Ok(t.is_some_and(|t| text(&t.values, "header") == "image"))
+}
+
 /// The message of a scenario with what is known, and what keeps it from being sent.
 async fn write(
     records: &Records,
@@ -476,7 +678,11 @@ async fn write(
     s: &Scenario,
     known: &Columns,
 ) -> ApiResult<(Written, FieldErrors)> {
-    let mut w = compose::write(records, org, &s.message(), Some(known)).await?;
+    let mut message = s.message();
+    if message.media_url.trim().is_empty() && pictured(records, org, &s.template).await? {
+        message.media_url = ready::picture(records, org).await?;
+    }
+    let mut w = compose::write(records, org, &message, Some(known)).await?;
     let mut errors = FieldErrors::new();
     for (k, why) in std::mem::take(&mut w.errors) {
         let field = if k == "approved" {
@@ -563,6 +769,7 @@ pub async fn list(records: &Records, org: &str) -> ApiResult<Value> {
             ("id", json!(r.id)),
             ("version", json!(r.version)),
             ("templateName", json!(text(&r.values, "templateName"))),
+            ("waiting", ready::waiting(records, org, &r).await?),
             ("sent", json!(sent)),
             ("lastAt", json!(last)),
             ("updatedAt", json!(r.updated_at)),
@@ -575,7 +782,8 @@ pub async fn list(records: &Records, org: &str) -> ApiResult<Value> {
     items.sort_by_key(|v| v["name"].as_str().unwrap_or_default().to_lowercase());
     let currency = records.currency(org);
     let happenings: Vec<Value> = HAPPENINGS.iter().map(|h| h.json(&currency)).collect();
-    Ok(json!({ "items": items, "happenings": happenings }))
+    let picture = ready::picture(records, org).await?;
+    Ok(json!({ "items": items, "happenings": happenings, "picture": picture }))
 }
 
 /// Saves a scenario: a new one, or (`id`, with the version that was read) a changed one. One that is switched on has
@@ -608,7 +816,7 @@ pub async fn save(
         "vars": json!(s.vars).to_string(), "mediaUrl": s.media_url.trim(),
         "audience": if s.team() { "team" } else { "person" }, "numbers": s.numbers.trim(),
     });
-    let values = values.as_object().cloned().unwrap_or_default();
+    let mut values = values.as_object().cloned().unwrap_or_default();
     let Some((id, version)) = id else {
         if records.all(org, MODULE, &Map::new()).await?.len() >= MOST {
             return Err(routes::refuse("An organization has at most 100 scenarios."));
@@ -618,6 +826,12 @@ pub async fn save(
     };
     let now = get(records, org, id).await?;
     let version = version.unwrap_or(now.version);
+    // While no other template is chosen it still waits for its own.
+    if s.template.trim().is_empty() {
+        for k in ["waitsFor", "templateName"] {
+            values.insert(k.into(), json!(text(&now.values, k)));
+        }
+    }
     match records
         .update(org, MODULE, id, &values, version, actor)
         .await?
@@ -686,7 +900,10 @@ pub async fn handle(records: &Records, ev: &Envelope) -> ApiResult<()> {
             let to = if s.team() {
                 outbox::people(&s.numbers)
             } else {
-                vec![text(values, h.phone)]
+                vec![match h.reach {
+                    Reach::Phone(k) => text(values, k),
+                    Reach::Email(k) => phones::of(records, org, &text(values, k)).await?,
+                }]
             };
             for one in to {
                 let Some(digits) = compose::person_key("whatsapp", &one) else {
@@ -821,6 +1038,44 @@ mod tests {
     }
 
     #[test]
+    fn knows_each_step_of_money_and_accounts() {
+        let at = |k: &str, c: Value, v: Value| steps(&ev(k, c, v));
+        assert_eq!(
+            at(
+                "finance.withdrawals.updated",
+                json!(["status"]),
+                json!({ "status": "partially-approved" })
+            ),
+            ["withdrawal-decided:partially-approved"]
+        );
+        // Part of the money first and the rest later are two happenings of one order.
+        for step in ["partly-refunded", "refunded"] {
+            let v = json!({ "paymentStatus": step });
+            assert_eq!(
+                at("ecomm.orders.updated", json!(["paymentStatus"]), v.clone()),
+                [format!("order-refunded:{step}")]
+            );
+            assert!(at("ecomm.orders.updated", json!(["note"]), v).is_empty());
+        }
+        assert_eq!(
+            at(
+                "ecomm.customers.updated",
+                json!(["account"]),
+                json!({ "account": true })
+            ),
+            ["shop-account"]
+        );
+        assert!(
+            at(
+                "ecomm.customers.created",
+                json!([]),
+                json!({ "account": false })
+            )
+            .is_empty()
+        );
+    }
+
+    #[test]
     fn a_happening_is_built_as_it_is_read() {
         let all: &'static [Var] = Box::leak(Box::new([
             var("name", "Customer", "customerName", "Asha"),
@@ -832,9 +1087,12 @@ mod tests {
             (ORDERS, "Orders"),
             "An order is late",
             When::Becomes("status", "late"),
-            ("phone", all),
+            (Reach::Phone("phone"), all),
         );
-        assert_eq!((h.id, h.of, h.phone), ("late", "ecomm.orders", "phone"));
+        assert_eq!(
+            (h.id, h.of, h.reach),
+            ("late", "ecomm.orders", Reach::Phone("phone"))
+        );
         let late = json!({ "status": "late", "customerName": "Ravi", "due": 12.5, "startsAt": "2026-12-31T08:30:00Z" });
         let ev = ev("ecomm.orders.updated", json!(["status"]), late.clone());
         let values = late.as_object().unwrap();
@@ -849,6 +1107,12 @@ mod tests {
         for h in &HAPPENINGS {
             assert!(EVENTS.iter().any(|e| e.starts_with(h.of)), "{}", h.id);
             assert_eq!(h.samples("INR").len(), h.vars.len());
+            // The field of the module holds the same choices.
+            let choice = format!("{{ \"value\": \"{}\", \"label\": \"{}\" }}", h.id, h.label);
+            assert!(
+                include_str!("../../portal.json").contains(&choice),
+                "{choice}"
+            );
             assert_eq!(
                 HAPPENINGS.iter().filter(|x| x.id == h.id).count(),
                 1,

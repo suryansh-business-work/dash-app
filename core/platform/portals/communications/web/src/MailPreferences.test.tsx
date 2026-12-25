@@ -30,6 +30,11 @@ describe('Mail preferences', () => {
     await userEvent.click(screen.getByRole('button', { name: 'WhatsApp' }));
     expect(api.to(`GET ${SUMMARY}`).at(-1)?.query.get('channel')).toBe('whatsapp');
     expect(api.to(`GET ${M}/preference-changes`).at(-1)?.query.get('f.channel')).toBe('whatsapp');
+    await userEvent.click(screen.getByRole('button', { name: 'SMS' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Record a change' }));
+    expect(within(screen.getByRole('dialog')).getByText('SMS to this number obey the change.')).toBeInTheDocument();
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await userEvent.click(screen.getByRole('button', { name: '365 days' }));
     expect(api.to(`GET ${SUMMARY}`).at(-1)?.query.get('days')).toBe('365');
   });
@@ -148,7 +153,7 @@ describe('Mail preferences', () => {
     const dialog = screen.getByRole('dialog');
     await userEvent.type(within(dialog).getByLabelText(/Email/), 'ravi@acme.com');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
-    expect(await within(dialog).findByText('Enter the WhatsApp number this is about')).toBeInTheDocument();
+    expect(await within(dialog).findByText('Enter the number this is about')).toBeInTheDocument();
     expect(api.to(`POST ${API}/preferences`)).toHaveLength(0);
     await userEvent.type(within(dialog).getByLabelText(/WhatsApp number/), '+91 98765 43210');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));

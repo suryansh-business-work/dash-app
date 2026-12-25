@@ -102,7 +102,7 @@ async fn address(
     let (d, conn) = opened(&ext, &state, &org, &id).await?;
     let messages = conn.provider.category == Category::Whatsapp;
     let reports = receipts::supported(&conn.provider.id);
-    let payments = gateway::of(&conn.provider.id).is_some();
+    let payments = gateway::of(&conn.provider.id).is_some_and(gateway::Gateway::posts);
     let social = social_sync::posts(&conn.provider.id);
     if !messages && !reports && !payments && !social {
         return Err(ApiError::bad_request(

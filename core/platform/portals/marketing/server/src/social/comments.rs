@@ -45,6 +45,19 @@ impl Kept for Comment {
     const GONE: &'static str = "This comment did not come from a connected account.";
 }
 
+impl Comment {
+    /// What placeholders are filled from; a name the network made up is none.
+    pub fn who(&self) -> [(&'static str, &str); 2] {
+        let name = if nameless(&self.name) { "" } else { &self.name };
+        [("name", name), ("handle", &self.author)]
+    }
+}
+
+/// LinkedIn does not say who wrote a comment: "A LinkedIn member", "A LinkedIn Page".
+pub fn nameless(name: &str) -> bool {
+    name.starts_with("A LinkedIn ")
+}
+
 pub async fn on_comment(records: &Records, org: &str, v: &Value) -> ApiResult<()> {
     let (connection, comment) = (s(&v["connection"]), s(&v["comment"]));
     if connection.is_empty() || comment.is_empty() {
@@ -73,7 +86,11 @@ pub async fn on_comment(records: &Records, org: &str, v: &Value) -> ApiResult<()
         network: s(&v["network"]),
         post: s(&v["post"]),
         name: opt(&v["name"]).unwrap_or_else(|| author.clone()),
-        author,
+        author: if nameless(&author) {
+            String::new()
+        } else {
+            author
+        },
         author_id: s(&v["authorId"]),
         text: cut(&s(&v["text"]), 10_000),
         at: at(&v["at"]),

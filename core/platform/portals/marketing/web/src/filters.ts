@@ -3,7 +3,8 @@ import type { Group, Rule } from './api.ts';
 
 export type FieldKind = 'text' | 'choice' | 'list' | 'number' | 'date' | 'activity' | 'followUp' | 'flag';
 
-export const FIELDS: Array<{ key: string; label: string; kind: FieldKind; options?: Array<[string, string]> }> = [
+type Field = { key: string; label: string; kind: FieldKind; options?: Array<[string, string]> };
+export const FIELDS: Field[] = [
   { key: 'name', label: 'Name', kind: 'text' },
   { key: 'email', label: 'Email', kind: 'text' },
   { key: 'phone', label: 'Phone', kind: 'text' },
@@ -21,7 +22,17 @@ export const FIELDS: Array<{ key: string; label: string; kind: FieldKind; option
   { key: 'whatsappOptedOut', label: 'Opted out of WhatsApp', kind: 'flag' },
   { key: 'hasEmail', label: 'Has an email', kind: 'flag' },
   { key: 'hasPhone', label: 'Has a phone', kind: 'flag' },
+  { key: 'customer', label: 'Is a customer', kind: 'flag' },
+  { key: 'customerSeen', label: 'Bought, booked or came by', kind: 'activity' },
+  { key: 'visits', label: 'Visits', kind: 'number' },
+  { key: 'spent', label: 'Money spent', kind: 'number' },
+  { key: 'campaignSent', label: 'Got a campaign', kind: 'activity' },
+  { key: 'campaignOpened', label: 'Opened a campaign', kind: 'activity' },
+  { key: 'campaignClicked', label: 'Clicked in a campaign', kind: 'activity' },
+  { key: 'campaignReplied', label: 'Answered a campaign', kind: 'activity' },
 ];
+/** What the key of one of the organization's own contact fields starts with. */
+export const OWN = 'own:';
 
 export const OPS: Record<FieldKind, Array<[string, string]>> = {
   text: [['contains', 'contains'], ['not_contains', 'does not contain'], ['set', 'is filled in'], ['not_set', 'is empty']],
@@ -36,7 +47,7 @@ export const OPS: Record<FieldKind, Array<[string, string]>> = {
 
 export const LIMITS = { groups: 10, rules: 20 };
 
-export const fieldOf = (key: string) => FIELDS.find((f) => f.key === key);
+export const fieldOf = (key: string): Field | undefined => (key.startsWith(OWN) && key !== OWN ? { key, label: key.slice(OWN.length), kind: 'text' } : FIELDS.find((f) => f.key === key));
 
 /** What a filter needs next: "value", "values", "pair", "days" or nothing. */
 export function input(rule: Rule): 'value' | 'values' | 'pair' | 'days' | 'number' | null {

@@ -78,6 +78,13 @@ describe('Lead form, category list and services picker', () => {
     fireEvent.change(area, { target: { value: 'Gom' } });
     fireEvent.click(await screen.findByRole('option', { name: 'Gomti Nagar' }));
     expect(area).toHaveValue('Gomti Nagar');
+    // The address looked up starts from both, and the place picked becomes the map link.
+    api.set(`POST ${CRM}/places/find`, { items: [{ name: 'Gomti Nagar, Lucknow', lat: 26.85, lng: 81 }], provider: 'HERE' });
+    await userEvent.click(screen.getByRole('button', { name: 'Find address' }));
+    expect(await screen.findByRole('textbox', { name: 'Address' })).toHaveValue('Gomti Nagar, lucknow');
+    await userEvent.click(screen.getByRole('button', { name: 'Find' }));
+    await userEvent.click(await screen.findByRole('button', { name: /Gomti Nagar, Lucknow/ }));
+    await waitFor(() => expect(screen.getByLabelText('Map link')).toHaveValue('https://www.google.com/maps?q=26.85,81'));
 
     const category = screen.getByRole('combobox', { name: /Category/ });
     await userEvent.click(category);

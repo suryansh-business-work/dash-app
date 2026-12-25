@@ -32,7 +32,7 @@ beforeEach(() => {
 
 describe('rules', () => {
   it('checks the share, the address and the code, and reads the source and the device', () => {
-    expect(checkForm(surveyShareSchema, { mode: 'odd', thanks: 'x'.repeat(1001) }).errors).toEqual({ mode: 'Pick how people answer.', thanks: 'Keep the thank-you text under 1000 characters' });
+    expect(checkForm(surveyShareSchema, { mode: 'odd', thanks: 'x'.repeat(1001), maxAnswers: 0 }).errors).toEqual({ mode: 'Pick how people answer.', thanks: 'Keep the thank-you text under 1000 characters', maxAnswers: 'Enter 1 or more.' });
     expect(checkForm(surveyEmailSchema, { email: ' ' }).errors).toEqual({ email: 'Enter your email address.' });
     expect(checkForm(surveyEmailSchema, { email: 'nobody' }).errors).toEqual({ email: 'Enter an email address like name@example.com.' });
     expect(checkForm(surveyCodeSchema, { code: '12 34' }).errors).toEqual({ code: 'Enter the six digits from the email.' });

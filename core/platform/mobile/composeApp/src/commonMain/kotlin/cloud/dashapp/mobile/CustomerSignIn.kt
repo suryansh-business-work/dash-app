@@ -64,6 +64,7 @@ class CustomerSignIn(
     private val auth: CustomerAuth,
     private val store: SecureStore,
     private val defaultOrg: String,
+    private val words: () -> Words = { Words.English },
     private val onSignedIn: (org: String) -> Unit = {},
 ) {
     private val stepFlow = MutableStateFlow<CustomerStep>(CustomerStep.Phone(rememberedOrg()))
@@ -119,9 +120,9 @@ class CustomerSignIn(
         val who = phone.trim()
         val problem =
             when {
-                slug.isEmpty() -> "Enter the code of the business."
-                !SLUG.matches(slug) -> "A business's code has only letters, digits and dashes."
-                who.isEmpty() -> "Enter your phone number or email."
+                slug.isEmpty() -> words()(Word.NeedBusiness)
+                !SLUG.matches(slug) -> words()(Word.WrongBusiness)
+                who.isEmpty() -> words()(Word.NeedPhone)
                 else -> null
             }
         if (problem != null) {
@@ -141,7 +142,7 @@ class CustomerSignIn(
         val s = stepFlow.value as? CustomerStep.Code ?: return
         stepFlow.value =
             when (val r = call { auth.sendCode(s.org, s.phone) }) {
-                is CallResult.Done -> s.copy(problem = "We sent a new code.")
+                is CallResult.Done -> s.copy(problem = words()(Word.NewCodeSent))
                 is CallResult.Problem -> s.copy(problem = r.message)
             }
     }
@@ -151,7 +152,7 @@ class CustomerSignIn(
         val s = stepFlow.value as? CustomerStep.Code ?: return
         val digits = code.trim()
         if (digits.isEmpty()) {
-            stepFlow.value = s.copy(problem = "Enter the code we sent.")
+            stepFlow.value = s.copy(problem = words()(Word.NeedCode))
             return
         }
         when (val r = call { auth.verify(s.org, s.phone, digits, s.name, s.referral) }) {
@@ -178,7 +179,7 @@ class CustomerSignIn(
         val n = name.trim()
         val friend = referral.trim()
         if (n.isEmpty()) {
-            stepFlow.value = s.copy(problem = "Tell us your name.")
+            stepFlow.value = s.copy(problem = words()(Word.NeedName))
             return
         }
         when (val r = call { auth.verify(s.org, s.phone, s.code, n, friend) }) {
@@ -188,7 +189,7 @@ class CustomerSignIn(
                     when (r.field) {
                         "code" ->
                             when (val again = call { auth.sendCode(s.org, s.phone) }) {
-                                is CallResult.Done -> CustomerStep.Code(s.org, s.phone, n, friend, "Enter the new code we sent to finish.")
+                                is CallResult.Done -> CustomerStep.Code(s.org, s.phone, n, friend, words()(Word.NeedNewCode))
                                 is CallResult.Problem -> CustomerStep.Code(s.org, s.phone, n, friend, again.message)
                             }
                         "phone", "email" -> CustomerStep.Phone(s.org, s.phone, r.message)
@@ -215,11 +216,11 @@ class CustomerSignIn(
         } catch (
             @Suppress("TooGenericExceptionCaught", "SwallowedException") e: Exception,
         ) {
-            CallResult.Problem(0, "", UNREACHABLE)
+            CallResult.Problem(0, "", words()(Word.Unreachable))
         }
 
     companion object {
-        const val UNREACHABLE = "DashApp could not be reached. Check your connection and try again."
+        val UNREACHABLE = Word.Unreachable.en
         private val SLUG = Regex("^[a-z0-9][a-z0-9-]*$")
     }
 }

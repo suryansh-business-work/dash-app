@@ -35,7 +35,7 @@ fn ds(s: &str) -> Vec<u32> {
 }
 
 /// India: each of the first 14 characters (as 0 to 35) counts once or twice, its quotient and remainder by 36 added.
-fn gstin(n: &str) -> bool {
+pub fn gstin(n: &str) -> bool {
     let v: Vec<u32> = n.chars().filter_map(|c| c.to_digit(36)).collect();
     if !GSTIN.is_match(n) || v.len() != 15 {
         return false;

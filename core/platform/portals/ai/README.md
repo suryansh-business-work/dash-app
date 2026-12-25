@@ -21,6 +21,7 @@ built on it.
 | `checks`, `monitoring-settings` | Upload checks (risk, action) and the notice people see about them, with the image prompt. |
 
 | `meetings`, `notetaker-settings` | Meetings the note taker joins or was given the words of, and how it works for the organization. See [Meeting Note Taker](#meeting-note-taker-serversrcnotetaker). |
+| `meeting-rules` | Standing rules that send the notes of a meeting by email, Slack or WhatsApp. See [Sending rules](#sending-rules). |
 
 ## API (`server/`, under `/api/o/{org}`)
 
@@ -32,6 +33,7 @@ Owners and admins only unless marked.
 - `POST calls` — record a call by hand; it is priced on the rate card (a model with no rate is marked unpriced).
 - `POST limits/check {person, channel, app, feature}` — may this call run? A switched-off feature or a used-up allowance refuses it and logs a skipped call, and so does the AI spending of the organization's DashApp plan, which nobody inside it can lift. Exempt features and a person's own AI apps are never stopped.
 - `GET limits`, `POST limits/set|extra|block|reset` — nobody changes their own allowance except a platform admin.
+- `POST limits/budget {limitUsd, warnPercent}` — the monthly budget of the whole organization; no `limitUsd` takes it away. See below.
 - `GET limits/me` (any member), `POST limit-requests {amountUsd, reason}` (any member, one waiting at a time), `POST limit-requests/{id}/decide {approve, amountUsd, mode, note}`.
 - `GET limits/person?email=&days=` — what one person used: allowance, spend, features, models, apps, requests and latest calls.
 - `GET limits/history?days=&person=&channel=&app=`, `GET limits/subscriptions?days=` (people's own AI apps and the tools they used), `GET models?days=`, `POST rates/{id}/provider` (a typed price follows the provider again).
@@ -49,6 +51,14 @@ prompt closes them.
 Allowances are counted per period (day, ISO week or month) in the organization's fixed UTC offset
 (`limit-settings.utcOffsetMinutes`, 330 by default). A call counts against its person, its channel and its app; the
 first one used up stops the next call.
+
+**One budget for the organization (`server/src/budget.rs`).** `limit-settings.monthlyBudgetUsd` is a cap for everything AI
+costs the organization in a calendar month, whatever period the allowances follow. It is looked at before any allowance.
+The alert addresses, or else the owners and admins, get an email at `budgetWarnPercent` (80 by default) and one when it is
+used up: once per month, and again for a raised budget. Then every call is refused until the month ends or the budget is
+raised. Exempt features go on, people's own AI apps are neither counted nor stopped, and with limits switched off nobody is
+stopped. The Integrations portal refuses the calls of the other portals by the same rule (`ai_limits.rs`). Members only see
+that it is used up, not the amounts.
 
 A refused call answers `422` with `limit`: whose limit it is (`scope`, `key`), why (`usd`, `tokens`, `blocked`), what is
 used of what, the period and when it starts again. The pages show it as a dialog where the person can ask for more.
@@ -171,12 +181,12 @@ On top of the record tools every module has. Writes need a reason; those marked 
 | About | Tools |
 | --- | --- |
 | Reports (admins) | `get_ai_overview`, `list_ai_features`, `switch_ai_feature`*, `list_ai_calls`, `get_ai_call`, `get_ai_spend`, `use_provider_model_price`, `get_own_ai_app_usage` |
-| Limits | `get_ai_limits`, `get_ai_person_usage`, `set_ai_limit`, `give_extra_ai_usage`, `block_ai_usage`*, `reset_ai_limit`*, `decide_ai_request`* (admins); `get_my_ai_usage`, `request_more_ai_usage` (any member) |
+| Limits | `get_ai_limits`, `get_ai_person_usage`, `set_ai_limit`, `set_ai_budget`*, `give_extra_ai_usage`, `block_ai_usage`*, `reset_ai_limit`*, `decide_ai_request`* (admins); `get_my_ai_usage`, `request_more_ai_usage` (any member) |
 | Prompts | `list_ai_prompts`, `get_ai_prompt`, `get_ai_prompt_versions`, `get_ai_prompt_analytics`, `preview_ai_prompt`, `review_ai_prompt`, `restore_ai_prompt`*, `archive_ai_prompt`* (any member, within their rights); `reset_ai_prompt`* (admins) |
 | Upload checks (admins) | `check_upload_again`, `settle_upload_check`* |
 | Flows (admins) | `list_ai_flow_options`, `check_ai_flow`, `set_ai_flow_status`*, `test_ai_flow`, `run_ai_flow`*, `cancel_ai_flow_run`* |
 | Assistant (any member, about their own) | `ask_ai_assistant`, `list_my_assistant_chats`, `get_my_assistant_chat`, `delete_my_assistant_chat`*, `rate_assistant_answer`, `list_my_assistant_memory`, `remember_for_assistant`, `forget_assistant_memory`, `hand_assistant_chat_over`, `list_my_ai_alerts`, `search_ai_articles`, `find_dashapp_page` |
-| Note Taker (any member, their own meetings; owners and admins all) | `list_meetings`, `get_meeting`, `get_meeting_notes`, `get_meeting_transcript`, `get_meeting_activity`, `get_meeting_sharing`, `get_meeting_speakers`, `export_meeting_notes`, `schedule_meeting`, `share_meeting`, `rename_meeting_speaker`, `join_meeting_now`, `stop_meeting`, `cancel_meeting`, `retry_meeting`, `regenerate_meeting_notes`, `update_meeting_notes`, `add_meeting_transcript`, `review_meeting_notes`, `remove_meeting_transcript`*, `delete_meeting`* |
+| Note Taker (any member, their own meetings; owners and admins all) | `list_meetings`, `get_meeting`, `get_meeting_notes`, `get_meeting_transcript`, `get_meeting_activity`, `get_meeting_sharing`, `get_meeting_speakers`, `export_meeting_notes`, `schedule_meeting`, `share_meeting`, `rename_meeting_speaker`, `join_meeting_now`, `stop_meeting`, `cancel_meeting`, `retry_meeting`, `regenerate_meeting_notes`, `update_meeting_notes`, `add_meeting_transcript`, `review_meeting_notes`, `get_meeting_deliveries`, `change_meeting_delivery`, `remove_meeting_transcript`*, `delete_meeting`* |
 
 | Note Taker (admins) | `get_notetaker_settings`, `update_notetaker_settings`, `get_notetaker_calendars`, `read_notetaker_calendars` |
 
@@ -218,13 +228,14 @@ Routes under `/api/o/{org}/notetaker` (any member unless marked; pages count fro
 
 
 
-- `GET meetings?bucket=upcoming|live|completed|failed&scope=mine|shared&q=&page=&pageSize=` (with the count of every tab; `scope=mine` is the meetings the person owns, `scope=shared` the ones others shared with them; each row says `sharedWithMe`), `POST meetings {title, meetUrl, consent, scheduledAt?, language?, use?, linked?}` books a Meet (`consent` must be true: the person says everyone was told); `POST meetings {title, transcript: {text, name?}, use?, language?, linked?}` writes notes from words. `linked {portal, module, id, label}` says what the meeting is about (a lead, an interview, a candidate); other portals set it, this one only keeps it.
+- `GET meetings?bucket=upcoming|live|completed|failed&scope=mine|shared&q=&page=&pageSize=` (with the count of every tab; `scope=mine` is the meetings the person owns, `scope=shared` the ones others shared with them; each row says `sharedWithMe`), `POST meetings {title, meetUrl, consent, scheduledAt?, language?, use?, linked?, guests?}` books a Meet (`consent` must be true: the person says everyone was told); `POST meetings {title, transcript: {text, name?}, use?, language?, linked?}` writes notes from words. `linked {portal, module, id, label}` says what the meeting is about (a lead, an interview, a candidate); other portals set it, this one only keeps it. `guests` are the email addresses of the people invited (at most 50, taken from the event when a calendar brought the meeting): the CRM files the meeting with those it knows.
 
 - `GET meetings/{id}`, `DELETE meetings/{id}` (a meeting that is not over cannot be deleted), `POST meetings/{id}/join|stop|cancel|retry|regenerate|review`; each answers `409` when the status does not allow it. The `actions` of a meeting say what is allowed now.
 
 - `GET|PUT meetings/{id}/notes` (a person's own version of every part; editing asks for a new review), `GET|POST|DELETE meetings/{id}/transcript?q=&page=` (100 lines a page; POST takes at most 200,000 characters), `GET meetings/{id}/activity`, `GET meetings/{id}/export?format=markdown|text&transcript=0|1` → `{fileName, mime, content}`.
 
 - `GET|PUT meetings/{id}/sharing {emails}` and `GET|PUT meetings/{id}/speakers {from, to}`: see Sharing and Speakers below.
+- `GET|POST meetings/{id}/deliveries {delivery, action: retry|cancel}`: see Sending rules below.
 - `GET calendars` (owners and admins; how the last reading went: `{ at, error, accounts: [{ id, name, owner, meetings, problem }], setup }`), `POST calendars` reads them now: see Calendars below.
 - `GET options` (kinds, languages, whether it is on and the worker is set up), `GET settings`, `PUT settings` (owners and admins; `allowSharing` is one of its switches).
 
@@ -247,6 +258,11 @@ Events: the meetings and settings send the usual `ai.meetings.created|updated|de
 ### Calendars
 
 With `notetaker-settings.calendarJoin` on (off until an owner or admin turns it on; doing so says that everyone in those meetings is told about the recording) the note taker joins the meetings of the calendars connected in Integrations (`calendar.rs`; the provider is Google Calendar, read only). Every person connects their own calendar. Schedule `ai.notetaker-calendar` asks `calendar.accounts` and `calendar.events` every five minutes for the next 24 hours: an event with a Google Meet link is booked for the member whose account the calendar is (else the member who connected it), a moved event moves its meeting, and one that is gone or declined cancels it as long as the note taker has not joined. Whole days and other video links are left out, the same link in two calendars is joined once, and a meeting somebody cancelled here stays cancelled. A calendar that cannot be read keeps what was booked from it. Turning the switch off or disconnecting the calendar cancels what was booked from it. `_notetaker_calendar` holds which event became which meeting.
+
+### Sending rules
+Owners and admins make standing rules (records of `meeting-rules`, section "Sending rules"; `deliveries.rs`) that send the notes of every meeting: which parts (all, summary, action items, decisions, follow-ups), by email, Slack or WhatsApp, to whom (addresses, and by email also the person who booked the meeting and the people it is shared with; at most 50), for which kinds of meeting, when the notes are written or once a person reviewed them, and at once, after some minutes or at a time of the day (in the time zone of the limit settings). A delivery is one rule and one address for one meeting, so notes that are written again are not sent twice. Notes that change before a delivery is due go out as they are then; a rule for reviewed notes waits until they are reviewed again.
+
+The rows (`_notetaker_deliveries`) hold no word of the meeting. Email and WhatsApp go out as a `communications.messages` record with a hidden text (`ai.meeting-deliveries.created`), which Communications erases once it is sent; Slack is posted by Integrations at once (`slack.post`). What became of each is on the tab **Sent** of the meeting, for whoever may change the meeting: `GET meetings/{id}/deliveries` answers `{items: [{id, rule, channel, to, status, due, sentAt, attempts, error, link, canCancel, canRetry}]}` with the status `waiting`, `sending`, `sent`, `delivered`, `read`, `failed`, `skipped` (the notes had nothing of what the rule sends) or `cancelled`; `POST` with `cancel` stops one that waits, and with `retry` sends one again that failed, was skipped or was cancelled. Nothing is ever sent again by itself. Deleting the meeting forgets its deliveries. MCP: `get_meeting_deliveries`, `change_meeting_delivery`; the rules have the tools every kind of record has.
 
 ### Sharing
 
@@ -308,7 +324,7 @@ service, meetings by state, the last 24 hours and what the notes cost, never a t
 
 Schedules: `ai.notetaker` (every 20 s: queue what is due, start up to 5 queued meetings, follow the live ones, write the notes
 
-when every part is in; a queued meeting that could not start for 30 minutes fails), `ai.notetaker-health` (every 15 s: tells Tech how it does), `ai.notetaker-calendar` (every 5 minutes: books what the connected calendars have) and `ai.notetaker-retention` (hourly: drops
+when every part is in; a queued meeting that could not start for 30 minutes fails), `ai.notetaker-health` (every 15 s: tells Tech how it does), `ai.notetaker-calendar` (every 5 minutes: books what the connected calendars have), `ai.notetaker-deliveries` (every 30 s: sends what the sending rules planned) and `ai.notetaker-retention` (hourly: drops
 
 recorded audio after `audioRetentionHours`, removes transcripts after `transcriptRetentionDays` (0 keeps them), cleans what is
 
@@ -384,7 +400,7 @@ automatically (needs the Google connection in Integrations), and the screens in 
 | Reports and cost; log of questions, chats, violations and the sealed audit; feedback | `AssistantReport.tsx`, `AssistantLog.tsx`, `AssistantFeedback.tsx` |
 | Access per role, person and tool | `AssistantAccess.tsx` |
 
-| Meetings: the four tabs (all, mine, shared with me), booking, sharing, one meeting (notes, action items, transcript, speakers and renaming them, activity, export, add or remove the words) | `Notetaker.tsx`, `NotetakerDetail.tsx`, `meetingForms.tsx`, `meetingTabs.tsx`, `notetakerParts.tsx` |
+| Meetings: the four tabs (all, mine, shared with me), booking, sharing, one meeting (notes, action items, transcript, speakers and renaming them, where the notes were sent, activity, export, add or remove the words) | `Notetaker.tsx`, `NotetakerDetail.tsx`, `meetingForms.tsx`, `meetingTabs.tsx`, `MeetingDeliveries.tsx`, `notetakerParts.tsx` |
 
 | Note taker settings, the connected calendars | `NotetakerSettings.tsx`, `Calendars.tsx` |
 | Settings: stop buttons, switches, models, guard, context and prompt preview | `AssistantSetup.tsx`, `assistantSettingsForm.tsx`, `assistantContext.tsx` |

@@ -35,13 +35,34 @@ Leads, deals and contacts through the sales pipeline (crm.dashapp.cloud).
   its company a client.
 - **Activities**: notes, tasks, calls and meetings with a time, an owner and a status. A call or meeting without a time
   was just had; a note is never open.
+- **Deal forecast** (`GET crm/sales/forecast`, `sales/forecast.rs`): open deals per month as their value and weighed with
+  their chance, a score per deal with its reasons (chance, days in the stage, last activity, overdue tasks, a reply from
+  them, the close date), who won what, and what stands out. A deal keeps `stageSince` and `closedOn` by itself.
 - **Pages** (`GET crm/{companies|contacts|deals}/:id/page`): the record, what is linked, and one timeline: activities,
   emails and calls, deals, notes, reminders, meetings and campaigns of their leads, website forms, and support tickets and
   website chats, of which the CRM keeps a line from Support's events (`crm_touches`, by email address).
+- **One message** (`leads/messages.rs`): `POST crm/leads/:id/sms` and `POST crm/contacts/:id/sms` (`{ to, text }`, at most
+  480 characters, one of their numbers) send one SMS and keep it in the history. `POST crm/leads/:id/draft`
+  (`{ channel, goal?, answers? }`) lets AI write a WhatsApp message, an SMS or an answer to an email from what the CRM
+  knows and what was said. A WhatsApp message and a WhatsApp bulk send take an uploaded `file`, read by the provider from
+  `/api/crm-mail-files/{key}/{name}` for a year.
+- **Booked by somebody new** (`leads/visits.rs`): an appointment in Bookings with an address no lead or contact has makes
+  a contact, with the booking on its timeline.
+- **What a client did** (`sales/touches.rs`): support tickets, website chats, invoices, payments, refunds, projects,
+  contracts and papers sent to sign are lines on the page's timeline, found by email address or by the company's name.
+- **Meetings file themselves**: a meeting of the AI note taker goes on the timeline of the lead it names, else of every
+  contact, company and open deal its guests belong to (by email address).
+- **Lifecycle and source**: `lifecycle` moves forward by itself with a deal (opportunity, then customer), never back.
+  `origin` says where a record came from (who typed it, a lead, an import, a chat, a booking) and cannot be typed.
+- **Google rating** (`POST crm/companies/:id/google-rating`, MCP `crm_google_rating`): the rating, number of reviews and
+  profile link of the company on Google.
+- **Recording on an activity**: `files` holds a voice note made in the browser, or any file.
 - **Convert** (`GET/POST crm/leads/:id/convert`): a lead becomes a contact, a company and a deal and is won. What is
   already there (same address, same company name, or made from this lead before) is linked, not made again.
 - **Import** (`GET/POST crm/import/{module}`, `GET …/template`): rows of a file; a company a row names is made when it is
-  missing. Wrong rows are told by number, the others go in.
+  missing. Wrong rows are told by number, the others go in. `mode` `update` or `both` changes the
+  record that is there (a contact by email, a company by website or name, a deal by name and company, a lead by phone,
+  email or website); empty cells change nothing.
 - **What is due** (`leads/due.rs`): an email for each reminder and activity at its time, one email a morning (08:30 to
   12:00, the organization's clock) with that day's follow-ups and to-dos, and the bell (`GET/PUT crm/due`).
 
@@ -136,6 +157,7 @@ from a copy of the shared stages, and can go back to them.
 | `GET leads/meta`, `GET/PUT/DELETE leads/:id/form` | The lead form: `stages` (shared) and `stagesByType` with `allowed`, dynamic fields, options and cities; save a change (version-checked, forward-only status); delete. |
 | `GET/POST leads/:id/status`, `POST leads/duplicates`, `POST leads/rescore` | The forward-only status; the live duplicate check; start the `lead-rescore` job. |
 | `POST email-statuses`, `GET places` | Latest verification per address (≤200) for the badges; the city list for Nearby. |
+| `POST places/find` | "Find address" beside a lead's map link: up to five places a typed address may mean, asked of the maps connection in Integrations (`maps.geocode`); the place picked becomes the map link. |
 | `POST settings/stages/suggest`, `PUT/DELETE settings/fields/:key`, `POST settings/fields/reorder` | AI stage suggestion for `leadType` or the shared pipeline (nothing saved, goal ≤600); one dynamic field at a time. Owners and admins. |
 | `PUT leads/:id/evidence`, `POST leads/:id/checks` | Record evidence on one lead; run its automatic checks. |
 | `GET pipeline` | The board (`?type=&q=&owner=`): columns, the shared `stages` and `stagesByType`. |
@@ -146,7 +168,10 @@ from a copy of the shared stages, and can go back to them.
 | `GET choices`, `POST choices/replace` | What leads pick from lists, with the options now and how many leads hold each value; change `from` to `to` in one `field` on every lead that has it (a background job; owners and admins). |
 | `GET/POST leads/:id/notes`, `PUT/DELETE leads/:id/notes/:note` | Manual logs (rich text, @mentions email the tagged teammate once; author or owner/admin changes; soft delete with Created / Updated / Deleted history). |
 | `GET leads/:id/compose`, `POST leads/:id/compose/preview`, `POST leads/:id/email` | The email window: templates with placeholders filled from the lead, a render, and sending (template, text or rich) through the outbox with a communication log. |
+| `GET/POST leads/:id/cold-emails`, `PUT/DELETE leads/:id/cold-emails/:draft`, `POST …/:draft/rewrite` | A first email to the lead written by AI in one to six tones (kept in `crm_cold_emails`): list, write, change the words, reword as asked, delete. `POST leads/:id/email` with `draft` sends one and marks it sent. |
+| `GET email-senders` | The email connections of Integrations the person may send through: the shared ones and their own mailboxes (owners and admins: every one). `POST leads/:id/email` takes the one picked as `provider`. |
 | `GET comms/:log/conversation` | The emails that belong with one (they name each other, or share a subject), whom an answer goes to and who gets a copy. `POST leads/:id/email` with `answers` (the log), `cc` and `files` (at most 10, 7 MB each) sends the answer in the same thread, from which replies come back to the inbox the conversation is in. The mail service fetches the files from `/api/crm-mail-files/{key}`, valid for seven days. |
+| `GET mail`, `GET mail/:mailbox?folder=&search=&next=`, `GET/POST mail/:mailbox/threads/:id`, `GET mail/:mailbox/file?mail=&file=&name=` | The Mail page: the Gmail and Microsoft 365 mailboxes of Integrations that are read. Owners and admins see all of them, a member the ones they connected. Folders `inbox`, `starred`, `sent`, `archive`, `bin`, `all`; a conversation comes with the leads that have an address in it. `POST` takes `what`: `read`, `unread`, `star`, `unstar`, `archive`, `inbox`, `bin`, `restore`. Nothing is kept in the CRM; files up to 7 MB open here. |
 | `GET comms`, `GET comms/:log`, `POST/PUT comms/:log/transcript`, `POST comms/:log/summary` | The communication log (`lead`, `type`, `status`, `direction`, `search`, `limit`, `offset`); ask for or paste a call transcript; the AI call summary (prompt `crm.call_summary`, 5-minute lease, one follow-up reminder). |
 | `PUT comms/:log/recording` | Add the link of a call's recording by hand (calls only, `https://`, up to 2000 characters). A failed transcript is tried again with the new link. |
 | `GET/POST leads/:id/whatsapp` | The WhatsApp chat of one lead: the thread by number (24-hour window, STOP, do-not-contact, approved templates) and sending a text or a template. Free text goes only inside the window; STOP and do-not-contact stop everything. |
@@ -179,8 +204,8 @@ the fallback; without `CRM_SOCIAL_PROVIDER_URL` a profile's followers are read f
 ## Lead MCP tools
 
 Read: `crm_search_leads`, `crm_get_lead`, `crm_lead_status`, `crm_list_staff`, `crm_check_duplicates`, `crm_email_statuses`, `crm_job_status`, `crm_list_stages`, `crm_suggest_stages`, `crm_list_custom_fields`, `crm_get_lead_form`, `crm_lead_choices`, `crm_get_incoming_mail`.
-Lead page read: `crm_get_lead_detail`, `crm_lead_campaigns`, `crm_lead_bookings`, `crm_lead_nearby`, `crm_list_lead_notes`, `crm_list_communications`, `crm_lead_whatsapp`, `crm_get_communication`, `crm_lead_email_options`, `crm_render_template`, `crm_call_setup`, `crm_call_status`, `crm_active_call` (`crm_get_lead` also answers the page under `detail`).
-Lead page write: `crm_add_lead_note`, `crm_shortlist_nearby_lead`, `crm_lead_road_distances`, `crm_update_lead_note`, `crm_request_transcript`, `crm_save_call_transcript`, `crm_set_call_recording`, `crm_summarize_communication`, `crm_control_call`; also `confirm: true`: `crm_delete_lead_note`, `crm_send_lead_email`, `crm_start_call`, `crm_send_lead_whatsapp`.
+Lead page read: `crm_get_lead_detail`, `crm_lead_campaigns`, `crm_lead_bookings`, `crm_lead_nearby`, `crm_list_lead_notes`, `crm_list_communications`, `crm_lead_whatsapp`, `crm_get_communication`, `crm_lead_email_options`, `crm_email_senders`, `crm_lead_email_drafts`, `crm_render_template`, `crm_call_setup`, `crm_call_status`, `crm_active_call` (`crm_get_lead` also answers the page under `detail`).
+Lead page write: `crm_add_lead_note`, `crm_write_lead_email_drafts`, `crm_shortlist_nearby_lead`, `crm_lead_road_distances`, `crm_update_lead_note`, `crm_request_transcript`, `crm_save_call_transcript`, `crm_set_call_recording`, `crm_summarize_communication`, `crm_control_call`; also `confirm: true`: `crm_delete_lead_note`, `crm_send_lead_email`, `crm_start_call`, `crm_send_lead_whatsapp`.
 Write (with a reason): `crm_create_lead`, `crm_update_lead`, `crm_assign_lead`, `crm_recalculate_scores`, `crm_save_custom_field`, `crm_reorder_custom_fields`, `crm_set_lead_custom_values`, `crm_save_lead_form`; also `confirm: true`: `crm_move_lead_stage`, `crm_save_stages`, `crm_share_stages`, `crm_delete_lead`, `crm_delete_custom_field`, `crm_replace_lead_choice`, `crm_save_incoming_mail` (owners and admins).
 Lead tabs read: `crm_calendar`, `crm_list_reminders`, `crm_list_lead_media`, `crm_lead_context`, `crm_lead_ai_thread`, `crm_lead_social_threads`, `crm_lead_social_thread`, `crm_lead_form_responses`, `crm_list_surveys`, `crm_list_lead_surveys`, `crm_survey_dashboard`, `crm_survey_insights`, `crm_list_survey_responses`, `crm_list_website_pages`.
 Lead tabs write (with a reason): `crm_create_reminder`, `crm_update_reminder`, `crm_toggle_reminder`, `crm_add_lead_media`, `crm_update_lead_media`, `crm_ask_lead_ai`, `crm_set_lead_ai_action_status`, `crm_save_survey`, `crm_save_survey_response`, `crm_revoke_survey_link`, `crm_scrape_website`, `crm_fetch_page_content`; also `confirm: true`: `crm_delete_reminder`, `crm_delete_lead_media`, `crm_clear_lead_ai`, `crm_create_survey_link`, `crm_delete_survey_entry`, `crm_share_survey`, `crm_stop_survey`, `crm_delete_survey_response`, `crm_delete_website_page`.
@@ -201,6 +226,8 @@ Audience, bulk sends and import write (with a reason): `crm_save_list`, `crm_bul
 - `verified`: six digits by email, good for 10 minutes and 5 tries, a new one after a minute, 5 an hour for an address. Then
   a copy of the answers goes to that address, and the first lead with it gets the answers on its Survey tab (source
   OPEN). Nobody is matched by an address that was not proven.
+- The link for everybody can close by itself: after a day (`closesOn`, that day still counts in the organization's time
+  zone) or after a number of answers (`maxAnswers`). Who opens it later reads that the survey is closed.
 - A survey can have a `cover` and a Choice a picture for an option (`pictures`, in the order of `options`): https addresses, written after the option in Settings (`Red | https://…`).
 - The emails are `survey-mails` records (`kind` `code` or `copy`). What they say is only in the event
   `crm.survey-mails.created` (`secret: true` for a code), never in the record; `communications.messages.updated`
@@ -252,15 +279,16 @@ When the calling connection records, the carrier's recording appears on the call
 
 ## More ways to call
 
-Besides click-to-call, the Call button's menu on the lead page has **Call on my phone** and **AI Call**, and a call ringing the organization's number opens an incoming-call window anywhere in the CRM. Every one of them lands on the lead's timeline (the communication log, `mode` `DEVICE`, `BROWSER`, `AI` or empty) with its direction, length, recording link and AI summary. Call connections stay in Integrations; the CRM asks for what it needs with `crm.connection-requests.created` (kinds `vobiz.browser-token`, `vobiz.presence`, `voice-agent.call`, `voice-agent.result`) and reads the answers from `integrations.connection-answers.created`.
+Besides click-to-call, the Call button's menu on the lead page has **Call on my phone** and **AI Call**, and a call ringing the organization's number opens an incoming-call window anywhere in the CRM. Every one of them lands on the lead's timeline (the communication log, `mode` `DEVICE`, `BROWSER`, `AI` or empty) with its direction, length, recording link and AI summary. Call connections stay in Integrations; the CRM asks for what it needs with `crm.connection-requests.created` (kinds `vobiz.browser-token`, `vobiz.presence`, `voice-agent.call`, `voice-agent.result`, `voice-agent.answer`, `voice-agent.answered`) and reads the answers from `integrations.connection-answers.created`.
 
 - **Call on my phone**: the phone dials (`tel:` link), then the person says who called, how it went, the minutes and a note. One call is saved once (`clientCallId` per person), and only for a number a lead has (404 "No lead has this number" otherwise). The same route takes calls logged by a phone app.
 - **Caller ID**: `calls/lookup?number=` gives up to five leads with the number (name, stage, city, type, who owns it, do-not-contact).
-- **Incoming calls**: Integrations' `integrations.inbound-calls.created` for a number a lead has writes one `RINGING` inbound entry per call (`ring:<reference>`) and pushes `crm.incoming-call` to the lead's assignee and owner (to everyone when nobody has it). An unknown number is pushed to everyone and nothing is written. Answered or Missed closes it (`COMPLETED` with who answered, or `NO_ANSWER`).
+- **Incoming calls**: Integrations' `integrations.inbound-calls.created` for a number a lead has writes one `RINGING` inbound entry per call (`ring:<reference>`) and pushes `crm.incoming-call` to the lead's assignee and owner (to everyone when nobody has it). An unknown number is pushed to everyone and nothing is written. Answered or Missed closes it (`COMPLETED` with who answered, or `NO_ANSWER`). When the connection rings people (`ringsPeople`), the CRM names the phones with `call.route`: who spoke to the lead last, then its assignee, then its owner, each on the phone they called from last (`call_routing.rs`); `integrations.inbound-calls.updated` then writes who took it, or that nobody did.
 - **Calling from the browser**: `calls/browser/token` asks the default Vobiz connection for a short calling token (4 hours, outgoing only) when the member's calling setting is on and the connection names a browser application; `calls/browser/presence` reports whether the browser phone is registered; `POST calls {talkFrom: "BROWSER"}` starts a browser call entry and `calls/:log/browser` moves it (`RINGING`, `IN_PROGRESS`, then an end state, with the talk time). The browser phone is `web/src/leads/detail/webphone.ts`: one per tab, signed in at Vobiz with that token through Vobiz's SIP library (`vobiz-jssip`, loaded only when somebody talks from the browser; the page's `connect-src` allows only that registrar). It dials, mutes, holds (a re-INVITE; our sound and theirs both stop), sends keypad tones and hangs up, and reports each step in order. A call lives in the tab: after a reload the window says so and closes the entry.
-- **AI calls**: `POST ai-calls` `{lead, to, prompt?, workflow?, goal?, firstMessage?}` asks the AI voice agent connection (Vapi) to call, with the call prompt's text, the active call workflows (or the one picked, at most 10) and the lead's data. Refused for a do-not-contact lead, a bad number and a call with neither goal nor prompt. The schedule `crm.ai-calls` (every minute, at most 50 calls of the last 3 hours) and `ai-calls/:log/refresh` read the result: status, length, cost, the recording link (https only) and the transcript, which is kept and summarized by the AI portal like any call.
+- **AI answers incoming calls** (Settings › AI answering, `leads/answering.rs`): never, only the calls nobody took, or every call. Integrations puts the instructions on the AI agent's number (`voice-agent.answer`), and `call.route` sends calls on to it after or instead of the phones. Every minute the calls it took are fetched (`voice-agent.answered`): each lands on the caller's lead with recording, transcript and summary; an unknown caller becomes a lead. Only an owner or admin chooses.
+- **AI calls**: `POST ai-calls` `{lead, to, prompt?, workflow?, goal?, firstMessage?, voice?}` asks the AI voice agent connection (Vapi) to call, with the call prompt's text, the active call workflows (or the one picked, at most 10) and the lead's data. Refused for a do-not-contact lead, a bad number and a call with neither goal nor prompt. The schedule `crm.ai-calls` (every minute, at most 50 calls of the last 3 hours) and `ai-calls/:log/refresh` read the result: status, length, cost, the recording link (https only) and the transcript, which is kept and summarized by the AI portal like any call.
 - **Steps an AI call runs**: with a workflow, the agent gets one tool, `run_workflow_step`. Its service posts to `/api/ai-call-steps/{key}`, an address made for that call that stops when the call is over. The saved step decides what happens: `set_lead_stage` moves the lead (forward only, like for people), `schedule_callback` makes a reminder on the day and time said (the organization's clock), `add_note` writes a note. Every step is kept on the call (`steps`) with what came of it.
-- **Call workflows** (Settings › AI call prompts › Call workflows, `crm_call_workflows`): steps `start`, `say`, `ask`, `data` (lead profile, previous calls, stage, notes), `condition`, `action` (move the lead to a stage, schedule a call back, add a note) and `end`, each with where it goes next and when; at most 60 steps and 150 branches. They are turned into plain instructions for the agent; Preview shows them for one lead. Only an owner or admin changes them; a stale `version` is refused (409). The agent is told about the actions; it does not carry them out on the CRM.
+- **Call workflows** (Settings › AI call prompts › Call workflows, `crm_call_workflows`): steps `start`, `say`, `ask`, `data` (lead profile, previous calls, stage, notes), `condition`, `action` (move the lead to a stage, schedule a call back, add a note) and `end`, each with where it goes next and when; at most 60 steps and 150 branches, drawn as a list or on a canvas (`x`, `y` of each step). `data` can also be `agent_profile`: the name and address of the person who starts the call. They are turned into plain instructions for the agent; Preview shows them for one lead. Only an owner or admin changes them; a stale `version` is refused (409). The agent is told about the actions; it does not carry them out on the CRM.
 
 | Route | What |
 | --- | --- |
@@ -334,17 +362,27 @@ Event the CRM sends: `crm.meeting-requests.created` with `{ title, meetUrl, sche
 | `GET meetings/:meeting` | One meeting with its notes. |
 | `DELETE meeting-requests/:id` | Removes a refused request, or one with no answer for ten minutes. |
 
-Every member of the organization may use them. MCP: `crm_lead_meetings`, `crm_list_meetings`, `crm_get_meeting_notes` (read), `crm_send_note_taker` (write, needs a yes), `crm_keep_meeting_notes`, `crm_dismiss_note_taker_request` (write, with a reason). Not built: joining meetings found in a calendar.
+Every member of the organization may use them. MCP: `crm_lead_meetings`, `crm_list_meetings`, `crm_get_meeting_notes` (read), `crm_send_note_taker` (write, needs a yes), `crm_keep_meeting_notes`, `crm_dismiss_note_taker_request` (write, with a reason). Meetings found in a connected calendar are joined by the AI portal itself.
+
+A meeting that names no lead is filed by who was invited (`guests` of `ai.meetings.*`: the people of the calendar event, or those typed when booking): with the first guest who is a lead, else with the contacts who have the address. The page of the contact, of their company and of their deals shows it, with the reviewed notes.
 
 ## The phone app (`server/src/leads/phone/`)
 
 The shared DashApp phone app shows the CRM as screens this server sends (`sdui/README.md`), so a new field or button needs no new app. `GET /api/o/:org/crm/screens/*route`: Today (`home`), `leads`, `lead/:id` (details, activity, reminders, meetings, more) with its forms, `reminders`, `calendar`, `dashboard`, and `more`, where every other page of the portal is a list with a page and a form per record. Reads and writes go through the functions and routes the web pages use. The few routes under `crm/phone/` only turn a phone form's texts into what those functions take, and lists into list items.
 
+- **Call** dials and opens the form that asks how it went: outcome, minutes, note, the stage the lead moves to, and a reminder.
+- `lead/:id/quality|ask|whatsapp|files|surveys|social|website|nearby` (the lead's More tab): the score with its reasons and Recalculate; Ask AI, whose proposals are done or left out with a button; the WhatsApp chat (a plain answer within 24 hours, else an approved template); pictures with the camera; survey links to send or fill in; what they wrote on social pages and forms; the website's pages; leads within 2 to 25 km.
+- `search` finds pages, leads and records of every page the person may see. `dial` calls a typed number, shows whose it is, and the last calls.
+- `ask` answers about all CRM data (prompt `crm.data_assistant`, `POST`/`DELETE crm/ask`): from the dashboard's numbers, what is due, and the 40 leads and records closest to the question. The conversation is the person's own.
+- `leads-many[/:words]` ticks up to 25 leads to assign, prioritise, tag or recalculate; `leads-import` takes rows pasted from a sheet with their headings (up to 500), or any text, in which AI finds the leads. Leads that are there already are filled in.
+- `sends` and `send/:id` follow bulk sends: start, pause, go on, cancel, and pause everything. They are written on the web.
+- Not on the phone: leads near where the person stands (the app sends no position to screens).
+
 Times are shown and typed in the organization's time zone. A route that starts with `notetaker` belongs to the AI portal and the app asks it there; the calendar shows the way to it to people who may open that portal.
 
 ## Members and customers (known people)
 
-A lead that is already a member or customer shows "Already a member / customer" on its page, a column and filter "Member or customer" in the leads list (member, customer, team member, not known), and in the lead MCP tools. The CRM cannot read the other portals' databases, so it keeps its own list of known people (`crm_people`: name, email address, phone, last ten digits, kind, where it came from) from their events: Admin `admin.member-profiles.*` (team member) and `admin.membership-subscribers.*` (member), E-commerce `ecomm.customers.*` and Laundry `laundry.customers.*` (customer). Only the portal named in the event's own name may say it. A person with no email address and no phone number is not kept, and is dropped when the event no longer has them or says deleted. Marketing contacts and website subscribers are not treated as members.
+A lead that is already a member or customer shows "Already a member / customer" on its page, a column and filter "Member or customer" in the leads list (member, customer, team member, not known), and in the lead MCP tools. The CRM cannot read the other portals' databases, so it keeps its own list of known people (`crm_people`: name, email address, phone, last ten digits, kind, where it came from) from their events: Admin `admin.member-profiles.*` (team member) and `admin.membership-subscribers.*` (member), Customers `customers.customers.*`, E-commerce `ecomm.customers.*` and Laundry `laundry.customers.*` (customer). Only the portal named in the event's own name may say it. A person with no email address and no phone number is not kept, and is dropped when the event no longer has them or says deleted. Marketing contacts and website subscribers are not treated as members.
 
 A lead matches a person by any of its email addresses (lower case), else by phone (last ten digits). The match is worked out when the page is read, so it is right as soon as either side changes. A person can say by hand that two are the same person, or that an automatic match is wrong (`crm_people_links`); a lead that is deleted takes what was said with it.
 
@@ -355,11 +393,17 @@ A lead matches a person by any of its email addresses (lower case), else by phon
 | `GET people?q=&limit=` | Searches the known people by name, email address or phone number (two letters at least). |
 | `GET leads?filters=[{"field":"known","op":"eq","value":"customer"}]` | The leads table: each row has `knownPerson` (`kind`, `label`, `count`) and `known` filters by kind or `none`. |
 
-MCP: `crm_lead_known_people`, `crm_search_known_people` (read) and `crm_set_lead_same_person` (write, with a reason). Missing from the other portals: Admin's membership subscribers have no phone number, and no portal tells when a person last signed in or what device they use, so those are not shown.
+MCP: `crm_lead_known_people`, `crm_search_known_people` (read) and `crm_set_lead_same_person` (write, with a reason). Admin's membership subscribers have no phone number.
+
+**Phones and last seen.** The Customers portal says when a customer was last active (`lastSeen`) and on which phones they are signed in to an app (`customers.sign-ins.*`: app and device, until it runs out or ends). Each person carries `lastSeen` and `devices` (`{ app, device }`); the leads table has the columns "Uses an app" (`devices`: `app` or `none`) and "Last seen" (`lastSeen`).
 
 ## Map search
 
 Lead research (Leads → Lead research) has a Map search tab: a kind of business, and a circle (0.1 to 50 km) or an area drawn corner by corner on an OpenStreetMap map. `POST research/places` `{ query, lat, lng, radiusKm }` or `{ query, area: [[lat, lng], …] }`, with `page` 1 to 5, asks the organization's web search provider around it and leaves out what lies outside: `{ items, outside, page, more }`. Each place has its name, address, phone, website, rating and point, and `known` when a lead or company has its phone or website already. Picked places become leads (through the review queue, approved at once) or companies. MCP: `find_places_on_map` (read).
+
+What was found about a business that is a lead already can go into that lead: `POST research/merge` `{ lead, candidate }` or `{ lead, company, phones, emails, website, … }` fills only what the lead has nothing for, and adds new phones and emails as contacts. In the review queue and on the map it is "Add missing details". MCP: `crm_add_missing_details`.
+
+Contacts, deals and companies take fields the organization adds itself (Lists → Your own fields; `ownFields` in the platform README), in their form, table, filters and file import.
 
 ## Repeating research
 
@@ -375,7 +419,7 @@ MCP: `list_research_repeats` (read), `schedule_research_repeat`, `change_researc
 
 ## Nearby tab
 
-The lead page's Nearby tab lists the other leads around the lead, nearest first, inside a radius of 1 to 50 km (0.5 to 50 by the API and MCP), optionally of one lead type or only the shortlist. A lead sits where the table's Nearby search puts it (its map-link pin, else its area's or city's centre from the location list); a lead with no place has no Nearby list and says why. Distances are straight lines (great circle) between the two points; one marked ≈ comes from an area or a city and is approximate. "Measure by road" asks Integrations (`maps.distance`, a Google Maps or Mapbox connection, which may charge) how far the 24 nearest are by car without traffic, and adds the kilometres and minutes to the list; nothing is kept (`POST leads/:id/nearby/roads`, MCP `crm_lead_road_distances`). A small map draws the lead in the middle, the radius as a ring and every lead found as a dot (shortlisted ones filled). Members put leads on the lead's shortlist (`crm_nearby_shortlist`, one row per pair) and download the list as CSV (name, type, stage, place, distance, phone, email, map point, shortlist). At most the nearest 300 are listed. MCP: `crm_lead_nearby` (read) and `crm_shortlist_nearby_lead` (write, with a reason). Nothing is added to the CRM.
+The lead page's Nearby tab lists the other leads around the lead, nearest first, inside a radius of 1 to 50 km (0.5 to 50 by the API and MCP), optionally of one lead type or only the shortlist. A lead sits where the table's Nearby search puts it (its map-link pin, else its area's or city's centre from the location list); a lead with no place has no Nearby list and says why. Distances are straight lines (great circle) between the two points; one marked ≈ comes from an area or a city and is approximate. "Measure by road" asks Integrations (`maps.distance`, a Google Maps or Mapbox connection, which may charge) how far the 24 nearest are by car without traffic, and adds the kilometres and minutes to the list; nothing is kept (`POST leads/:id/nearby/roads`, MCP `crm_lead_road_distances`). A street map (OpenStreetMap) shows the radius as a ring and every lead found as a point coloured by its type (shortlisted ones filled); a click opens the lead's card. Members put leads on the lead's shortlist (`crm_nearby_shortlist`, one row per pair) and download the list as CSV (name, type, stage, place, distance, phone, email, map point, shortlist). At most the nearest 300 are listed. MCP: `crm_lead_nearby` (read) and `crm_shortlist_nearby_lead` (write, with a reason). Nothing is added to the CRM.
 
 ## Tests
 

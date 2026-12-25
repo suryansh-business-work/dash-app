@@ -1,21 +1,10 @@
 import { mockApi } from '@dashapp/platform-ui/testing';
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Chats, quietLine } from './Chats.tsx';
-import { API, chat, detail, line, number, renderAt, run, template } from './fixtures.tsx';
+import { API, chat, detail, FakeStream, line, number, renderAt, run, template } from './fixtures.tsx';
 
-/** A stand-in for the browser's EventSource (jsdom has none). */
-class FakeStream extends EventTarget {
-  static all: FakeStream[] = [];
-  static readonly CLOSED = 2;
-  readyState = 0;
-  onopen: (() => void) | null = null;
-  onerror: (() => void) | null = null;
-  constructor(readonly url: string) { super(); FakeStream.all.push(this); }
-  close() { this.readyState = 2; }
-  tell(event: string, data: unknown) { act(() => { this.dispatchEvent(new MessageEvent(event, { data: JSON.stringify(data) })); }); }
-}
 beforeEach(() => { FakeStream.all = []; vi.stubGlobal('EventSource', FakeStream); });
 
 const LIST = `GET ${API}/chats`;
@@ -26,16 +15,20 @@ const AT = '/o/acme/chats?chat=c1';
 
 describe('the list of chats', () => {
   it('shows who waits, and opens a chat', async () => {
-    const api = mockApi({ ...base, [LIST]: page([chat(), chat({ id: 'c2', name: '', waiting: true, quiet: true, lastBy: 'bot' }), chat({ id: 'c3', name: 'Mira', quiet: true })]) });
+    const api = mockApi({ ...base, [LIST]: page([chat(), chat({ id: 'c2', name: '', waiting: true, waitingSince: '2026-12-10T10:00:00Z', quiet: true, lastBy: 'bot' }), chat({ id: 'c3', name: 'Mira', quiet: true })]) });
     renderAt(<Chats title="Live chats" />, '/o/acme/chats');
     const list = within(await screen.findByRole('list', { name: 'Chats' }));
     expect(list.getByText('+919876543210')).toBeInTheDocument();
     expect(list.getByText('Waiting')).toBeInTheDocument();
+    expect(list.getByText(/^Since .*2026/)).toBeInTheDocument();
     expect(list.getByText('Person')).toBeInTheDocument();
     expect(list.getByText('Us: Hello')).toBeInTheDocument();
     expect(screen.getByText('Choose a chat to read it.')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Waiting for a person (1)' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'With a bot (0)' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: 'Waiting for a person (1)' }));
+    expect(screen.getByLabelText('address')).toHaveTextContent('/o/acme/chats?view=waiting');
+    await userEvent.click(screen.getByRole('tab', { name: 'All (3)' }));
     await userEvent.click(list.getByRole('button', { name: /Ravi/ }));
     expect(await screen.findByRole('log', { name: 'Chat with Ravi' })).toBeInTheDocument();
     expect(screen.getByLabelText('address')).toHaveTextContent(AT);
@@ -173,9 +166,9 @@ describe('a chat', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Take the chat' }));
     expect(await screen.findByText(/^Bots are paused here \(asha@acme.com\)/)).toBeInTheDocument();
     expect(api.to(`POST ${API}/chats/c1/pause`)[0]!.body).toEqual({ hours: 0 });
-    api.set(ONE, detail({ chat: { ...quiet, waiting: true } }));
+    api.set(ONE, detail({ chat: { ...quiet, waiting: true, waitingWhy: 'message', waitingSince: '2026-12-10T10:00:00Z' } }));
     FakeStream.all[0]!.tell('agents.chat', { chat: 'c1' });
-    await waitFor(() => expect(screen.getByText(/^Bots are paused here/).closest('.MuiAlert-root')).toHaveClass('MuiAlert-colorWarning'));
+    expect((await screen.findByText(/^They wrote while bots are quiet\. Waiting since .*2026/)).closest('.MuiAlert-root')).toHaveClass('MuiAlert-colorWarning');
     api.set(ONE, detail());
     await userEvent.click(screen.getByRole('button', { name: 'Give back to the bots' }));
     expect(await screen.findByRole('button', { name: 'Take the chat' })).toBeInTheDocument();

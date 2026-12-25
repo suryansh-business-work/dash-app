@@ -143,6 +143,8 @@ pub struct Records {
     pub(crate) faults: Arc<crate::ratelimit::RateLimiter>,
     /// The rate limits on this portal's own requests (`limits`).
     pub(crate) traffic: Arc<crate::limits::Traffic>,
+    /// How many requests came, how many failed and how long they took (`pace`).
+    pub(crate) pace: Arc<crate::pace::Pace>,
     /// Whether this portal is closed for a while (`modes`).
     pub mode: Arc<crate::modes::Mode>,
     /// Who used this portal since the last time it was told (`presence`).
@@ -952,7 +954,9 @@ impl Records {
         if current.version != version {
             return Ok(Outcome::Conflict(current));
         }
-        let mut values = normalize(module, input).map_err(ApiError::invalid)?;
+        let mut input = input.clone();
+        crate::own_fields::keep(module, &mut input, &current.values);
+        let mut values = normalize(module, &input).map_err(ApiError::invalid)?;
         self.check_links(org, module, &mut values, Some(&current.values))
             .await?;
         self.check_unique(org, module, &values, Some(id)).await?;

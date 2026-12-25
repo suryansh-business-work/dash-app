@@ -662,6 +662,10 @@ pub struct LedgerInput {
     pub compensation_date: String,
     pub compensation_reference: String,
     pub compensation_rejected: bool,
+    /// A cost centre key from Expense settings.
+    pub cost_centre: String,
+    /// Only for a supplier's bill: the day it is to be paid, `YYYY-MM-DD`.
+    pub due_date: String,
 }
 
 /// One refund received against a ledger expense.
@@ -747,6 +751,18 @@ pub fn check_ledger(
             "Cannot be less than the refunds already recorded.".into(),
         );
     }
+    let due = input.due_date.trim();
+    if !due.is_empty() {
+        if !is_day(due) || due < input.date.trim() {
+            e.insert(
+                "dueDate".into(),
+                "Pick a day on or after the bill's own day.".into(),
+            );
+        }
+        if input.vendor.trim().is_empty() {
+            e.insert("vendor".into(), "Say who sent the bill.".into());
+        }
+    }
     let comp_date = input.compensation_date.trim();
     if !comp_date.is_empty() && !is_day(comp_date) {
         e.insert("compensationDate".into(), "Pick a valid date.".into());
@@ -795,6 +811,16 @@ pub fn check_ledger(
         "compensationReference".into(),
         opt(&input.compensation_reference),
     );
+    v.insert("costCentre".into(), opt(&option_key(&input.cost_centre)));
+    v.insert("dueDate".into(), opt(due));
+    if due.is_empty() {
+        v.insert("billStatus".into(), Value::Null);
+        v.insert("billPaidOn".into(), Value::Null);
+    } else {
+        // Nobody paid a bill out of their own pocket, so there is nothing to give back.
+        v.extend(ledger_money(amount, 0.0, true, refunds));
+        v.insert("pendingCompensation".into(), json!(0.0));
+    }
     Ok(v)
 }
 

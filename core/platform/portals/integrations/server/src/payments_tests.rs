@@ -43,6 +43,7 @@ async fn gateways(
 async fn connected(h: &Harness, provider: &str) -> String {
     let keys = match provider {
         "stripe" => json!({ "secret_key": "sk_test_1", "webhook_secret": "whsec_1" }),
+        "paypal" => json!({ "client_id": "c", "client_secret": "s", "mode": "test" }),
         "razorpayx" => {
             json!({ "key_id": "rzp_test_1", "key_secret": "ks", "webhook_secret": "hush", "account_number": "7878" })
         }
@@ -1156,5 +1157,135 @@ async fn a_page_is_closed_unless_it_was_paid() {
     h.send(end("t4")).await;
     assert_eq!(until(&h, PAGES, 9).await[8]["status"], "ended");
     assert_eq!(asked(&seen, "POST", "/v1/checkout/sessions").len(), before);
+    h.drop().await;
+}
+
+#[tokio::test]
+async fn paypal_is_captured_once_the_payer_agreed_and_refunded() {
+    let order = |id: &str, status: &str, payments: Value| {
+        ok(
+            json!({ "id": id, "status": status, "links": [{ "rel": "payer-action", "href": "https://paypal.example/pay" }],
+            "purchase_units": [{ "amount": { "currency_code": "INR", "value": "500.00" }, "payments": payments }] }),
+        )
+    };
+    let capture = |status: &str| {
+        json!({ "id": "cap_1", "status": status, "amount": { "currency_code": "INR", "value": "500.00" },
+            "seller_receivable_breakdown": { "paypal_fee": { "currency_code": "INR", "value": "20.05" } },
+            "supplementary_data": { "related_ids": { "order_id": "o1" } } })
+    };
+    let took = json!({ "captures": [capture("PENDING")] });
+    let (h, ext, seen, replies) = gateways(vec![
+        ("/v1/oauth2/token", ok(json!({ "access_token": "t" }))),
+        (
+            "/v2/checkout/orders",
+            order("o1", "PAYER_ACTION_REQUIRED", Value::Null),
+        ),
+        (
+            "/v2/checkout/orders/o1",
+            order("o1", "PAYER_ACTION_REQUIRED", Value::Null),
+        ),
+        (
+            "/v2/checkout/orders/o1/capture",
+            (
+                422,
+                json!({ "message": "The instrument was declined." }),
+                vec![],
+            ),
+        ),
+        ("/v2/payments/captures/cap_1", ok(capture("PENDING"))),
+        (
+            "/v2/payments/captures/cap_1/refund",
+            (500, json!({ "message": "Try later." }), vec![]),
+        ),
+        (
+            "/v2/payments/refunds/r_1",
+            ok(json!({ "id": "r_1", "status": "COMPLETED" })),
+        ),
+    ])
+    .await;
+    let id = connected(&h, "paypal").await;
+    let (s, _) = h.post(&format!("{LIST}/{id}/inbound"), json!({})).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "it has nothing to post");
+
+    h.send(page("ecomm", "t1")).await;
+    let v = until(&h, PAGES, 1).await;
+    assert_eq!(
+        (&v[0]["status"], &v[0]["url"]),
+        (&json!("open"), &json!("https://paypal.example/pay"))
+    );
+    let made = &asked(&seen, "POST", "/v2/checkout/orders")[0];
+    assert!(made.body.contains("\"500.00\""), "{}", made.body);
+    let again = async || {
+        due(&h, 1).await;
+        payments::sweep(&ext, &h.records).await.unwrap();
+    };
+    // Not agreed yet, then agreed with a card that is declined, then with one PayPal wants to look at.
+    again().await;
+    let captures = || asked(&seen, "POST", "/v2/checkout/orders/o1/capture").len();
+    assert_eq!(captures(), 0);
+    let agreed = order("o1", "APPROVED", Value::Null);
+    answer(&replies, "/v2/checkout/orders/o1", agreed);
+    again().await;
+    assert_eq!((captures(), told(&h, PAGES).await.len()), (1, 1));
+    let done = order("o1", "COMPLETED", took.clone());
+    answer(&replies, "/v2/checkout/orders/o1/capture", done.clone());
+    answer(&replies, "/v2/checkout/orders/o1", done);
+    again().await;
+    assert_eq!(
+        told(&h, PAID).await.len(),
+        0,
+        "it is held for a review, so nothing is told"
+    );
+    let good = ok(capture("COMPLETED"));
+    answer(&replies, "/v2/payments/captures/cap_1", good);
+    again().await;
+    let v = until(&h, PAID, 1).await;
+    assert_eq!(
+        (&v[0]["status"], &v[0]["amount"], &v[0]["fee"]),
+        (&json!("captured"), &json!(50_000), &json!(2005))
+    );
+    assert_eq!(the_claim(&h).await.get_str("status").unwrap(), "paid");
+
+    // The answer to a refund got lost: the order lists it by our number.
+    let give = json!({ "kind": "refund", "paymentId": "cap_1", "amount": 50_000 });
+    h.send(request("ecomm", "b1", give)).await;
+    let v = until(&h, REFUNDED, 1).await;
+    assert_eq!(v[0]["status"], "processing");
+    let ask = asked(&seen, "POST", "/v2/payments/captures/cap_1/refund");
+    let number: Value = serde_json::from_str(&ask[0].body).unwrap();
+    let listed = json!({ "captures": [capture("REFUNDED")], "refunds": [{ "id": "r_1", "status": "PENDING", "custom_id": number["custom_id"] }] });
+    answer(
+        &replies,
+        "/v2/checkout/orders/o1",
+        order("o1", "COMPLETED", listed),
+    );
+    again().await;
+    again().await;
+    let v = told(&h, REFUNDED).await;
+    assert_eq!(v.last().unwrap()["status"], "refunded");
+    assert_eq!(
+        asked(&seen, "POST", "/v2/payments/captures/cap_1/refund").len(),
+        1
+    );
+
+    // Closed, it is never captured; forgotten by PayPal, it is over.
+    let new = order("o2", "PAYER_ACTION_REQUIRED", Value::Null);
+    answer(&replies, "/v2/checkout/orders", new);
+    let agreed = order("o2", "APPROVED", Value::Null);
+    answer(&replies, "/v2/checkout/orders/o2", agreed);
+    h.send(page("ecomm", "t2")).await;
+    until(&h, PAGES, 2).await;
+    let end = request("ecomm", "t2", json!({ "kind": "checkout-end" }));
+    h.send(end).await;
+    assert_eq!(until(&h, PAGES, 3).await[2]["status"], "ended");
+    assert!(asked(&seen, "POST", "/v2/checkout/orders/o2/capture").is_empty());
+    let new = order("o3", "PAYER_ACTION_REQUIRED", Value::Null);
+    answer(&replies, "/v2/checkout/orders", new);
+    let gone = (404, json!({ "message": "No such order." }), vec![]);
+    answer(&replies, "/v2/checkout/orders/o3", gone);
+    h.send(page("ecomm", "t3")).await;
+    until(&h, PAGES, 4).await;
+    again().await;
+    assert_eq!(until(&h, PAGES, 5).await[4]["status"], "expired");
     h.drop().await;
 }

@@ -78,7 +78,7 @@ export type LeadRow = {
   followers?: number | null;
   members?: number | null;
   /** The first person of the organization this lead is the same as, and how many there are. */
-  knownPerson?: { kind: string; label: string; count: number } | null;
+  knownPerson?: { kind: string; label: string; count: number; lastSeen: string; devices: { app: string; device: string }[] } | null;
 };
 export type LeadPage = { items: LeadRow[]; total: number; page: number; pageSize: number; unlocated: number | null; lowQuality: number };
 

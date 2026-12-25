@@ -15,10 +15,11 @@ const STATE: Record<string, { label: string; tone: Tone }> = {
   cancelled: { label: 'Cancelled', tone: 'neutral' },
 };
 
-/** The furthest a person got: unsubscribed, bought something, clicked, opened, else what happened to the message. */
-export function personState(p: Pick<Person, 'status' | 'openedAt' | 'clickedAt' | 'unsubscribedAt' | 'conversions'>): { label: string; tone: Tone } {
+/** The furthest a person got: unsubscribed, bought something, answered, clicked, opened, else what happened to the message. */
+export function personState(p: Pick<Person, 'status' | 'openedAt' | 'clickedAt' | 'repliedAt' | 'unsubscribedAt' | 'conversions'>): { label: string; tone: Tone } {
   if (p.unsubscribedAt) return { label: 'Unsubscribed', tone: 'bad' };
   if (p.conversions > 0) return { label: 'Result', tone: 'good' };
+  if (p.repliedAt) return { label: 'Replied', tone: 'good' };
   if (p.clickedAt) return { label: 'Clicked', tone: 'good' };
   if (p.openedAt) return { label: 'Opened', tone: 'good' };
   return STATE[p.status]!;

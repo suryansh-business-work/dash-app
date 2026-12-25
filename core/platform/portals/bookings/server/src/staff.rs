@@ -9,7 +9,10 @@ use crate::hours::{self, COMMON, Hours};
 use crate::series::{self, Rule};
 use crate::setup::{Settings, Setup};
 use crate::slots::{self, Crew};
-use crate::{asks, door, lengths, meetings, outcome, public};
+use crate::visits::{self, Asked};
+use crate::{
+    asks, days, door, group, invites, lengths, meetings, outcome, public, ratings, stock, upi,
+};
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
@@ -25,13 +28,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
-type Answer = ApiResult<Json<Value>>;
+pub type Answer = ApiResult<Json<Value>>;
 
 pub fn router() -> Router<AppState> {
     let at = |path: &str| format!("/o/{{org}}/bookings/{path}");
     Router::new()
         .route(&at("today"), get(today_page))
         .route(&at("calendar"), get(calendar_page))
+        .route(&at("insights"), get(insights))
         .route(&at("settings"), get(settings).put(save_settings))
         .route(&at("hours/{owner}"), get(hours_page).put(save_hours))
         .route(&at("services/{id}/crew"), get(crew_page).put(save_crew))
@@ -50,6 +54,9 @@ pub fn router() -> Router<AppState> {
         .route(&at("series/{id}/stop"), post(stop_series))
         .route(&at("waitlist/{id}/leave"), post(unwait))
         .route(&at("check-in"), post(check_in))
+        .route(&at("check-in/find"), get(look_up))
+        .route(&at("check-in/code"), post(send_code))
+        .route(&at("check-in/enter"), post(code_in))
         .route(&at("meetings"), get(meeting_list))
         .route(&at("meetings/{id}"), get(meeting))
         .route(&at("meetings/{id}/actions/{index}"), post(meeting_tick))
@@ -57,33 +64,37 @@ pub fn router() -> Router<AppState> {
             &at("bookings/{id}/meetings"),
             get(booking_meetings).post(send_note_taker),
         )
+        .merge(days::router())
+        .merge(stock::router())
+        .merge(group::router())
 }
 
 /// Who asks, and whether they run the organization.
-struct Desk {
+pub struct Desk {
     who: Actor,
     boss: bool,
 }
 
-async fn desk(st: &AppState, h: &HeaderMap, org: &str) -> ApiResult<Desk> {
-    let (user, access) = st.org(h, org).await?;
-    Ok(Desk {
-        who: Actor::person(&user.email),
-        boss: !limited(&user, &access),
-    })
-}
-
 impl Desk {
-    fn cx<'a>(&'a self, st: &'a AppState, org: &'a str) -> Cx<'a> {
+    fn boss(&self, what: &str) -> ApiResult<()> {
+        boss(self.boss, what)
+    }
+    pub fn cx<'a>(&'a self, st: &'a AppState, org: &'a str) -> Cx<'a> {
         Cx {
             r: &st.records,
             org,
             who: &self.who,
         }
     }
-    fn boss(&self, what: &str) -> ApiResult<()> {
-        boss(self.boss, what)
-    }
+}
+
+/// Lets in whoever works in the organization.
+pub async fn desk(st: &AppState, h: &HeaderMap, org: &str) -> ApiResult<Desk> {
+    let (user, access) = st.org(h, org).await?;
+    Ok(Desk {
+        who: Actor::person(&user.email),
+        boss: !limited(&user, &access),
+    })
 }
 
 pub fn boss(is: bool, what: &str) -> ApiResult<()> {
@@ -104,6 +115,7 @@ pub fn row(setup: &Setup, b: &Rec) -> Value {
         "startsAt": v.s("startsAt"), "endsAt": v.s("endsAt"), "timeZone": v.s("timeZone"), "status": v.s("status"),
         "attended": v.n("attended"), "payment": v.s("payment"), "resource": v.s("resource"),
         "with": setup.resources.get(v.s("resource")).map(|r| r.v.s("name")), "refundDue": amount(v.cents("refundDue")),
+        "upiReference": v.s("upiReference"),
     })
 }
 
@@ -159,6 +171,8 @@ pub async fn today(cx: Cx<'_>, setup: &Setup) -> ApiResult<Value> {
             by_start(),
         )
         .await?;
+    let claims = doc! { "values.upiReference": { "$type": "string" } };
+    let claims = cx.find(MODULE, claims, by_start()).await?;
     let soon = doc! {
         "values.status": "published", "values.minGuests": { "$gt": 0 }, "values.startsAt": { "$gt": iso(now()), "$lt": iso(now() + 14 * DAY) },
         "$expr": { "$lt": ["$values.booked", "$values.minGuests"] },
@@ -181,7 +195,7 @@ pub async fn today(cx: Cx<'_>, setup: &Setup) -> ApiResult<Value> {
     let due: i64 = refunds.iter().map(|b| b.v.cents("refundDue")).sum();
     Ok(json!({
         "day": day, "timeZone": zone.name, "page": setup.settings.page,
-        "visits": rows(&visits), "events": events.iter().map(event).collect::<Vec<_>>(), "pending": rows(&pending), "refunds": rows(&refunds),
+        "visits": rows(&visits), "events": events.iter().map(event).collect::<Vec<_>>(), "pending": rows(&pending), "upi": rows(&claims), "refunds": rows(&refunds),
         "refundsDue": amount(due), "atRisk": risk.iter().map(|e| at_risk(event(e), e, &sums)).collect::<Vec<_>>(),
         "heldAtRisk": amount(sums.values().map(|s| s.held).sum()),
         "lastWeek": last.len(), "weekBefore": before,
@@ -195,6 +209,20 @@ async fn today_page(State(st): State<AppState>, Path(org): Path<String>, h: Head
     today(cx, &Setup::load(cx).await?).await.map(Json)
 }
 
+/// How often the pages were opened, how many booked, and what people thought.
+async fn insights(
+    State(st): State<AppState>,
+    Path(org): Path<String>,
+    Query(a): Query<Asked>,
+    h: HeaderMap,
+) -> Answer {
+    let d = desk(&st, &h, &org).await?;
+    let cx = d.cx(&st, &org);
+    visits::report(cx, &Setup::load(cx).await?, &a)
+        .await
+        .map(Json)
+}
+
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 #[serde(default)]
 pub struct Span {
@@ -206,9 +234,11 @@ pub struct Span {
     pub resource: String,
     /// Only this place (id).
     pub place: String,
+    /// Also the free times of this service (id).
+    pub service: String,
 }
 
-/// Appointments, events and days off between two days.
+/// Appointments, events, days off and closed times between two days, and the free times of one service.
 pub async fn calendar(cx: Cx<'_>, setup: &Setup, s: &Span) -> ApiResult<Value> {
     let days = calendar_days(&s.from, &s.until);
     if !is_date(&s.from) || !is_date(&s.until) || !(1..=62).contains(&days) {
@@ -251,7 +281,7 @@ pub async fn calendar(cx: Cx<'_>, setup: &Setup, s: &Span) -> ApiResult<Value> {
         })
     };
     Ok(json!({
-        "timeZone": zone.name, "closed": closed.collect::<Vec<_>>(),
+        "timeZone": zone.name, "closed": closed.collect::<Vec<_>>(), "blocks": days::shown(cx, from, until, s).await?, "free": days::free(cx, setup, s).await?,
         "visits": visits.iter().map(|b| row(setup, b)).collect::<Vec<_>>(), "events": events.iter().map(card).collect::<Vec<_>>(),
     }))
 }
@@ -421,6 +451,9 @@ pub struct NewBooking {
     pub phone: String,
     pub note: String,
     pub answers: Vec<String>,
+    /// Email addresses of others who get the invite: one for each person after the first, or up to 10 for an
+    /// appointment that is for one booking alone.
+    pub invites: Vec<String>,
     pub coupon: String,
     /// Id of the person they want.
     pub with: String,
@@ -443,6 +476,7 @@ impl NewBooking {
             phone: self.phone,
             note: self.note,
             answers: self.answers,
+            invites: self.invites,
             coupon: self.coupon,
             with: self.with,
             channel,
@@ -507,7 +541,7 @@ pub async fn full(cx: Cx<'_>, setup: &Setup, b: &Booking) -> ApiResult<Value> {
         .collect();
     let pays: Vec<Value> = money
         .iter()
-        .map(|p| json!({ "id": p.id, "number": p.v.s("number"), "kind": p.v.s("kind"), "amount": amount(p.v.cents("amount")), "method": p.v.s("method"), "reference": p.v.s("reference"), "note": p.v.s("note"), "at": p.view().created_at }))
+        .map(|p| json!({ "id": p.id, "number": p.v.s("number"), "kind": p.v.s("kind"), "amount": amount(p.v.cents("amount")), "method": p.v.s("method"), "reference": p.v.s("reference"), "note": p.v.s("note"), "tax": amount(p.v.cents("tax")), "at": p.view().created_at }))
         .collect();
     let back = if d.free {
         b.kept()
@@ -519,6 +553,8 @@ pub async fn full(cx: Cx<'_>, setup: &Setup, b: &Booking) -> ApiResult<Value> {
         "crew": names, "place": setup.place(v.s("place")).map(|p| p.v.s("name")), "rule": d.rule, "fee": amount(d.fee), "waitPay": d.wait_pay, "waitTeam": d.wait_team,
         "owed": amount(b.owed()), "kept": amount(b.kept()), "flying": amount(b.flying()), "back": amount(back), "accepted": d.accepted, "log": d.log, "payments": pays,
         "partner": d.partner.as_ref().map(|p| &p.name), "talk": door::talk(cx, &b.rec.id).await?, "link": b.link(), "ask": d.ask.json(), "outcome": outcome::json(outcome::of(cx, &b.rec.id).await?.as_ref()),
+        "invites": d.invites.iter().map(|i| &i.email).collect::<Vec<_>>(), "invitesMost": invites::most(b), "rating": ratings::json(ratings::of(cx, &b.rec.id).await?.as_ref()),
+        "claims": d.claims.iter().map(|c| json!({ "reference": c.reference, "amount": amount(c.cents), "at": c.at, "status": c.status, "by": c.by, "note": c.note })).collect::<Vec<_>>(),
     }))
 }
 
@@ -586,7 +622,7 @@ fn cents(field: &str, n: f64) -> ApiResult<i64> {
     Err(bad(field, "Enter an amount of 0 or more."))
 }
 
-/// One step of a booking: `cancel`, `move`, `confirm`, `pay`, `refund`, `ask-refund`, `unask`, `say`, `came`, `finish`,
+/// One step of a booking: `cancel`, `move`, `confirm`, `decline`, `pay`, `upi-confirm`, `upi-reject`, `refund`, `ask-refund`, `unask`, `say`, `came`, `finish`,
 /// `decide` or `resend`.
 pub async fn act(cx: Cx<'_>, is_boss: bool, id: &str, step: &str, s: &Step) -> ApiResult<Booking> {
     let setup = Setup::load(cx).await?;
@@ -630,6 +666,9 @@ pub async fn act(cx: Cx<'_>, is_boss: bool, id: &str, step: &str, s: &Step) -> A
             bookings::move_to(cx, &setup, id, &to, By::Team).await
         }
         "confirm" => bookings::confirm(cx, &setup, id).await,
+        "decline" => bookings::decline(cx, &setup, id, &s.note).await,
+        "upi-confirm" => upi::confirm(cx, &setup, id, cents("amount", s.amount)?).await,
+        "upi-reject" => upi::reject(cx, &setup, id, &s.note).await,
         "pay" => bookings::money(cx, &setup, id, &money(false)?).await,
         "refund" => bookings::money(cx, &setup, id, &money(true)?).await,
         "ask-refund" => asks::ask(cx, &setup, id, cents("amount", s.amount)?, &s.note).await,
@@ -678,6 +717,7 @@ pub async fn event_full(cx: Cx<'_>, setup: &Setup, e: &Rec) -> ApiResult<Value> 
         shown["email"] = json!(b.rec.v.s("email"));
         shown["phone"] = json!(b.rec.v.s("phone"));
         shown["price"] = json!(amount(b.rec.v.cents("price")));
+        shown["waitTeam"] = json!(b.detail.wait_team);
         shown["people"] = b
             .detail
             .guests
@@ -699,7 +739,7 @@ pub async fn event_full(cx: Cx<'_>, setup: &Setup, e: &Rec) -> ApiResult<Value> 
         "leader": setup.resources.get(e.v.s("leader")).map(|r| r.v.s("name")), "room": setup.resources.get(e.v.s("room")).map(|r| r.v.s("name")),
         "said": detail.said, "bookings": list, "worth": amount(money),
         "waitlist": waiting.iter().map(|w| json!({ "id": w.id, "name": w.v.s("name"), "email": w.v.s("email"), "guests": w.v.n("guests"), "ticketType": w.v.s("ticketType"), "status": w.v.s("status"), "offeredUntil": w.v.s("offeredUntil") })).collect::<Vec<_>>(),
-        "page": crate::notices::page(cx.org, &format!("/e/{}", events::address(e))),
+        "page": crate::notices::page(cx.org, &format!("/e/{}", events::address(e))), "rating": ratings::average(cx, of()).await?,
     }))
 }
 
@@ -899,6 +939,54 @@ async fn check_in(
     door::check_in(cx, &Setup::load(cx).await?, &t.code, &t.event)
         .await
         .map(Json)
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct AtDoor {
+    q: String,
+    event: String,
+}
+
+async fn look_up(
+    State(st): State<AppState>,
+    Path(org): Path<String>,
+    Query(a): Query<AtDoor>,
+    h: HeaderMap,
+) -> Answer {
+    let d = desk(&st, &h, &org).await?;
+    let cx = d.cx(&st, &org);
+    let found = door::look_up(cx, &Setup::load(cx).await?, &a.q, &a.event).await?;
+    Ok(Json(json!({ "bookings": found })))
+}
+
+#[derive(Deserialize)]
+struct Whose {
+    booking: String,
+}
+
+async fn send_code(
+    State(st): State<AppState>,
+    Path(org): Path<String>,
+    h: HeaderMap,
+    Json(b): Json<Whose>,
+) -> Answer {
+    let d = desk(&st, &h, &org).await?;
+    let cx = d.cx(&st, &org);
+    let sent = door::send_code(cx, &Setup::load(cx).await?, &b.booking).await;
+    sent.map(Json)
+}
+
+async fn code_in(
+    State(st): State<AppState>,
+    Path(org): Path<String>,
+    h: HeaderMap,
+    Json(t): Json<door::Told>,
+) -> Answer {
+    let d = desk(&st, &h, &org).await?;
+    let cx = d.cx(&st, &org);
+    let done = door::code_in(cx, &Setup::load(cx).await?, &t).await;
+    done.map(Json)
 }
 
 async fn meeting_list(State(st): State<AppState>, Path(org): Path<String>, h: HeaderMap) -> Answer {

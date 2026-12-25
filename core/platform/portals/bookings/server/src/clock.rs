@@ -1,11 +1,14 @@
-//! What happens by itself, every five minutes: holds that ran out, reminders, offers to the waiting list, events with too
+//! What happens by itself, every five minutes: holds that ran out, reminders to pay and to come,
+//! questions how it was, offers to the waiting list, events with too
 //! few people, refunds the gateway did not make, visits that are over, and repeating events that need new dates.
 
 use crate::asks;
 use crate::bookings;
 use crate::cx::{CLOCK, Cx, DAY, HOUR, Read, Rec, iso, now};
 use crate::events;
+use crate::nudge;
 use crate::online;
+use crate::ratings;
 use crate::series;
 use crate::setup::Setup;
 use mongodb::bson::{Bson, doc};
@@ -42,6 +45,18 @@ async fn of_org(cx: Cx<'_>) -> ApiResult<()> {
     }
     for b in cx.find(bookings::MODULE, online::open(), doc! {}).await? {
         done("refund", &b.id, online::tick(cx, &setup, &b.id).await);
+    }
+    if setup.settings.nudge_minutes > 0 {
+        for b in cx.find(bookings::MODULE, nudge::open(), doc! {}).await? {
+            done("nudge", &b.id, nudge::tick(cx, &setup, &b.id).await);
+        }
+    }
+    let hours = setup.settings.rating_hours;
+    if hours > 0 {
+        let over = ratings::due(hours);
+        for b in cx.find(bookings::MODULE, over, doc! {}).await? {
+            done("rating", &b.id, ratings::ask(cx, &setup, &b.id).await);
+        }
     }
     let open = doc! { "values.status": "published", "$or": [
         { "values.startsAt": { "$lte": iso(now() + DAY) } },

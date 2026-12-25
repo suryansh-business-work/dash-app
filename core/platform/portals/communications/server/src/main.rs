@@ -7,6 +7,9 @@
 //! the other portals publish become emails here too (`notices`).
 
 mod asks;
+mod call_words;
+#[cfg(test)]
+mod call_words_tests;
 mod campaigns;
 #[cfg(test)]
 mod campaigns_tests;
@@ -21,6 +24,9 @@ mod design_tests;
 mod desk;
 #[cfg(test)]
 mod desk_tests;
+mod domains;
+#[cfg(test)]
+mod domains_tests;
 mod envelope;
 mod inbound;
 #[cfg(test)]
@@ -39,7 +45,12 @@ mod otp;
 #[cfg(test)]
 mod otp_tests;
 mod outbox;
+mod own_mailboxes;
+#[cfg(test)]
+mod own_mailboxes_tests;
+mod phones;
 mod preferences;
+mod ready;
 mod roster;
 mod routes;
 mod rules;
@@ -56,6 +67,7 @@ mod slack_tests;
 #[cfg(test)]
 mod tests;
 mod traffic;
+mod versions;
 mod warmup;
 mod whatsapp;
 mod whatsapp_routes;
@@ -90,6 +102,10 @@ impl Extension for Communications {
     fn routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
         routes::router()
             .merge(connected::router())
+            .merge(versions::router())
+            .merge(domains::router())
+            .merge(own_mailboxes::router())
+            .merge(call_words::router())
             .merge(warmup::routes::router())
     }
 
@@ -101,6 +117,9 @@ impl Extension for Communications {
         Box::pin(async move {
             asks::ensure(records).await?;
             scenarios::ensure(records).await?;
+            phones::ensure(records).await?;
+            versions::ensure(records).await?;
+            domains::ensure(records).await?;
             envelope::ensure_indexes(records).await?;
             roster::ensure_indexes(records).await?;
             secrets::ensure(records).await?;
@@ -115,6 +134,7 @@ impl Extension for Communications {
             .chain(&[asks::ANSWER])
             .chain(&whatsapp::EVENTS)
             .chain(&scenarios::EVENTS)
+            .chain(&phones::EVENTS)
             .chain(&mailboxes::EVENTS)
             .chain(&otp::EVENTS)
             .chain(&safety::EVENTS)
@@ -156,6 +176,7 @@ impl Extension for Communications {
                     Ok(())
                 }
                 ("messages", WriteKind::Create | WriteKind::Update) => {
+                    own_mailboxes::guard(draft)?;
                     outbox::leave_out_foreign_parts(draft);
                     let was = draft.current.as_ref().map(|c| &c.values);
                     outbox::prepare(records, &draft.org, was, &mut draft.values).await
@@ -169,7 +190,12 @@ impl Extension for Communications {
                 ("templates", WriteKind::Create | WriteKind::Update) => {
                     let was = draft.current.as_ref().map(|c| &c.values);
                     mjml::prepare(was, &mut draft.values)?;
-                    design::prepare(was, &mut draft.values)
+                    design::prepare(was, &mut draft.values)?;
+                    if let Some(now) = &draft.current {
+                        let who = draft.actor.as_str();
+                        versions::keep_once(records, &draft.org, now, &draft.values, who).await?;
+                    }
+                    Ok(())
                 }
                 ("fragments", WriteKind::Delete) => {
                     let id = draft.current.as_ref().map_or("", |c| c.id.as_str());
@@ -215,7 +241,7 @@ impl Extension for Communications {
                 if ev.kind == catalogue::DELETED {
                     catalogue::forget(records, ev).await
                 } else {
-                    Ok(())
+                    ready::heard(records, ev).await
                 }
             } else if mailboxes::EVENTS.contains(&ev.kind.as_str()) {
                 mailboxes::heard(records, ev).await
@@ -237,6 +263,9 @@ impl Extension for Communications {
                 scenarios::handle(records, ev)
                     .await
                     .map_err(|e| e.message)?;
+            }
+            if phones::EVENTS.contains(&ev.kind.as_str()) {
+                phones::heard(records, ev).await.map_err(|e| e.message)?;
             }
             secrets::mark(records, ev).await.map_err(|e| e.message)
         })
@@ -291,12 +320,25 @@ impl Extension for Communications {
             |records| async move { slack::sweep(&records).await.map_err(|e| e.message) },
         )
         .lease(Duration::from_secs(1800));
-        vec![held, campaigns, workspaces, warmup::schedule()]
+        vec![
+            held,
+            campaigns,
+            workspaces,
+            warmup::schedule(),
+            domains::schedule(),
+            call_words::schedule(),
+        ]
+    }
+
+    /// Calls ask Integrations for the text of a recording.
+    fn lookups(&self) -> bool {
+        true
     }
 
     fn ai_prompts(&self) -> Vec<portal_engine::ai::PromptDef> {
         let mut all = library::prompts();
         all.extend(warmup::prompts());
+        all.extend(call_words::prompts());
         all
     }
 

@@ -7,12 +7,32 @@ import TableCell from '@mui/material/TableCell';
 import TableHead from '@mui/material/TableHead';
 import TableRow from '@mui/material/TableRow';
 import { useState } from 'react';
-import { dashboardPath, type EmailDashboard as Dashboard } from './api.ts';
+import { checkSendingDomain, dashboardPath, type EmailDashboard as Dashboard, sendingDomainsPath } from './api.ts';
 import { AlertsCard } from './Traffic.tsx';
+import type { Domains } from './warmupApi.ts';
+import { DomainCard } from './WarmupDomains.tsx';
 import { BucketBars, count, DaysPicker, Empty, Loading, Problem } from './common.tsx';
 
 /** A message sent without a template is raw HTML from code or a person. */
 export const templateName = (slug: string) => (slug ? slug : 'Raw HTML send');
+
+/** The domains email goes out from, each checked once a day. The numbers above stand without them. */
+function SendingDomains({ org }: Readonly<{ org: string }>) {
+  const { data, error, reload } = useApi<Domains>(sendingDomainsPath(org));
+  return (
+    <Box component="section" aria-label="Sending domains" sx={{ display: 'grid', gap: 1.5 }}>
+      <SectionHeader level={2} title="Sending domains" description="The domains your email connections send from, scored out of 100 once a day. Owners and admins get an email when a score goes down." />
+      {error && <Problem error={error} retry={reload} />}
+      {!data && !error && <Loading />}
+      {data?.items.length === 0 && <Empty>No email connection sends from a domain of your own.</Empty>}
+      {data && data.items.length > 0 && (
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 1.5 }}>
+          {data.items.map((d) => <DomainCard key={d.domain} domain={d} check={(name) => checkSendingDomain(org, name)} onDone={reload} />)}
+        </Box>
+      )}
+    </Box>
+  );
+}
 
 export function EmailDashboard({ title }: Readonly<{ title: string }>) {
   const { org } = usePortal();
@@ -81,6 +101,7 @@ export function EmailDashboard({ title }: Readonly<{ title: string }>) {
           </Card>
         </>
       )}
+      <SendingDomains org={org.slug} />
     </Box>
   );
 }

@@ -56,7 +56,8 @@ pub fn said(v: &Value) -> String {
 }
 
 impl Page<'_> {
-    pub async fn lead_form(&self, id: Option<&str>) -> ApiResult<Screen> {
+    /// `phone` is what a new lead starts with, typed on the dial pad.
+    pub async fn lead_form(&self, id: Option<&str>, phone: &str) -> ApiResult<Screen> {
         let meta = service::form_meta(self.records, self.org, id).await?;
         let (lead, options) = (&meta["lead"], &meta["options"]);
         let (values, custom, contact) = match id {
@@ -68,7 +69,7 @@ impl Page<'_> {
                     v["contacts"][0].clone(),
                 )
             }
-            None => (json!({}), json!({}), json!({})),
+            None => (json!({}), json!({}), json!({ "phone": phone })),
         };
         let of = |k: &str| s(&values, k);
         let kinds = choices(&options["leadTypes"]);
@@ -254,6 +255,16 @@ impl Page<'_> {
                 "This lead has no phone number yet.",
             ));
         };
+        let at = s(&v["lead"]["values"], "pipelineStage");
+        let next = list(&v, "stages")
+            .iter()
+            .filter(|x| x["allowed"] == true && s(x, "key") != at && s(x, "outcome") != "lost")
+            .map(|x| (s(x, "key").to_owned(), s(x, "name").to_owned()));
+        let stages: Vec<_> = blank("Leave it where it is")
+            .into_iter()
+            .chain(next)
+            .collect();
+        let tomorrow = portal_engine::calendar::add_days(&self.clock.now().await?[..10], 1);
         let mut f = Form::new("call");
         f.pick("number", "Number", &numbers, &first)
             .pick(
@@ -268,6 +279,12 @@ impl Page<'_> {
             .but(|n| n.visible_when(one_of("call.outcome", &["COMPLETED"])))
             .text("note", "What you talked about", "")
             .long()
+            .pick("stage", "Move the lead to", &stages, "")
+            .but(|n| n.set("field", "pipelineStage"))
+            .text_at("todo", "title", "Remind me to (you may leave it out)", "")
+            .text_at("day", "dueAt", "On the day", &tomorrow)
+            .typed("date")
+            .text("time", "At the time (like 15:30)", "10:00")
             // The same form sent twice is one call.
             .fixed("clientCallId", uuid::Uuid::new_v4().simple().to_string());
         let send = f.send(

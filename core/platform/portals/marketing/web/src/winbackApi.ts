@@ -16,6 +16,8 @@ export type Desk = { items: Inactive[]; total: number; page: number; pageSize: n
 export type DeskAsk = { days: number; called: string; everyone: boolean; q: string; page: number };
 
 const base = (org: string) => `${orgApi(org)}/winback`;
+/** Makes contacts of the customers other portals tell of who are none yet, 500 at a time. */
+export const bringCustomers = (org: string) => request<{ made: number; leftOut: number; left: number }>(`${base(org)}/contacts`, { method: 'POST', body: {} });
 export const deskPath = (org: string, a: DeskAsk) =>
   `${base(org)}?${new URLSearchParams({ days: String(a.days), called: a.called, everyone: String(a.everyone), q: a.q, page: String(a.page) })}`;
 export const callsPath = (org: string, id: string) => `${base(org)}/${encodeURIComponent(id)}/calls`;

@@ -3,6 +3,7 @@
 //! only for fields marked as filters; this one also answers dates, text, several values and whose a ticket is.
 //! With it, one change for many tickets at once.
 
+use crate::promises;
 use crate::routes::{
     TriageInput, field_error, ignore, live, obj, person, refuse, remove, save, set_status,
     settings, triage,
@@ -62,7 +63,7 @@ pub struct Query {
     pub sort: Option<String>,
     pub dir: Option<Dir>,
     pub filters: Vec<Filter>,
-    /// Open tickets before done ones, then those whose first reply is overdue, then by priority; the sort works
+    /// Open tickets before done ones, then those past the time to reply or to resolve, then by priority; the sort works
     /// inside each group.
     pub urgent_first: bool,
 }
@@ -116,6 +117,18 @@ fn num(s: &str) -> ApiResult<f64> {
 
 /// One filter as a MongoDB condition; None for one that is not filled in yet.
 fn clause(module: &Module, f: &Filter, offset: i64) -> ApiResult<Option<Document>> {
+    if module.id == "tickets" && f.field == promises::COLUMN {
+        let mut states: Vec<&str> = f.values.iter().flatten().map(|v| v.trim()).collect();
+        states.extend(f.value.as_deref().map(str::trim));
+        states.retain(|s| !s.is_empty());
+        return match f.op.as_str() {
+            _ if states.is_empty() => Ok(None),
+            "eq" | "in" => Ok(Some(promises::is_one_of(&states, now_ms()))),
+            op => Err(ApiError::bad_request(format!(
+                "resolution cannot be filtered with {op}."
+            ))),
+        };
+    }
     let own = matches!(f.field.as_str(), "createdAt" | "updatedAt");
     let field: Option<&Field> = module.field(&f.field);
     let kind = match (own, field) {
@@ -256,9 +269,17 @@ fn ordering(module: &Module, q: &Query, now: i64) -> ApiResult<Vec<Document>> {
             "_late",
             doc! { "$cond": [{ "$and": [
                 { "$in": ["$values.status", ["open", "waiting-on-customer"]] },
-                { "$eq": [{ "$ifNull": ["$values.firstResponseAt", Bson::Null] }, Bson::Null] },
-                { "$ne": [{ "$ifNull": ["$values.firstResponseDue", Bson::Null] }, Bson::Null] },
-                { "$lt": ["$values.firstResponseDue", iso(now)] },
+                { "$or": [
+                    { "$and": [
+                        { "$eq": [{ "$ifNull": ["$values.firstResponseAt", Bson::Null] }, Bson::Null] },
+                        { "$ne": [{ "$ifNull": ["$values.firstResponseDue", Bson::Null] }, Bson::Null] },
+                        { "$lt": ["$values.firstResponseDue", iso(now)] },
+                    ] },
+                    { "$and": [
+                        { "$ne": [{ "$ifNull": ["$values.resolveDue", Bson::Null] }, Bson::Null] },
+                        { "$lt": ["$values.resolveDue", iso(now)] },
+                    ] },
+                ] },
             ] }, 1, 0] },
         );
         add.insert("_rank", order_of("values.priority", &PRIORITY_ORDER));
@@ -375,7 +396,15 @@ async fn table_route(
 ) -> ApiResult<Json<Value>> {
     person(&state, &headers, &org).await?;
     let (rows, total) = page(&state.records, &org, &module, &q).await?;
-    let items: Vec<Value> = rows.iter().map(RecordView::json).collect();
+    let now = now_ms();
+    let shown = |r: &RecordView| {
+        let mut row = r.json();
+        if module == "tickets" {
+            row["values"][promises::COLUMN] = json!(promises::resolution(r, now));
+        }
+        row
+    };
+    let items: Vec<Value> = rows.iter().map(shown).collect();
     Ok(Json(json!({ "items": items, "total": total })))
 }
 

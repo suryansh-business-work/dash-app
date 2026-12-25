@@ -12,6 +12,7 @@
 //!
 //! The CRM holds no provider key: it asks Integrations (`crm.connection-requests.created`).
 
+use crate::leads::call_routing;
 use crate::leads::chats::leads_with_phone;
 use crate::leads::comms::{self, NewLog};
 use crate::leads::model::valid_phone;
@@ -261,6 +262,18 @@ async fn ringing(records: &Records, ev: &Envelope) -> ApiResult<()> {
         Some(tail) => leads_with_phone(records, org, &tail).await?,
         None => Vec::new(),
     };
+    if v.get("ringsPeople") == Some(&Value::Bool(true)) {
+        // The carrier waits: Integrations is told apart from what is written here, whose answer is an event too.
+        let (records, org, leads) = (records.clone(), org.clone(), leads.clone());
+        let (reference, connection) = (reference.clone(), vs(v, "connection"));
+        tokio::spawn(async move {
+            let lead = leads.first();
+            let told = call_routing::tell(&records, &org, lead, &reference, &connection).await;
+            if let Err(e) = told {
+                tracing::warn!(error = %e.message, "who takes a call could not be said");
+            }
+        });
+    }
     let caller = vs(v, "contact");
     if leads.is_empty() {
         let news =
@@ -292,6 +305,9 @@ async fn ringing(records: &Records, ev: &Envelope) -> ApiResult<()> {
         let (log, first) =
             comms::create_once(records, org, n, &format!("ring:{reference}")).await?;
         if first {
+            let ring = doc! { "ring": &reference };
+            let id = log["id"].as_str().unwrap_or_default();
+            comms::set_flags(records, org, id, ring).await?;
             let news = json!({ "from": from, "to": vs(v, "to"), "name": name, "lead": l.id, "log": log["id"] });
             records
                 .live()

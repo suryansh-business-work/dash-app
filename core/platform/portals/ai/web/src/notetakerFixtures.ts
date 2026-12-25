@@ -1,5 +1,5 @@
 /** Sample answers of the Note Taker API for the page tests. */
-import type { Counts, Line, Meeting, MeetingDetail, MeetingPage, Notes, NotetakerOptions, NotetakerSettings, Sharing, Speaker, Speakers, Step, TranscriptPage } from './notetakerApi.ts';
+import type { Counts, Delivery, Line, Meeting, MeetingDetail, MeetingPage, Notes, NotetakerOptions, NotetakerSettings, Sharing, Speaker, Speakers, Step, TranscriptPage } from './notetakerApi.ts';
 import { API } from './fixtures.ts';
 
 export const NT = `${API}/notetaker`;
@@ -19,7 +19,7 @@ export const meeting = (over: Partial<Meeting> = {}): Meeting => ({
 export const sharing = (over: Partial<Sharing> = {}): Sharing => ({ enabled: true, canShare: true, max: 20, sharedWithMe: false, sharedWith: [], ...over });
 
 export const detail = (over: Partial<MeetingDetail> = {}): MeetingDetail => ({
-  ...meeting(), sharing: sharing(), meetUrl: 'https://meet.google.com/abc-defg-hij', consent: { given: true, by: 'asha@acme.com', at: '2026-12-19T09:00:00.000Z' }, joinAttempts: 1, stopRequested: false,
+  ...meeting(), sharing: sharing(), meetUrl: 'https://meet.google.com/abc-defg-hij', guests: [], consent: { given: true, by: 'asha@acme.com', at: '2026-12-19T09:00:00.000Z' }, joinAttempts: 1, stopRequested: false,
   segmentsTotal: 6, segmentsDone: 6, transcriptLines: 120, transcriptPurgedAt: null, transcriptDays: 180, notesError: null, reviewedBy: null, reviewedAt: null,
   admittedAt: '2026-12-20T09:01:30.000Z', actions: ['regenerate', 'review', 'export', 'remove-transcript', 'delete'], notes: notes(), active: false, ...over,
 });
@@ -41,6 +41,11 @@ export const steps = (): { items: Step[] } => ({
     { at: '2026-12-20T09:35:00.000Z', action: 'notes-ready', by: 'notetaker@system', note: '' },
     { at: '2026-12-20T09:31:00.000Z', action: 'processing', by: 'notetaker@system', note: 'The meeting ended' },
   ],
+});
+
+export const delivery = (over: Partial<Delivery> = {}): Delivery => ({
+  id: 'd1', rule: 'To the team', channel: 'email', to: 'team@acme.com', status: 'sent', due: '2026-12-20T09:36:00.000Z', sentAt: '2026-12-20T09:37:00.000Z',
+  attempts: 1, error: null, link: null, canCancel: false, canRetry: false, ...over,
 });
 
 export const options = (over: Partial<NotetakerOptions> = {}): NotetakerOptions => ({

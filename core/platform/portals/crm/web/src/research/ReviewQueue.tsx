@@ -136,6 +136,7 @@ export function ReviewQueue({ jobLabel }: Readonly<{ jobLabel: (id: string) => s
         onClose={() => setOpen(null)}
         onApprove={(id) => setApproving([id])}
         onReject={(id) => setRejecting([id])}
+        onMerged={after}
       />
       </ErrorBoundary>
       {approving && (

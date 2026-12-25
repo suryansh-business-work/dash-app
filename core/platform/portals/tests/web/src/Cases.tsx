@@ -14,7 +14,7 @@ import { useState } from 'react';
 import { textOf, type SavedSettings } from './api.ts';
 import { CaseDetail } from './CaseDetail.tsx';
 import { CaseDialog } from './CaseDialog.tsx';
-import { ProjectFilter, SelectField, Severity, useAct, useUrl } from './common.tsx';
+import { Due, ProjectFilter, SelectField, Severity, useAct, useUrl } from './common.tsx';
 
 function Table() {
   const { definition } = usePortal();
@@ -33,15 +33,19 @@ function Board() {
   const { org } = usePortal();
   const url = useUrl();
   const priorities = useChoices('cases', 'priority');
+  const areas = useChoices('cases', 'area');
+  const environments = useChoices('cases', 'environment');
   const [q, setQ] = useState('');
   const [priority, setPriority] = useState('');
+  const [area, setArea] = useState('');
+  const [environment, setEnvironment] = useState('');
   const [dragged, setDragged] = useState<PortalRecord | null>(null);
   const search = useDebounced(q, 300);
   const { busy, act } = useAct();
   const confirm = useConfirm();
   const limits = useApi<SavedSettings>(`${orgApi(org.slug)}/tests-settings`).data?.settings.columnLimits ?? {};
   const { data, error, reload } = useApi<BoardAnswer>(
-    withQuery(`${moduleApi(org.slug, 'cases')}/board`, listQuery({ q: search, filters: { project: url.get('project'), priority, retired: 'false' } })),
+    withQuery(`${moduleApi(org.slug, 'cases')}/board`, listQuery({ q: search, filters: { project: url.get('project'), priority, area, environment, retired: 'false' } })),
   );
   const move = async (card: PortalRecord, stage: string) => {
     setDragged(null);
@@ -65,6 +69,8 @@ function Board() {
       <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap' }}>
         <TextField size="small" label="Search" value={q} onChange={(e) => setQ(e.target.value)} sx={{ width: 240 }} />
         <SelectField label="Priority" width={160} all="All priorities" options={priorities.options} value={priority} onChange={setPriority} />
+        <SelectField label="App or area" width={180} all="All apps and areas" options={areas.options} value={area} onChange={setArea} />
+        <SelectField label="Environment" width={180} all="All environments" options={environments.options} value={environment} onChange={setEnvironment} />
       </Stack>
       <Box sx={{ display: 'grid', gridAutoFlow: 'column', gridAutoColumns: 'minmax(230px, 1fr)', gap: 1, overflowX: 'auto', pb: 1 }}>
         {data.columns.map((column) => (
@@ -90,6 +96,7 @@ function Board() {
                     <Severity value={textOf(card, 'priority')} label={priorities.label(textOf(card, 'priority'))} />
                     {textOf(card, 'assignee') && <StatusChip label={textOf(card, 'assignee')} />}
                   </Stack>
+                  {textOf(card, 'dueDate') && <Typography variant="caption" component="div" sx={{ mb: 0.75 }}>Due <Due day={textOf(card, 'dueDate')} waits /></Typography>}
                   <SelectField label="Move to" disabled={busy} options={stages} value={textOf(card, 'stage')} onChange={(stage) => void move(card, stage)} />
                 </Paper>
               ))}

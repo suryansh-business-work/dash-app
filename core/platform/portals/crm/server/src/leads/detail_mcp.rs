@@ -291,6 +291,11 @@ pub fn tools() -> Vec<McpTool> {
             |call: ToolCall, a: LeadId| async move { detail::compose_options(&call.state, &call.org, &a.id).await },
         ),
         McpTool::read(
+            "crm_email_senders",
+            "The email connections the person may send a lead's email through: shared ones and their own mailboxes.",
+            |call: ToolCall, _: NoArgs| async move { Ok(detail::senders(&call.state.records, &call.org, &operator(&call)).await) },
+        ),
+        McpTool::read(
             "crm_render_template",
             "Renders an email template for a lead (its values under the given ones): subject, HTML and attachments.",
             |call: ToolCall, a: RenderArgs| async move {
@@ -299,9 +304,9 @@ pub fn tools() -> Vec<McpTool> {
         ),
         McpTool::write(
             "crm_send_lead_email",
-            "Emails one of a lead's contacts (mode template, text or rich) through the default email connection and logs it. Show the user the email and ask first.",
+            "Emails one of a lead's contacts (mode template, text or rich) through the default email connection (or `provider`, an id of crm_email_senders) and logs it. Show the user the email and ask first.",
             |call: ToolCall, a: SendArgs| async move {
-                detail::send_email(&call.state, &call.org, &a.lead, &a.email, &call.actor.email).await
+                detail::send_email(&call.state, &call.org, &a.lead, &a.email, &operator(&call)).await
             },
         )
         .confirmed(),

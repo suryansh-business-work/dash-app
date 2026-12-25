@@ -21,6 +21,8 @@ lapin = "4.13.0"
 rand = "0.10.5"
 mongodb = { version = "3.11.0", default-features = false, features = ["compat-3-0-0", "rustls-tls"] }
 # The response cache (cache.rs): plain TCP, Redis is on the private network.
+# The bell (bell.rs) asks the Employee portal for a person's notices.
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
 redis = { version = "1.8.5", default-features = false, features = ["connection-manager", "tokio-comp"] }
 regex = "1.13.2"
 rust_xlsxwriter = "0.106.0"

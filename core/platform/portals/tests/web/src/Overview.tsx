@@ -101,6 +101,7 @@ function Lately({ data }: Readonly<{ data: Front }>) {
         <Stat label="Open bugs" value={bugs} hint={`${serious} of them serious`} />
         <Stat label="Crashed screens" value={data.crashed} hint={`In the last ${data.days} days`} />
         <Stat label="Open manual runs" value={data.manual.open} />
+        <Stat label="Late test cases" value={data.lateCases} hint="Past the day they were due" />
       </Box>
       <Card title="Projects" action={all('quality')}><Projects /></Card>
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'repeat(2, minmax(0, 1fr))' }, gap: 1.5 }}>

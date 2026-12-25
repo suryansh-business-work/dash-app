@@ -7,7 +7,7 @@ import { expect, sectionUrl, settled, test } from '../src/fixtures.ts';
 import { editable, fill, input } from '../src/forms.ts';
 import { B, people } from '../src/people.ts';
 import { definitionOf, portalIds } from '../src/portals.ts';
-import { recordValues } from '../src/values.ts';
+import { mustFill, recordValues } from '../src/values.ts';
 
 for (const id of portalIds()) {
   for (const { section, module, title } of editable(definitionOf(id))) {
@@ -35,7 +35,7 @@ for (const id of portalIds()) {
       const changed = `Changed ${noun} of the test`;
       const values = recordValues(module, 1, new Map(), { owner: people.stranger.email, only: 'required' });
       await test.step('create', async () => {
-        for (const field of module.fields.filter((f) => f.required)) await fill(dialog, field, field.key === title.key ? first : values[field.key]);
+        for (const field of module.fields.filter((f) => mustFill(module, f))) await fill(dialog, field, field.key === title.key ? first : values[field.key]);
         await save.click();
         await expect(dialog).toBeHidden();
         await expect(page.getByText(`Saved “${first}”.`)).toBeVisible();

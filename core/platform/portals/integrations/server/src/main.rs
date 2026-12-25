@@ -70,6 +70,9 @@ mod lookups;
 #[cfg(test)]
 mod lookups_tests;
 mod mailbox;
+mod mailbox_own;
+#[cfg(test)]
+mod mailbox_own_tests;
 #[cfg(test)]
 mod mailbox_tests;
 mod mailbox_work;
@@ -99,6 +102,10 @@ mod payments;
 #[cfg(test)]
 mod payments_tests;
 mod payments_tools;
+mod paypal;
+mod pickup;
+#[cfg(test)]
+mod pickup_tests;
 mod play_store;
 mod portals_map;
 #[cfg(test)]
@@ -177,6 +184,9 @@ mod warmup;
 #[cfg(test)]
 mod warmup_tests;
 mod webhooks;
+mod webmail;
+#[cfg(test)]
+mod webmail_tests;
 mod whatsapp;
 mod whatsapp_work;
 #[cfg(test)]
@@ -227,6 +237,7 @@ impl Extension for Integrations {
             ai_limits::init(db).await.map_err(|e| e.to_string())?;
             reconcile::init(db).await.map_err(|e| e.to_string())?;
             call_costs::init(db).await.map_err(|e| e.to_string())?;
+            pickup::init(db).await.map_err(|e| e.to_string())?;
             truecaller::init(db).await.map_err(|e| e.to_string())?;
             shipping::init(db).await.map_err(|e| e.to_string())?;
             payments::init(db).await.map_err(|e| e.to_string())?;
@@ -257,6 +268,9 @@ impl Extension for Integrations {
         Box::pin(async move {
             if ev.kind == inbound::SNAPSHOT {
                 return inbound::on_snapshot(self, records, ev).await;
+            }
+            if mailbox_own::is_about_people(ev) {
+                return mailbox_own::heard(self, records, ev).await;
             }
             if ev.kind == requests::ANSWER {
                 return requests::answer(records, ev).await;
@@ -380,6 +394,7 @@ impl Extension for Integrations {
         webhooks::public_routes(self.clone())
             .merge(recordings::routes(self.clone()))
             .merge(truecaller::routes(self.clone()))
+            .merge(pickup::routes(self.clone()))
             .merge(live_calls::routes(self))
     }
 

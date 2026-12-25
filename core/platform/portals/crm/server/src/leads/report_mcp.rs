@@ -408,7 +408,15 @@ fn import_tools() -> Vec<McpTool> {
             "Imports rows of a file as leads (up to 2000): each row is checked like the lead form and duplicates are refused per row. Answers inserted, failed and an error per row.",
             |call: ToolCall, a: ImportArgs| async move {
                 let rows = mapped_rows(&a.rows, &a.mapping);
-                import::import(&call.state.records, &call.org, &rows, 2, &by(&call)).await
+                import::import(
+                    &call.state.records,
+                    &call.org,
+                    &rows,
+                    2,
+                    import::Mode::Create,
+                    &by(&call),
+                )
+                .await
             },
         ),
         McpTool::read(

@@ -53,10 +53,10 @@ describe('reviews to answer', () => {
     await click('Save the answer');
     expect(await screen.findByText('Answer saved.')).toBeInTheDocument();
     await closed();
-    await click('Close Bo without an answer');
+    await click('Needs no answer: Bo');
     expect(await screen.findByText('Not now.')).toBeInTheDocument();
     api.set(`POST ${API}/reviews/one/r2/close`, paper);
-    await click('Close Bo without an answer');
+    await click('Needs no answer: Bo');
     expect(await screen.findByText('Closed.')).toBeInTheDocument();
   });
 

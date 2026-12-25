@@ -2,6 +2,7 @@
 //! (brand library, theme, AI prompts).
 
 pub mod ai;
+pub mod apps;
 mod mcp;
 pub mod mjml;
 mod public;

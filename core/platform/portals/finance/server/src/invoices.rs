@@ -5,6 +5,7 @@
 
 use crate::billing::{self, Line, LineInput, TaxRate, major, minor};
 use crate::documents::{self, Desk, Paper, invoice_paper};
+use crate::gst;
 use crate::locks::{hold, is_duplicate, numbered};
 use crate::notices::{self, Notice, letter};
 use crate::routes::{check, obj, one, one_error, opt_text, refuse, save, status_of};
@@ -20,7 +21,7 @@ use portal_engine::money::money;
 use portal_engine::records::{Actor, Outcome, RecordView, Records};
 use portal_engine::values::FieldErrors;
 use schemars::JsonSchema;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::time::Duration;
@@ -37,7 +38,7 @@ const OPEN: [&str; 3] = ["sent", "partially-paid", "overdue"];
 const REMIND_LATE_DAYS: i64 = 3;
 const LINK_DAYS: u64 = 365;
 
-fn is_open(r: &RecordView) -> bool {
+pub fn is_open(r: &RecordView) -> bool {
     OPEN.contains(&status_of(r).as_str())
 }
 
@@ -49,7 +50,7 @@ pub async fn desk(records: &Records, org: &str) -> ApiResult<Desk> {
 // ---- Drafts ----
 
 /// An invoice as typed. Totals and tax are worked out by the server.
-#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct InvoiceInput {
     pub customer: String,
@@ -71,6 +72,9 @@ pub struct InvoiceInput {
     pub payment_url: String,
     pub terms: String,
     pub notes: String,
+    /// For a business with a GSTIN: the two digits of the state the supply is made in. Empty takes the state of the
+    /// customer's own GSTIN.
+    pub place_of_supply: String,
 }
 
 /// What a draft keeps of `i`, with its totals; every problem at once.
@@ -104,9 +108,19 @@ pub fn draft_values(
             "Use a link that starts with https://.".into(),
         );
     }
-    let priced = billing::price(&i.lines, &desk.docs.rates(&desk.tax), kept).and_then(|lines| {
-        billing::totals(&lines, i.tax_inclusive, desk.docs.round_total).map(|t| (lines, t))
-    });
+    let place = match gst::place(&i.place_of_supply, &i.customer_tax_id) {
+        Ok(p) => p,
+        Err(why) => {
+            e.insert("placeOfSupply".into(), why.into());
+            String::new()
+        }
+    };
+    let own = gst::own_state(&desk.tax);
+    let priced =
+        billing::price(&i.lines, &desk.docs.rates(&desk.tax), kept).and_then(|mut lines| {
+            gst::split(&mut lines, own.as_deref(), &place);
+            billing::totals(&lines, i.tax_inclusive, desk.docs.round_total).map(|t| (lines, t))
+        });
     let (lines, totals) = match priced {
         Ok(p) if e.is_empty() => p,
         Ok(_) => return Err(e),
@@ -121,6 +135,7 @@ pub fn draft_values(
         "customerTaxId": opt_text(&i.customer_tax_id), "reference": opt_text(&i.reference),
         "issueDate": opt_text(issue), "dueDate": opt_text(due), "paymentUrl": opt_text(&i.payment_url),
         "terms": opt_text(&i.terms), "notes": opt_text(&i.notes), "gstRate": null,
+        "placeOfSupply": if own.is_some() { opt_text(&place) } else { Value::Null },
     }));
     v.extend(obj(billing::record_values(
         &lines,
@@ -251,6 +266,7 @@ pub async fn before_write(records: &Records, d: &mut Draft) -> ApiResult<()> {
         "tax",
         "taxBreakdown",
         "roundOff",
+        "placeOfSupply",
     ] {
         keep.insert(
             key.into(),

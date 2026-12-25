@@ -61,14 +61,14 @@ describe('Preferences, more', () => {
     const odd: PreferenceSummary = {
       ...empty,
       bySource: [{ source: 'import', optOuts: 1, optIns: 0 }],
-      log: [{ at: '2026-12-11T10:00:00Z', email: 'ravi@example.com', name: '', category: 'billing', action: 'opt-in', via: 'team', by: 'sam@acme.com', reason: 'Asked by phone' },
+      log: [{ at: '2026-12-11T10:00:00Z', email: 'ravi@example.com', name: '', category: 'kind:billing', label: 'Billing news', action: 'opt-in', via: 'team', by: 'sam@acme.com', reason: 'Asked by phone' },
         { at: '2026-12-12T10:00:00Z', email: 'cy@example.com', name: 'Cy', category: 'support', action: 'opt-out', via: 'api', by: 'crm-sync', reason: null }],
     };
     mockApi({ [`GET ${API}/preferences/summary`]: odd });
     renderPage(<Preferences title="Mail preferences" />, { definition, session: member });
     expect(await screen.findByText('ravi@example.com')).toBeInTheDocument();
     expect(screen.getByText('import')).toBeInTheDocument();
-    expect(screen.getByText('billing')).toBeInTheDocument();
+    expect(screen.getByText('Billing news')).toBeInTheDocument();
     expect(screen.getByText('Opt-in')).toBeInTheDocument();
     expect(screen.getByText('By the team')).toBeInTheDocument();
     expect(screen.getByText('sam@acme.com')).toBeInTheDocument();

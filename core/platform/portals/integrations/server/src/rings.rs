@@ -60,13 +60,18 @@ pub fn read(conn: &Conn, v: &Value) -> Option<Ring> {
     (!ring.from.is_empty() && !ring.reference.is_empty()).then_some(ring)
 }
 
+/// The same call always has the same key.
+pub fn key(conn: &Conn, r: &Ring) -> String {
+    hex::encode(&Sha256::digest(format!("{}|{}", conn.id, r.reference))[..16])
+}
+
 /// Tells the portals that a call rings. The carrier posts again when it is unsure the first post arrived: the same
 /// call always has the same event id, so it is told once.
 pub async fn tell(records: &Records, conn: &Conn, r: &Ring) -> ApiResult<()> {
     if !records.events {
         return Ok(());
     }
-    let key = hex::encode(&Sha256::digest(format!("{}|{}", conn.id, r.reference))[..16]);
+    let key = key(conn, r);
     let some = |s: &str| (!s.is_empty()).then(|| s.to_owned());
     let at = DateTime::now().try_to_rfc3339_string().unwrap_or_default();
     let mut ev = Envelope::new(
@@ -78,6 +83,7 @@ pub async fn tell(records: &Records, conn: &Conn, r: &Ring) -> ApiResult<()> {
         json!({ "id": key, "title": r.from, "changed": [], "source": null, "values": {
             "from": r.from, "to": r.to, "reference": r.reference, "provider": conn.provider.id,
             "connection": conn.id, "contact": some(&r.name), "at": at,
+            "ringsPeople": crate::pickup::on(conn),
         } }),
     );
     ev.id = format!("ring-{key}");

@@ -3,10 +3,14 @@
 //! plain record save cannot: numbering, response times, status moves, threads, alerts and checks.
 
 use crate::Support;
+use crate::chat_clock;
+use crate::chat_desk;
+use crate::hours;
 use crate::mail_in::{InboundInput, receive_mail};
 use crate::mail_rules;
 use crate::playlists;
 use crate::probe;
+use crate::promises;
 use crate::rich::Words;
 use crate::rules::{
     self, Activity, LearningFacts, LearningInput, Settings, SettingsInput, TicketInput,
@@ -289,6 +293,10 @@ async fn settings_put(
     let current = settings_record(records, &org).await?;
     let now = Settings::from_values(current.as_ref().map(|r| &r.values));
     let next = rules::apply_settings(&now, &input).map_err(ApiError::invalid)?;
+    if next.chat_hours.zone != now.chat_hours.zone {
+        hours::check_zone(records, &next.chat_hours.zone).await?;
+    }
+    chat_desk::check_agents(records, &org, &now.chat_agents, &next.chat_agents).await?;
     match current {
         Some(r) => save(records, &org, "settings", &r, next.values(), &email).await?,
         None => create(records, &org, "settings", next.values(), &email).await?,
@@ -322,14 +330,10 @@ pub async fn start_ticket(
     let s = settings(records, org).await?;
     let opened = parse_ms(&ticket.created_at).unwrap_or_else(now_ms);
     let priority = text(&ticket.values, "priority").unwrap_or_else(|| "medium".into());
-    let due = rules::first_reply_due(opened, s.sla.hours(&priority));
     let no = rules::ticket_no("ST", &ticket.id);
-    let mut set = obj(json!({
-        "ticketNo": no,
-        "firstResponseDue": iso(due),
-        "dueBy": rules::day_at(due, s.utc_offset_minutes),
-        "lastMessageAt": iso(opened),
-    }));
+    let mut set = promises::dues(&s, &priority, opened, false);
+    set.insert("ticketNo".into(), json!(no));
+    set.insert("lastMessageAt".into(), json!(iso(opened)));
     if text(&ticket.values, "status").is_none() {
         set.insert("status".into(), json!("open"));
     }
@@ -523,6 +527,11 @@ pub async fn ticket_answer(records: &Records, org: &str, ticket: RecordView) -> 
             "dueAt": text(v, "firstResponseDue"),
             "firstResponseAt": text(v, "firstResponseAt"),
             "hours": s.sla.hours(&text(v, "priority").unwrap_or_default()),
+        },
+        "resolve": {
+            "state": promises::resolution(&ticket, now),
+            "dueAt": text(v, "resolveDue"),
+            "hours": s.promises.hours(&text(v, "priority").unwrap_or_default()),
         },
         "reopen": {
             "days": s.reopen_days,
@@ -1027,6 +1036,22 @@ pub async fn tell_assignee(
     Ok(())
 }
 
+/// The times a new priority sets: to resolve while the ticket is not done, and to answer while nobody has yet.
+pub async fn new_dues(
+    records: &Records,
+    org: &str,
+    ticket: &RecordView,
+    priority: &str,
+) -> ApiResult<Values> {
+    if rules::is_done(&text(&ticket.values, "status").unwrap_or_default()) {
+        return Ok(Map::new());
+    }
+    let s = settings(records, org).await?;
+    let opened = parse_ms(&ticket.created_at).unwrap_or_else(now_ms);
+    let replied = text(&ticket.values, "firstResponseAt").is_some();
+    Ok(promises::dues(&s, priority, opened, replied))
+}
+
 /// Changes a ticket's priority, category or assignee. A new assignee is told, and the conversation says who it is.
 pub async fn triage(
     records: &Records,
@@ -1042,17 +1067,7 @@ pub async fn triage(
             return Err(field_error("priority", "Choose one of the options."));
         }
         set.insert("priority".into(), json!(p));
-        // A new priority sets a new response time while nobody has answered yet.
-        if text(&ticket.values, "firstResponseAt").is_none() {
-            let s = settings(records, org).await?;
-            let opened = parse_ms(&ticket.created_at).unwrap_or_else(now_ms);
-            let due = rules::first_reply_due(opened, s.sla.hours(p));
-            set.insert("firstResponseDue".into(), json!(iso(due)));
-            set.insert(
-                "dueBy".into(),
-                json!(rules::day_at(due, s.utc_offset_minutes)),
-            );
-        }
+        set.extend(new_dues(records, org, &ticket, p).await?);
     }
     if let Some(c) = &input.category {
         set.insert("category".into(), json!(c));
@@ -1405,8 +1420,12 @@ pub async fn chat_answer(records: &Records, org: &str, chat: RecordView) -> ApiR
     let chat = c.remove(0);
     let messages = messages_of(records, org, &chat.id).await?;
     let presence = crate::visitor_chat::presence(records, org, &chat.id).await?;
+    let closes = match presence {
+        Value::Null => None,
+        _ => chat_clock::closes_at(&chat, &settings(records, org).await?),
+    };
     Ok(
-        json!({ "chat": view(&chat), "messages": messages.iter().map(view).collect::<Vec<_>>(), "presence": presence }),
+        json!({ "closesAt": closes, "chat": view(&chat), "messages": messages.iter().map(view).collect::<Vec<_>>(), "presence": presence }),
     )
 }
 
@@ -1498,6 +1517,7 @@ pub async fn open_chat(
             email,
         )
         .await?;
+        return chat_desk::give(records, org, chat, email).await;
     }
     Ok(chat)
 }
@@ -1527,6 +1547,12 @@ async fn chat_detail(
     Ok(Json(chat_answer(&state.records, &org, chat).await?))
 }
 
+/// Whether an agent answers the chat. One it was only given to (`chat_desk.rs`) has not picked it up yet.
+pub fn picked_up(chat: &RecordView) -> bool {
+    let waits = text(&chat.values, "status").as_deref() == Some("waiting");
+    text(&chat.values, "agent").is_some() && !waits
+}
+
 /// Puts `email` on a chat nobody has picked up, with the notice the visitor sees.
 async fn claim(
     records: &Records,
@@ -1534,7 +1560,7 @@ async fn claim(
     chat: RecordView,
     email: &str,
 ) -> ApiResult<RecordView> {
-    if text(&chat.values, "agent").is_some() || !is_email(email) {
+    if picked_up(&chat) || !is_email(email) {
         return Ok(chat);
     }
     let notice = rules::claim_notice(email);
@@ -1695,7 +1721,7 @@ pub async fn close_with(
         return Ok(chat);
     }
     post_message(records, org, id, "System", "system", line, &[], email).await?;
-    save(
+    let chat = save(
         records,
         org,
         "chats",
@@ -1703,7 +1729,9 @@ pub async fn close_with(
         obj(json!({ "status": "closed", "closedAt": iso(now_ms()), "unread": 0 })),
         email,
     )
-    .await
+    .await?;
+    chat_clock::send_transcript(records, org, &chat, email).await?;
+    Ok(chat)
 }
 
 async fn chat_close(
@@ -2562,6 +2590,7 @@ pub async fn remove_learning(records: &Records, org: &str, id: &str, email: &str
         video::discard(records, &key).await;
     }
     crate::progress::forget(records, org, id).await?;
+    crate::team::forget(records, org, id).await?;
     playlists::announce(records, org, &held, true, email).await?;
     crate::subtitles::delete_all(records, org, id, email).await
 }

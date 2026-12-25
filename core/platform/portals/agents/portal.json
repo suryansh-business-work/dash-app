@@ -109,6 +109,23 @@
           "label": "Quiet hours after a person answers",
           "type": "number",
           "help": "How long the bot stays quiet after a person answers in the chat; empty takes the organization setting, 0 keeps it quiet until the chat is given back."
+        },
+        {
+          "key": "publishedVersion",
+          "label": "Version",
+          "type": "number",
+          "help": "Counts how often it was published; customers talk with this version."
+        },
+        {
+          "key": "publishedAt",
+          "label": "Published at",
+          "type": "datetime"
+        },
+        {
+          "key": "draftAt",
+          "label": "Unpublished changes since",
+          "type": "datetime",
+          "help": "Somebody changed the bot after it was published. Customers do not see it yet."
         }
       ]
     },
@@ -672,7 +689,8 @@
       "label": "Handovers",
       "kind": "module",
       "module": "handovers",
-      "group": "Answer"
+      "group": "Answer",
+      "waiting": "waiting"
     },
     {
       "id": "contacts",
@@ -680,6 +698,12 @@
       "kind": "module",
       "module": "contacts",
       "group": "Answer"
+    },
+    {
+      "id": "report",
+      "label": "Analytics",
+      "kind": "custom",
+      "group": "History"
     },
     {
       "id": "runs",

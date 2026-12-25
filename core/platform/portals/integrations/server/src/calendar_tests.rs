@@ -64,7 +64,12 @@ fn leaves_out_what_nobody_would_sit_in() {
         e,
         json!({ "id": "e1_20261224T093000Z", "title": "Weekly sync", "start": "2026-12-24T15:00:00+05:30",
             "end": "2026-12-24T15:30:00+05:30", "link": "https://meet.google.com/abc-defg-hij",
-            "organizer": "ravi@acme.com", "people": 2 })
+            "organizer": "ravi@acme.com", "people": 2, "guests": ["ravi@acme.com"] })
+    );
+    let room = json!({ "attendees": [{ "email": "Room@acme.com", "resource": true }, { "email": "Asha@blue.in" }, {}] });
+    assert_eq!(
+        event(&with(room)).unwrap()["guests"],
+        json!(["asha@blue.in"])
     );
     for gone in [
         json!({ "status": "cancelled" }),

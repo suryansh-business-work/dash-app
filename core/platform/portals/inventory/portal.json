@@ -537,7 +537,7 @@
     {"id": "supplier-invoices", "label": "Supplier invoices", "kind": "custom", "group": "Buying", "module": "supplier-invoices", "paths": ["inventory"]},
     {"id": "suppliers", "label": "Suppliers", "kind": "module", "group": "Buying", "module": "suppliers"},
     {"id": "supplier-contacts", "label": "Supplier sign-ins", "kind": "custom", "group": "Buying", "module": "supplier-contacts", "paths": ["inventory"]},
-    {"id": "items", "label": "Items", "kind": "module", "group": "Setup", "module": "items"},
+    {"id": "items", "label": "Items", "kind": "module", "group": "Setup", "module": "items", "waiting": "low"},
     {"id": "stores", "label": "Stores", "kind": "module", "group": "Setup", "module": "stores"},
     {"id": "settings", "label": "Rules", "kind": "custom", "group": "Setup", "paths": ["inventory"]},
     {"id": "lists", "label": "Lists", "kind": "lists", "group": "Setup"},

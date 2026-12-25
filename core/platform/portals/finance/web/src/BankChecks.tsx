@@ -6,7 +6,7 @@ import { Card, formatDateTime, formatMoney, FormDialog, FormSelect, FormText, no
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { accountNumber } from './api.ts';
 import { attempt, Loaded, ReadOnlyNote, Rows, Status, Tiles, useManager, type Cell } from './common.tsx';
 import { askBank, bankChecksPath, checkAccount, type BankCheck, type BankChecks as Answer, type WaitingAccount } from './desk.ts';
@@ -20,13 +20,15 @@ const WAITING: Array<Cell<WaitingAccount>> = [
   { label: 'Paid by', value: (a) => methodName(a.method) },
   { label: 'Asked for', value: (a) => formatMoney(a.amount), align: 'right' },
 ];
-const near = (match: number) => (match >= 80 ? 'good' : match >= 60 ? 'warn' : 'bad');
+/** The name the bank holds, and how near it is to the one on the account. */
+export const BankName = ({ name, match }: Readonly<{ name: string | null; match: number }>) =>
+  name ? <>{name} <StatusChip label={`${match}% match`} tone={match >= 80 ? 'good' : match >= 60 ? 'warn' : 'bad'} /></> : <>—</>;
 const CHECKS: Array<Cell<BankCheck>> = [
   { label: 'When', value: (c) => formatDateTime(c.at) },
   { label: 'Payee', value: (c) => c.payee || '—' },
   { label: 'Account', value: (c) => c.account || '—' },
   { label: 'Result', value: (c) => <Status value={c.outcome} /> },
-  { label: 'Name at the bank', value: (c) => (c.registeredName ? <>{c.registeredName} <StatusChip label={`${c.match}% match`} tone={near(c.match)} /></> : '—') },
+  { label: 'Name at the bank', value: (c) => <BankName name={c.registeredName} match={c.match} /> },
   { label: 'Reference and note', value: (c) => [c.reference, c.note].filter(Boolean).join(' · ') || '—' },
   { label: 'By', value: (c) => c.by },
 ];
@@ -58,7 +60,11 @@ export function BankChecks({ title }: Readonly<{ title: string }>) {
         )}
       </Loaded>
       {checking && (
-        <CheckDialog account={checking} onClose={() => setChecking(null)} onDone={(match) => { setChecking(null); notifySuccess(match === null ? 'The account did not pass.' : `The account is checked. The names match ${match}%.`); answer.reload(); }} />
+        <CheckDialog
+          whose={checking.payee} onClose={() => setChecking(null)} onDone={() => { setChecking(null); answer.reload(); }}
+          save={async (values) => (await checkAccount(org.slug, checking.withdrawal, values)).match}
+          account={<>{checking.holder || checking.payee}, {methodName(checking.method)}: {checking.method === 'upi' ? checking.account : <RevealNumber masked={checking.account ?? ''} reveal={() => accountNumber(org.slug, 'withdrawals', checking.withdrawal)} />}</>}
+        />
       )}
     </Stack>
   );
@@ -66,21 +72,22 @@ export function BankChecks({ title }: Readonly<{ title: string }>) {
 
 const RESULTS = [{ value: 'verified', label: 'The account is theirs' }, { value: 'failed', label: 'It is not, or the bank does not know it' }];
 
-function CheckDialog({ account, onClose, onDone }: Readonly<{ account: WaitingAccount; onClose: () => void; onDone: (match: number | null) => void }>) {
-  const { org } = usePortal();
+export type CheckResult = { outcome: string; registeredName: string; reference: string; note: string };
+
+/** Writes down what the bank says of an account; `save` answers how near the two names are. */
+export function CheckDialog({ whose, account, save, onClose, onDone }: Readonly<{ whose: string; account: ReactNode; save: (result: CheckResult) => Promise<number>; onClose: () => void; onDone: () => void }>) {
   const form = useSchemaForm(accountCheckSchema, {
     defaultValues: { outcome: 'verified', registeredName: '', reference: '', note: '' },
     onSubmit: async (values) => {
-      const { match } = await checkAccount(org.slug, account.withdrawal, values);
-      onDone(values.outcome === 'verified' ? match : null);
+      const match = await save(values);
+      notifySuccess(values.outcome === 'verified' ? `The account is checked. The names match ${match}%.` : 'The account did not pass.');
+      onDone();
     },
   });
   const good = form.watch('outcome') === 'verified';
   return (
-    <FormDialog form={form} title={`Check the account of ${account.payee}`} description="Send a small transfer or ask the bank, then write down the name the bank shows." submitLabel="Record the check" danger={!good} onClose={onClose}>
-      <Typography variant="body2" component="div">
-        {account.holder || account.payee}, {methodName(account.method)}: {account.method === 'upi' ? account.account : <RevealNumber masked={account.account ?? ''} reveal={() => accountNumber(org.slug, 'withdrawals', account.withdrawal)} />}
-      </Typography>
+    <FormDialog form={form} title={`Check the account of ${whose}`} description="Send a small transfer or ask the bank, then write down the name the bank shows." submitLabel="Record the check" danger={!good} onClose={onClose}>
+      <Typography variant="body2" component="div">{account}</Typography>
       <FormSelect name="outcome" label="Result" options={RESULTS} />
       {good && <FormText name="registeredName" label="Name at the bank" />}
       <FormText name="reference" label="Bank reference" hint="Of the test transfer, when you made one." />

@@ -21,11 +21,12 @@ with status `queued`, Integrations sends it through the organization's connectio
 | Email | Email logs | custom (`email-logs`) | Every email by status, with its steps, how long it took to go out, what a failure means and what to do, its HTML and values; failed, skipped and cancelled ones can be queued again, and those that did not go out yet cancelled, one or many. |
 | Email | Mail preferences | custom (`mail-preferences`) | Opt-outs by category and source, one person's preferences today, a change recorded by hand, the change log. |
 | Email | Mail automation | custom (`mailboxes`) | The inboxes that are read for new emails: connected or not, when last read, the last error, and what Support does with their mails. Owners and admins connect one by signing in at Google or Microsoft, add another, read one now, stop reading and disconnect. |
+| Email | My mailboxes | custom (`my-mailboxes`) | Every member connects their own Gmail or Microsoft mailbox to send emails from, tests it, chooses the one that is used and disconnects it. |
 | Email | Warm-up | custom (`warmup`) | A pool of up to 100 mailboxes (a connected Gmail mailbox, or an email sender that only sends) that send each other short, different, AI-written mails and answer some of them, a little more each day, so mail providers learn to trust them. Tabs: a dashboard (health, statuses, where mail landed, a chart per day, sending domains), the mailboxes (switch on or off, own daily limit, reply rate and languages, **Run now**, remove), the log (search, kind, status and where it landed), the sending domains (SPF, DKIM, DMARC, MX and three blocklists, score out of 100, what to fix, check again) and the plan. Owners and admins only. |
 | WhatsApp | WhatsApp dashboard | custom (`whatsapp-dashboard`) | The same dashboard for WhatsApp alone. |
 | WhatsApp | WhatsApp templates | custom (`whatsapp-templates`) | Header, message, footer and buttons with samples, seen as a phone shows them in light and dark; a test to one number. **Send for approval** hands one to WhatsApp through a connection, and the template follows what WhatsApp decides, with the reason of a refusal. |
 | WhatsApp | WhatsApp numbers | custom (`whatsapp-accounts`) | Each connection: the number, its quality, how many new people it may write to a day, the credit left and what is wrong with it. Owners and admins check one now, ask what became of messages without news, and read its templates again. |
-| WhatsApp | WhatsApp scenarios | custom (`whatsapp-scenarios`) | An approved template that goes out by itself when something happens in another portal, to the person it is about or to numbers of the team, with a preview, how many went out and a switch. |
+| WhatsApp | WhatsApp scenarios | custom (`whatsapp-scenarios`) | An approved template that goes out by itself when something happens in another portal, to the person it is about or to numbers of the team, with a preview, how many went out and a switch. **Ready-made** has a text for everything that can start one and sends the ticked ones for approval in one press. |
 | WhatsApp | Provider templates | custom (`whatsapp-approved`) | The templates as the provider has them, with the approval, the reason of a refusal and a preview; an approved one opens in New message. Owners and admins can delete one at the provider. |
 | WhatsApp | WhatsApp logs | custom (`whatsapp-logs`) | Every message with its steps and cost, seen as the person saw it. |
 | Slack | Slack workspace | custom (`slack`) | The workspace's channels, what the bot may not do there and how to let it, what was posted from here and what was said in Slack with its threads, and a composer that queues a post. Owners and admins create, rename, archive and invite. |
@@ -91,9 +92,11 @@ channel is found by its id, else by its name; purpose, alerts and Active stay as
 Slack is marked archived, but only when the list was whole and the bot may see channels of that kind. The topic of a private
 channel is not kept. What is said in a channel is read from Slack each time and not stored; a private channel only by owners
 and admins, and never a conversation between people. Who posted a message from here may change or delete it in Slack, and
-owners and admins every message of the bot; a deleted one stays deleted in the log whatever is reported later.
+owners and admins every message of the bot; a deleted one stays deleted in the log whatever is reported later. A post may answer in a
+thread (`thread`, Slack's moment of the message), go under a name and picture of its own (`senderName`, `senderIcon`) and have a
+Block Kit layout (`layout`).
 
-## WhatsApp numbers, approval and scenarios (`whatsapp.rs`, `scenarios.rs`)
+## WhatsApp numbers, approval and scenarios (`whatsapp.rs`, `scenarios.rs`, `ready.rs`)
 
 Only official providers are used. Integrations looks at the connections, hands templates in and deletes them (see Questions to
 a provider). Templates can be handed in through Meta, WAPI, Gupshup and AiSensy; those of WATI and Interakt are written in their
@@ -104,11 +107,17 @@ A scenario listens to events of other portals:
 
 | From | What happens |
 | --- | --- |
-| `ecomm.orders` | placed, paid, shipped, delivered, cancelled |
-| `bookings.bookings` | confirmed, another time, cancelled, completed |
+| `ecomm.orders` | placed, paid, shipped, out for delivery, not delivered, delivered, cancelled, money given back |
+| `ecomm.returns`, `ecomm.customers` | approved, arrived, refused; an account made in the shop |
+| `bookings.bookings`, `bookings.waitlist` | confirmed, another time, cancelled, completed; a place came free |
 | `finance.invoices` | sent, overdue, paid |
-| `support.tickets`, `support.callbacks` | opened, resolved; a call back asked for |
+| `finance.failed-payments`, `finance.refunds` | a payment failed, its claim was decided; a refund was paid |
+| `finance.payouts`, `finance.withdrawals`, `finance.transfers` | paid; a withdrawal approved or refused |
+| `support.tickets`, `support.callbacks` | opened, answered for the first time, resolved; a call back asked for |
 | `hr.candidates` | invited to an interview, another day for it, an offer |
+
+Returns, payments and payouts only say an email address. `_phones` (`phones.rs`) keeps the number Customers has for each
+address, until the customer is deleted or no longer wants WhatsApp; without a number nobody is written to.
 
 It is switched on only with an approved template whose variables are all filled. One happening sends one message per scenario
 and number, however often its event comes (`_scenario_messages` remembers it for 90 days); an event that changes nothing that
@@ -125,6 +134,14 @@ A mailbox connected here goes with it; one connected in Integrations keeps its a
 `support.mailboxes.created`, `.updated`, `.deleted` and `.restored` keep a copy of Support's rule for each address in the module
 `mailboxes` (`"writes": "extension"`: rules are changed in Support). A rule saved before this copy existed appears when Support
 saves it again.
+
+## My mailboxes (`own_mailboxes.rs`)
+
+Every member can connect up to five Gmail or Microsoft mailboxes of their own, through the organization's developer app, and send
+from them: **Send through, My mailbox** in New message, and in the email window of a lead in the CRM. One of them is the usual
+one, which is used. They are for sending only and nothing in them is read. The message carries the person in `sendAs`; only they
+can write, change or send it again, everybody else can only cancel it. Opt-outs and sending rules hold as for any email. Campaigns
+and typed texts of other channels cannot go this way. Who leaves the organization takes the mailboxes along.
 
 ## Email warm-up (`warmup/`)
 
@@ -261,9 +278,11 @@ Every route needs a member of the organization in this portal.
 | `GET email/dashboard?days=` | The dashboard over 1 to 90 days (default 7) from the `messages` log. |
 | `GET email/usage` | Sent, skipped and failed per template, with the last send and attempt. |
 | `POST email/render` | `{ body, subject, fragment, footerNote, vars }`: the HTML through the fragment, with errors and warnings. With `design` (blocks) or `mjml` instead of `body` it also answers the `body` they make; 422 says which block, or what in the MJML, is wrong. |
+| `GET email/domains`, `POST email/domains/check` | The domains the email connections send from (`domains.rs`), each looked up once a day: SPF, DKIM, DMARC, mail servers and block lists as a score out of 100, and the score before. A lower score is looked at again an hour later before the notice `domain-score` goes to owners and admins. |
+| `GET email/templates/{id}/versions` | What the template said before (at most 50, newest first; `versions.rs`). Saves of one person within ten minutes are one version. |
 | `POST email/templates/{id}/test` | `{ to, vars }`: one address only (422 otherwise); queues `[Test] subject` with origin `test`. |
 | `POST email/send` | `{ template, to, vars, language }`: queues the email, or logs it skipped (template off, opted out) or failed (no template, no address, render error, over 10,000 characters). |
-| `POST preferences` | Records a change; a WhatsApp one needs the `phone` it is about, required categories cannot be switched off, a mangled ref is dropped. |
+| `POST preferences` | Records a change; a WhatsApp or SMS one needs the `phone` it is about, required categories cannot be switched off, a mangled ref is dropped. |
 | `GET preferences/summary?days=&channel=` | Opt-outs and opt-ins by category and source over 1 to 365 days (default 30). |
 | `GET preferences/person?email=&channel=` | One person's categories today and their changes, newest first. |
 | `GET otp/analytics?start=&end=&today=` | Per-day OTP counts and totals; the window is checked (field errors). |
@@ -278,6 +297,8 @@ Every route needs a member of the organization in this portal.
 | `GET whatsapp/accounts`, `POST whatsapp/accounts/{id}/{look,reconcile,read-templates}` | The connections; owners and admins check one, ask what became of messages, read its templates. |
 | `POST whatsapp/templates/{id}/submit`, `DELETE whatsapp/catalogue/{id}` | Owners and admins: `{ connection }` sends a template for approval; deletes one at the provider. |
 | `GET`, `POST whatsapp/scenarios`, `PUT`, `DELETE whatsapp/scenarios/{id}`, `POST whatsapp/scenarios/preview` | The scenarios and what they can listen to; owners and admins change them; a preview saves nothing. |
+| `POST whatsapp/scenarios/ready` | Owners and admins: `{ event, connection }` writes the ready-made text of a happening as the template `ready_<event>`, sends it for approval and makes its scenario, which switches itself on once the template is approved. |
+| `PUT whatsapp/scenarios/picture` | Owners and admins: `{ picture }`, above the ready-made texts and in every scenario whose template shows a picture and that names none. |
 | `GET warmup/dashboard?days=` | Owners and admins: the pool by status, average health, the last 7 days and where mail landed, a chart per day (7, 14 or 30 days, in the plan's time zone), the domains and the plan. |
 | `GET`, `POST warmup/mailboxes`, `PUT`, `DELETE warmup/mailboxes/{id}` | The pool with each mailbox's numbers; `{ kind, connection }` adds one (422 under the field for an account Integrations does not offer or an address already in the pool as the other kind; an address already in it signs in again with the new connection; 422 when the pool is full); `{ maxPerDay, replyRate, languages }` sets its own limits (null or empty follows the plan); removing one deletes its log rows. |
 | `POST warmup/mailboxes/{id}/{enable,disable,run}` | Switches it on or off (422 when it must sign in again); **Run now** does one round for it at once, still within its day's quota (409 while a round runs). |
@@ -287,12 +308,15 @@ Every route needs a member of the organization in this portal.
 | `GET warmup/logs?search=&kind=&status=&placement=&sort=&dir=&page=&pageSize=` | A page of the log (page sizes 10, 25, 50, 100; sort by sentAt, fromEmail, toEmail, kind, status or placement). |
 | `GET`, `PUT warmup/plan`, `POST warmup/plan/tag` | The plan; saving checks every limit by field (422); a new tag for new mail. |
 | `GET warmup/domains`, `POST warmup/domains/check` | The pool's domains with their kept check; `{ domain }` checks one now. |
+| `GET`, `POST my-mailboxes`, `POST my-mailboxes/{id}/{connect,usual,test,disconnect}` | The own mailboxes of who asks, and the apps to sign in through; `{ like }` adds one and, like connect, answers the sign-in page. |
 | `GET`, `POST mailboxes`, `POST mailboxes/{id}/{connect,read,stop,disconnect}` | The inboxes with Support's rules; owners and admins: `{ like, name }` adds one through the app of another and, like connect, answers the sign-in page. |
 
 The logs, dashboards, rules and ready-made templates (`desk.rs`):
 
 | Route | Does |
 | --- | --- |
+| `GET calls/words`, `PUT calls/words` | Whether every recorded call is written down by itself (`{ automatic }`; owners and admins change it). |
+| `POST calls/{id}/words` | The recording of a call as text, with a summary, the mood and the outcome by AI; a transcript that is there already is kept (`call_words.rs`). |
 | `GET logs/{module}` | A page of `messages`, `slack-messages`, `otp-logs`, `calls` or `call-events`: `q`, `f.<field>`, `eq.<text field>`, `from`, `to`, `sort`, `dir`, `page`, `pageSize`, with the count of each status. |
 | `POST logs/{module}/delete` | Owners and admins: `{ ids }` or `{ before, channel }`, at most 200 a call; answers `{ deleted, kept, remaining }`. |
 | `POST messages/retry` | `{ ids }`: queues failed, skipped and cancelled messages again, and says why one cannot go. |
@@ -307,7 +331,7 @@ The logs, dashboards, rules and ready-made templates (`desk.rs`):
 | `GET whatsapp/catalogue?status=&q=` | The provider's templates and how many there are of each approval. |
 | `GET notices`, `PUT notices/{kind}`, `GET notices/{kind}/preview` | The notices sent by email; admins switch one on or off with the version they read; what it looks like. |
 | `GET messages/{id}/delivery` | Its steps, how long it took to go out, what a failure means, and whether it can be queued again. |
-| `GET channel-connections` | How the email, WhatsApp, SMS, calling and chat connections stand now, asked of Integrations (`connections.status`), and where they are set up; on the dashboard (`connected.rs`). |
+| `GET channel-connections` | How the email, WhatsApp, SMS, calling and chat connections stand now, asked of Integrations (`connections.status`), which of them a message can be sent through (`choices`), and where they are set up; `away` when Integrations does not answer within 4 seconds; on the dashboard and in New message (`connected.rs`). |
 | `GET traffic?channel=&from=&to=` | The dashboard's numbers, the period before, and warnings. |
 | `GET sending-rules`, `PUT sending-rules/{channel}` | The rules; admins save them with the version they read. |
 | `GET library`, `POST library` | The ready-made templates and which are here; adds the missing ones. |
@@ -325,13 +349,13 @@ unsubscribe of mail apps (opened in a browser, it shows the page instead).
 
 Reads: `search_message_log`, `get_message_delivery`, `get_messaging_dashboard`, `get_email_deliverability`,
 `get_email_template_usage`, `preview_email`, `get_sending_rules`, `list_starter_templates`, `get_person_preferences`,
-`get_preference_summary`, `get_otp_analytics`, `get_call_statistics`, `test_call_routing`, `get_slack_summary`, `get_slack_workspace`,
+`get_preference_summary`, `get_otp_analytics`, `get_call_statistics`, `write_down_call`, `set_up_ready_whatsapp_scenario`, `test_call_routing`, `get_slack_summary`, `get_slack_workspace`,
 `read_slack_channel`, `check_message`, `list_whatsapp_accounts`, `list_whatsapp_scenarios`, `preview_whatsapp_scenario`, `list_inboxes`,
 `list_provider_templates`, `get_code_rules`, `get_notice_rules`, `preview_notice`, `list_campaigns`, `get_campaign`, `check_campaign`.
 
 Writes (with a reason): `install_starter_templates`, `connect_fragment`, `draft_email`, `record_preference_change`, `save_campaign`, `sync_slack_channels`,
 `check_whatsapp_account`, `ask_whatsapp_deliveries`,
-`design_email_template`; and, only
+`design_email_template`, `list_email_template_versions`, `restore_email_template_version`, `list_sending_domains`, `check_sending_domain`; and, only
 after the person confirms, `retry_messages`, `delete_log_rows`, `send_template_email`, `send_template_test`,
 `update_sending_rules`, `reset_to_original`, `send_message`, `cancel_messages`, `update_notice_rule`,
 `send_campaign_test`, `change_campaign`, `delete_campaign`, `send_code`, `update_code_rules`,
@@ -353,6 +377,10 @@ One file per custom page with a `*.test.tsx` next to it; `schemas.ts` holds the 
 server uses), `api.ts` and `deskApi.ts` the calls, `LogTable.tsx` the table every log page shares, and
 `MessageFields.tsx` the fields of a message that New message and Campaigns share. Run the tests with `npx vitest run --root portals/communications/web` from
 `core/platform`.
+
+## What was said in a call
+
+A recorded call becomes a transcript through the organization's transcription connection (the `transcript` lookup of Integrations), and the AI (prompt `communications.call-summary`) writes its summary, mood and outcome. Somebody presses the button in the call, or owners and admins switch it on under Calls dashboard for every recorded call from then on: a few calls every two minutes, each tried once by itself; a failure is a line in the call's log. There is no live transcript: none of the connected carriers sends the words of an ordinary call while it goes on.
 
 ## Incoming calls and workflow lines
 

@@ -443,6 +443,19 @@ async fn equal_errors_are_one_row_that_people_work_on() {
         .add("error-groups", json!({ "title": "x", "fingerprint": "y" }))
         .await;
     assert!(!s.is_success());
+    // Words for a coding assistant, about one or about all.
+    let one = format!("/errors/fix-prompt?id={}", g["id"].as_str().unwrap());
+    let v = w.ok(&w.dev, GET, &one, None).await;
+    let text = v["text"].as_str().unwrap();
+    assert!(
+        text.contains("Fix this error")
+            && text.contains("First seen in release: 1.4.0")
+            && text.contains("Release: 1.5.0"),
+        "{text}"
+    );
+    let v = w.ok(&w.dev, GET, "/errors/fix-prompt", None).await;
+    assert_eq!((&v["errors"], &v["open"]), (&json!(2), &json!(2)));
+    assert!(v["text"].as_str().unwrap().contains("## 2. Payment failed"));
     // Triage.
     for bad in [json!({ "status": "gone" }), json!({ "assignee": "nobody" })] {
         assert_eq!(w.status(&w.dev, PUT, &path, Some(bad)).await, REFUSED);
@@ -527,11 +540,44 @@ async fn a_deploy_reports_what_it_shipped() {
             .0,
         REFUSED
     );
+    // A deploy tells when it starts and how it ends.
+    let tells = async |more: Value| {
+        let (s, v) = w.with_key(SHIP, &ci, more).await;
+        assert!(s.is_success(), "{v}");
+        let id = v["id"].as_str().unwrap().to_owned();
+        let r = w.h.records.get(ORG, "releases", &id).await.unwrap();
+        json!(r.unwrap().values)
+    };
+    let run = "https://ci.example.com/runs/7";
+    let began = tells(json!({ "release": "1.5.0", "environment": "staging", "status": "started", "services": ["api", "website"], "runUrl": run })).await;
+    assert_eq!(
+        (&began["status"], &began["runUrl"]),
+        (&json!("in-progress"), &json!(run))
+    );
+    assert!(began["startedAt"].is_string() && began["finishedAt"].is_null());
+    let ended = tells(json!({ "release": "1.5.0", "environment": "staging", "status": "healthy", "smokeTest": "passed" })).await;
+    assert_eq!(
+        (&ended["status"], &ended["smokeTest"]),
+        (&json!("released"), &json!("passed"))
+    );
+    assert!(ended["finishedAt"].is_string() && ended["startedAt"] == began["startedAt"]);
+    let again =
+        tells(json!({ "release": "1.5.0", "environment": "staging", "status": "started" })).await;
+    assert!(again["finishedAt"].is_null() && again["smokeTest"].is_null());
+    let failed =
+        tells(json!({ "release": "1.5.0", "environment": "staging", "status": "failed" })).await;
+    assert_eq!(failed["status"], "failed");
     // What the release changed.
     w.h.send(report(ORG, "f1", now_ms(), json!({ "count": 9 })))
         .await;
     let v = w.ok(&w.dev, GET, "/releases/compare", None).await;
-    let r = &v["items"][0];
+    assert_eq!(v["items"].as_array().unwrap().len(), 2);
+    let r = v["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["release"] == "1.4.0")
+        .unwrap();
     assert_eq!(
         (&r["release"], &r["name"]),
         (&json!("1.4.0"), &json!("Autumn"))
@@ -597,7 +643,15 @@ async fn domains_are_asked_about() {
     let id = w.seed("domains", typed).await;
     say(&net, "/example.com/", 200, "hi");
     let ends = day_of(now_ms() + 400 * DAY_MS);
-    let registry = json!({ "events": [{ "eventAction": "expiration", "eventDate": format!("{ends}T00:00:00Z") }] });
+    let registry = json!({ "events": [{ "eventAction": "expiration", "eventDate": format!("{ends}T00:00:00Z") }],
+        "status": ["client transfer prohibited"], "links": [{ "rel": "related", "href": "https://names.example/d/example.com" }] });
+    let theirs = json!({ "entities": [{ "roles": ["registrant"], "vcardArray": ["vcard", [["fn", {}, "text", "Acme Ltd"]]] }] });
+    say(
+        &net,
+        "/names.example/d/example.com",
+        200,
+        &theirs.to_string(),
+    );
     say(
         &net,
         "/rdap.org/domain/example.com",
@@ -627,6 +681,11 @@ async fn domains_are_asked_about() {
     assert_eq!(d["live"]["status"], 200);
     assert_eq!(d["live"]["certificate"], Value::Null);
     assert_eq!(d["live"]["registryDaysLeft"], 400);
+    let more = &d["live"]["registration"];
+    assert_eq!(
+        (&more["locked"], &more["contacts"][0]["name"]),
+        (&json!(true), &json!("Acme Ltd"))
+    );
     assert_eq!(
         w.status(&w.dev, POST, "/domains/check", None).await,
         StatusCode::TOO_MANY_REQUESTS

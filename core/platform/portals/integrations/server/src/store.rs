@@ -37,6 +37,8 @@ pub struct Conn {
     pub org: String,
     pub provider: &'static Provider,
     pub name: String,
+    /// The mailbox of one person ([`crate::mailbox_own`]).
+    pub owned: bool,
     pub config: Map<String, Value>,
     pub secrets: Map<String, Value>,
     /// The connected account (email, page, channel), set after authorization or a test.
@@ -84,6 +86,11 @@ impl Conn {
 
 pub fn coll(db: &Database) -> Collection<Document> {
     db.collection(COLL)
+}
+
+/// Every connection of an organization, without the mailboxes of its people.
+pub fn all_of(org: &str) -> Document {
+    doc! { "org": org, "owner": { "$exists": false } }
 }
 
 /// The connections `due` finds, the one that waits longest first. `next` is the field that says when each is due.
@@ -165,7 +172,7 @@ async fn migrate(db: &Database) -> mongodb::error::Result<()> {
         .collect();
     for p in &providers::registry().providers {
         c.update_many(
-            doc! { "provider": &p.id, "slot": { "$ne": p.slot() } },
+            doc! { "provider": &p.id, "slot": { "$ne": p.slot() }, "owner": { "$exists": false } },
             doc! { "$set": { "slot": p.slot() } },
         )
         .await?;
@@ -320,6 +327,7 @@ pub fn open(vault: &Vault, d: &Document) -> Result<Conn, String> {
         org,
         provider,
         name: d.get_str("name").unwrap_or_default().to_owned(),
+        owned: d.contains_key("owner"),
         config,
         secrets,
         account: d
@@ -604,6 +612,18 @@ pub async fn save_secrets(db: &Database, vault: &Vault, conn: &Conn) -> mongodb:
     Ok(())
 }
 
+/// The connections that fit `by`, the oldest first.
+pub async fn oldest_first(db: &Database, by: Document) -> Result<Vec<Document>, String> {
+    let found = async {
+        let all = coll(db);
+        let sorted = all.find(by).sort(doc! { "createdAt": 1, "_id": 1 });
+        sorted.await?.try_collect().await
+    };
+    found
+        .await
+        .map_err(|e: mongodb::error::Error| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -648,6 +668,7 @@ mod tests {
             org: "o".into(),
             provider: resend,
             name: "n".into(),
+            owned: false,
             config: Map::new(),
             secrets: input(json!({ "api_key": "re_1" })),
             account: Map::new(),

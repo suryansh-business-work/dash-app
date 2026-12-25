@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from '@testing-library/react';
+import { fireEvent, screen, within, waitFor } from '@testing-library/react';
 import { card, GET, here, item, visit } from './testkit.tsx';
 import type { SellerPage } from './api.ts';
 
@@ -20,7 +20,7 @@ test('a product says who sells it, and the seller has a page', async () => {
   expect(screen.getByText('Selling here since 2026-12-01')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'https://zed.example' })).toBeInTheDocument();
   expect(within(screen.getByRole('list', { name: 'Products of Zed Ceramics' })).getByText('Blue Mug')).toBeInTheDocument();
-  expect(document.title).toBe('Zed Ceramics | Acme Store');
+  await waitFor(() => expect(document.title).toBe('Zed Ceramics | Acme Store'));
 });
 
 test('a seller with nothing on sale, no logo and no words, and one that is gone', async () => {

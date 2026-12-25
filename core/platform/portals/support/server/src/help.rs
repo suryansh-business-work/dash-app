@@ -6,6 +6,7 @@
 //! are limited to 5 a minute per address and 300 per organization, reads to 60 and 6000; past that they answer 429.
 //! A form whose hidden `website` box is filled comes from a bot: it is thanked and forgotten.
 
+use crate::hours;
 use crate::routes::{self, CallbackInput, ProblemInput, QuestionInput, field_error, settings};
 use crate::rules::{Settings, text};
 use crate::sums;
@@ -123,6 +124,7 @@ async fn info(
     Path(org): Path<String>,
 ) -> ApiResult<Json<Value>> {
     let (name, s) = open(&state, &headers, &org, "help", READS).await?;
+    let away = hours::away(&state.records, &s).await?;
     let p = &s.problem;
     let categories: Vec<Value> = p
         .categories
@@ -131,7 +133,7 @@ async fn info(
         .map(|c| json!({ "value": c.key, "label": c.label }))
         .collect();
     Ok(Json(json!({
-        "org": name, "extras": s.help_extras, "chatWelcome": s.chat_welcome, "files": uploads::told(&s), "sum": s.offers("sum"),
+        "org": name, "extras": s.help_extras, "chatWelcome": s.chat_welcome, "chatAway": away, "files": uploads::told(&s), "sum": s.offers("sum"),
         "problem": { "categories": categories, "question": p.question, "hint": p.hint, "minLength": p.min_length },
     })))
 }

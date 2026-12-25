@@ -1,6 +1,6 @@
 /** Pieces every Support page shares: loading and error states, the `?id=` detail parameter, labels and chips. */
 import {
-  dates, type Field, fileUrl, type FileValue, formatDate, FormRecordInput, FormText, RichTextEditor, RichTextView, StatusChip, type Tone, useFormField, usePortal,
+  dates, type Field, fileUrl, type FileValue, formatDate, FormRecordInput, FormText, plainTextOf, RichTextEditor, RichTextView, StatusChip, type Tone, useFormField, usePortal,
 } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
 import Link from '@mui/material/Link';
@@ -70,6 +70,12 @@ export const SLA_TEXT: Record<string, string> = {
   met: 'First reply on time', late: 'First reply was late', overdue: 'First reply overdue', 'due-soon': 'First reply due soon', 'on-track': 'On track', none: 'No response time',
 };
 
+/** Where a ticket stands against its time to resolve. */
+export const RESOLUTIONS: Option[] = [
+  { value: 'overdue', label: 'Overdue' }, { value: 'due-soon', label: 'Due soon' }, { value: 'on-track', label: 'On track' },
+  { value: 'met', label: 'Finished on time' }, { value: 'late', label: 'Finished late' }, { value: 'none', label: 'No promise' },
+];
+
 /** A select over `options`, with an "All" choice when `all` is given (for list filters). */
 export function SelectField({ label, value, onChange, options, all, error, disabled }: Readonly<{
   label: string;
@@ -102,6 +108,11 @@ export function FormRich({ name, label, hint, disabled }: Readonly<{ name: strin
   const { value, onChange, error } = useFormField<string>(name);
   return <RichTextEditor label={label} value={value} onChange={onChange} maxLength={10000} disabled={disabled} error={Boolean(error)} helperText={error ?? hint} />;
 }
+
+const MARKS: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;' };
+/** What stands in the rich editor with plain `words` after it, as paragraphs of their own. */
+export const withWords = (html: string, words: string): string =>
+  (plainTextOf(html).trim() ? html : '') + words.split(/\n{2,}/).map((part) => `<p>${part.replace(/[&<>]/g, (c) => MARKS[c]!).replaceAll('\n', '<br>')}</p>`).join('');
 
 /** The files a record's field holds. */
 export const filesOf = (v: unknown): FileValue[] =>

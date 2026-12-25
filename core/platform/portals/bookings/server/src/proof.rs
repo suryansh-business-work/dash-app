@@ -2,7 +2,7 @@
 //! keeps for a while. Only hashes are stored, a code can be tried a few times, and an address gets a few codes an hour.
 
 use crate::change;
-use crate::cx::{Cx, HOUR, MINUTE, bad, code, now, taken};
+use crate::cx::{Cx, HOUR, MINUTE, Tx, bad, code, now, taken};
 use crate::notices::Letter;
 use crate::setup::Setup;
 use mongodb::bson::{DateTime, doc};
@@ -20,6 +20,41 @@ fn digits() -> String {
     format!("{:06}", n % 1_000_000)
 }
 
+/// A code on its way: the ticket the page keeps, and the digits only the message has.
+pub struct Fresh {
+    pub ticket: String,
+    pub secret: String,
+}
+
+/// A new code for `whom`, unless they got enough of them in this hour.
+pub async fn fresh(cx: Cx<'_>, whom: &str) -> ApiResult<Fresh> {
+    let at = DateTime::from_millis(now() - HOUR);
+    let recent = doc! { "orgId": cx.org, "email": whom, "at": { "$gt": at } };
+    if cx.coll(COLL).count_documents(recent).await? >= PER_HOUR {
+        let wait = "We sent some codes already. Look for the last one, or try again in an hour.";
+        return Err(ApiError::new(
+            axum::http::StatusCode::TOO_MANY_REQUESTS,
+            wait,
+        ));
+    }
+    Ok(Fresh {
+        ticket: code(28),
+        secret: digits(),
+    })
+}
+
+impl Fresh {
+    /// Keeps the hash of it. One for the door opens nothing else.
+    pub async fn keep(&self, tx: &mut Tx<'_>, whom: &str, door: bool) -> ApiResult<()> {
+        let at = DateTime::from_millis;
+        let row = doc! {
+            "_id": token_hash(&self.ticket), "orgId": tx.cx.org, "email": whom, "code": token_hash(&format!("{}{}", self.ticket, self.secret)),
+            "door": door, "tries": 0, "at": at(now()), "until": at(now() + 10 * MINUTE),
+        };
+        tx.add(COLL, row).await
+    }
+}
+
 /// Sends a code to `email`. Answers the ticket it belongs to; whether anybody knows the address is not said.
 pub async fn ask(cx: Cx<'_>, setup: &Setup, email: &str) -> ApiResult<String> {
     let email = email.trim().to_lowercase();
@@ -29,22 +64,10 @@ pub async fn ask(cx: Cx<'_>, setup: &Setup, email: &str) -> ApiResult<String> {
             "Enter an email address like name@example.com.",
         ));
     }
-    let at = DateTime::from_millis;
-    let recent = doc! { "orgId": cx.org, "email": &email, "at": { "$gt": at(now() - HOUR) } };
-    if cx.coll(COLL).count_documents(recent).await? >= PER_HOUR {
-        let wait = "We sent you some codes already. Look in your inbox, or try again in an hour.";
-        return Err(ApiError::new(
-            axum::http::StatusCode::TOO_MANY_REQUESTS,
-            wait,
-        ));
-    }
-    let (ticket, secret) = (code(28), digits());
+    let new = fresh(cx, &email).await?;
+    let secret = &new.secret;
     change!(cx, |tx| {
-        let row = doc! {
-            "_id": token_hash(&ticket), "orgId": cx.org, "email": &email, "code": token_hash(&format!("{ticket}{secret}")),
-            "tries": 0, "at": at(now()), "until": at(now() + 10 * MINUTE),
-        };
-        tx.add(COLL, row).await?;
+        new.keep(tx, &email, false).await?;
         let letter = Letter {
             kind: "code",
             subject: format!("{secret} is your code for {}", setup.name),
@@ -57,13 +80,18 @@ pub async fn ask(cx: Cx<'_>, setup: &Setup, email: &str) -> ApiResult<String> {
         };
         letter.send(tx, setup, &email, "").await
     })?;
-    Ok(ticket)
+    Ok(new.ticket)
 }
 
-/// Trades the ticket and its code for a proof that works for two hours.
-pub async fn verify(cx: Cx<'_>, ticket: &str, given: &str) -> ApiResult<String> {
+/// Compares what somebody typed with the code of `ticket`: the id of its row, and whom it was for.
+async fn tried(cx: Cx<'_>, ticket: &str, given: &str, door: bool) -> ApiResult<(String, String)> {
     let id = token_hash(ticket);
-    let fresh = doc! { "_id": &id, "orgId": cx.org, "until": { "$gt": DateTime::now() }, "tries": { "$lt": TRIES }, "code": { "$exists": true } };
+    let door = if door {
+        doc! { "$eq": true }
+    } else {
+        doc! { "$ne": true }
+    };
+    let fresh = doc! { "_id": &id, "orgId": cx.org, "until": { "$gt": DateTime::now() }, "tries": { "$lt": TRIES }, "code": { "$exists": true }, "door": door };
     // Counted before it is looked at, so many tries at once do not get more of them.
     let row = cx
         .coll(COLL)
@@ -76,6 +104,16 @@ pub async fn verify(cx: Cx<'_>, ticket: &str, given: &str) -> ApiResult<String> 
     if row.get_str("code") != Ok(token_hash(&format!("{ticket}{digits}")).as_str()) {
         return Err(bad("code", "This is not the code we sent."));
     }
+    Ok((id, row.get_str("email").unwrap_or_default().to_owned()))
+}
+
+fn used() -> ApiError {
+    taken("This code was used already. Ask for a new one.")
+}
+
+/// Trades the ticket and its code for a proof that works for two hours.
+pub async fn verify(cx: Cx<'_>, ticket: &str, given: &str) -> ApiResult<String> {
+    let (id, _) = tried(cx, ticket, given, false).await?;
     let proof = code(28);
     let until = DateTime::from_millis(now() + 2 * HOUR);
     let set =
@@ -85,9 +123,20 @@ pub async fn verify(cx: Cx<'_>, ticket: &str, given: &str) -> ApiResult<String> 
         .update_one(doc! { "_id": id, "code": { "$exists": true } }, set)
         .await?;
     if won.matched_count == 0 {
-        return Err(taken("This code was used already. Ask for a new one."));
+        return Err(used());
     }
     Ok(proof)
+}
+
+/// Uses up a code for the door: whom it was for.
+pub async fn spend(cx: Cx<'_>, ticket: &str, given: &str) -> ApiResult<String> {
+    let (id, whom) = tried(cx, ticket, given, true).await?;
+    let set = doc! { "$unset": { "code": "" } };
+    let one = doc! { "_id": id, "code": { "$exists": true } };
+    match cx.coll(COLL).update_one(one, set).await?.matched_count {
+        0 => Err(used()),
+        _ => Ok(whom),
+    }
 }
 
 /// The address a proof stands for.

@@ -166,6 +166,13 @@ describe('One learning', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
+  it('shows the comments it has', async () => {
+    const talked = { ...full, values: { ...full.values, comments: 1 } };
+    mockApi({ ...routes, [ONE('l1')]: talked, [`GET ${API}/learnings/l1/comments`]: { items: [{ id: 'c1', author: 'Asha', text: 'Clear, thanks', at: '2026-12-10T10:00:00Z' }] } });
+    const dialog = await open();
+    expect(await dialog.findByText('Clear, thanks')).toBeInTheDocument();
+  });
+
   it('goes back to draft and out again, or says why not', async () => {
     const api = mockApi({ ...routes, [STATUS]: { learning: { ...full, values: { ...full.values, status: 'draft' } } } });
     const dialog = await open();

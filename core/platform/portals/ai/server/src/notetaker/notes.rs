@@ -351,6 +351,9 @@ impl Desk {
         })
         .await?;
         store::log(&self.records, org, id, &self.email, action, &note).await;
+        if action == "notes-ready" {
+            self.plan_deliveries(&done, "ready").await;
+        }
         Ok(done)
     }
 

@@ -18,8 +18,9 @@ import { preferencesPath, setPreference, type PreferenceSummary } from './api.ts
 import { choices, Empty, Loading, Problem } from './common.tsx';
 import { preferenceSchema } from './schemas.ts';
 
-const SOURCES: Record<string, string> = { link: 'Unsubscribe link', team: 'By the team', other: 'Other' };
+const SOURCES: Record<string, string> = { link: 'Unsubscribe link', reply: 'Answer by email', whatsapp: 'STOP on WhatsApp', team: 'By the team', other: 'Other' };
 const CATEGORIES: Array<[string, string]> = [['marketing', 'Marketing'], ['service', 'Service updates'], ['notification', 'Notifications'], ['support', 'Support']];
+const NAMES: Record<string, string> = { ...Object.fromEntries(CATEGORIES), whatsapp: 'WhatsApp' };
 
 export function Preferences({ title }: Readonly<{ title: string }>) {
   const { org, session } = usePortal();
@@ -91,7 +92,7 @@ export function Preferences({ title }: Readonly<{ title: string }>) {
                   <TableRow key={`${e.at}-${e.email}-${e.category}`}>
                     <TableCell>{formatDateTime(e.at)}</TableCell>
                     <TableCell>{e.name ? `${e.name} (${e.email})` : e.email}</TableCell>
-                    <TableCell>{CATEGORIES.find(([k]) => k === e.category)?.[1] ?? e.category}</TableCell>
+                    <TableCell>{e.label ?? NAMES[e.category]}</TableCell>
                     <TableCell>{e.action === 'opt-out' ? 'Opt-out' : 'Opt-in'}</TableCell>
                     <TableCell>{SOURCES[e.via] ?? e.via}</TableCell>
                     <TableCell>{e.via === 'link' ? 'Email link' : e.by}</TableCell>

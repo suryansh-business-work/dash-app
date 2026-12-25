@@ -182,7 +182,7 @@ export const noteTakerSchema = y.object({
   on: flag,
   /** The portals whose meetings it joins. */
   joins: list,
-  names: y.object({ ai: botName(), crm: botName(), employee: botName(), tech: botName() }),
+  names: y.object({ ai: botName(), bookings: botName(), crm: botName(), employee: botName(), tech: botName() }),
   maxActive: orNothing(1, 50, 'meetings'),
   maxMinutes: orNothing(5, 240, 'minutes'),
   maxQueue: orNothing(1, 200, 'meetings'),
@@ -226,6 +226,17 @@ export const moveSchema = y.object({ date: rules.day().required('Pick a day from
 export const decideSchema = y.object({ note: text(300) });
 
 // ---- Status page, incidents and keys ----
+
+export const followUpSchema = y.object({
+  title: said(200, 'Say what is to be done, in at most 200 characters.'),
+  owner: email(),
+  dueDate: rules.day(),
+});
+
+export const lookUpSchema = y.object({
+  number: y.string().trim().uppercase().required('Type the number of your report.')
+    .matches(/^PR(-[A-Z0-9]{4}){3}$/, { message: 'It looks like PR-ABCD-EFGH-JKLM.', excludeEmptyString: true }),
+});
 
 /** What a visitor of the status page reports. */
 export const reportSchema = y.object({

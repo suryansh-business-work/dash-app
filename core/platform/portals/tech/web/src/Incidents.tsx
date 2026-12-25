@@ -1,6 +1,7 @@
 /** Incidents: one incident's updates, newest first, the form that posts the next one, and all the records. */
 import {
-  canManage, Card, formatDateTime, FormDialog, FormSelect, FormText, listQuery, moduleApi, PanelSection, type PortalRecord, type RecordPage, SectionHeader, useConfirm, usePortal, useSchemaForm, withQuery,
+  canManage, Card, dates, formatDateTime, FormDate, FormDialog, FormSelect, FormText, KeyValues, listQuery, moduleApi, PanelSection, type PortalRecord, recordApi, type RecordPage, request, SectionHeader, StatusChip,
+  useConfirm, usePortal, useSchemaForm, withQuery,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -11,12 +12,67 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { incidentMailsPath, postUpdate, removeUpdate, rewordUpdate, str, timelinePath, type Mail, type Timeline, type Update } from './api.ts';
-import { EmbeddedModule, Empty, Loaded, Mails, Status, useAct } from './common.tsx';
+import { EmbeddedModule, Empty, Loaded, Mails, Rows, Status, useAct } from './common.tsx';
 import { AboutMeetings } from './Meetings.tsx';
-import { INCIDENT_STEPS, updateSchema } from './schemas.ts';
+import { followUpSchema, INCIDENT_STEPS, updateSchema } from './schemas.ts';
 
 const LIVE = ['incidents'];
 const RECENT = listQuery({ sort: { field: 'startedAt', dir: 'desc' }, page: 1, pageSize: 50 });
+
+const ACTIONS = ['incident-actions'];
+
+/** What is still to be done after an incident, each with somebody who does it. */
+function FollowUps({ incident }: Readonly<{ incident: string }>) {
+  const { org } = usePortal();
+  const { busy, act } = useAct();
+  const [adding, setAdding] = useState(false);
+  const api = moduleApi(org.slug, 'incident-actions');
+  const mark = (r: PortalRecord, status: string, reload: () => void) =>
+    void act(() => request(recordApi(org.slug, 'incident-actions', r.id), { method: 'PUT', body: { values: { ...r.values, status }, version: r.version } }).then(reload), 'Saved.');
+  return (
+    <Card title="Follow-ups" action={<Button variant="outlined" color="inherit" onClick={() => setAdding(true)}>Add a follow-up</Button>}>
+      <Loaded<RecordPage> path={withQuery(api, listQuery({ filters: { incident }, sort: { field: 'dueDate', dir: 'asc' }, page: 1, pageSize: 100 }))} live={ACTIONS}>
+        {({ items }, reload) => (
+          <>
+            <Rows
+              label="Follow-ups of this incident" head={['What', 'Owner', 'Due', 'State', '']} empty="Nothing is left to do after this incident."
+              rows={items.map((r) => {
+                const open = r.values.status !== 'done';
+                const late = open && str(r.values.dueDate) !== '' && str(r.values.dueDate) < dates.todayKey();
+                return {
+                  key: r.id,
+                  cells: [
+                    str(r.values.title), str(r.values.owner) || '—', str(r.values.dueDate) || '—',
+                    <StatusChip key="s" label={open ? (late ? 'Late' : 'Open') : 'Done'} tone={open ? (late ? 'bad' : 'warn') : 'good'} />,
+                    <Button key="b" size="small" color="inherit" disabled={busy} aria-label={`${open ? 'Done' : 'Open again'}: ${str(r.values.title)}`} onClick={() => mark(r, open ? 'done' : 'open', reload)}>{open ? 'Done' : 'Open again'}</Button>,
+                  ],
+                };
+              })}
+            />
+            {adding && <AddFollowUp api={api} incident={incident} onClose={() => setAdding(false)} onDone={() => { setAdding(false); reload(); }} />}
+          </>
+        )}
+      </Loaded>
+    </Card>
+  );
+}
+
+function AddFollowUp({ api, incident, onClose, onDone }: Readonly<{ api: string; incident: string; onClose: () => void; onDone: () => void }>) {
+  const form = useSchemaForm(followUpSchema, {
+    defaultValues: { title: '', owner: '', dueDate: '' },
+    onSubmit: async ({ title, owner, dueDate }) => {
+      await request(api, { method: 'POST', body: { values: { title, owner: owner || null, dueDate: dueDate || null, incident, status: 'open' } } });
+      onDone();
+    },
+  });
+  return (
+    <FormDialog form={form} title="Add a follow-up" submitLabel="Add" onClose={onClose}>
+      <FormText name="title" label="What to do" required />
+      <FormText name="owner" label="Who does it" type="email" />
+      <FormDate name="dueDate" label="Due" />
+    </FormDialog>
+  );
+}
 
 export function Incidents({ title }: Readonly<{ title: string }>) {
   const { org, session } = usePortal();
@@ -45,13 +101,29 @@ export function Incidents({ title }: Readonly<{ title: string }>) {
                 )}
               </Stack>
             </Card>
+            <WhyItHappened values={current.values} />
+            <FollowUps key={`f${current.id}`} incident={current.id} />
             <AboutMeetings key={current.id} module="incidents" id={current.id} title="Post-mortem notes" />
             </>
           );
         }}
       </Loaded>
       <EmbeddedModule module="incidents" title="All incidents" />
+      <EmbeddedModule module="incident-actions" title="All follow-ups" />
     </Stack>
+  );
+}
+
+/** What was found out: shown once somebody wrote it on the record. */
+function WhyItHappened({ values: v }: Readonly<{ values: PortalRecord['values'] }>) {
+  const { definition } = usePortal();
+  const kinds = definition.modules.find((m) => m.id === 'incidents')!.fields.find((f) => f.key === 'category')!.options!;
+  const systems = Array.isArray(v.systems) ? v.systems.join(', ') : '';
+  if (!v.category && !v.rootCause && !systems) return null;
+  return (
+    <Card title="Why it happened">
+      <KeyValues items={[['Kind', kinds.find((k) => k.value === v.category)?.label], ['Affected systems', systems], ['Root cause', str(v.rootCause)]]} />
+    </Card>
   );
 }
 

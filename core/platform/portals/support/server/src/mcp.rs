@@ -12,7 +12,10 @@ use crate::subtitles::{self, Cue, TrackInput};
 use crate::table::{self, Change, Filter, Selection};
 use crate::transcripts::{self, About};
 use crate::visitor_chat::{self, VisitorInput};
-use crate::{alerts, approvals, ask, customers, dashboard, inbox, payments, playbook, rating};
+use crate::{
+    alerts, approvals, ask, canned, comments, customers, dashboard, escalate, inbox, payments,
+    playbook, rating, suggest,
+};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::mcp::{McpTool, ToolCall, schemars};
 use portal_engine::records::RecordView;
@@ -310,10 +313,42 @@ args!(PlaybookArgs {
     /// What the customer asks, in their words.
     question: String,
 });
+args!(CannedArgs {
+    /// Words of its name or text; leave out for all.
+    #[serde(default)]
+    q: String,
+});
+args!(SaveCannedArgs {
+    /// The id of the reply to change; leave out for a new one.
+    #[serde(default)]
+    reply: Option<String>,
+    /// What the team finds it by.
+    title: String,
+    /// One of the ticket categories of this organization; leave out for any.
+    #[serde(default)]
+    category: String,
+    /// The words, in plain text.
+    body: String,
+    /// false to keep it but not offer it.
+    #[serde(default)]
+    active: Option<bool>,
+});
+args!(CannedReplyArgs {
+    /// The canned reply's id.
+    reply: String,
+});
 args!(NothingArgs {});
 args!(LearningArgs {
     /// The learning's id.
     learning: String,
+});
+args!(CommentArgs {
+    /// The learning's id.
+    learning: String,
+    /// The comment's id, from support_learning_comments.
+    comment: String,
+    /// Why it goes, at most 500 characters.
+    why: String,
 });
 args!(VersionsArgs {
     /// The learning's id.
@@ -361,6 +396,7 @@ pub fn tools() -> Vec<McpTool> {
     all.extend(other_tools());
     all.extend(urgent_tools());
     all.extend(upkeep_tools());
+    all.extend(canned_tools());
     all.extend(crate::learn_mcp::tools());
     all
 }
@@ -428,6 +464,13 @@ fn ticket_tools() -> Vec<McpTool> {
                 whole(&call, t).await
             },
         ),
+        McpTool::read(
+            "support_draft_reply",
+            "Let AI draft the next reply to a ticket from its public conversation and the help articles, FAQs and canned replies that fit, which it names. Nothing is sent: use support_reply_to_ticket after a person read it.",
+            |call: ToolCall, a: TicketArgs| async move {
+                suggest::draft(&call.state.records, &call.org, &a.ticket, &call.actor.email).await
+            },
+        ),
         McpTool::write(
             "support_set_ticket_status",
             "Move a ticket to another status. Resolving or closing it tells the customer.",
@@ -442,6 +485,16 @@ fn ticket_tools() -> Vec<McpTool> {
             |call: ToolCall, a: TriageArgs| async move {
                 let input = TriageInput { priority: a.priority, category: a.category, assignee: a.assignee };
                 let t = routes::triage(&call.state.records, &call.org, &a.ticket, &input, &call.actor.email).await?;
+                whole(&call, t).await
+            },
+        ),
+        McpTool::write(
+            "support_escalate_ticket",
+            "Escalate an unfinished ticket: one priority up with new due times, the reason as an internal note, and whoever has it gets an email. The customer hears nothing.",
+            |call: ToolCall, a: ReopenArgs| async move {
+                let records = &call.state.records;
+                let t = routes::live(records, &call.org, "tickets", &a.ticket).await?;
+                let t = escalate::escalate(records, &call.org, &t, &a.why, &call.actor.email, false).await?;
                 whole(&call, t).await
             },
         ),
@@ -627,6 +680,49 @@ fn urgent_tools() -> Vec<McpTool> {
     ]
 }
 
+fn canned_tools() -> Vec<McpTool> {
+    vec![
+        McpTool::read(
+            "support_canned_replies",
+            "The team's ready answers for tickets and chats, by name, with whether each is offered in the reply box.",
+            |call: ToolCall, a: CannedArgs| async move {
+                let items = canned::list(&call.state.records, &call.org, &a.q, false).await?;
+                Ok(json!({ "items": items }))
+            },
+        ),
+        McpTool::write(
+            "support_save_canned_reply",
+            "Add a ready answer for tickets and chats, or change one. It is only offered to agents; nothing is sent.",
+            |call: ToolCall, a: SaveCannedArgs| async move {
+                let input = canned::Canned {
+                    title: a.title,
+                    category: a.category,
+                    body: a.body,
+                    active: a.active.unwrap_or(true),
+                };
+                let by = &call.actor.email;
+                canned::save(
+                    &call.state.records,
+                    &call.org,
+                    a.reply.as_deref(),
+                    &input,
+                    by,
+                )
+                .await
+            },
+        ),
+        McpTool::write(
+            "support_delete_canned_reply",
+            "Delete a ready answer. To only stop offering it, save it with active false.",
+            |call: ToolCall, a: CannedReplyArgs| async move {
+                canned::delete(&call.state.records, &call.org, &a.reply).await?;
+                Ok(json!({ "deleted": a.reply }))
+            },
+        )
+        .confirmed(),
+    ]
+}
+
 fn upkeep_tools() -> Vec<McpTool> {
     vec![
         McpTool::write(
@@ -760,6 +856,24 @@ fn upkeep_tools() -> Vec<McpTool> {
                 Ok(record(&saved))
             },
         ),
+        McpTool::read(
+            "support_learning_comments",
+            "The comments under a learning on the help page, newest first, with their ids.",
+            |call: ToolCall, a: LearningArgs| async move {
+                comments::list(&call.state.records, &call.org, &a.learning).await
+            },
+        ),
+        McpTool::write(
+            "support_remove_learning_comment",
+            "Take one comment off a learning on the help page, with a reason only the team keeps.",
+            |call: ToolCall, a: CommentArgs| async move {
+                let records = &call.state.records;
+                let by = &call.actor.email;
+                comments::take_off(records, &call.org, &a.learning, &a.comment, &a.why, by).await?;
+                Ok(json!({ "removed": true }))
+            },
+        )
+        .confirmed(),
         McpTool::write(
             "support_delete_learning",
             "Take a learning video off every list.",

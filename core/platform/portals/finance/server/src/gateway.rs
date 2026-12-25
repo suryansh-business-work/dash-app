@@ -15,6 +15,7 @@ use crate::intake::BY;
 use crate::locks::{hold, is_duplicate};
 use crate::notices;
 use crate::orders::word;
+use crate::pay_pages;
 use crate::payees::{self, AccountCheck};
 use crate::payments::{self, RefundStep};
 use crate::routes::{check, log_line, obj, one, one_error, opt_text, refuse, save, status_of};
@@ -38,8 +39,8 @@ use serde_json::{Map, Value, json};
 
 /// The environment variable of the key accounts travel under to Integrations. Without it payouts go by hand.
 pub const KEY_VAR: &str = "PAYOUT_TRANSIT_KEY";
-const REQUESTS: &str = "finance.payment-requests.created";
-const SOURCE: &str = "finance.payment-requests:";
+pub const REQUESTS: &str = "finance.payment-requests.created";
+pub const SOURCE: &str = "finance.payment-requests:";
 const SENDS: &str = "_gateway_sends";
 const SETTINGS: &str = "_gateway_settings";
 const LOCK: &str = "gateway";
@@ -53,7 +54,8 @@ const MODULES: [&str; 5] = ["refunds", "withdrawals", "payouts", "transfers", "s
 /// One round sends at most this much of each kind.
 const ROUND: usize = 50;
 /// What Integrations says about money.
-pub const EVENTS: [&str; 6] = [
+pub const EVENTS: [&str; 7] = [
+    "integrations.checkouts.updated",
     "integrations.payments.updated",
     "integrations.refunds.updated",
     "integrations.payouts.updated",
@@ -827,6 +829,9 @@ pub async fn take(records: &Records, ev: &Envelope) -> ApiResult<()> {
     };
     let org = ev.org_id.as_str();
     let source = ev.data["source"].as_str();
+    if ev.kind == pay_pages::HEARD {
+        return pay_pages::heard(records, ev, v).await;
+    }
     let mine = match source.and_then(|s| s.strip_prefix(SOURCE)) {
         Some(id) => {
             let mine = doc! { "_id": id, "orgId": org };

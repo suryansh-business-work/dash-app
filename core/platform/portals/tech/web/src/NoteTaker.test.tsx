@@ -10,7 +10,7 @@ const PATH = `GET ${TECH}/note-taker`;
 const SAVE = `PUT ${TECH}/settings/note-taker`;
 const answer: Answer = {
   settings: noteTakerRules, heardAt: '2026-12-24T10:00:00Z', fresh: true, paused: '', server: { cpu: 12, memory: 60.5, disk: null },
-  portals: [{ id: 'ai', name: 'AI' }, { id: 'crm', name: 'CRM' }, { id: 'employee', name: 'Employee' }, { id: 'tech', name: 'Tech' }],
+  portals: [{ id: 'ai', name: 'AI' }, { id: 'bookings', name: 'Bookings' }, { id: 'crm', name: 'CRM' }, { id: 'employee', name: 'Employee' }, { id: 'tech', name: 'Tech' }],
   health: {
     service: { configured: true, reachable: true, active: 2, max: 4 }, now: { recording: 1, 'waiting-admission': 1, queued: 3, scheduled: 5 },
     lastDay: { ready: 6, failed: 3 }, failures: { WORKER_UNAVAILABLE: 1, DENIED_ENTRY: 1, '': 1 }, costUsd: 1.234,
@@ -89,6 +89,6 @@ it('saves the rules for every organization', async () => {
   await press(document.body, 'Save');
   expect(await screen.findByText('Saved. The AI portal hears it at once.')).toBeInTheDocument();
   expect(api.to(SAVE)[0]?.body).toEqual({
-    ...noteTakerRules, off: true, offPortals: ['crm', 'tech'], names: { ai: 'Dash Notes', crm: 'Sales Notes', employee: '', tech: '' }, maxMinutes: 60, memoryLimit: 90, defaultLanguage: 'hi',
+    ...noteTakerRules, off: true, offPortals: ['crm', 'tech'], names: { ai: 'Dash Notes', bookings: '', crm: 'Sales Notes', employee: '', tech: '' }, maxMinutes: 60, memoryLimit: 90, defaultLanguage: 'hi',
   });
 });

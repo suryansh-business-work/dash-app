@@ -74,6 +74,10 @@ android {
 
     val kind = plain("APP_KIND", "shop")
 
+    // Links that open this app: `<scheme>://orders`, and `https://<linkHost>/app/orders` when the business has an address.
+    val scheme = plain("APP_SCHEME", "dashapp").lowercase()
+    val linkHost = plain("APP_LINK_HOST", "").lowercase()
+
     defaultConfig {
         applicationId = plain("APP_ID", "cloud.dashapp.mobile")
         minSdk = libs.versions.android.minSdk.get().toInt()
@@ -81,7 +85,11 @@ android {
         versionName = providers.gradleProperty("APP_VERSION_NAME").get()
         versionCode = providers.gradleProperty("APP_BUILD_NUMBER").orElse("1").get().toInt()
         manifestPlaceholders["appName"] = brand("APP_NAME", "DashApp")
+        manifestPlaceholders["appScheme"] = scheme
+        manifestPlaceholders["appLinkHost"] = linkHost
         buildConfigField("String", "APP_KIND", "\"$kind\"")
+        buildConfigField("String", "APP_SCHEME", "\"$scheme\"")
+        buildConfigField("String", "APP_LINK_HOST", "\"$linkHost\"")
         listOf("APP_ORG", "APP_CODE", "APP_COLOR").forEach { buildConfigField("String", it, "\"${plain(it, "")}\"") }
     }
 
@@ -89,9 +97,16 @@ android {
         buildConfig = true
     }
 
-    // Only a rider's app asks where the phone is.
-    if (kind == "rider") {
-        listOf("debug", "release").forEach { sourceSets.getByName(it).manifest.srcFile("src/rider/AndroidManifest.xml") }
+    // Only a rider's app asks where the phone is; only an app with an address opens that address's links. A build takes one
+    // manifest more, so a rider's app has only the links of its own scheme.
+    val more =
+        when {
+            kind == "rider" -> "rider"
+            linkHost.isNotEmpty() -> "links"
+            else -> null
+        }
+    if (more != null) {
+        listOf("debug", "release").forEach { sourceSets.getByName(it).manifest.srcFile("src/$more/AndroidManifest.xml") }
     }
 
     // Release signing comes from the environment.

@@ -3,6 +3,7 @@ import { screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { AlertRules } from './AlertRules.tsx';
 import { Callbacks } from './Callbacks.tsx';
+import { CannedReplies } from './CannedReplies.tsx';
 import { custom, PAGES } from './custom.tsx';
 import { Customers } from './Customers.tsx';
 import { Dashboard } from './Dashboard.tsx';
@@ -18,6 +19,7 @@ import { Playlists } from './Playlists.tsx';
 import { Problems } from './Problems.tsx';
 import { Settings } from './Settings.tsx';
 import { SosAlerts } from './SosAlerts.tsx';
+import { TeamTraining } from './TeamTraining.tsx';
 import { Tickets } from './Tickets.tsx';
 
 describe('custom sections', () => {
@@ -31,10 +33,12 @@ describe('custom sections', () => {
       problems: Problems,
       customers: Customers,
       playbook: Playbook,
+      'canned-replies': CannedReplies,
       'faq-submissions': FaqSubmissions,
       learn: Learn,
       learnings: Learnings,
       playlists: Playlists,
+      'team-training': TeamTraining,
       'learning-insights': LearningInsights,
       'mail-automation': MailAutomation,
       'alert-rules': AlertRules,

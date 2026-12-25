@@ -10,7 +10,6 @@ use crate::oauth::{access_token, value_str};
 use crate::ops::text;
 use crate::store::{self, Conn};
 use crate::{adapters, dispatch};
-use futures::TryStreamExt;
 use mongodb::bson::{Document, doc};
 use portal_engine::records::Records;
 use serde_json::{Value, json};
@@ -23,14 +22,8 @@ const PAGES: usize = 4;
 
 /// The calendar connections this portal may read, with whose account each is and who connected it.
 pub async fn accounts(records: &Records, org: &str, portal: &str) -> Result<Value, String> {
-    let all: Vec<Document> = store::coll(&records.db)
-        .find(doc! { "org": org, "slot": "calendar" })
-        .sort(doc! { "createdAt": 1, "_id": 1 })
-        .await
-        .map_err(|e| e.to_string())?
-        .try_collect()
-        .await
-        .map_err(|e| e.to_string())?;
+    let all: Vec<Document> =
+        store::oldest_first(&records.db, doc! { "org": org, "slot": "calendar" }).await?;
     let shown: Vec<Value> = all
         .iter()
         .map(|d| {
@@ -68,6 +61,9 @@ async fn page(ctx: &Ctx, conn: &mut Conn, query: &[(&str, String)]) -> Result<Va
     json_or_error(sent.map_err(|e| e.to_string())?).await
 }
 
+/// The most guests of a meeting that are told.
+const GUESTS: usize = 50;
+
 /// The link people join with: Google Meet's own, else the video link of whatever the meeting uses.
 fn link(e: &Value) -> String {
     let meet = value_str(&e["hangoutLink"]);
@@ -95,10 +91,19 @@ pub fn event(e: &Value) -> Option<Value> {
         return None;
     }
     let title = value_str(&e["summary"]);
+    // The other people in it, by address; rooms and the calendar's own person are no guests.
+    let guests: Vec<String> = people
+        .into_iter()
+        .flatten()
+        .filter(|a| a["self"] != json!(true) && a["resource"] != json!(true))
+        .map(|a| value_str(&a["email"]).to_lowercase())
+        .filter(|email| !email.is_empty())
+        .take(GUESTS)
+        .collect();
     Some(json!({
         "id": e["id"], "title": if title.is_empty() { "(No title)".into() } else { title },
         "start": start, "end": value_str(&e["end"]["dateTime"]), "link": link(e),
-        "organizer": value_str(&e["organizer"]["email"]), "people": people.map_or(0, Vec::len),
+        "organizer": value_str(&e["organizer"]["email"]), "people": people.map_or(0, Vec::len), "guests": guests,
     }))
 }
 

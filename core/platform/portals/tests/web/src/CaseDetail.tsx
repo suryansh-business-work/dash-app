@@ -13,7 +13,7 @@ import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { MAX_FILES, numberOf, textOf, type CaseChanges, type CaseDeleted, type CasePage } from './api.ts';
 import { CaseDialog } from './CaseDialog.tsx';
-import { BugChip, Chip, filesOf, Gallery, Plain, Rows, Severity, To, useAct, useLink, useUrl } from './common.tsx';
+import { BugChip, Chip, Due, filesOf, Gallery, Plain, Rows, Severity, To, useAct, useLink, useUrl } from './common.tsx';
 import { commentSchema, deleteCaseSchema } from './schemas.ts';
 
 function Steps({ page }: Readonly<{ page: CasePage }>) {
@@ -79,9 +79,28 @@ function Changes({ id }: Readonly<{ id: string }>) {
   );
 }
 
+/** What a comment says, to change by its writer. */
+function EditComment({ path, body, onDone, onClose }: Readonly<{ path: string; body: string; onDone: () => void; onClose: () => void }>) {
+  const form = useSchemaForm(commentSchema, {
+    defaultValues: { body },
+    onSubmit: async (comment) => {
+      await request(path, { method: 'PUT', body: comment });
+      notifySuccess('Comment changed.');
+      onDone();
+    },
+  });
+  return (
+    <Form form={form} label="Edit comment">
+      <FormText name="body" label="Your comment" multiline minRows={2} slotProps={{ htmlInput: { maxLength: 2000 } }} />
+      <Stack direction="row" spacing={1}><FormSubmit>Save comment</FormSubmit><Button color="inherit" onClick={onClose}>Cancel</Button></Stack>
+    </Form>
+  );
+}
+
 function Comments({ id, page, reload }: Readonly<{ id: string; page: CasePage; reload: () => void }>) {
   const { org, session } = usePortal();
   const { busy, act } = useAct();
+  const [editing, setEditing] = useState('');
   const base = `${orgApi(org.slug)}/cases/${id}/comments`;
   const form = useSchemaForm(commentSchema, {
     defaultValues: { body: '' },
@@ -102,10 +121,13 @@ function Comments({ id, page, reload }: Readonly<{ id: string; page: CasePage; r
       {page.comments.map((c) => (
         <Box key={c.id} component="article" aria-label={`Comment by ${c.by}`} sx={{ borderBottom: 1, borderColor: 'divider', pb: 1 }}>
           <Stack direction="row" sx={{ alignItems: 'center' }}>
-            <Typography variant="caption" color="text.secondary" sx={{ flexGrow: 1 }}>{c.by}{c.at && ` · ${formatDateTime(c.at)}`}</Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ flexGrow: 1 }}>{c.by}{c.at && ` · ${formatDateTime(c.at)}`}{c.editedAt && ' · edited'}</Typography>
+            {c.by === session.user.email && <Button color="inherit" disabled={busy} onClick={() => setEditing(c.id)}>Edit</Button>}
             {(c.by === session.user.email || canManage(session, org)) && <Button color="inherit" disabled={busy} onClick={() => void remove(c.id)}>Delete</Button>}
           </Stack>
-          <Plain>{c.body}</Plain>
+          {editing === c.id
+            ? <EditComment path={`${base}/${c.id}`} body={c.body} onClose={() => setEditing('')} onDone={() => { setEditing(''); reload(); }} />
+            : <Plain>{c.body}</Plain>}
         </Box>
       ))}
       <Form form={form} label="New comment">
@@ -145,6 +167,8 @@ export function CaseDetail({ id }: Readonly<{ id: string }>) {
   const stages = useChoices('cases', 'stage');
   const priorities = useChoices('cases', 'priority');
   const types = useChoices('cases', 'caseType');
+  const areas = useChoices('cases', 'area');
+  const environments = useChoices('cases', 'environment');
   const { data, error, reload } = useApi<CasePage>(`${orgApi(org.slug)}/cases/${id}/page`);
 
   if (!data) return <DetailPage backTo={link('cases')} backLabel="All test cases" hero={null} loading={!error} error={error} onRetry={reload} />;
@@ -187,6 +211,8 @@ export function CaseDetail({ id }: Readonly<{ id: string }>) {
           <>
             <Card title="Details">
               <KeyValues columns={1} items={[
+                ['Due', t('dueDate') && <Due day={t('dueDate')} waits={record.values.retired !== true} />],
+                ['App or area', t('area') && areas.label(t('area'))], ['Environment', t('environment') && environments.label(t('environment'))],
                 ['Assignee', t('assignee')], ['Minutes to run', minutes === null ? null : String(minutes)],
                 ['Requirement or ticket', t('reference') && <Link href={t('reference')} target="_blank" rel="noreferrer">{t('reference')}</Link>],
                 ['Changed', `${formatDateTime(record.updatedAt)} by ${record.updatedBy}`],

@@ -35,6 +35,10 @@ pub fn router() -> Router<AppState> {
         .merge(super::followers::router())
         .route("/o/{org}/social/accounts", get(accounts_route))
         .route("/o/{org}/social/accounts/{id}/sync", post(sync_route))
+        .route(
+            "/o/{org}/social/accounts/{id}/pages",
+            get(pages_route).post(choose_route),
+        )
         .route("/o/{org}/social/accounts/{id}/posts", get(posts_route))
         .route(
             "/o/{org}/social/automation",
@@ -65,7 +69,18 @@ pub fn router() -> Router<AppState> {
             get(reviews_route).post(review_route),
         )
         .route("/o/{org}/chats/reviews/{id}", delete(remove_review_route))
-        .route("/o/{org}/chats/messages.csv", get(file_route))
+        .route(
+            "/o/{org}/chats/messages.csv",
+            get(async |s, h, p, q| file_route("csv", s, h, p, q).await),
+        )
+        .route(
+            "/o/{org}/chats/messages.txt",
+            get(async |s, h, p, q| file_route("txt", s, h, p, q).await),
+        )
+        .route(
+            "/o/{org}/chats/messages.json",
+            get(async |s, h, p, q| file_route("json", s, h, p, q).await),
+        )
         .route("/o/{org}/chats/{id}", get(thread_route).post(update_route))
         .route("/o/{org}/chats/{id}/details", get(details_route))
         .route("/o/{org}/chats/{id}/judge", post(judge_route))
@@ -112,6 +127,28 @@ pub async fn sync(
 async fn sync_route(State(st): State<AppState>, h: HeaderMap, Path((org, id)): At) -> Res {
     let who = viewer(&st, &h, &org).await?;
     Ok(Json(sync(&st.records, &org, &id, &who).await?))
+}
+
+async fn pages_route(State(st): State<AppState>, h: HeaderMap, Path((org, id)): At) -> Res {
+    let who = manager(&st, &h, &org).await?;
+    let pages = accounts::pages(&st.records, &org, &id, &who.email).await?;
+    Ok(Json(pages))
+}
+
+#[derive(Deserialize)]
+struct Chosen {
+    page: String,
+}
+
+async fn choose_route(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path((org, id)): At,
+    Json(i): Json<Chosen>,
+) -> Res {
+    let who = manager(&st, &h, &org).await?;
+    let done = accounts::choose(&st.records, &org, &id, &i.page, &who.email).await?;
+    Ok(Json(done))
 }
 
 async fn posts_route(State(st): State<AppState>, h: HeaderMap, Path((org, id)): At) -> Res {
@@ -407,25 +444,28 @@ async fn remove_review_route(State(st): State<AppState>, h: HeaderMap, Path((org
 }
 
 async fn file_route(
+    kind: &'static str,
     State(st): State<AppState>,
     h: HeaderMap,
     Path(org): Path<String>,
     Query(q): Query<Period>,
 ) -> ApiResult<Response> {
     viewer(&st, &h, &org).await?;
-    let bytes = review::file(&st.records, &org, &q).await?;
-    let name = review::file_name();
-    Ok(portal_engine::files::made(
-        &name,
-        "text/csv; charset=utf-8",
-        bytes,
-    ))
+    let bytes = review::file(&st.records, &org, &q, kind).await?;
+    let name = review::file_name(kind);
+    let mime = match kind {
+        "txt" => "text/plain; charset=utf-8",
+        "json" => "application/json",
+        _ => "text/csv; charset=utf-8",
+    };
+    Ok(portal_engine::files::made(&name, mime, bytes))
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
+#[serde(default)]
 struct Hint {
-    #[serde(default)]
     hint: String,
+    language: String,
 }
 
 async fn draft_route(
@@ -435,7 +475,7 @@ async fn draft_route(
     Json(i): Json<Hint>,
 ) -> Res {
     let who = viewer(&st, &h, &org).await?;
-    let drafts = chats::draft(&st.records, &org, &id, &i.hint, &who.email);
+    let drafts = chats::draft(&st.records, &org, &id, &i.hint, &i.language, &who.email);
     Ok(Json(drafts.await?))
 }
 

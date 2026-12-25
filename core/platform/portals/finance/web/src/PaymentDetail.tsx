@@ -7,6 +7,7 @@ import { DetailDrawer, errorMessage, formatDate, formatDateTime, formatMoney, Fo
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
+import Link from '@mui/material/Link';
 import Stack from '@mui/material/Stack';
 import { useState } from 'react';
 import { num, str } from './api.ts';
@@ -131,6 +132,15 @@ export function PaymentBody({ detail: d, onRetry, busy }: Retrying & Readonly<{ 
         ['Kept by the gateway', num(v.gatewayFee) === null ? '' : money('gatewayFee')], ['Tax in that', num(v.gatewayTax) === null ? '' : money('gatewayTax')],
         ['Settlement', [str(v.settlementId), str(v.settledAt) && formatDateTime(str(v.settledAt))].filter(Boolean).join(', ')], ['Email', str(v.customerEmail)], ['For', str(v.description)], ['Error', str(v.error)],
       ]} />
+      {d.order && (
+        <PanelSection title={`Order ${d.order.number}`}>
+          <KeyValues items={[
+            ['Items', d.order.items], ['Order total', formatMoney(d.order.total)], ['Discount', d.order.discount ? formatMoney(d.order.discount) : ''], ['Coupon', d.order.coupon],
+            ['Order status', d.order.status], ['Customer', d.order.customer], ['Email the customer', d.order.email && <Link href={`mailto:${d.order.email}`}>{d.order.email}</Link>],
+            ['Call the customer', d.order.phone && <Link href={`tel:${d.order.phone}`}>{d.order.phone}</Link>],
+          ]} />
+        </PanelSection>
+      )}
       <PanelSection title="Invoices">
         {d.invoices.length === 0 ? <Empty>It pays no invoice.</Empty> : d.invoices.map((i) => <Row key={i.id} title={i.number} note={formatMoney(i.amount)}><Status value={i.status} /></Row>)}
       </PanelSection>

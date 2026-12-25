@@ -71,6 +71,7 @@ core/platform/
 - `defaultSort.field` a field key, `createdAt` or `updatedAt`.
 - `owner` a required `email` field naming whose record it is: plain members see and change only their own records
   (and only their own records' files); owners, admins and platform admins see all.
+- `ownFields`: `true` lets every organization add fields of its own to the module ("An organization's own fields").
 - `writes`: `"api"` (default) or `"extension"`. With `"extension"` the module's records follow rules only the portal's
   extension knows (decisions made once, money, payslips, signed documents, logs, outboxes): the generic module API
   (`POST`, `PUT`, `DELETE`, restore) and the MCP write tools answer 403 "… are changed only through this portal's own
@@ -134,7 +135,7 @@ The shared web component is `RevealNumber`.
   (by its title, the 12 largest), or the sum of `sumField`.
 - `trend`: records per day for the last 30 days by `createdAt` or a date field.
 
-**Section** `{ id, label, kind: overview|module|members|events|activity|lists|custom, module?, paths? }`
+**Section** `{ id, label, kind: overview|module|members|events|activity|lists|custom, module?, paths?, waiting? }`
 - `module` sections list one module. `members` (admin only) lists the organization's members and their portal
   access, read from the super-admin. `events` (logs, `store: "audit"`) is the event stream. `activity`
   (analytics, `store: "stats"`) charts events per portal and per day. `custom` renders the page the portal's
@@ -143,6 +144,8 @@ The shared web component is `RevealNumber`.
 - `paths` (custom sections): the portal's own routes the page needs, without `/api/o/:org/` (`"error-groups"`, which
   covers everything below it), and `"POST logs/{module}/search"` for a POST that only asks. Only a custom page with
   `paths` can be given to a member alone (Read-only members and pages); `[]` says the records of its `module` are enough.
+- `waiting`: the id of a `count` KPI of the section's module that says how much waits there for somebody (tickets to
+  answer, leave to decide). The menu shows it beside the page and asks again every minute.
 
 **Reaction** — how portals work together without calling each other:
 ```jsonc
@@ -188,6 +191,19 @@ another currency keeps its own. Amounts are not converted. A portal that starts 
 | --- | --- |
 | Extension | `records.def_for(org)`; `records.choices(org, module, field)` (code and label, hidden ones included) to check and name; `records.offered(…)` for forms; `records.currency(org)`; `money::money(amount, &currency)` for text such as `₹12,34,567` |
 | Web | `useChoices(module, field)` → `{ options, label(value), offered(current?), initial(preferred) }`; `formatValue(amount, 'currency')`; `moneyLabel('Amount ({currency})')` |
+
+## An organization's own fields
+
+A module with `"ownFields": true` takes up to 20 fields that owners and admins add themselves, under the lists of the
+`lists` section (`engine/src/own_fields.rs`, collection `_own_fields`; `GET /o/:org/own-fields`,
+`PUT /o/:org/own-fields/:module` `{ fields, version }`). They belong to `records.def_for(org)`, so forms, tables, filters,
+search, sheets, MCP, events and the change log need nothing more.
+
+- Kinds: every field type but `ref`; a `select` may show as buttons (`radio`). They are never required: records also
+  come from other portals, files and apps that do not know them.
+- The key (`ownContractNo`) comes from the name and never changes; neither does the kind. A field or choice that records
+  use is hidden, not removed.
+- An update that does not name one of them keeps its value, so an older page or app loses nothing.
 
 ## An organization's brand
 
@@ -243,6 +259,7 @@ JSON bodies are limited to 256 KB and uploads to 25 MB (413 beyond). A value alr
 | GET | `/api/orgs/:org/logo` | the organization's logo image (cached; `?v=` busts) |
 | GET | `/api/o/:org/i18n/:locale?v=` | `{ locale, texts, places }`: the approved texts of this portal in a language the organization has on, cached by version |
 | PUT | `/api/o/:org/language` `{ language }` | `{ locale, chosen }`: the caller's own language, `null` for the organization's default |
+| GET | `/api/o/:org/waiting?today=YYYY-MM-DD` | `{ [section]: count }`: what waits on the pages of the menu (`waiting` of a section) |
 | GET | `/api/o/:org/summary?tz=&today=YYYY-MM-DD` | `{ kpis: KpiValue[], charts: ChartSpec[] }` |
 | GET | `/api/o/:org/m/:module?q=&page=1&pageSize=25&sort=&dir=&f.<field>=&deleted=1` | `{ items: Record[], total, page, pageSize }` (`f.<ref>=<record id>`) |
 | GET | `/api/o/:org/m/:module/board?q=&f.<field>=` | `{ columns: [{ value, label, total, items: Record[] }] }` (≤ 50 per column, last column `value: ""` "Other") |
@@ -255,6 +272,9 @@ JSON bodies are limited to 256 KB and uploads to 25 MB (413 beyond). A value alr
 | GET | `/api/o/:org/files/:id` (members of the org; see Files) | the file, with its stored type, `X-Content-Type-Options: nosniff`, inline for images and PDF, attachment otherwise |
 | POST | `/api/o/:org/bulk-delete/:module` | 201 `Job` (Deleting many records) |
 | POST | `/api/o/:org/jobs/:id/undo` | 201 `Job` that brings the records back |
+| POST | `/api/o/:org/m/:module/import` multipart, parts `file` (CSV, XLSX, XLS or ODS) and `how` | 201 `Job` (Importing a list) |
+| GET | `/api/o/:org/m/:module/import-sample` | an Excel file with the list's columns and one example row |
+| GET | `/api/o/:org/jobs/:id/failed-rows` (whoever imported) | a CSV of the rows that did not go in, each with what is wrong |
 | GET | `/api/o/:org/changes/:module?record=&field=&action=&by=&page=&pageSize=` | `{ items: [{ id, record, title, action, by, at, fields: [{ field, old?, new?, hidden? }] }], total, page, pageSize }`, newest first (Change log) |
 | GET | `/api/o/:org/access?q=` (admin) | who may open the portal, how each is limited, and the pages to choose from |
 | PUT | `/api/o/:org/access/:email` `{ readOnly, pages }` (admin) | the saved limits (Read-only members and pages) |
@@ -533,6 +553,16 @@ records which deletes them one by one under the rules of a single delete (`befor
 events). Progress, Cancel and the failures are in the header of every portal. For 30 minutes after it ended
 `POST jobs/:id/undo` brings back what it deleted and nobody touched since; its starter or an admin, once.
 
+### Importing a list
+
+Every list whose records the generic API may write has an "Import" button (`engine/src/imports.rs`, `ImportButton`;
+`ModuleSection` shows it, a page of a portal's own can put it in its toolbar). The file has up to 50 000 rows. `how` is
+`{ mode: create|update|both, by, columns: { "0": "name" } }`: which field each column fills (counted from 0; every
+field but attachments, a link by the title of its record) and the field that says which record a row is (`""`: every row
+makes a new one). A background job takes the rows one by one through the same rules as the form, with the rights of the
+person who sent them; an empty cell changes nothing. Rows that could not go in download with their reason, and running the job again
+takes only those. The file is kept for two days.
+
 ### Boards
 
 A board is a dashboard without records, only headline numbers and charts, that can be shown on a TV and shared by a link.
@@ -785,7 +815,7 @@ A record's point (whoever may see the record): `GET /api/o/:org/m/:module/:id/ge
 
 | Method | Path | Answer |
 | --- | --- | --- |
-| POST | `/api/o/:org/sheets/inspect?rows=20` multipart, one part `file` (CSV, XLSX or XLS, up to 25 MB) | `{ sheet, headers: string[], rows: string[][], total, truncated, emailColumn: number \| null }`: the first sheet, cells as text (`emailColumn` is the column of email addresses, by header or by content); `rows` returns at most that many data rows (default all), `total` counts them up to 10 000 (`truncated` beyond); 422 `{ fields: { file } }` for another type or an unreadable file |
+| POST | `/api/o/:org/sheets/inspect?rows=20` multipart, one part `file` (CSV, XLSX or XLS, up to 25 MB) | `{ sheet, headers: string[], rows: string[][], total, truncated, emailColumn: number \| null }`: the first sheet, cells as text (`emailColumn` is the column of email addresses, by header or by content); `rows` returns at most that many data rows (default all), `total` counts them up to 10 000, with `rows` up to 50 000 (`truncated` beyond); 422 `{ fields: { file } }` for another type or an unreadable file |
 | GET | `/api/o/:org/m/:module/export?format=xlsx&q=&f.<field>=&sort=&dir=&deleted=` | the module's matching records as an `.xlsx` (or `format=csv`) download: one column per field (labels), links as titles, files as names, then Created and Updated; at most 10 000 rows (`X-Export-Truncated: 1` beyond) |
 
 **Throttled sending** (`:kind` is a sender the extension declares, such as `broadcast`):
@@ -1137,6 +1167,7 @@ automations) hears of it with the texts replaced by "(hidden)".
 | `tech.traffic-rules.snapshot` | Tech, after a change of the rules and when a portal starts | the rules that count for DashApp's own requests (Rate limits) |
 | `tech.portal-modes.snapshot` | Tech, after a change and when a portal starts | which portals are closed now (Portals that are closed) |
 | `<portal>.blocked-requests.created`, `<portal>.traffic.snapshot` | every portal | a caller who went over a limit; the counts of a minute |
+| `<portal>.pace.snapshot` | every portal | requests, errors of the server and answer times of five minutes (`engine/src/pace.rs`), for Tech's server history |
 | `<portal>.member-access.updated` | a portal where an owner or admin limited a member | `{ title, values: { email, readOnly, pages }, changed }` |
 | `<portal>.tours-seen.updated` | a portal where someone took the short tour | `{ title, email, at }`, without an organization |
 | `<portal>.files.created/updated/deleted` | every portal that stores files | `{ id, title, values: { name, mime, size, width, height, module, field, record, uploadedBy, storedAt, url } }` (File events) |
@@ -1299,6 +1330,12 @@ no other portal's records.
 **Pictures the AI portal checks.** `/api/internal/o/{org}/files/{id}` (`engine/src/file_checks.rs`) gives the AI portal one
 picture, with the portal's `FILES_TOKEN`, made from the AI portal's `FILES_KEY` in the same way. `ai.checks.updated` then
 holds a doubtful picture back: `files::lookup` no longer finds it, so no page shows it, and only owners and admins open it.
+
+**One bell in every portal.** The Employee portal keeps what a person should know (`portals/employee/server/src/notices.rs`):
+their leave and money, and every email that Communications got to send to a member of the organization, except letters to many
+and codes. Any portal shows them in its header and at `/o/<org>/my-notifications` (`ui/src/shell/Bell.tsx`): its server asks
+`/api/internal/o/{org}/notices` of Employee for the signed-in person (`engine/src/bell.rs`) with its `NOTICES_TOKEN`, made from
+Employee's `NOTICES_KEY` in the same way. Without a token there is no bell.
 
 So a new portal host goes live in two steps: add its DNS A record, then run the deploy workflow on `main`.
 Adding a portal: add it to `catalog/apps.json`, `portals/<id>/` (`npm run gen:web`, `node scripts/gen-servers.mjs`),

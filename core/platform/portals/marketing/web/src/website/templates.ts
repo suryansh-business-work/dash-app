@@ -18,6 +18,10 @@ export const STARTS: Record<string, Start> = {
     label: 'Announcement bar', about: 'One line at the top of every page.',
     campaign: () => of('bar', 'Announcement', { title: 'We are open on Sundays now', buttonLabel: 'Opening hours', buttonLink: '/contact' }, { againHours: 24 }),
   },
+  lastDays: {
+    label: 'Last days of an offer', about: 'A bar at the bottom that counts down. Give it the day it ends.',
+    campaign: () => of('bottom', 'Last days', { title: 'The sale ends soon', buttonLabel: 'Shop', buttonLink: '/sale' }, { countdown: true, againHours: 24 }),
+  },
   call: {
     label: 'Call me back', about: 'A corner card that asks for a name and a phone number.',
     campaign: () => of('card', 'Call me back', { title: 'Questions?', text: 'Leave your number and we call you back.', buttonLabel: 'Call me back' }, { trigger: 'scroll', triggerValue: 50, form: asks('card', { askPhone: true, askMessage: true, consent: 'Call me back about my question.' }) }),

@@ -4,8 +4,8 @@
 use crate::api_public::{escape, page, signing_key};
 use crate::campaign_engine;
 use crate::common::{PREFERENCE_EVENTS, every, manager, refuse, save, viewer};
-use crate::rules;
-use crate::util::{DAY_MS, instant, list, now_ms, text};
+use crate::util::{DAY_MS, flag, instant, list, now_ms, text};
+use crate::{do_not_contact, mail_rules, replies, rules};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
@@ -14,9 +14,9 @@ use futures::TryStreamExt;
 use mongodb::bson::{Bson, Document, doc};
 use portal_engine::error::ApiResult;
 use portal_engine::http::AppState;
-use portal_engine::records::Records;
+use portal_engine::records::{RecordView, Records};
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 
 pub fn router() -> Router<AppState> {
@@ -36,13 +36,38 @@ fn label(category: &str) -> &'static str {
         "service" => "Service updates",
         "notification" => "Notifications",
         "support" => "Support",
+        "whatsapp" => "WhatsApp",
         _ => "Other",
     }
 }
 
-/// Changes every contact with this email and logs one event per contact changed.
+/// Changes every contact with this email and logs one event per contact changed. A no to marketing also goes on the
+/// do-not-contact list, whether or not somebody is a contact; coming back takes it off again.
 #[allow(clippy::too_many_arguments)]
 pub async fn change(
+    records: &Records,
+    org: &str,
+    email: &str,
+    category: &str,
+    enabled: bool,
+    via: &str,
+    by: &str,
+    reason: Option<&str>,
+) -> ApiResult<usize> {
+    if category == "marketing" {
+        if enabled {
+            do_not_contact::came_back(records, org, "email", email, by).await?;
+        } else {
+            let why = ("unsubscribed", via, reason.unwrap_or_default());
+            do_not_contact::block(records, org, "email", email, why, by).await?;
+        }
+    }
+    of_contacts(records, org, email, category, enabled, via, by, reason).await
+}
+
+/// The contacts' side of a change.
+#[allow(clippy::too_many_arguments)]
+async fn of_contacts(
     records: &Records,
     org: &str,
     email: &str,
@@ -63,21 +88,70 @@ pub async fn change(
         if after == before {
             continue;
         }
-        let mut set = serde_json::Map::new();
+        let mut set = Map::new();
         set.insert("optedOut".into(), json!(after));
         save(records, org, "contacts", &c, set, by).await?;
-        records
-            .db
-            .collection::<Document>(PREFERENCE_EVENTS)
-            .insert_one(doc! {
-                "orgId": org, "contact": &c.id, "email": &key, "name": text(&c.values, "name").unwrap_or_default(),
-                "category": category, "action": if enabled { "opt-in" } else { "opt-out" }, "via": via, "by": by,
-                "reason": reason.map_or(Bson::Null, |r| Bson::String(r.chars().take(500).collect())), "at": now_ms(),
-            })
-            .await?;
+        log(records, org, &c, category, enabled, (via, by, reason)).await?;
         changed += 1;
     }
     Ok(changed)
+}
+
+async fn log(
+    records: &Records,
+    org: &str,
+    c: &RecordView,
+    category: &str,
+    enabled: bool,
+    (via, by, reason): (&str, &str, Option<&str>),
+) -> ApiResult<()> {
+    let get = |k: &str| text(&c.values, k).unwrap_or_default();
+    records
+        .db
+        .collection::<Document>(PREFERENCE_EVENTS)
+        .insert_one(doc! {
+            "orgId": org, "contact": &c.id, "email": get("email").to_lowercase(), "name": get("name"),
+            "category": category, "action": if enabled { "opt-in" } else { "opt-out" }, "via": via, "by": by,
+            "reason": reason.map_or(Bson::Null, |r| Bson::String(r.chars().take(500).collect())), "at": now_ms(),
+        })
+        .await?;
+    Ok(())
+}
+
+/// Every contact with this phone number gets marketing on WhatsApp again, or no more.
+pub async fn whatsapp(
+    records: &Records,
+    org: &str,
+    phone: &str,
+    enabled: bool,
+    via: &str,
+    by: &str,
+) -> ApiResult<()> {
+    for c in replies::contacts_of(records, org, "whatsapp", phone).await? {
+        if flag(&c.values, "whatsappOptedOut").unwrap_or(false) != enabled {
+            continue;
+        }
+        let mut set = Map::new();
+        set.insert("whatsappOptedOut".into(), json!(!enabled));
+        crate::social::keep(records, org, "contacts", &c.id, &set, by).await?;
+        log(records, org, &c, "whatsapp", enabled, (via, by, None)).await?;
+    }
+    Ok(())
+}
+
+/// An address was taken off the do-not-contact list, so its contacts may get marketing again.
+pub async fn agrees(
+    records: &Records,
+    org: &str,
+    channel: &str,
+    address: &str,
+    by: &str,
+) -> ApiResult<()> {
+    if channel == "email" {
+        of_contacts(records, org, address, "marketing", true, "team", by, None).await?;
+        return Ok(());
+    }
+    whatsapp(records, org, address, true, "team", by).await
 }
 
 #[derive(Deserialize)]
@@ -87,6 +161,8 @@ struct UnsubscribeQuery {
     c: Option<String>,
     confirm: Option<String>,
     back: Option<String>,
+    /// The kind of email the link was in, which the page puts first.
+    k: Option<String>,
     /// The campaign recipient whose email the link was in.
     r: Option<String>,
 }
@@ -116,7 +192,14 @@ async fn unsubscribe(
         return Ok(invalid());
     }
     let category = q.c.as_deref().unwrap_or("marketing");
-    if !rules::OPTIONAL.contains(&category) && category != "all" {
+    let own = mail_rules::load(&state.records, &org).await?;
+    let kind = category.strip_prefix(mail_rules::PREFIX);
+    let kind = match kind.map(|k| (k, own.label(k))) {
+        Some((_, None)) => return Ok(invalid()),
+        Some((k, Some(label))) => Some((k, label)),
+        None => None,
+    };
+    if kind.is_none() && !rules::OPTIONAL.contains(&category) && category != "all" {
         return Ok(invalid());
     }
     let mut base = format!("/api/p/{org}/unsubscribe?e={}&t={sig}", url_encode(email));
@@ -125,7 +208,12 @@ async fn unsubscribe(
     }
     if q.confirm.as_deref() == Some("1") {
         let enabled = q.back.as_deref() == Some("1");
-        let cats: Vec<&str> = if category == "all" {
+        if let Some((key, label)) = kind {
+            of_kind(&state.records, &org, email, (key, label), enabled).await?;
+        }
+        let cats: Vec<&str> = if kind.is_some() {
+            Vec::new()
+        } else if category == "all" {
             rules::OPTIONAL.to_vec()
         } else {
             vec![category]
@@ -141,6 +229,8 @@ async fn unsubscribe(
         }
         let what = if category == "all" {
             "any optional email".to_owned()
+        } else if let Some((_, label)) = kind {
+            label.to_owned()
         } else {
             format!("{} email", label(category).to_lowercase())
         };
@@ -164,6 +254,18 @@ async fn unsubscribe(
         });
     }
     let mut buttons = String::new();
+    // The kind the email was of comes first.
+    let mut kinds: Vec<&mail_rules::MailKind> = own.kinds.iter().collect();
+    kinds.sort_by_key(|k| q.k.as_deref() != Some(k.key.as_str()));
+    for k in kinds {
+        buttons.push_str(&format!(
+            "<a class=\"button\" href=\"{}&c={}{}&confirm=1\">Stop {}</a>",
+            escape(&base),
+            mail_rules::PREFIX,
+            escape(&k.key),
+            escape(&k.label)
+        ));
+    }
     for c in rules::OPTIONAL {
         buttons.push_str(&format!(
             "<a class=\"button\" href=\"{}&c={c}&confirm=1\">Stop {}</a>",
@@ -183,6 +285,31 @@ async fn unsubscribe(
             escape(email)
         ),
     ))
+}
+
+/// Somebody leaves one of the organization's own kinds of email, or comes back to it.
+async fn of_kind(
+    records: &Records,
+    org: &str,
+    email: &str,
+    (key, label): (&str, &str),
+    gets: bool,
+) -> ApiResult<()> {
+    if !mail_rules::set(records, org, key, email, gets).await? {
+        return Ok(());
+    }
+    let contacts = replies::contacts_of(records, org, "email", email).await?;
+    let name = contacts.first().and_then(|c| text(&c.values, "name"));
+    records
+        .db
+        .collection::<Document>(PREFERENCE_EVENTS)
+        .insert_one(doc! {
+            "orgId": org, "contact": contacts.first().map(|c| c.id.clone()), "email": email.to_lowercase(),
+            "name": name.unwrap_or_default(), "category": format!("{}{key}", mail_rules::PREFIX), "label": label,
+            "action": if gets { "opt-in" } else { "opt-out" }, "via": "link", "by": email, "reason": Bson::Null, "at": now_ms(),
+        })
+        .await?;
+    Ok(())
 }
 
 fn url_encode(s: &str) -> String {
@@ -232,6 +359,7 @@ async fn summary(
             json!({
                 "at": instant(e.get_i64("at").unwrap_or(0)), "email": e.get_str("email").unwrap_or_default(),
                 "name": e.get_str("name").unwrap_or_default(), "category": e.get_str("category").unwrap_or_default(),
+                "label": e.get_str("label").ok(),
                 "action": e.get_str("action").unwrap_or_default(), "via": e.get_str("via").unwrap_or_default(),
                 "by": e.get_str("by").unwrap_or_default(), "reason": e.get_str("reason").ok(),
             })
@@ -248,7 +376,7 @@ type Tally = ((usize, usize), Vec<Value>, Vec<Value>);
 
 /// Opt-outs and opt-ins in total, per category (in the screen's order) and per place the change was made.
 pub fn tally(events: &[Document]) -> Tally {
-    let mut cats: BTreeMap<usize, (String, usize, usize)> = BTreeMap::new();
+    let mut cats: BTreeMap<(usize, String), (String, usize, usize)> = BTreeMap::new();
     let mut sources: BTreeMap<String, (usize, usize)> = BTreeMap::new();
     let (mut out, mut back) = (0, 0);
     for e in events {
@@ -258,9 +386,11 @@ pub fn tally(events: &[Document]) -> Tally {
             .iter()
             .position(|c| *c == category)
             .unwrap_or(usize::MAX);
+        // One of the organization's own kinds is told with its name.
+        let name = e.get_str("label").unwrap_or_else(|_| label(category));
         let entry = cats
-            .entry(pos)
-            .or_insert_with(|| (category.to_owned(), 0, 0));
+            .entry((pos, category.to_owned()))
+            .or_insert_with(|| (name.to_owned(), 0, 0));
         let src = sources
             .entry(e.get_str("via").unwrap_or("other").to_owned())
             .or_default();
@@ -275,8 +405,8 @@ pub fn tally(events: &[Document]) -> Tally {
         }
     }
     let by_category = cats
-        .into_values()
-        .map(|(c, o, i)| json!({ "category": c, "label": label(&c), "optOuts": o, "optIns": i }))
+        .into_iter()
+        .map(|((_, c), (l, o, i))| json!({ "category": c, "label": l, "optOuts": o, "optIns": i }))
         .collect();
     let by_source = sources
         .into_iter()

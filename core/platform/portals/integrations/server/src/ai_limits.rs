@@ -3,9 +3,9 @@
 //! is needed to answer "may this call run?" without asking anybody. Every call to a model goes through here, so a
 //! limit set there holds for every portal.
 //!
-//! The rules are the AI portal's own: a call counts against its person, its channel and its portal, the first
-//! allowance that is used up stops it, and all of them start again each day, week or month in the organization's
-//! time zone. The allowance everybody has by default holds once the organization's limit settings were heard.
+//! The rules are the AI portal's own: the monthly budget of the whole organization comes first; then a call counts
+//! against its person, its channel and its portal, the first allowance that is used up stops it, and all of them start
+//! again each day, week or month in the organization's time zone. The allowance everybody has by default holds once the organization's limit settings were heard.
 
 use futures::TryStreamExt;
 use mongodb::bson::{Bson, DateTime, Document, doc};
@@ -186,6 +186,7 @@ fn kept(module: &str, values: &Map<String, Value>) -> Value {
             "defaultChannelUsd",
             "exemptFeatures",
             "utcOffsetMinutes",
+            "monthlyBudgetUsd",
         ],
     };
     let few = values.iter().filter(|(k, _)| keys.contains(&k.as_str()));
@@ -428,20 +429,27 @@ async fn plan_cap(
     let Some((name, cap)) = plan.and_then(|p| Some((p.name, p.ai_monthly_usd?))) else {
         return Ok(None);
     };
-    let month = Period::of("month", today);
-    let from = day_number(&month.first).unwrap_or(0) * DAY_MS - shift;
-    let used = cost_since(
-        db,
-        doc! { "org": org, "at": { "$gte": DateTime::from_millis(from) }, "channel": { "$ne": "own-ai-app" } },
-    )
-    .await?
-    .0;
+    let (used, month) = month_cost(db, org, today, shift).await?;
     Ok((used >= cap).then(|| {
         format!(
             "The AI usage of the {name} plan (${cap:.2} a month) is used up. It starts again on {}. An owner or admin can change the plan under My organizations, Plan.",
             month.next
         )
     }))
+}
+
+/// What the organization paid for AI in the month of `today`, and that month. The apps people bring themselves run on
+/// their own subscriptions.
+async fn month_cost(
+    db: &Database,
+    org: &str,
+    today: &str,
+    shift: i64,
+) -> mongodb::error::Result<(f64, Period)> {
+    let month = Period::of("month", today);
+    let from = DateTime::from_millis(day_number(&month.first).unwrap_or(0) * DAY_MS - shift);
+    let of = doc! { "org": org, "at": { "$gte": from }, "channel": { "$ne": "own-ai-app" } };
+    Ok((cost_since(db, of).await?.0, month))
 }
 
 /// `(USD, tokens)` of the calls `of` finds.
@@ -512,6 +520,19 @@ async fn stops(
     let period = Period::of(&kind, &today);
     let from = day_number(&period.first).unwrap_or(0) * DAY_MS - shift;
     let from = DateTime::from_millis(from);
+
+    if let Some(limit) = settings.and_then(|s| num(s, "monthlyBudgetUsd")) {
+        let (used, month) = month_cost(db, call.org, &today, shift).await?;
+        if used >= limit {
+            return Ok(Some(Stopped {
+                by: "limit",
+                message: format!(
+                    "The AI budget of your organization for this month, ${limit:.2}, is used up. AI starts again on {}, or when an owner or admin raises the budget.",
+                    month.next
+                ),
+            }));
+        }
+    }
 
     let person = call.person.trim().to_lowercase();
     let channel = if person.is_empty() {

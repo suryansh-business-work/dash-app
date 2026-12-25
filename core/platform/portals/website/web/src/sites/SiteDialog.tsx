@@ -18,7 +18,7 @@ const CARDS = [['summary', 'Small picture'], ['summary-large-image', 'Large pict
 
 const TEXTS = [
   'name', 'key', 'faviconUrl', 'seoTitle', 'seoDescription', 'ogImageUrl', 'ogTitle', 'ogDescription', 'twitterCard', 'keywords', 'jsonLd',
-  'headerFragment', 'footerFragment',
+  'headerFragment', 'footerFragment', 'language',
 ] as const;
 
 const formOf = (site: Rec | null) => ({
@@ -27,6 +27,8 @@ const formOf = (site: Rec | null) => ({
   collections: strings(site?.values.collections),
   domains: strings(site?.values.domains).join(', '),
   blockedPaths: strings(site?.values.blockedPaths).join(', '),
+  markets: strings(site?.values.markets).join(', '),
+  autoTranslate: site?.values.autoTranslate === true,
   active: site?.values.active !== false,
   hideFromSearch: site?.values.hideFromSearch === true,
 });
@@ -62,6 +64,14 @@ export function SiteDialog({ site, onClose, onSaved }: Readonly<{ site: Rec | nu
       ))}
 
       {site && <Chrome site={site} />}
+
+      <Typography variant="subtitle2" component="h3">Languages</Typography>
+      <Typography variant="body2" color="text.secondary">Every page also opens in each language, at an address like /de-at. Visitors choose at the end of the page.</Typography>
+      <Row>
+        <FormText name="language" label="Written in" hint="A short code like en or hi. Empty is English." />
+        <FormText name="markets" label="Also shown in" hint="hi, de-at, ar" />
+      </Row>
+      <FormSwitch name="autoTranslate" label="Let AI translate new texts by itself (uses AI credit)" />
 
       <Typography variant="subtitle2" component="h3">Search and shared links</Typography>
       <Typography variant="body2" color="text.secondary">What a page shows when it has no words or picture of its own.</Typography>

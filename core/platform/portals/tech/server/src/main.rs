@@ -55,6 +55,7 @@ mod notetaker;
 #[cfg(test)]
 mod ops_tests;
 mod own_errors;
+mod pace;
 mod packages;
 #[cfg(test)]
 mod page_tests;
@@ -67,6 +68,7 @@ mod preflight;
 mod probe;
 mod ratelimit;
 mod readings;
+mod registry;
 #[cfg(test)]
 mod report_tests;
 mod reports;
@@ -83,6 +85,7 @@ mod settings;
 mod signinlength;
 mod signins;
 mod speech;
+mod speech_review;
 #[cfg(test)]
 mod speech_tests;
 mod status;
@@ -100,6 +103,7 @@ mod traces;
 mod trail;
 mod unlock;
 mod upkeep;
+mod usage;
 
 use portal_engine::ai::PromptDef;
 use portal_engine::error::ApiResult;
@@ -155,6 +159,8 @@ impl Extension for Tech {
             dnsmanage::ensure_indexes(db).await.map_err(said)?;
             connect::LINE.ensure_indexes(db).await.map_err(said)?;
             it_desk::ensure_indexes(db).await.map_err(said)?;
+            pace::ensure_indexes(db).await.map_err(said)?;
+            usage::ensure_indexes(db).await.map_err(said)?;
             speech::ensure_indexes(db).await.map_err(said)?;
             signins::ensure_indexes(db).await.map_err(said)
         })
@@ -168,6 +174,7 @@ impl Extension for Tech {
             portal_engine::setup::SNAPSHOT_REQUEST.to_owned(),
             any(&format!("{}.created", portal_engine::limits::BLOCKED)),
             any(portal_engine::limits::COUNTS),
+            any(portal_engine::pace::TOLD),
         ]);
         all.extend(leaving::HEARD.map(str::to_owned));
         all.extend(mails::HEARD.map(str::to_owned));
@@ -177,6 +184,7 @@ impl Extension for Tech {
         all.push(portal_engine::asks::HEARD.to_owned());
         all.extend(own_errors::BINDINGS.map(str::to_owned));
         all.push(notetaker::HEARD.to_owned());
+        all.push(reports::HEARD.to_owned());
         all
     }
 
@@ -185,7 +193,9 @@ impl Extension for Tech {
     }
 
     fn ai_prompts(&self) -> Vec<PromptDef> {
-        changelog::prompts()
+        let mut all = changelog::prompts();
+        all.extend(speech_review::prompts());
+        all
     }
 
     fn on_event<'a>(
@@ -209,6 +219,7 @@ impl Extension for Tech {
             if builds::RELEASES.contains(&ev.kind.as_str()) && ev.source == "tech" {
                 builds::about_release(records, ev).await;
             }
+            reports::heard(records, ev).await.map_err(|e| e.message)?;
             connect::LINE.heard(records, ev).await?;
             it_desk::heard(records, ev).await.map_err(|e| e.message)?;
             holdings::heard(records, ev).await.map_err(|e| e.message)?;
@@ -226,6 +237,8 @@ impl Extension for Tech {
             notetaker::on_event(records, ev)
                 .await
                 .map_err(|e| e.message)?;
+            server::stress_reported(records, &self.machine, ev).await?;
+            pace::heard(records, ev).await.map_err(|e| e.message)?;
             readings::on_event(records, ev).await?;
             limits::on_event(records, ev).await.map_err(|e| e.message)?;
             Ok(())
@@ -257,6 +270,7 @@ impl Extension for Tech {
         let limits = self.limits.clone();
         let (lists, machine) = (self.net.clone(), self.machine.clone());
         let (tools, notes) = (self.tools.clone(), self.machine.clone());
+        let used = self.tools.clone();
         vec![
             Schedule::every("tech.note-taker", notetaker::EVERY, move |records| {
                 let machine = notes.clone();
@@ -289,6 +303,10 @@ impl Extension for Tech {
             Schedule::every("tech.server-tools", servertools::EVERY, move |records| {
                 let tools = tools.clone();
                 async move { servertools::sweep(&records, &tools).await }
+            }),
+            Schedule::every("tech.container-usage", servertools::EVERY, move |records| {
+                let tools = used.clone();
+                async move { usage::keep(&records, &tools).await }
             }),
             Schedule::every("tech.server", server::EVERY, move |records| {
                 let machine = machine.clone();
@@ -339,6 +357,7 @@ impl Extension for Tech {
     fn mcp_tools(self: Arc<Self>) -> Vec<McpTool> {
         let mut all = mcp::tools(&self.net);
         all.extend(speech::tools());
+        all.extend(speech_review::tools());
         all.extend(meetings_api::tools());
         all.push(servertools::tool(&self.tools));
         all
@@ -367,6 +386,7 @@ impl Extension for Tech {
             .merge(upkeep::router(net.clone(), secrets.clone()))
             .merge(server::router(self.machine.clone()))
             .merge(servertools::router(self.tools.clone()))
+            .merge(usage::router())
             .merge(notetaker::router(self.machine.clone()))
             .merge(secrets::router(secrets))
             .merge(payments::router(payments))
@@ -386,6 +406,7 @@ impl Extension for Tech {
             .merge(reports::router())
             .merge(meetings_api::router())
             .merge(speech::router())
+            .merge(speech_review::router())
             .merge(it::router())
     }
 }

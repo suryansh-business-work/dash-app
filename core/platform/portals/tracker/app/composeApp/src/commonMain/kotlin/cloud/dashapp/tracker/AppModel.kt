@@ -1,5 +1,6 @@
 package cloud.dashapp.tracker
 
+import cloud.dashapp.sdui.compose.Look
 import cloud.dashapp.sdui.compose.ThemeMode
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -63,6 +64,12 @@ class AppModel(
     val api = DeviceApi(platform.engine, store, platform.facts.appVersion, platform.facts.platform, ::expired, base)
     val recorder = Recorder(store, ::newId) { bound -> randomInt(bound) }
 
+    /** The person's own recorded time, for the dashboard, the records and the report. */
+    val history = History(api) { beatFlow.value?.today?.day.orEmpty() }
+
+    /** Where the person is while they record, when the organization asks for it. */
+    val places = Places(api, platform, ::newId)
+
     private val phaseFlow = MutableStateFlow<Phase>(Phase.Starting)
     val phase: StateFlow<Phase> = phaseFlow.asStateFlow()
 
@@ -85,15 +92,6 @@ class AppModel(
     private val attendanceFlow = MutableStateFlow<Attendance?>(null)
     val attendance: StateFlow<Attendance?> = attendanceFlow.asStateFlow()
 
-    private val dayFlow = MutableStateFlow<DayDetail?>(null)
-    val day: StateFlow<DayDetail?> = dayFlow.asStateFlow()
-
-    private val monthFlow = MutableStateFlow<Days?>(null)
-    val month: StateFlow<Days?> = monthFlow.asStateFlow()
-
-    private val earningsFlow = MutableStateFlow<Earnings?>(null)
-    val earnings: StateFlow<Earnings?> = earningsFlow.asStateFlow()
-
     private val messagesFlow = MutableStateFlow(Messages())
     val messages: StateFlow<Messages> = messagesFlow.asStateFlow()
 
@@ -110,14 +108,28 @@ class AppModel(
         MutableStateFlow(store[SecureStore.THEME]?.let { t -> ThemeMode.entries.firstOrNull { it.name == t } } ?: ThemeMode.System)
     val theme: StateFlow<ThemeMode> = themeFlow.asStateFlow()
 
+    private val lookFlow = MutableStateFlow(Look.entries.firstOrNull { it.id == store[SecureStore.LOOK] } ?: Look.Dash)
+
+    /** The colours the person chose: DashApp's own, or the same pages in another colour. */
+    val look: StateFlow<Look> = lookFlow.asStateFlow()
+
     private val soundFlow = MutableStateFlow(store[SecureStore.SOUND] != "off")
     val sound: StateFlow<Boolean> = soundFlow.asStateFlow()
 
-    /** The day the Records tab shows, and the first day of the month the Report tab shows. */
-    var recordsDay = ""
-        private set
-    var reportMonth = ""
-        private set
+    private val barFlow = MutableStateFlow(store[SecureStore.PROGRESS] == "bar")
+
+    /** The day's progress as a bar in place of a ring. */
+    val progressBar: StateFlow<Boolean> = barFlow.asStateFlow()
+
+    private val sentFlow = MutableStateFlow<Long?>(null)
+
+    /** When recorded time last reached the portal. */
+    val lastSent: StateFlow<Long?> = sentFlow.asStateFlow()
+
+    private val waitingFlow = MutableStateFlow(0)
+
+    /** Pieces of time that still wait to be sent. */
+    val waiting: StateFlow<Int> = waitingFlow.asStateFlow()
 
     private var pairingAttempt = 0
     private var lastAllowed = 0L
@@ -285,11 +297,13 @@ class AppModel(
         if (now - lastBeat >= HEARTBEAT_MS) heartbeat()
         val tick = recorder.tick(now, platform.inUse())
         if (tick.autoPaused) statusFlow.value = "Paused: the phone was not used for a while. Start again when you are back."
+        if (tick.pauseSoon) platform.remind("Recording pauses in a minute, because the phone is not in use.")
         if (recorder.state == RecState.Recording && lastAllowed > 0 && now - lastAllowed > OFFLINE_LIMIT_MS) {
             recorder.pause(now, "offline", "other")
             statusFlow.value = "Paused: no connection for 24 hours. Recording goes on once the tracker is reached."
         }
         if (tick.shot) takeShot(now)
+        if (recorder.state == RecState.Recording) places.step(now, recorder.settings.location)
         if (tick.sync || tick.autoPaused) sync()
         refreshTracking()
     }
@@ -332,6 +346,7 @@ class AppModel(
     suspend fun sync() {
         val body = recorder.pending(platform.now()) ?: return
         val answer = api.sync(body).orNull() ?: return
+        sentFlow.value = platform.now()
         val refused = recorder.settle(answer)
         refused.firstOrNull()?.message?.let { statusFlow.value = it }
         answer.today?.let { t -> beatFlow.value = beatFlow.value?.copy(today = t) }
@@ -359,7 +374,10 @@ class AppModel(
             return
         }
         recorder.shotsAllowed = wantsShots
+        // Refusing the place does not stop the work: the organization's page then simply shows none.
+        if (b.settings.location.enabled) platform.allowPlace()
         recorder.start(platform.now(), project, task)
+        places.begin()
         statusFlow.value = null
         platform.keepAlive(true, "Tracking time" + (projectName(project)?.let { " on $it" } ?: ""))
         sync()
@@ -381,7 +399,15 @@ class AppModel(
         refreshTracking()
     }
 
-    /** Goes on after an automatic pause. After a stopped screen capture the system prompt comes again. */
+    /** Pauses until the person presses Resume; the project and task stay. */
+    suspend fun pauseTracking() {
+        recorder.pause(platform.now(), "you", "other")
+        platform.keepAlive(false, "")
+        refreshTracking()
+        sync()
+    }
+
+    /** Goes on after a pause. After a stopped screen capture the system prompt comes again. */
     suspend fun resume() {
         val paused = recorder.session
         if (recorder.pauseReason == "capture" && paused != null) {
@@ -477,18 +503,29 @@ class AppModel(
         attendanceFlow.value = api.attendance().orNull()
     }
 
-    /** Marks today's attendance; the heartbeat then says whether recording may start. */
+    /**
+     * Marks today's attendance; the heartbeat then says whether recording may start. [withPlace] adds where the phone is:
+     * when it does not say, the answer is under `place` and the person may mark without it.
+     */
     suspend fun markAttendance(
         status: String,
         note: String,
+        withPlace: Boolean = false,
     ): FieldErrors {
         val errors = Forms.attendance(status, note, attendanceFlow.value?.statuses.orEmpty())
         if (errors.isNotEmpty()) return errors
-        return when (val r = api.markAttendance(AttendanceBody(status, note.trim().ifEmpty { null }))) {
+        val place =
+            when {
+                !withPlace -> null
+                !platform.allowPlace() -> return mapOf("place" to "This phone does not let the app see your place.")
+                else -> platform.place() ?: return mapOf("place" to "The phone does not know where it is. Is location switched on?")
+            }
+        return when (val r = api.markAttendance(AttendanceBody(status, note.trim().ifEmpty { null }, place))) {
             is Res.Fail -> r.fields.ifEmpty { mapOf("form" to r.message) }
             is Res.Ok -> {
                 attendanceFlow.value = r.value
                 heartbeat()
+                if (place != null) places.load()
                 emptyMap()
             }
         }
@@ -502,30 +539,15 @@ class AppModel(
 
     // Records, report
 
-    /** The sessions and screenshots of [day] (empty: today). */
-    suspend fun loadDay(day: String = "") {
-        recordsDay = day.ifEmpty { beatFlow.value?.today?.day.orEmpty() }
-        if (recordsDay.isEmpty()) return
-        dayFlow.value = api.day(recordsDay).orNull()
-    }
-
     /** Deletes one of the person's own screenshots while the organization allows it. */
     suspend fun deleteShot(id: String) {
-        when (val r = api.deleteShot(id)) {
-            is Res.Ok -> dayFlow.value = dayFlow.value?.let { d -> d.copy(screenshots = d.screenshots.filterNot { it.id == id }) }
-            is Res.Fail -> statusFlow.value = r.message
-        }
+        history.deleteShot(id)?.let { statusFlow.value = it }
     }
 
-    /** The days of a month: [step] -1 the one before, +1 the one after, 0 this one. */
-    suspend fun loadMonth(step: Int = 0) {
-        val today = beatFlow.value?.today?.day.orEmpty()
-        val base = reportMonth.ifEmpty { today }
-        if (base.isEmpty()) return
-        reportMonth = Dates.shift(base, step)
-        val (from, to) = Dates.month(reportMonth)
-        monthFlow.value = api.days(from, to).orNull()
-        earningsFlow.value = api.earnings().orNull()
+    /** Hands the days of the month shown to the phone's share sheet, as a table for a spreadsheet. */
+    fun shareMonth() {
+        val days = history.month.value?.days.orEmpty().filter { it.status != FUTURE }
+        if (days.isNotEmpty()) platform.share("time-${history.reportMonth.take(MONTH_TEXT)}.csv", Figures.csv(days))
     }
 
     // Messages, notices, off-computer time
@@ -564,12 +586,14 @@ class AppModel(
         minutes: String,
         reason: String,
         note: String,
+        project: String? = null,
+        task: String? = null,
     ): FieldErrors {
         val settings = beatFlow.value?.settings ?: Settings()
         val today = beatFlow.value?.today?.day.orEmpty()
         val errors = Forms.claim(day, from, minutes, reason, note, today, settings.offComputer.reasons)
         if (errors.isNotEmpty()) return errors
-        val body = ClaimBody(newId(), day.trim(), from.trim(), minutes.trim().toInt(), reason, note.trim())
+        val body = ClaimBody(newId(), day.trim(), from.trim(), minutes.trim().toInt(), reason, note.trim(), project, task)
         val r = api.claim(body)
         if (r is Res.Fail) return r.fields.ifEmpty { mapOf("form" to r.message) }
         loadClaims()
@@ -602,10 +626,20 @@ class AppModel(
         store[SecureStore.THEME] = mode.name
     }
 
+    fun setLook(look: Look) {
+        lookFlow.value = look
+        store[SecureStore.LOOK] = look.id
+    }
+
     /** This phone's own mute of the capture sound; the notification shows either way. */
     fun setSound(on: Boolean) {
         soundFlow.value = on
         store[SecureStore.SOUND] = if (on) null else "off"
+    }
+
+    fun setProgressBar(on: Boolean) {
+        barFlow.value = on
+        store[SecureStore.PROGRESS] = if (on) "bar" else null
     }
 
     fun select(tab: Tab) {
@@ -632,6 +666,8 @@ class AppModel(
         platform.keepAlive(false, "")
         beatFlow.value = null
         tabFlow.value = Tab.Today
+        history.forget()
+        places.forget()
         refreshTracking()
         phaseFlow.value = Phase.SignedOut(message)
     }
@@ -643,6 +679,7 @@ class AppModel(
 
     private fun refreshTracking() {
         val s = recorder.session
+        waitingFlow.value = recorder.waiting.intervals
         trackingFlow.value =
             Tracking(recorder.state, recorder.pauseReason, s?.project, s?.task, s?.startedAt, recorder.openActiveMs)
     }
@@ -661,6 +698,10 @@ class AppModel(
 
     companion object {
         const val WORKING = "working"
+
+        /** The status of a day that has not come yet. */
+        const val FUTURE = "future"
+        private const val MONTH_TEXT = 7
         val PRESENCE = listOf("working", "lunch", "break", "meeting", "away")
         private const val FORBIDDEN = 403
         private const val GONE = 410

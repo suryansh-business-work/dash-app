@@ -14,10 +14,11 @@ import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
+import { orgApi } from '../api.ts';
 import { numberText } from '../i18n/formats.ts';
 import { msg, t, tn } from '../i18n/texts.ts';
 import { canManage, usePortal } from '../context.ts';
-import { canUndo } from '../engine/bulk.ts';
+import { canUndo, IMPORT_LIST } from '../engine/bulk.ts';
 import { isJobActive, jobProcessed, useJobs, type Job, type JobsState, type JobStatus } from '../engine/jobs.ts';
 import { notifyError, notifySuccess } from '../feedback/notify.tsx';
 import { StatusChip, type Tone } from '../kit/display.tsx';
@@ -50,10 +51,12 @@ type CardProps = Readonly<{
   onDismiss?: (id: string) => Promise<unknown>;
   /** Brings back what a delete of many records took, while it can still be undone. */
   onUndo?: (id: string) => Promise<unknown>;
+  /** Where the rows an import could not take download. */
+  toFix?: string;
 }>;
 
 /** One background job: label, status, progress bar, counts, the kind's counters, failures, and Cancel / Retry / Undo / Dismiss. */
-export function JobProgressCard({ job, onCancel, onRetry, onDismiss, onUndo }: CardProps) {
+export function JobProgressCard({ job, onCancel, onRetry, onDismiss, onUndo, toFix }: CardProps) {
   const [busy, setBusy] = useState(false);
   const active = isJobActive(job);
   const status = STATUS[job.status];
@@ -89,6 +92,7 @@ export function JobProgressCard({ job, onCancel, onRetry, onDismiss, onUndo }: C
       )}
       <Stack direction="row" sx={{ gap: 1, mt: 1, justifyContent: 'flex-end' }}>
         {job.url && <Button size="small" color="inherit" component={RouterLink} to={job.url}>{t('Open')}</Button>}
+        {toFix && job.kind === IMPORT_LIST && job.mine && job.failed > 0 && !active && <Button size="small" color="inherit" href={toFix}>{t('Download the rows to fix')}</Button>}
         {job.canCancel && onCancel && <Button size="small" color="inherit" disabled={busy} onClick={() => void run(onCancel, msg('Could not cancel the job: {{message}}'))}>{t('Cancel')}</Button>}
         {!active && onDismiss && <Button size="small" color="inherit" disabled={busy} onClick={() => void run(onDismiss, msg('Could not dismiss the job: {{message}}'))}>{t('Dismiss')}</Button>}
         {onUndo && canUndo(job) && <Button size="small" disabled={busy} onClick={() => void run(onUndo, msg('Could not undo it: {{message}}'))}>{t('Undo')}</Button>}
@@ -144,7 +148,7 @@ export function JobsButton({ jobs, title, onUndo }: Readonly<{ jobs: JobsState; 
           {jobs.error && <Alert severity="error">{jobs.error.message}</Alert>}
           {!jobs.loading && !jobs.error && jobs.items.length === 0 && <Typography variant="body2" color="text.secondary">{t('No background jobs yet.')}</Typography>}
           {jobs.items.map((job) => (
-            <JobProgressCard key={job.id} job={job} onCancel={jobs.cancel} onRetry={jobs.retry} onDismiss={job.mine || admin ? jobs.dismiss : undefined} onUndo={onUndo} />
+            <JobProgressCard key={job.id} job={job} toFix={`${orgApi(org.slug)}/jobs/${job.id}/failed-rows`} onCancel={jobs.cancel} onRetry={jobs.retry} onDismiss={job.mine || admin ? jobs.dismiss : undefined} onUndo={onUndo} />
           ))}
         </Stack>
       </Drawer>

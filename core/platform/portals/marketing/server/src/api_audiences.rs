@@ -3,6 +3,7 @@
 
 use crate::audiences::{self, Clock, Definition, Mark, Subject};
 use crate::common::{MEMBERS, every, fields, live, refuse, save, viewer};
+use crate::facts;
 use crate::util::{instant, now_ms, text};
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
@@ -128,7 +129,7 @@ pub async fn members_of(
     list: &RecordView,
     clock: Clock,
 ) -> ApiResult<Vec<RecordView>> {
-    let contacts = every(records, org, "contacts").await?;
+    let contacts = facts::contacts(records, org, &[definition_of(list)]).await?;
     let m = marks(records, org, &list.id).await?;
     Ok(resolve(list, &contacts, &m, clock)
         .into_iter()
@@ -151,7 +152,7 @@ pub async fn refresh(
     if snapshot && kind != "list" {
         let def = definition_of(list);
         let m = marks(records, org, &list.id).await?;
-        for c in every(records, org, "contacts").await? {
+        for c in facts::contacts(records, org, std::slice::from_ref(&def)).await? {
             if !m.contains_key(&c.id) && matches(&kind, &def, &c, clock) {
                 set_mark(records, org, &list.id, &c.id, Mark::Stored).await?;
             }
@@ -209,7 +210,7 @@ async fn shown_list(
 ) -> ApiResult<(RecordView, Vec<RecordView>, HashMap<String, Mark>)> {
     viewer(state, headers, org).await?;
     let list = live(&state.records, org, "audiences", id).await?;
-    let contacts = every(&state.records, org, "contacts").await?;
+    let contacts = facts::contacts(&state.records, org, &[definition_of(&list)]).await?;
     let m = marks(&state.records, org, id).await?;
     Ok((list, contacts, m))
 }
@@ -399,7 +400,7 @@ async fn preview(
     } else {
         input.kind.clone()
     };
-    let contacts = every(&state.records, &org, "contacts").await?;
+    let contacts = facts::contacts(&state.records, &org, std::slice::from_ref(&def)).await?;
     let c = clock(input.tz);
     let hits: Vec<&RecordView> = if kind == "list" {
         Vec::new()

@@ -1,7 +1,7 @@
 //! The person behind a direct message chat: how good a lead they are, what they left of themselves, the links and
 //! files they sent, and the contact they are or become.
 
-use super::chats::{self, Chat, Message};
+use super::chats::{self, Chat, Message, Mood};
 use super::{accounts::Account, cut, plain, tracked};
 use crate::ai_studio::ask_as;
 use crate::common::{conflict, fields, live, refuse, tell};
@@ -23,6 +23,8 @@ pub const LEAD: &str = "marketing.chat-leads.created";
 const READ: i64 = 40;
 const LOOK: i64 = 500;
 const SHOWN: usize = 30;
+/// Verdicts kept of one chat.
+const MOODS: usize = 12;
 
 /// What AI makes of a chat.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
@@ -140,6 +142,13 @@ pub async fn judge(records: &Records, org: &str, id: &str, by: &str) -> ApiResul
         c.lead_reason.clone_from(&got.reason);
         c.judged = Some(got.clone());
         c.judged_at = now;
+        c.moods.push(Mood {
+            at: now,
+            mood: got.mood.clone(),
+            score: got.score,
+        });
+        let old = c.moods.len().saturating_sub(MOODS);
+        c.moods.drain(..old);
     };
     store::change::<Chat>(records, org, id, with).await?;
     details(records, org, id).await

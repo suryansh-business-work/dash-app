@@ -480,6 +480,30 @@ async fn ai_writes_checks_and_explains() {
     let row = rows.iter().find(|p| p["id"] == id.as_str()).unwrap();
     assert_eq!((&row["score"], &row["stale"]), (&json!(80), &json!(false)));
 
+    // The report of what is not out yet: the average, the weak spots, and what still needs a check.
+    let quality = "/planner/quality";
+    let q = w.get(&w.member, quality).await;
+    assert_eq!(
+        (&q["checked"], &q["average"], &q["low"]),
+        (&json!(1), &json!(80.0), &json!(0)),
+        "{q}"
+    );
+    assert_eq!(
+        q["byParameter"],
+        json!([{ "name": "Clear", "average": 8.0, "posts": 1 }])
+    );
+    w.planner(json!({ "minScore": 90, "autoCheck": true }))
+        .await;
+    let fresh = w.draft("linkedin").await;
+    let q = w.get(&w.member, quality).await;
+    assert_eq!(
+        (&q["low"], &q["checkNext"]),
+        (&json!(1), &json!([fresh])),
+        "{q}"
+    );
+    assert_eq!(q["improveFirst"][0]["weakest"]["reason"], "Short");
+    assert_eq!(q["byNetwork"][0]["name"], "x");
+
     let path = format!("/planner/posts/{id}");
     let analysis = format!("{path}/analysis");
     w.no(&w.member, &analysis, json!({}), S::CONFLICT).await;

@@ -21,12 +21,24 @@ const number = {
   templates: { count: 4, at: '2026-01-05T09:30:00Z', error: '', reads: '', writes: '' },
 };
 
+const own = { id: 'o1', provider: 'Gmail', address: 'asha@acme.example', state: 'connected', problem: '', connectedAt: '2026-01-02T08:00:00Z', usual: true };
+const expired = { ...own, id: 'o2', address: 'asha.sales@acme.example', state: 'error', problem: 'Its sign-in is over. Connect it again.', usual: false };
+const channels = [
+  { slot: 'email', name: 'Email', state: 'working', message: 'Sends through Resend.', choices: [{ id: 'c1', name: 'Resend', provider: 'Resend', isDefault: true }, { id: 'c2', name: 'Newsletters', provider: 'SendGrid', isDefault: false }] },
+  { slot: 'sms', name: 'SMS', state: 'attention', message: 'The last test of Twilio failed.', choices: [] },
+  { slot: 'whatsapp', name: 'WhatsApp', state: 'off', message: 'AiSensy is switched off.', choices: [] },
+  { slot: 'voice', name: 'Calls', state: 'none', message: 'Nothing is connected.', choices: [] },
+];
+
 /** Answers as the Integrations portal would, which does not run here, until the portal's database is gone. */
 function answerForIntegrations(db: Db): void {
-  const answers = { 'mailbox.accounts': [mailbox, unread], 'whatsapp.accounts': [number] };
+  const answers = {
+    'mailbox.accounts': { items: [mailbox, unread] }, 'whatsapp.accounts': { items: [number] }, 'connections.status': { items: channels },
+    'mailbox.own-accounts': { items: [own, expired], apps: [{ id: 'c1', kind: 'gmail', name: 'Gmail' }] },
+  };
   const timer = setInterval(() => {
-    for (const [kind, items] of Object.entries(answers)) {
-      db.collection('_provider_asks').updateMany({ kind, status: 'queued' }, { $set: { status: 'completed', answer: JSON.stringify({ items }) } })
+    for (const [kind, answer] of Object.entries(answers)) {
+      db.collection('_provider_asks').updateMany({ kind, status: 'queued' }, { $set: { status: 'completed', answer: JSON.stringify(answer) } })
         .catch(() => clearInterval(timer));
     }
   }, 100);

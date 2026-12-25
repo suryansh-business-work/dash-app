@@ -30,6 +30,27 @@ pub const PARSE_PROMPT: &str = "crm.leads.parse";
 pub const TEXT_MAX: usize = 20_000;
 pub const MAX_PARSED: usize = 50;
 
+/// What a row does: make a new record, change the one that is there, or whichever fits.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    #[default]
+    Create,
+    Update,
+    Both,
+}
+
+/// What one row became.
+pub(crate) enum Done {
+    Made(String),
+    Changed,
+}
+
+/// Why a row that only changes records did nothing.
+pub(crate) const NOT_HERE: &str = "Nothing here matches this row, so nothing was changed.";
+/// Why a row changed nothing where several records match.
+pub(crate) const SEVERAL: &str = "Several records match this row, so nothing was changed.";
+
 /// One import field: key, label, required, other header names it is matched by.
 pub struct ImportField {
     pub key: &'static str,
@@ -353,6 +374,7 @@ pub async fn import(
     org: &str,
     rows: &[Map<String, Value>],
     first_row: usize,
+    mode: Mode,
     by: &str,
 ) -> ApiResult<Value> {
     if rows.is_empty() {
@@ -371,23 +393,56 @@ pub async fn import(
         ));
     }
     let c = Choices::of(records, org).await?;
-    let (mut inserted, mut errors, mut ids) = (0, Vec::new(), Vec::new());
+    let (mut updated, mut errors, mut ids) = (0, Vec::new(), Vec::new());
     for (i, row) in rows.iter().enumerate() {
         let n = i + first_row;
         let input = row_input(row, &c);
-        if text(&input, "name").is_none() {
+        if mode == Mode::Create && text(&input, "name").is_none() {
             errors.push(json!({ "row": n, "message": "Name is required." }));
             continue;
         }
-        match service::create(records, org, &input, by).await {
-            Ok(saved) => {
-                inserted += 1;
-                ids.push(saved.id);
-            }
+        match one(records, org, input, mode, by).await {
+            Ok(Done::Made(id)) => ids.push(id),
+            Ok(Done::Changed) => updated += 1,
             Err(e) => errors.push(json!({ "row": n, "message": row_error(&e) })),
         }
     }
-    Ok(json!({ "inserted": inserted, "failed": errors.len(), "errors": errors, "ids": ids }))
+    Ok(
+        json!({ "inserted": ids.len(), "updated": updated, "failed": errors.len(), "errors": errors, "ids": ids }),
+    )
+}
+
+/// Makes one lead, or changes the one with the same phone, email or website. Its contacts stay as they are.
+async fn one(
+    records: &Records,
+    org: &str,
+    mut input: Map<String, Value>,
+    mode: Mode,
+    by: &str,
+) -> ApiResult<Done> {
+    if mode != Mode::Create {
+        let contacts: Vec<crate::leads::model::Contact> = input
+            .get("contacts")
+            .and_then(|c| serde_json::from_value(c.clone()).ok())
+            .unwrap_or_default();
+        let site = text(&input, "website").unwrap_or_default();
+        let known = service::duplicates_check(records, org, &contacts, &site, None).await?;
+        let mut ids: Vec<&str> = known.iter().filter_map(|d| d["id"].as_str()).collect();
+        ids.dedup();
+        match ids[..] {
+            [id] => {
+                input.remove("contacts");
+                service::update(records, org, id, &input, None, by).await?;
+                return Ok(Done::Changed);
+            }
+            [] if mode == Mode::Update => return Err(ApiError::bad_request(NOT_HERE)),
+            [] => {}
+            _ => return Err(ApiError::bad_request(SEVERAL)),
+        }
+    }
+    Ok(Done::Made(
+        service::create(records, org, &input, by).await?.id,
+    ))
 }
 
 /// The leads as export rows (one per lead, its first contact flattened), newest first.
@@ -617,6 +672,7 @@ struct ImportBody {
     rows: Vec<Map<String, Value>>,
     /// 2 (rows of a file under its header) by default.
     first_row: Option<usize>,
+    mode: Mode,
 }
 
 async fn import_route(
@@ -627,7 +683,15 @@ async fn import_route(
 ) -> Res {
     let by = member(&s, &h, &org).await?;
     Ok(Json(
-        import(&s.records, &org, &b.rows, b.first_row.unwrap_or(2), &by).await?,
+        import(
+            &s.records,
+            &org,
+            &b.rows,
+            b.first_row.unwrap_or(2),
+            b.mode,
+            &by,
+        )
+        .await?,
     ))
 }
 

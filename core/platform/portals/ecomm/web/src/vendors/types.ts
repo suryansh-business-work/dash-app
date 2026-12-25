@@ -18,8 +18,11 @@ export type Counted<T> = { items: T[]; total: number; counts: Record<string, num
 export type Request = {
   id: string; vendor: string; vendorName: string; kind: 'new' | 'change'; product: string; title: string; status: string; note: string; createdAt: string; createdBy: string;
   decidedAt: string | null; decidedBy: string; commission: number | null;
-  input: { values: Record<string, unknown>; variants: Array<{ sku?: string; price?: number | string; stock?: number | string }> };
-  current?: { values: Record<string, unknown> };
+  input: { values: Record<string, unknown>; options?: Array<{ name: string; values: string[] }>; variants: Array<Record<string, unknown>>; warehouse?: string };
+  /** Of a request for a change: the product as it is now. */
+  current?: { record: { values: Record<string, unknown> } };
+  /** The category and brand of the request, by name. */
+  names?: { category?: string; brand?: string };
 };
 export type Place = {
   id: string; vendor: string; vendorName?: string; name: string; address: Address; email: string; pincodes: string[]; status: string; note: string; approvedBefore: boolean;
@@ -43,7 +46,7 @@ export type Dashboard = {
   all: SellerFigures; month: SellerFigures; toShip: number; products: number; commission: number;
   top: Array<{ product: string; name: string; units: number; sales: number }>; low: Array<{ product: string; name: string; stock: number }>;
 };
-export type SellerProduct = { id: string; name: string; status: string; sku: string; price: number | string | null; stock: number | string | null; stockStatus: string; waiting: boolean };
+export type SellerProduct = { id: string; name: string; status: string; sku: string; price: number | string | null; stock: number | string | null; stockStatus: string; waiting: boolean; /** They took it off the page themselves. */ paused: boolean };
 export type Lookups = { categories: Array<{ id: string; name: string }>; brands: Array<{ id: string; name: string }>; places: Array<{ id: string; name: string }> };
 /** A person of the organization, for the store managers page. `seller`: the name of the seller they belong to, or null. */
 export type Member = { email: string; name: string; role: string; storeManager: boolean; seller: string | null };

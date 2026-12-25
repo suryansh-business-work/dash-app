@@ -15,6 +15,7 @@ test('shows how the shop does, what waits and what sells', async () => {
   expect(screen.getByText('50% less than the 30 days before')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Orders to pack' })).toHaveAttribute('href', '/o/acme/orders?selectedtab=pack');
   expect(screen.getByRole('link', { name: 'Variants running low' })).toHaveAttribute('href', '/o/acme/stock?selectedtab=low');
+  expect(screen.getByRole('link', { name: 'Deliveries that failed' })).toHaveAttribute('href', '/o/acme/shipping?selectedtab=delivery');
   expect(screen.queryByText('Orders to send')).not.toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Cotton shirt' })).toHaveAttribute('href', '/o/acme/products/p1');
   expect(screen.getByRole('link', { name: 'Cotton shirt (M)' })).toBeInTheDocument();
@@ -33,7 +34,7 @@ test('shows how the shop does, what waits and what sells', async () => {
 });
 
 test('a new, closed shop shows that nothing is there yet', async () => {
-  const none = { pack: 0, ship: 0, deliver: 0, unpaid: 0, owed: 0, returns: 0, reviews: 0, out: 0, low: 0, expiring: 0 };
+  const none = { pack: 0, ship: 0, deliver: 0, unpaid: 0, owed: 0, returns: 0, reviews: 0, out: 0, low: 0, expiring: 0, booking: 0, pickup: 0, delivery: 0, back: 0 };
   mockApi({ [ROUTE]: dashboard({ open: false, todo: none, topProducts: [], lowStock: [], byChannel: [], byStatus: [] }) });
   open(<Dashboard title="Overview" />, '/o/acme');
   expect(await screen.findByText(/shop is closed/)).toBeInTheDocument();

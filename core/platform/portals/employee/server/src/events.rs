@@ -5,8 +5,8 @@
 use crate::notices::{self, Notice};
 use crate::rules::{self, same_email, text};
 use crate::{
-    attendance, checklists, expenses, growth, meetings, news, people, policies, requests, signing,
-    store, team, tracked,
+    attendance, bell, checklists, expenses, growth, meetings, news, people, policies, requests,
+    signing, store, team, tracked,
 };
 use portal_engine::error::ApiResult;
 use portal_engine::events::Envelope;
@@ -25,20 +25,26 @@ const DRAFTED_BY: &str = "hr@schedule";
 
 /// Events that no reaction of the definition names.
 pub fn bindings() -> Vec<String> {
-    [PAYROLL_DRAFTED, PAYROLL_CHANGED, HR_NOTICE, WORKFLOW_NOTICE]
-        .iter()
-        .chain(&attendance::EVENTS)
-        .chain(&checklists::EVENTS)
-        .chain(&meetings::EVENTS)
-        .chain(&news::EVENTS)
-        .chain(&people::EVENTS)
-        .chain(&policies::EVENTS)
-        .chain(&signing::EVENTS)
-        .chain(&tracked::EVENTS)
-        .chain(&requests::EVENTS)
-        .chain(&expenses::EVENTS)
-        .map(|k| (*k).to_owned())
-        .collect()
+    [
+        PAYROLL_DRAFTED,
+        PAYROLL_CHANGED,
+        HR_NOTICE,
+        WORKFLOW_NOTICE,
+        bell::WRITTEN,
+    ]
+    .iter()
+    .chain(&attendance::EVENTS)
+    .chain(&checklists::EVENTS)
+    .chain(&meetings::EVENTS)
+    .chain(&news::EVENTS)
+    .chain(&people::EVENTS)
+    .chain(&policies::EVENTS)
+    .chain(&signing::EVENTS)
+    .chain(&tracked::EVENTS)
+    .chain(&requests::EVENTS)
+    .chain(&expenses::EVENTS)
+    .map(|k| (*k).to_owned())
+    .collect()
 }
 
 pub async fn on_event(records: &Records, ev: &Envelope) -> Result<(), String> {
@@ -74,6 +80,9 @@ async fn handle(records: &Records, ev: &Envelope) -> ApiResult<()> {
     }
     if kind == HR_NOTICE {
         return people::hr_notice(records, ev, actor.hops).await;
+    }
+    if kind == bell::WRITTEN {
+        return bell::written(records, ev, actor.hops).await;
     }
     if kind == WORKFLOW_NOTICE {
         return people::workflow_notice(records, ev, actor.hops).await;

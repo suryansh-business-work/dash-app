@@ -29,6 +29,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import cloud.dashapp.sdui.Node
+import cloud.dashapp.sdui.Phrase
+import cloud.dashapp.sdui.Phrasebook
 import cloud.dashapp.sdui.Reply
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -51,7 +53,7 @@ internal suspend fun RenderScope.keep(
         ) {
             Reply(0)
         }
-    if (!reply.ok) return reply.problem.error.ifEmpty { "The picture was not sent. Try again." }
+    if (!reply.ok) return reply.problem.error.ifEmpty { words(Phrase.PictureNotSent) }
     n.string("bind")?.let { store[it] = reply.body }
     return null
 }
@@ -86,7 +88,7 @@ internal fun CaptureNode(
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (n.string("mode") == "signature") {
-            SignaturePad(label, done, busy, onAgain = { s.store[bind] = JsonNull }) { strokes, size ->
+            SignaturePad(label, done, busy, s.words, onAgain = { s.store[bind] = JsonNull }) { strokes, size ->
                 send("signature.png") { Ink.png(strokes, size.width, size.height) }
             }
         } else {
@@ -108,6 +110,7 @@ private fun SignaturePad(
     label: String,
     done: Boolean,
     busy: Boolean,
+    words: Phrasebook,
     onAgain: () -> Unit,
     onSign: (List<List<Offset>>, IntSize) -> Unit,
 ) {
@@ -137,7 +140,7 @@ private fun SignaturePad(
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (!done) {
             OutlinedButton(onClick = { onSign(strokes.toList(), size) }, enabled = strokes.isNotEmpty() && !busy, modifier = Modifier.testTag("signature:keep")) {
-                Text("Use this signature")
+                Text(words(Phrase.UseSignature))
             }
         }
         TextButton(
@@ -147,6 +150,6 @@ private fun SignaturePad(
             },
             enabled = strokes.isNotEmpty() && !busy,
             modifier = Modifier.testTag("signature:again"),
-        ) { Text("Clear") }
+        ) { Text(words(Phrase.Clear)) }
     }
 }

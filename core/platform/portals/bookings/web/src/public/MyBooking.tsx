@@ -1,32 +1,35 @@
 /** `/my#<key>`: one booking, for whoever holds its private link: tickets, paying, moving, cancelling and asking. */
 import {
-  downloadBlob, errorMessage, Form, FormDialog, FormSelect, FormSubmit, FormText, KeyValues, Loading, notifyError, notifySuccess, rules, useApi, useSchemaForm, withQuery, y, type FormOption,
+  downloadBlob, errorMessage, Form, FormDialog, FormSelect, FormSubmit, FormText, KeyValues, Loading, msg, notifyError, notifySuccess, QrCode, rules, useApi, useSchemaForm, withQuery, y, type FormOption,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Link from '@mui/material/Link';
+import Rating from '@mui/material/Rating';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { longDay, people, Side, span, when } from '../common.tsx';
+import { emails, longDay, people, Side, span, when } from '../common.tsx';
+import { FormInvites } from '../FormInvites.tsx';
 import { FormSlots } from '../SlotPicker.tsx';
-import { browser, fileWithKey, useVisit, withKey, type EventList, type Mine } from './page.ts';
-import { Block, Note, PlaceText, Rules, Title, Words } from './parts.tsx';
+import { GroupChat } from './GroupChat.tsx';
+import { browser, fileWithKey, useKept, useVisit, withKey, type EventList, type Mine } from './page.ts';
+import { Block, JoinLink, Note, PlaceText, Rules, Title, Words } from './parts.tsx';
 
 /** What every part of the page gets: the booking, and a way to change it (`/my/<step>`). */
 type Part = Readonly<{ b: Mine; change: (step: string, body: object) => Promise<Mine> }>;
 type DialogPart = Part & Readonly<{ onClose: () => void }>;
 
 /** A ticket's code as a picture: white around it in the dark as well, or scanners do not see it. */
-function Qr({ rows, label }: Readonly<{ rows: string[]; label: string }>) {
+export function Qr({ rows, label }: Readonly<{ rows: string[]; label: string }>) {
   const size = rows.length + 8;
   const path = rows.flatMap((row, y0) => [...row].map((dot, x) => (dot === '1' ? `M${x + 4} ${y0 + 4}h1v1h-1z` : ''))).join('');
   return <svg role="img" aria-label={label} viewBox={`0 0 ${size} ${size}`} width={180} height={180} shapeRendering="crispEdges"><rect width={size} height={size} fill="#fff" /><path d={path} fill="#000" /></svg>;
 }
 
-const inFours = (code: string): string => code.replace(/(.{4})(?=.)/g, '$1 ');
+export const inFours = (code: string): string => code.replace(/(.{4})(?=.)/g, '$1 ');
 
 function Tickets({ b }: Readonly<{ b: Mine }>) {
   return (
@@ -126,8 +129,58 @@ function Status({ b }: Readonly<{ b: Mine }>) {
   if (b.status === 'completed') return <Alert severity="info">This was on {when(b.startsAt, b.timeZone)}. Thank you for coming.</Alert>;
   if (b.status === 'no-show') return <Alert severity="info">We did not see you on {when(b.startsAt, b.timeZone)}.</Alert>;
   if (b.waitTeam) return <Alert severity="info">We have your request and answer by email.</Alert>;
+  if (b.status === 'pending' && b.upi.waiting) return <Alert severity="info">We look for your payment and answer by email. Your place is kept.</Alert>;
   if (b.status === 'pending') return <Alert severity="warning">Pay {money(b.owed)}{b.holdUntil && ` by ${when(b.holdUntil, b.timeZone)}`} to keep your place.</Alert>;
   return <Alert severity="success">Your booking is confirmed. We sent everything to {b.email}.</Alert>;
+}
+
+/** Paying with any UPI app: the code to scan, and the reference of the bank that lets the team find the money. */
+function Upi({ b, change }: Part) {
+  const { money } = useVisit();
+  const { code, id, amount, rejected } = b.upi;
+  const form = useSchemaForm(y.object({ reference: y.string().trim().required('Enter the reference of your bank.').matches(/^[a-z0-9 ]{8,40}$/i, msg('It has 8 to 35 letters and digits, often 12 digits.')) }), {
+    defaultValues: { reference: '' }, onSubmit: async (v) => { await change('upi', v); },
+  });
+  return (
+    <Stack spacing={2}>
+      {rejected && <Alert severity="warning">We did not find the payment with the reference {rejected.reference}. {rejected.note}</Alert>}
+      <Typography>Scan the code with any UPI app, or pay {money(amount)} to <strong>{id}</strong>.</Typography>
+      <QrCode text={code} size={200} label={`UPI code to pay ${money(amount)}`} />
+      <div><Button color="inherit" variant="outlined" href={code}>Open a UPI app on this phone</Button></div>
+      <Form form={form} label="Payment by UPI">
+        <FormText name="reference" label="Reference of the payment" required autoComplete="off" hint="Your UPI app shows it after you paid, as UTR or transaction ID." sx={{ maxWidth: 420 }} />
+        <div><FormSubmit busyLabel="Sending…">I have paid</FormSubmit></div>
+      </Form>
+    </Stack>
+  );
+}
+
+/** Stars and a comment after the visit. They can be changed later. */
+function Rate({ b, change }: Part) {
+  const form = useSchemaForm(y.object({ stars: y.number().required().min(1, msg('Choose 1 to 5 stars.')), comment: rules.text(2000) }), {
+    defaultValues: { stars: b.rating?.stars ?? 0, comment: b.rating?.comment ?? '' }, onSubmit: async (v) => { await change('rate', v); notifySuccess('Thank you for your rating.'); },
+  });
+  return (
+    <Form form={form} label="Your rating">
+      <div>
+        <Rating name="stars" size="large" value={form.watch('stars')} getLabelText={(n) => (n === 1 ? '1 star' : `${n} stars`)} onChange={(_, n) => form.setValue('stars', n ?? 0, { shouldValidate: true })} />
+      </div>
+      <FormText name="comment" label="Anything to add?" multiline minRows={2} />
+      <div><FormSubmit busyLabel="Sending…">{b.rating ? 'Change my rating' : 'Send my rating'}</FormSubmit></div>
+    </Form>
+  );
+}
+
+function Invites({ b, change }: Part) {
+  const form = useSchemaForm(y.object({ invites: rules.text(4000) }), {
+    defaultValues: { invites: b.invites.join('\n') }, onSubmit: async (v) => { await change('invites', { invites: emails(v.invites) }); notifySuccess('Your guests are saved.'); },
+  });
+  return (
+    <Form form={form} label="Your guests">
+      <FormInvites most={b.invitesMost} />
+      <div><FormSubmit>Save the guests</FormSubmit></div>
+    </Form>
+  );
 }
 
 /** The key of a booking while its visitor is away to pay: the gateway sends them back without it. */
@@ -139,6 +192,7 @@ function Pay({ b, change }: Part) {
   const { on, status } = b.payPage;
   const owed = b.price - (b.paid - b.refunded);
   const open = b.status === 'pending' || b.status === 'confirmed';
+  const { waiting } = b.upi;
   const online = async () => {
     setBusy(true);
     try {
@@ -154,21 +208,23 @@ function Pay({ b, change }: Part) {
   };
   return (
     <Block title="Payment">
-      <KeyValues items={[['Price', money(b.price)], ['Cleaning fee in it', b.fee > 0 && money(b.fee)], ['Discount', b.discount > 0 && money(b.discount)], ['Paid', money(b.paid)], ['Given back', b.refunded > 0 && money(b.refunded)]]} />
-      {open && owed > 0 && !b.waitTeam && (
+      <KeyValues items={[['Price', money(b.price)], ['Cleaning fee in it', b.fee > 0 && money(b.fee)], ['Discount', b.discount > 0 && money(b.discount)], ...(b.tax > 0 ? [[`${b.taxName} in it`, `${money(b.tax)} (${b.taxRate}%)`] as [string, string]] : []), ['Paid', money(b.paid)], ['Given back', b.refunded > 0 && money(b.refunded)]]} />
+      {waiting && <Alert severity="info">You told us of a UPI payment with the reference {waiting}. We look for it in our bank account and write to you.</Alert>}
+      {open && owed > 0 && !b.waitTeam && !waiting && (
         <>
           {on && <div><Button variant="contained" color="inherit" disabled={busy} onClick={() => void online()}>{busy ? 'Opening the payment page…' : `Pay ${money(b.owed)} online`}</Button></div>}
           {on && status === 'waiting' && <Alert severity="info">The payment page is being made. Press the button again in a moment.</Alert>}
           {on && status === 'failed' && <Alert severity="warning">Online payment did not open. {b.payLink ? 'Use the link below.' : 'Try again, or contact us.'}</Alert>}
-          {(b.payNote || !on) && <Words>{b.payNote || 'Pay at your visit.'}</Words>}
+          {(b.payNote || !(on || b.upi.code)) && <Words>{b.payNote || 'Pay at your visit.'}</Words>}
           {b.payLink && (!on || status === 'failed') && <div><Button variant="contained" color="inherit" href={b.payLink} target="_blank" rel="noopener noreferrer">Pay {money(b.owed || owed)}</Button></div>}
+          {b.upi.code && <Upi key={b.upi.rejected?.reference} b={b} change={change} />}
         </>
       )}
     </Block>
   );
 }
 
-function Open({ b, change, file }: Part & Readonly<{ file: (path: string, name: string) => void }>) {
+function Open({ b, change, file, secret }: Part & Readonly<{ secret: string; file: (path: string, name: string) => void }>) {
   const { placeOf } = useVisit();
   const [asking, setAsking] = useState<'cancel' | 'move' | null>(null);
   const place = placeOf(b.place);
@@ -179,7 +235,7 @@ function Open({ b, change, file }: Part & Readonly<{ file: (path: string, name: 
       <Title sub={`${longDay(b.startsAt, b.timeZone)}, ${span(b.startsAt, b.endsAt, b.timeZone)} (${b.timeZone})`}>{b.what}</Title>
       <Status b={b} />
       <Block title={`Booking ${b.number}`}>
-        <KeyValues items={[['Name', b.name], ['Ticket', b.ticketType], ['People', people(b.guests.length)], ['With', b.with], ['Join online', b.link && <Link key="link" href={b.link} target="_blank" rel="noopener noreferrer">{b.link}</Link>]]} />
+        <KeyValues items={[['Name', b.name], ['Ticket', b.ticketType], ['People', people(b.guests.length)], ['With', b.with], ['Join online', b.link && <JoinLink key="link" href={b.link} path="my/join" secret={secret} />]]} />
         <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap' }}>
           {sure && <Button color="inherit" variant="outlined" onClick={() => file('my/tickets', `${b.number}.pdf`)}>Tickets as PDF</Button>}
           {b.status !== 'cancelled' && <Button color="inherit" variant="outlined" onClick={() => file('my/calendar', `${b.number}.ics`)}>Add to my calendar</Button>}
@@ -189,10 +245,13 @@ function Open({ b, change, file }: Part & Readonly<{ file: (path: string, name: 
       </Block>
       {sure && <Block title="Your tickets"><Typography variant="body2">Show one for each person at the door.</Typography><Tickets b={b} /></Block>}
       {b.status !== 'cancelled' && b.guests.length > 1 && <Block title="Who comes"><Names b={b} change={change} /></Block>}
+      {b.invitesMost > 0 && <Block title="Invite your guests"><Invites b={b} change={change} /></Block>}
+      {b.canRate && <Block title="How was it?"><Rate b={b} change={change} /></Block>}
       {b.price > 0 && <Pay b={b} change={change} />}
       {b.prepare && <Block title="Good to know"><Words>{b.prepare}</Words></Block>}
       {place && <Block title="Where"><PlaceText place={place} full /></Block>}
       <Block title="Moving and cancelling"><Rules policy={b.policy} /></Block>
+      {b.chat && <GroupChat secret={secret} zone={b.timeZone} />}
       <Talk b={b} change={change} />
       {asking === 'cancel' && <Cancel b={b} change={change} onClose={close} />}
       {asking === 'move' && <Move b={b} change={change} onClose={close} />}
@@ -205,13 +264,7 @@ export function MyBooking() {
   const { hash, search } = useLocation();
   const paid = new URLSearchParams(search).has('paid');
   const key = hash.slice(1) || (paid && sessionStorage.getItem(AWAY)) || '';
-  const [b, setB] = useState<Mine | null>(null);
-  const [problem, setProblem] = useState('');
-  const load = useCallback(() => {
-    setProblem('');
-    withKey<Mine>(`${api}/my`, key).then(setB, (error: unknown) => setProblem(errorMessage(error)));
-  }, [api, key]);
-  useEffect(() => { if (key) load(); }, [key, load]);
+  const { data: b, setData: setB, problem, load } = useKept<Mine>(`${api}/my`, key);
   if (!key && paid) return <Note text="Thank you. We write to you as soon as your payment arrives. You can close this page." />;
   if (!key) return <Note text="Open your booking with the link in our message to you." />;
   if (problem) return <Alert severity="error" action={<Button color="inherit" onClick={load}>Try again</Button>}>{problem}</Alert>;
@@ -225,7 +278,7 @@ export function MyBooking() {
     <>
       {paid && b.owed > 0 && b.status === 'pending' && <Alert severity="info" action={<Button color="inherit" onClick={load}>Check again</Button>}>If you have paid, it takes a moment until we hear of it.</Alert>}
       <Open
-        key={b.number} b={b} change={change}
+        key={b.number} b={b} change={change} secret={key}
         file={(path, name) => void fileWithKey(`${api}/${path}`, key).then((blob) => downloadBlob(blob, name), (error: unknown) => notifyError(errorMessage(error)))}
       />
     </>

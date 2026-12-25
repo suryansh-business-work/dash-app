@@ -134,6 +134,7 @@ pub fn conn(provider: &str, config: Value, secrets: Value) -> Conn {
         org: "org1".into(),
         provider: providers::provider(provider).unwrap(),
         name: format!("Test {provider}"),
+        owned: false,
         config: obj(config),
         secrets: obj(secrets),
         account: Map::new(),
@@ -437,6 +438,41 @@ async fn slack_posts_to_the_channel_and_links_to_the_message() {
         "{}",
         s[1].body
     );
+}
+
+#[tokio::test]
+async fn slack_answers_in_a_thread_under_a_name_with_a_layout() {
+    let posted = ok(json!({ "ok": true, "channel": "C1", "ts": "18.1" }));
+    let (ctx, seen) = mock(vec![("/api/chat.postMessage", posted)]).await;
+    let c = conn("slack", json!({}), json!({ "bot_token": "xoxb-1" }));
+    let mut options = adapters::Options {
+        thread: "17.1".into(),
+        sender: "Deploys".into(),
+        icon: ":rocket:".into(),
+        layout: Some(json!([{ "type": "divider" }])),
+        ..adapters::Options::default()
+    };
+    crate::slack::send(&ctx, &c, "C1", "", "Done", &options)
+        .await
+        .unwrap();
+    options.icon = "https://acme.com/a.png".into();
+    crate::slack::send(&ctx, &c, "C1", "", "Done", &options)
+        .await
+        .unwrap();
+    let seen = seen.lock().unwrap();
+    let posts: Vec<_> = seen
+        .iter()
+        .filter(|r| r.body.contains("text=Done"))
+        .collect();
+    for part in [
+        "thread_ts=17.1",
+        "username=Deploys",
+        "icon_emoji=%3Arocket%3A",
+        "divider",
+    ] {
+        assert!(posts[0].body.contains(part), "{}", posts[0].body);
+    }
+    assert!(posts[1].body.contains("icon_url=https"));
 }
 
 #[tokio::test]

@@ -127,4 +127,5 @@ export { JobProgressCard, JobsDrawer, jobCounts, jobStats } from './jobs/JobsDra
 export { canUndo, undoBulkDelete, useBulkDelete, whichRecords } from './engine/bulk.ts';
 export { playTour } from './tours/tours.ts';
 export { jobStarted, onRecordsChanged, recordsChanged } from './engine/happened.ts';
+export { ImportButton } from './records/ImportList.tsx';
 export { ChangeLogButton, ChangeLogDrawer, type FieldChange, type RecordChange } from './records/ChangeLog.tsx';

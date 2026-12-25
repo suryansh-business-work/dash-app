@@ -38,6 +38,57 @@ impl World {
 }
 
 #[tokio::test]
+async fn the_shop_says_of_itself_what_its_owner_chose() {
+    const PIXEL: &[u8] = include_bytes!("pixel.png");
+    let w = open_shop().await;
+    w.settings(json!({ "shopName": "Acme", "tagline": "Made by hand" }))
+        .await;
+    let files = format!("/api/o/{ORG}/files");
+    let mut pictures = Vec::new();
+    for name in ["one.png", "two.png"] {
+        let (_, f) = w.h.upload(&files, name, PIXEL, Some(&w.owner)).await;
+        pictures.push(f["id"].as_str().unwrap().to_owned());
+    }
+    let image = |id: &str| format!("/api/public/shop/{ORG}/images/{id}\"");
+    let own = json!({ "seoTitle": "Mugs & more", "seoDescription": "From Pune", "sharePicture": pictures[0] });
+    w.settings(own).await;
+    let first = image(&pictures[0]);
+    w.reads(
+        "",
+        &[
+            "<title>Mugs &amp; more</title>",
+            "content=\"From Pune\"",
+            "summary_large_image",
+            &first,
+        ],
+        &["Made by hand"],
+    )
+    .await;
+    // Other pages keep their title, and show the picture when they have none.
+    w.reads("/deals", &["<title>Deals | Acme</title>", &first], &[])
+        .await;
+    w.settings(json!({ "sharePicture": pictures[1] })).await;
+    w.reads("", &[&image(&pictures[1])], &[&first]).await;
+    let kept = async |id: &str| crate::pictures::kind(&w.h.records, ORG, id).await.unwrap();
+    assert_eq!(kept(&pictures[0]).await, None, "the old one goes");
+    w.settings(json!({ "seoTitle": "", "sharePicture": "" }))
+        .await;
+    w.reads(
+        "",
+        &["<title>Acme</title>", "/logo\""],
+        &["summary_large_image"],
+    )
+    .await;
+    assert_eq!(kept(&pictures[1]).await, None);
+    let gone = json!({ "sharePicture": "0123456789abcdef" });
+    let (s, v) = w.call(&w.owner, Method::PUT, "/settings", Some(gone)).await;
+    assert_eq!(
+        (s, v["fields"]["sharePicture"].is_string()),
+        (INVALID, true)
+    );
+}
+
+#[tokio::test]
 async fn search_engines_read_every_page() {
     let w = open_shop().await;
     w.settings(json!({ "shopName": "Acme & Sons", "tagline": "Made by hand" }))

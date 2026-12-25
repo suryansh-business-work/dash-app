@@ -1410,14 +1410,16 @@
       "label": "Webhooks",
       "kind": "custom",
       "module": "webhooks",
-      "group": "Connections"
+      "group": "Connections",
+      "waiting": "failing"
     },
     {
       "id": "webhook-deliveries",
       "label": "Webhook deliveries",
       "kind": "custom",
       "module": "webhook-deliveries",
-      "group": "Connections"
+      "group": "Connections",
+      "waiting": "dead-deliveries"
     },
     {
       "id": "integrations",

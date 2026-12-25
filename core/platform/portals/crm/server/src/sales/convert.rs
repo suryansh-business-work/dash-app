@@ -165,6 +165,8 @@ pub async fn convert(
         .into_iter()
         .next()
         .unwrap_or_default();
+    let lead_name = text(&l.values, "name").unwrap_or_default();
+    let origin = format!("Lead: {lead_name}");
     let mut company = None;
     let name = c.company.trim();
     if !name.is_empty() {
@@ -177,6 +179,7 @@ pub async fn convert(
         let mut v = Map::new();
         v.insert("name".into(), json!(name));
         v.insert("lead".into(), json!(l.id));
+        v.insert("origin".into(), json!(origin));
         let same = [
             ("website", "website"),
             ("city", "city"),
@@ -191,6 +194,7 @@ pub async fn convert(
     v.insert("name".into(), json!(who));
     v.insert("account".into(), account.clone());
     v.insert("lead".into(), json!(l.id));
+    v.insert("origin".into(), json!(origin));
     for (k, x) in [("email", &person.email), ("phone", &person.phone)] {
         if !x.trim().is_empty() {
             v.insert(k.into(), json!(x.trim()));
@@ -201,7 +205,6 @@ pub async fn convert(
     let contact = make(records, org, CONTACTS, f.contact, v, &l.id, &actor).await?;
     let mut deal = f.deal;
     if c.with_deal {
-        let lead_name = text(&l.values, "name").unwrap_or_default();
         let title = Some(c.deal.trim()).filter(|d| !d.is_empty());
         let mut v = Map::new();
         v.insert("name".into(), json!(title.unwrap_or(&lead_name)));

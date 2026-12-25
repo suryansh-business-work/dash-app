@@ -14,6 +14,9 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
 
+mod drafts;
+mod report;
+
 const DEFINITION: &str = include_str!("../../portal.json");
 const ORG: &str = "acme";
 const NUMBER: &str = "+919800000000";
@@ -658,6 +661,138 @@ async fn a_bot_hands_the_chat_over_with_what_it_learned() {
 }
 
 #[tokio::test]
+async fn who_waits_for_a_person_stands_in_a_queue_and_rings() {
+    let w = world().await;
+    let gives = graph(
+        &[(
+            "person",
+            "handover",
+            json!({ "text": "", "note": "Wants a refund", "hours": 1 }),
+        )],
+        &[("start", "next", "person")],
+    );
+    let menu = graph(
+        &[(
+            "menu",
+            "buttons",
+            json!({ "text": "Which?", "options": "Tea\nCoffee", "retries": 0 }),
+        )],
+        &[("start", "next", "menu")],
+    );
+    let late = graph(
+        &[(
+            "pic",
+            "media",
+            json!({ "mediaType": "image", "url": "{{ message }}" }),
+        )],
+        &[("start", "next", "pic")],
+    );
+    w.bot("Gives", json!({ "keywords": ["refund"] }), gives)
+        .await;
+    w.bot("Menu", json!({ "keywords": ["menu"] }), menu).await;
+    w.bot("Late", json!({ "keywords": ["picture"] }), late)
+        .await;
+    let mut live = w.h.records.live().subscribe();
+    let mut rings = async || loop {
+        let said = tokio::time::timeout(Duration::from_secs(5), live.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        if said.data["chat"] == CHAT {
+            break said.data["rings"].clone();
+        }
+    };
+    let queue = async || {
+        let v = w.get("/waiting-chats").await;
+        let c = &v["items"][0];
+        (
+            v["total"].clone(),
+            v["new"].clone(),
+            c["why"].clone(),
+            c["note"].clone(),
+        )
+    };
+
+    // The bot cannot go on: a fault, or answers it does not understand.
+    w.says("m1", "picture").await;
+    assert_eq!(rings().await, true);
+    assert_eq!(
+        queue().await,
+        (json!(1), json!(1), json!("failed"), json!("picture"))
+    );
+    // The next bot goes on, so nobody waits.
+    w.says("m2", "menu").await;
+    assert_eq!(rings().await, false);
+    assert_eq!(queue().await.0, 0);
+    w.says("m3", "something else").await;
+    assert_eq!(queue().await.2, "lost");
+    assert_eq!(rings().await, true);
+
+    // It gives the chat away. The bell counts what this person has not seen.
+    w.says("m4", "refund").await;
+    assert_eq!(rings().await, true);
+    let v = w.get("/waiting-chats").await;
+    assert_eq!(
+        (&v["items"][0]["why"], &v["items"][0]["note"]),
+        (&json!("handover"), &json!("Wants a refund"))
+    );
+    let see = async |at: Value| {
+        w.call(
+            &w.member,
+            Method::PUT,
+            "/waiting-chats",
+            Some(json!({ "seenAt": at })),
+        )
+        .await
+    };
+    let (s, v) = see(v["items"][0]["since"].clone()).await;
+    assert_eq!(
+        (s, &v["new"], &v["items"][0]["new"]),
+        (StatusCode::OK, &json!(0), &json!(false))
+    );
+    assert_eq!(see(json!("soon")).await.0, StatusCode::BAD_REQUEST);
+    let theirs = w
+        .call(&w.owner, Method::GET, "/waiting-chats", None)
+        .await
+        .1;
+    assert_eq!(theirs["new"], 1, "each person has their own");
+    assert_eq!(
+        w.call(&w.stranger, Method::GET, "/waiting-chats", None)
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+
+    // One more message keeps the place; who waits longest is first.
+    w.says("m5", "hello?").await;
+    assert_eq!(rings().await, false);
+    let other = json!({ "from": "+919811111111" });
+    w.says_with("m6", "refund", other).await;
+    w.settle().await;
+    let list = w.get("/chats?view=waiting").await;
+    assert_eq!(
+        (&list["items"][0]["id"], &list["items"][0]["waitingWhy"]),
+        (&json!(CHAT), &json!("message"))
+    );
+    assert_eq!(list["total"], 2);
+
+    let reply = json!({ "text": "Max here" });
+    w.call(
+        &w.member,
+        Method::POST,
+        &format!("/chats/{CHAT}/reply"),
+        Some(reply),
+    )
+    .await;
+    let v = w.get("/waiting-chats").await;
+    assert_eq!(
+        (&v["total"], &v["items"][0]["phone"]),
+        (&json!(1), &json!("+919811111111"))
+    );
+    w.h.drop().await;
+}
+
+#[tokio::test]
 async fn a_delay_waits_for_its_time_and_for_the_person_who_has_the_chat() {
     let w = world().await;
     let steps = graph(
@@ -896,12 +1031,16 @@ async fn the_model_answers_sorts_and_may_fail() {
         &[("start", "next", "a")],
     );
     let v = w.get(&format!("/bots/{bot}")).await["bot"]["version"].clone();
-    w.put(
-        Method::PUT,
-        &format!("/bots/{bot}"),
-        json!({ "version": v, "graph": one }),
-    )
-    .await;
+    let saved = w
+        .put(
+            Method::PUT,
+            &format!("/bots/{bot}"),
+            json!({ "version": v, "graph": one }),
+        )
+        .await;
+    let seen = json!({ "version": saved["bot"]["version"] });
+    w.put(Method::POST, &format!("/bots/{bot}/publish"), seen)
+        .await;
     w.says_with("m4", "again", json!({})).await;
     w.h.ai_reply(ORG, Err("too busy"), 0).await;
     w.settle().await;
@@ -1019,7 +1158,7 @@ async fn templates_are_known_and_a_refused_one_keeps_a_bot_from_going_live() {
     let out = w.events("agents.messages.created").await;
     assert_eq!(out[0]["mediaUrl"], "https://x.test/a.png");
     assert_eq!(out[0]["kind"], "template");
-    // WhatsApp refuses it from now on: the next save pauses the bot, and it stays off.
+    // WhatsApp refuses it from now on: no change is published with it, and a paused bot stays off.
     tell("updated", "t1", json!({ "status": "disabled" })).await;
     assert_eq!(w.get("/bots").await["items"][0]["issues"], 1);
     let read = w.get(&format!("/bots/{bot}")).await;
@@ -1034,7 +1173,16 @@ async fn templates_are_known_and_a_refused_one_keeps_a_bot_from_going_live() {
             json!({ "version": read["bot"]["version"], "graph": step(good.clone()) }),
         )
         .await;
-    assert_eq!(saved["paused"], true);
+    let publish = format!("/bots/{bot}/publish");
+    let seen = json!({ "version": saved["bot"]["version"] });
+    let (s, e) = w.call(&w.owner, Method::POST, &publish, Some(seen)).await;
+    assert_eq!(
+        (s, e["issues"].as_array().unwrap().len()),
+        (StatusCode::UNPROCESSABLE_ENTITY, 1)
+    );
+    let off = json!({ "status": "paused" });
+    w.put(Method::POST, &format!("/bots/{bot}/status"), off)
+        .await;
     let (s, _) = w
         .call(
             &w.owner,
@@ -1450,17 +1598,8 @@ async fn bots_are_checked_saved_copied_and_deleted() {
         .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
     w.says("m1", "hello").await;
-    // A live bot that is broken by a save is paused, and its runs end.
-    let version = w.get(&path).await["bot"]["version"].clone();
-    let saved = w
-        .put(
-            Method::PUT,
-            &path,
-            json!({ "version": version, "values": { "testMode": true, "testContacts": [] } }),
-        )
+    w.put(Method::POST, &status, json!({ "status": "paused" }))
         .await;
-    assert_eq!(saved["paused"], true);
-    assert_eq!(saved["bot"]["values"]["status"], "paused");
     assert_eq!(w.runs("cancelled").await[0]["result"], "The bot was paused");
 
     let copy = w

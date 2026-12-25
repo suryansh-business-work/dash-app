@@ -6,6 +6,7 @@ use crate::audience::{Chapter, Placement, Who};
 use crate::learn::{self, Ask, ProgressInput};
 use crate::playlists::{self, PlaylistInput};
 use crate::routes;
+use crate::team;
 use portal_engine::error::ApiResult;
 use portal_engine::mcp::{McpTool, ToolCall, schemars};
 use serde::Deserialize;
@@ -47,6 +48,20 @@ struct PlaylistArgs {
     playlist: Option<String>,
     #[serde(flatten)]
     input: PlaylistInput,
+}
+
+#[derive(Default, Deserialize, schemars::JsonSchema)]
+#[schemars(crate = "portal_engine::mcp::schemars")]
+#[serde(deny_unknown_fields, default)]
+struct TeamArgs {
+    /// One colleague's email; leave out for everyone.
+    email: String,
+    /// The first day, YYYY-MM-DD; the last 30 days without days.
+    from: String,
+    /// The last day.
+    to: String,
+    /// A value of the Learning areas list; leave out for all.
+    area: String,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -143,6 +158,19 @@ pub fn tools() -> Vec<McpTool> {
             },
         )
         .for_members(),
+        McpTool::read(
+            "support_team_training",
+            "How the team is doing with the learning videos, for owners and admins: for each colleague the videos meant for them, how many are finished, the minutes watched, the active days and the streak. With an email, that one person: every video, how much of it was really played, and the minutes of each day.",
+            |call: ToolCall, a: TeamArgs| async move {
+                let (records, org) = (&call.state.records, &call.org);
+                let ask = team::Ask { from: &a.from, to: &a.to, area: &a.area };
+                if a.email.trim().is_empty() {
+                    team::report(records, org, &ask).await
+                } else {
+                    team::one(records, org, a.email.trim(), &ask).await
+                }
+            },
+        ),
         McpTool::read(
             "support_playlists",
             "Every playlist with its learnings in order, and the learnings that are in none.",

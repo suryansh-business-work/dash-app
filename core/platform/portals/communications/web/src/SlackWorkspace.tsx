@@ -4,7 +4,7 @@
  * Integrations, which writes back whether Slack took it and the link to it.
  */
 import {
-  canManage, Form, formatDateTime, FormDialog, FormSubmit, FormSwitch, FormText, type PortalRecord, type RecordPage, SectionHeader, Stat, StatusChip, useApi, usePortal, useSchemaForm,
+  canManage, Form, formatDateTime, FormDialog, FormSubmit, FormSwitch, FormText, notifySuccess, type PortalRecord, type RecordPage, SectionHeader, Stat, StatusChip, useApi, usePortal, useSchemaForm,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -24,7 +24,7 @@ import { useState } from 'react';
 import { createRecord, listPath, slackSummaryPath, str, type SlackSummary } from './api.ts';
 import { count, Empty, Loading, Problem, statusTone } from './common.tsx';
 import { slackMessagesPath, type LogPage } from './deskApi.ts';
-import { slackChannelSchema, slackMessageSchema } from './schemas.ts';
+import { slackChannelSchema, slackPostSchema } from './schemas.ts';
 import { SlackAccess } from './SlackAccess.tsx';
 import { ChannelActions, MessageActions, NewChannel, SlackTalk } from './SlackChannel.tsx';
 
@@ -93,12 +93,18 @@ function Conversation({ channel, onChanged }: Readonly<{ channel: PortalRecord; 
   const { purpose, topic, channelId, people, archived } = channel.values;
   // What is said in a private channel is for its people; here only owners and admins may look.
   const readable = Boolean(str(channelId)) && archived !== true && (channel.values.private !== true || canManage(session, here));
-  const form = useSchemaForm(slackMessageSchema, {
-    defaultValues: { text: '' },
-    onSubmit: async ({ text }) => {
-      await createRecord(org, 'slack-messages', { title: titleOf(text), channel: target, text, origin: 'manual', status: 'queued' });
-      form.reset();
+  const [thread, setThread] = useState('');
+  const [more, setMore] = useState(false);
+  const inSlack = readable && view === 'slack';
+  const answers = inSlack ? thread : '';
+  const form = useSchemaForm(slackPostSchema, {
+    defaultValues: { text: '', senderName: '', senderIcon: '', layout: '' },
+    onSubmit: async ({ text, ...look }) => {
+      const set = Object.fromEntries(Object.entries({ ...look, thread: answers }).filter(([, v]) => v));
+      await createRecord(org, 'slack-messages', { title: titleOf(text), channel: target, text, ...set, origin: 'manual', status: 'queued' });
+      form.reset({ ...look, text: '', layout: '' });
       log.reload();
+      if (answers) notifySuccess('Your answer is on its way. Press Read again to see it.');
     },
   });
   return (
@@ -120,11 +126,21 @@ function Conversation({ channel, onChanged }: Readonly<{ channel: PortalRecord; 
           <ToggleButton value="slack">Said in Slack</ToggleButton>
         </ToggleButtonGroup>
       )}
-      {readable && view === 'slack' ? <SlackTalk channel={channel.id} /> : <Posted channel={channel} log={log} />}
+      {inSlack ? <SlackTalk channel={channel.id} thread={thread} setThread={setThread} /> : <Posted channel={channel} log={log} />}
       {archived !== true && (
         <Form form={form} spacing={1}>
-          <FormText name="text" label={`Message #${str(channel.values.name)}`} multiline minRows={2} />
-          <FormSubmit color="primary" busyLabel="Queuing…" sx={{ alignSelf: 'flex-start' }}>Post</FormSubmit>
+          <FormText name="text" label={answers ? 'Answer in the thread' : `Message #${str(channel.values.name)}`} multiline minRows={2} />
+          {more && (
+            <>
+              <FormText name="senderName" label="Posted as" hint="A name in place of the app's. The Slack app needs the permission chat:write.customize." />
+              <FormText name="senderIcon" label="Picture" hint="An emoji such as :bell:, or the https address of a picture" />
+              <FormText name="layout" label="Layout" multiline minRows={3} maxRows={12} hint={<>Copy it from Slack&apos;s <Link href="https://app.slack.com/block-kit-builder" target="_blank" rel="noopener noreferrer">Block Kit Builder</Link>. The message above is then what notifications show.</>} />
+            </>
+          )}
+          <Stack direction="row" sx={{ gap: 1 }}>
+            <FormSubmit color="primary" busyLabel="Queuing…">Post</FormSubmit>
+            {!more && <Button onClick={() => setMore(true)}>Name, picture and layout</Button>}
+          </Stack>
         </Form>
       )}
     </Stack>

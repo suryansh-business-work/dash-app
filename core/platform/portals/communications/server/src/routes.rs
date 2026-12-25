@@ -488,11 +488,7 @@ pub async fn changes(records: &Records, org: &str) -> ApiResult<Vec<Change>> {
 }
 
 fn channel_param(q: &HashMap<String, String>) -> &'static str {
-    if q.get("channel").map(String::as_str) == Some("whatsapp") {
-        "whatsapp"
-    } else {
-        "email"
-    }
+    rules::preference_channel(q.get("channel").map(String::as_str).unwrap_or_default())
 }
 
 async fn preference_summary(

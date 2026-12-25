@@ -64,6 +64,49 @@ describe('Starting a chat', () => {
     expect(api.to(`${CHATS}/look`)[0]?.body).toEqual({ key: 'secret-key', typing: false });
   });
 
+  it('says before and in the chat that the team is away', async () => {
+    const away = 'Back at nine.';
+    const api = opens({ [`GET ${BASE}`]: { ...info, chatAway: away }, [CHATS]: { status: 201, body: { ...view({ away }), key: 'k' } }, [`${CHATS}/look`]: view({ away, withAi: true, messages: [] }) });
+    show();
+    expect(await screen.findByText(away)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Your message'), { target: { value: 'Hello?' } });
+    await press('Start the chat');
+    expect(await screen.findByText('An AI assistant answers while our team is away.')).toBeInTheDocument();
+    expect(screen.getByText(away)).toBeInTheDocument();
+    api.set(`${CHATS}/person`, view({ away }));
+    await press('Talk to a person');
+    expect(await screen.findByText('Our team will answer you here when it is back.')).toBeInTheDocument();
+    api.set(`${CHATS}/messages`, view({ away, agent: 'Sam', status: 'active' }));
+    write('Thanks');
+    await press('Send');
+    expect(await screen.findByText('You are chatting with Sam.')).toBeInTheDocument();
+    expect(screen.queryByText(away)).not.toBeInTheDocument();
+  });
+
+  it('says when the chat closes by itself, and lets AI answer after our own line', async () => {
+    const steps = view({ withAi: true, closesAt: '2026-12-10T11:00:00Z', messages: [you('Where is my order?'), said('notice', null, 'Nobody could answer yet.')] });
+    localStorage.setItem(KEPT, 'k');
+    const api = opens({ [`${CHATS}/look`]: steps, [`${CHATS}/assistant`]: view({ withAi: true, messages: [you('Where is my order?'), said('ai', 'Assistant', 'On its way.')] }) });
+    show();
+    expect(await screen.findByText('On its way.')).toBeInTheDocument();
+    expect(api.to(`${CHATS}/assistant`)).toHaveLength(1);
+  });
+
+  it('asks AI nothing in a closed chat', async () => {
+    localStorage.setItem(KEPT, 'k');
+    const api = opens({ [`${CHATS}/look`]: view({ withAi: true, status: 'closed', rating: 4 }) });
+    show();
+    expect(await screen.findByText('This chat is closed.')).toBeInTheDocument();
+    expect(api.to(`${CHATS}/assistant`)).toHaveLength(0);
+  });
+
+  it('names the time a quiet chat closes', async () => {
+    localStorage.setItem(KEPT, 'k');
+    opens({ [`${CHATS}/look`]: view({ status: 'active', agent: 'Sam', closesAt: '2026-12-10T11:00:00Z' }) });
+    show();
+    expect(await screen.findByText(/^This chat closes by itself on .* when nobody writes\.$/)).toBeInTheDocument();
+  });
+
   it('takes no page that is not a web address, and thanks a program that filled the hidden box', async () => {
     const api = opens({ [CHATS]: { message: 'Thanks! We will answer you here.' } });
     show('?tab=chat&from=javascript%3Aalert(1)');

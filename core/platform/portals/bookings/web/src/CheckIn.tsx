@@ -1,5 +1,5 @@
 /** At the door: a ticket is typed, or read by the camera, and the screen says who may go in. */
-import { ApiError, Card, errorMessage, Form, FormSubmit, FormText, useApi, useSchemaForm, y } from '@dashapp/platform-ui';
+import { ApiError, Card, errorMessage, Form, FormSubmit, FormText, t, useApi, useSchemaForm, y } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import MenuItem from '@mui/material/MenuItem';
@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import type { LetIn, Today } from './api.ts';
 import { clock, Line, Lines, money, Page, send, useDesk, when } from './common.tsx';
+import { NoTicket } from './NoTicket.tsx';
 
 type Said = { at: number; code: string; ok: LetIn | null; no: string; used: string };
 type Detector = { detect: (from: HTMLVideoElement) => Promise<Array<{ rawValue: string }>> };
@@ -70,6 +71,7 @@ export function CheckIn({ title }: Readonly<{ title: string }>) {
   const today = useApi<Today>(api('today'));
   const [camera, setCamera] = useState(false);
   const [said, setSaid] = useState<Said[]>([]);
+  const tell = (next: Said) => setSaid((all) => [next, ...all].slice(0, 20));
   const check = async (code: string) => {
     let next: Said = { at: Date.now(), code, ok: null, no: '', used: '' };
     try {
@@ -78,11 +80,17 @@ export function CheckIn({ title }: Readonly<{ title: string }>) {
       const at = error instanceof ApiError ? (error.body as { cameAt?: string } | null)?.cameAt : undefined;
       next = { ...next, no: errorMessage(error), used: at ? clock(at, today.data?.timeZone ?? 'UTC') : '' };
     }
-    setSaid((all) => [next, ...all].slice(0, 20));
+    tell(next);
   };
-  const form = useSchemaForm(y.object({ code: y.string().trim().required('Enter the code on the ticket.') }), {
+  const form = useSchemaForm(y.object({ code: y.string().trim().default('') }), {
     defaultValues: { code: '' },
-    onSubmit: async ({ code }) => { await check(code); form.reset(); form.setFocus('code'); },
+    onSubmit: async ({ code }) => {
+      // Said here and not on leaving the field: staff leave it empty for whoever has no ticket.
+      if (!code) { form.setError('code', { message: t('Enter the code on the ticket.') }); return; }
+      await check(code);
+      form.reset();
+      form.setFocus('code');
+    },
   });
   const events = today.data?.events ?? [];
   const last = said[0];
@@ -106,6 +114,7 @@ export function CheckIn({ title }: Readonly<{ title: string }>) {
           <div role="status">{last && <Alert severity={last.ok ? 'success' : 'error'} sx={{ fontSize: '1rem' }}>{spoken(last)}</Alert>}</div>
         </Stack>
       </Card>
+      <NoTicket key={event} event={event} onIn={(ok) => tell({ at: Date.now(), code: ok.number, ok, no: '', used: '' })} />
       {said.length > 1 && (
         <Lines title="Before that" empty="">
           {said.slice(1).map((s) => <Line key={s.at} main={s.ok ? s.ok.name : s.code} detail={s.ok ? ['Went in', s.ok.what, s.ok.ticketType].filter(Boolean).join(', ') : s.no} />)}

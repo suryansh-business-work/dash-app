@@ -4,7 +4,7 @@
 
 use crate::catalogue::{self, Button};
 use crate::rules::{self, text};
-use crate::{envelope, library, outbox, routes, secrets};
+use crate::{envelope, library, outbox, own_mailboxes, routes, secrets};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::mail::escape;
 use portal_engine::records::{Actor, RecordView, Records};
@@ -56,6 +56,10 @@ pub struct Compose {
     pub attachments: String,
     /// WhatsApp: the https address of the picture, video or document of the template's header.
     pub media_url: String,
+    /// The id of the connection it goes out through (list_channel_connections); empty for the default one, `mine` for
+    /// an email from the sender's own mailbox (list_my_mailboxes). A template of the provider goes out through the
+    /// connection it belongs to.
+    pub connection: String,
     /// When to send it (RFC 3339); empty for now.
     pub send_at: String,
 }
@@ -370,6 +374,10 @@ async fn short(
     w.set("category", category);
     w.set("template", text(&t, "name"));
     if whatsapp {
+        if listed {
+            // Another number does not have this template.
+            w.set("connection", text(&t, "connection"));
+        }
         let language = text(&t, "language");
         if !matches!(language.as_str(), "" | "other") {
             w.set("templateLanguage", language);
@@ -436,6 +444,14 @@ pub async fn write(
         w.wrong("category", "Choose a category from the list");
     }
     w.set("category", category);
+    let through = b.connection.trim();
+    if through == own_mailboxes::MINE {
+        w.wrong(
+            "connection",
+            "Only an email written by hand goes from your own mailbox",
+        );
+    }
+    w.set("connection", through);
     if b.channel == "email" {
         email(records, org, b, columns, &mut w).await?;
     } else {
@@ -472,13 +488,22 @@ pub fn moment(raw: &str, now: i64) -> Result<Option<String>, String> {
 }
 
 struct Ready {
+    /// It goes from the mailbox of the person who writes it.
+    own: bool,
     written: Written,
     to: People,
     send_at: Option<String>,
 }
 
 async fn ready(records: &Records, org: &str, b: &Compose) -> ApiResult<Ready> {
-    let mut w = write(records, org, b, None).await?;
+    let own = b.channel == "email" && b.connection.trim() == own_mailboxes::MINE;
+    let mut w = if own {
+        let mut b = b.clone();
+        b.connection.clear();
+        write(records, org, &b, None).await?
+    } else {
+        write(records, org, b, None).await?
+    };
     let to = people(&b.channel, &b.to);
     if !to.wrong.is_empty() {
         let some: Vec<&str> = to.wrong.iter().take(5).map(String::as_str).collect();
@@ -502,6 +527,7 @@ async fn ready(records: &Records, org: &str, b: &Compose) -> ApiResult<Ready> {
         }
     };
     Ok(Ready {
+        own,
         written: w,
         to,
         send_at,
@@ -583,6 +609,9 @@ pub async fn send(records: &Records, org: &str, b: &Compose, actor: &Actor) -> A
     let mut ids = Vec::new();
     for person in &r.to.good {
         let mut values = r.written.values.clone();
+        if r.own {
+            values.insert(own_mailboxes::FIELD.into(), json!(actor.email));
+        }
         values.insert("recipient".into(), json!(person));
         let status = if r.send_at.is_some() {
             "scheduled"

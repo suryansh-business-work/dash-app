@@ -84,7 +84,8 @@ internal fun Bell(
     onOpen: () -> Unit,
 ) {
     val unread by inbox.unread.collectAsState()
-    val said = if (unread > 0) "Messages, $unread new" else "Messages"
+    val words = LocalWords.current
+    val said = if (unread > 0) words(Word.NewMessages, unread) else words(Word.Messages)
     TextButton(onClick = onOpen, modifier = Modifier.testTag("bell").semantics { contentDescription = said }) {
         BadgedBox(badge = { if (unread > 0) Badge(Modifier.testTag("bell:count")) { Text(Inbox.label(unread)) } }) { Text("🔔") }
     }

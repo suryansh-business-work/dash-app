@@ -13,6 +13,15 @@ fn blocks(text: &str) -> Value {
     ] })
 }
 
+/// The save of a record with something changed.
+fn put(r: &Value, change: Value) -> Value {
+    let mut values = r["values"].clone();
+    for (k, v) in change.as_object().unwrap() {
+        values[k] = v.clone();
+    }
+    json!({ "values": values, "version": r["version"] })
+}
+
 #[tokio::test]
 async fn previews_blocks_and_answers_their_html() {
     let (w, general, _) = world().await;
@@ -62,13 +71,6 @@ async fn the_html_follows_the_blocks_until_someone_changes_it() {
     assert!(made["values"]["body"].as_str().unwrap().contains("Shipped"));
 
     let path = format!("/m/templates/{}", id(&made));
-    let put = |r: &Value, change: Value| {
-        let mut values = r["values"].clone();
-        for (k, v) in change.as_object().unwrap() {
-            values[k] = v.clone();
-        }
-        json!({ "values": values, "version": r["version"] })
-    };
     // Another subject keeps the blocks; other blocks write other HTML.
     let (s, r) = w
         .call(
@@ -237,5 +239,74 @@ async fn an_email_written_in_mjml_is_saved_and_previewed_as_html() {
     assert_eq!(s, StatusCode::CREATED, "{made}");
     let body = made["values"]["body"].as_str().unwrap();
     assert!(body.contains("One") && body.contains("</body>"), "{body}");
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn an_email_template_goes_back_to_an_earlier_version() {
+    let (w, _, welcome) = world().await;
+    let path = format!("/m/templates/{welcome}");
+    let versions = format!("/email/templates/{welcome}/versions");
+    let (_, first) = w.get(&path).await;
+    let (_, none) = w.get(&versions).await;
+    assert_eq!(none["items"], json!([]));
+
+    // Saves while someone types are one sitting; another person starts a new one.
+    let text = |body: &str| json!({ "body": body });
+    let (_, r) = w
+        .call(Method::PUT, &path, Some(put(&first, text("<p>One</p>"))))
+        .await;
+    let (_, r) = w
+        .call(Method::PUT, &path, Some(put(&r, text("<p>Two</p>"))))
+        .await;
+    let (s, r) = w
+        .boss(Method::PUT, &path, Some(put(&r, text("<p>Three</p>"))))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    // Switching it off changes no text.
+    let (s, r) = w
+        .call(
+            Method::PUT,
+            &path,
+            Some(put(&r, json!({ "active": false }))),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    let (_, v) = w.get(&versions).await;
+    let bodies: Vec<&Value> = v["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| &i["body"])
+        .collect();
+    assert_eq!(
+        bodies,
+        [&json!("<p>Two</p>"), &first["values"]["body"]],
+        "{v}"
+    );
+
+    let mut mcp = w.h.mcp().await;
+    let oldest = &v["items"][1]["version"];
+    let args = |version: &Value| json!({ "org": ORG, "template_id": welcome, "version": version, "reason": "The team asked for it" });
+    let done = mcp
+        .call("restore_email_template_version", args(oldest))
+        .await
+        .unwrap();
+    assert_eq!(done["template"]["values"]["body"], first["values"]["body"]);
+    assert_eq!(done["template"]["values"]["active"], false);
+    let all = mcp
+        .call(
+            "list_email_template_versions",
+            json!({ "org": ORG, "template_id": welcome }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(all["items"][0]["body"], "<p>Three</p>");
+    let gone = mcp
+        .call("restore_email_template_version", args(&json!(999)))
+        .await;
+    assert!(gone.is_err());
+    let (s, _) = w.get("/email/templates/nope/versions").await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
     w.h.drop().await;
 }

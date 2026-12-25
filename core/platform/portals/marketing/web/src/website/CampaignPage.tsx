@@ -12,7 +12,7 @@ import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Empty, Loading, plural, Problem, Status, useRun } from '../common.tsx';
-import { act, askCampaign, campaignPath, DEVICES, KINDS, shownState, TRIGGERS, type Detail, type Figures, type WebCampaign } from './api.ts';
+import { act, askCampaign, campaignPath, DEVICES, EFFECTS, KINDS, shownState, TRIGGERS, type Detail, type Figures, type WebCampaign } from './api.ts';
 import { SubmitDialog } from '../campaigns/dialogs.tsx';
 import { CampaignDialog } from './CampaignDialog.tsx';
 import { Leads } from './Leads.tsx';
@@ -203,6 +203,12 @@ function Setup({ campaign: c }: Readonly<{ campaign: WebCampaign }>) {
     `Devices: ${DEVICES[c.device]}`,
     `${TRIGGERS[c.trigger]}${amount}`,
     c.againHours === 0 ? 'Never again after it was closed' : `Again ${plural(c.againHours, 'hour', 'hours')} after it was closed`,
+    ...(c.maxViews > 0 ? [`At most ${plural(c.maxViews, 'time', 'times')} for one visitor`] : []),
+    ...(c.countdown ? ['It shows the time that is left'] : []),
+    ...(c.kind === 'banner' ? [`In the element ${c.place} of the page`] : []),
+    ...(c.effect ? [EFFECTS[c.effect]!] : []),
+    ...(c.onceDone ? ['Not again for people who did what it asks'] : []),
+    ...c.dates.map((d) => `Also from ${formatDateTime(d.startsAt)} until ${formatDateTime(d.endsAt)}`),
   ];
   return (
     <Stack spacing={2}>

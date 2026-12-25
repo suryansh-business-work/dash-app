@@ -1,9 +1,10 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Route, Routes, useLocation } from 'react-router-dom';
-import { renderPage, sampleSessionValue as session } from '../testing.tsx';
+import { mockApi, renderPage, sampleSessionValue as session } from '../testing.tsx';
+import { waitingPath } from '../api.ts';
 import { definition } from '../test/fixtures.ts';
 import type { PortalDefinition, Session } from '../types.ts';
 import { AppLauncher } from './AppLauncher.tsx';
@@ -165,6 +166,29 @@ describe('Shell', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Search menu' }));
     expect(screen.getByRole('textbox', { name: 'Search menu' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Collapse menu to icons' })).toBeInTheDocument();
+  });
+
+  it('says how much waits on a page, also as icons, and asks again when another page opens', async () => {
+    const counted: PortalDefinition = {
+      ...grouped, sections: grouped.sections.map((s) => (s.id === 'deals' || s.id === 'quotes' ? { ...s, waiting: 'open' } : s)),
+    };
+    let deals = 3;
+    const asked = `GET ${waitingPath('acme').split('?')[0]}`;
+    const api = mockApi({ [asked]: () => ({ deals }) });
+    function Pages() {
+      const [section, setSection] = useState('overview');
+      return <Shell definition={counted} session={session} org={acme} section={section}><button onClick={() => setSection('deals')}>Next page</button></Shell>;
+    }
+    renderPage(<Pages />);
+    const link = await screen.findByRole('link', { name: 'Deals 3 waiting' });
+    expect(link).toHaveTextContent('Deals33 waiting');
+    expect(screen.getByRole('link', { name: 'Quotes' })).toBeInTheDocument();
+    deals = 1200;
+    await userEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    expect(await screen.findByRole('link', { name: 'Deals 1200 waiting' })).toHaveTextContent('999+');
+    expect(api.to(asked)).toHaveLength(2);
+    await userEvent.click(screen.getByRole('button', { name: 'Collapse menu to icons' }));
+    expect(screen.getByRole('link', { name: 'Deals 1200 waiting' })).toHaveTextContent('99+');
   });
 
   it('starts in the saved icon mode and ignores a broken saved value', () => {

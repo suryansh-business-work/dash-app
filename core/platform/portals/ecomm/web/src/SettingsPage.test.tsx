@@ -24,6 +24,22 @@ test('an admin changes the settings; hidden ones stay as they are', async () => 
   await waitFor(() => expect(api.to(PUT)[1]!.body).toMatchObject({ version: 5 }));
 });
 
+test('the picture that is shown with a link to the shop', async () => {
+  const api = mockApi({ [GET]: settings({ pageOn: true, sharePicture: 'f1' }), [PUT]: settings({ version: 5, pageOn: true }) });
+  const { unmount } = show();
+  const field = await screen.findByRole('group', { name: 'Picture with a link to the shop' });
+  expect(field.querySelector('img')).toHaveAttribute('src', `${SHOP}/pictures/f1`);
+  type('Title in search engines and messengers', 'Acme, made by hand');
+  click(/^Remove: Picture/, field);
+  click('Save the settings');
+  await waitFor(() => expect(api.to(PUT)).toHaveLength(1));
+  expect(api.to(PUT)[0]!.body).toMatchObject({ seoTitle: 'Acme, made by hand', sharePicture: '' });
+  unmount();
+  show('member');
+  expect(await screen.findByLabelText('Title in search engines and messengers')).toBeDisabled();
+  expect(screen.queryByRole('group', { name: 'Picture with a link to the shop' })).not.toBeInTheDocument();
+});
+
 test('wrong numbers are named before anything is sent, and the server has the last word', async () => {
   const api = mockApi({ [GET]: settings({ loyaltyOn: true }), [PUT]: { status: 422, body: { error: 'Look again.', fields: { email: 'Enter a full email address.' } } } });
   show();

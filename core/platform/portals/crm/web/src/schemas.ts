@@ -127,6 +127,7 @@ export const listSchema = y.object({
   filter: y.mixed<FilterTree>().required(),
 });
 
+const oneFile = () => y.array(y.mixed<FileValue>().required()).default([]);
 export const sendSchema = y.object({
   name: y.string().trim().required('Give the send a name.').max(120, 'Keep the name under 120 characters.'),
   channel: y.string().required(),
@@ -134,6 +135,7 @@ export const sendSchema = y.object({
   message: y.string().trim().required('Write a message first.'),
   audienceList: y.string().default(''),
   audienceType: y.string().required(),
+  file: oneFile(),
 });
 
 const count = () => y.number().integer().min(0).default(0);
@@ -300,6 +302,11 @@ const copies = () => y.string().default('').test('emails', 'Enter email addresse
 const mailFiles = () => y.array(y.mixed<FileValue>().required()).default([]).max(10, 'An email takes at most 10 files');
 export const answerSchema = y.object({ cc: copies(), text: plain().required('Write the message'), files: mailFiles() });
 
+export const coldEmailsSchema = y.object({
+  offer: plain().required('Say what you offer').max(2000, 'Use at most 2,000 characters'),
+  brief: plain().required('Say what the email should do').max(2000, 'Use at most 2,000 characters'),
+  tones: y.array(y.string().required()).default([]).min(1, 'Pick at least one tone').max(4, 'Pick at most 4 tones'),
+});
 export const composeSchema = y.object({
   provider: y.string().default('default'),
   to: rules.email().required('Enter a valid email address'),
@@ -321,7 +328,9 @@ export const whatsappSchema = y.object({
   template: plain().when('mode', ([mode], s) => (mode === 'template' ? s.required('Pick a template.') : s)),
   variables: y.string().max(6000, 'Use shorter values.').default(''),
   mediaUrl: rules.url(),
+  file: oneFile(),
 });
+export const smsSchema = y.object({ to: y.string().required(), text: plain().required('Write the message').max(480, 'Keep the message under 480 characters.') });
 
 export const transcriptSchema = y.object({ transcript: plain().required('The transcript is empty.') });
 export const recordingSchema = y.object({ url: plain().required('Enter the link of the recording.').matches(/^https:\/\/\S+$/i, { message: 'Enter a full link starting with https://', excludeEmptyString: true }) });
@@ -378,6 +387,8 @@ export const surveySchema = y.object({
 export const surveyShareSchema = y.object({
   mode: y.string().oneOf(['anonymous', 'verified'], 'Pick how people answer.').default('anonymous'),
   thanks: under('thank-you text', 1000).trim(),
+  closesOn: y.string().default(''),
+  maxAnswers: bound().test('count', 'Enter 1 or more.', (n) => n === null || (Number.isInteger(n) && n >= 1)),
 });
 export const surveyEmailSchema = y.object({
   email: y.string().trim().required('Enter your email address.').email('Enter an email address like name@example.com.').default(''),

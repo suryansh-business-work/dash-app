@@ -16,15 +16,23 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 
 pub const FLOWS: &str = "bot_flows";
+/// Changes of a published bot that customers do not see yet.
+pub const DRAFTS: &str = "bot_drafts";
 pub const CHATS: &str = "bot_chats";
 pub const LINES: &str = "bot_transcript";
 pub const RUNS: &str = "bot_runs";
 pub const INBOX: &str = "bot_inbox";
 pub const LOG: &str = "bot_log";
+/// One row for every time a step asked the model.
+pub const AI: &str = "bot_ai";
+/// Until when each person has seen the chats that wait.
+pub const SEEN: &str = "bot_seen";
 pub const SETTINGS: &str = "bot_settings";
 
 /// The event log keeps this many days.
 pub const LOG_DAYS: i64 = 180;
+/// What the model steps took is kept this many days.
+pub const AI_DAYS: i64 = 400;
 /// A dealt-with message is remembered this many days, so the same one sent again is not answered twice.
 pub const INBOX_DAYS: i64 = 30;
 /// A quiet time without an end: until a person gives the chat back.
@@ -80,6 +88,11 @@ pub struct Chat {
     pub quiet_by: String,
     /// The person wrote or was handed over and no person answered yet.
     pub waiting: bool,
+    /// Since when (0: nobody waits).
+    pub waiting_since: i64,
+    /// Why: handover (a bot gave the chat away), message (they wrote while bots are quiet), failed (the bot stopped on
+    /// a fault or on its limit) or lost (it did not understand the answers).
+    pub waiting_why: String,
     /// The open `handovers` record.
     pub handover: String,
     pub seq: i64,
@@ -90,6 +103,13 @@ pub struct Chat {
 }
 
 impl Chat {
+    /// Somebody looked after the chat, or a bot goes on in it: it leaves the queue.
+    pub fn served(&mut self) {
+        self.waiting = false;
+        self.waiting_since = 0;
+        self.waiting_why.clear();
+    }
+
     pub fn quiet(&self, now: i64) -> bool {
         self.quiet_until > now
     }
@@ -102,7 +122,7 @@ impl Chat {
             "quietUntil": (self.quiet(now) && self.quiet_until < FOREVER).then(|| iso(self.quiet_until)).flatten(),
             "quietWhy": if self.quiet(now) { self.quiet_why.as_str() } else { "" },
             "quietBy": if self.quiet(now) { self.quiet_by.as_str() } else { "" },
-            "waiting": self.waiting,
+            "waiting": self.waiting, "waitingSince": iso(self.waiting_since), "waitingWhy": self.waiting_why,
             "freeTextUntil": (self.last_in + crate::flow::WINDOW_MS > now).then(|| iso(self.last_in + crate::flow::WINDOW_MS)).flatten(),
         })
     }
@@ -160,6 +180,10 @@ pub struct Run {
     pub result: String,
     pub error: String,
     pub rev: i64,
+    /// Every step it was at, once, for the report.
+    pub seen: Vec<String>,
+    /// The person did not answer its last question in time.
+    pub quit: bool,
 }
 
 pub const ACTIVE: [&str; 3] = ["running", "waiting-reply", "waiting-delay"];
@@ -304,6 +328,7 @@ pub async fn ensure(records: &Records) -> Result<(), mongodb::error::Error> {
         .create_indexes([
             keys(doc! { "orgId": 1, "lastAt": -1 }),
             keys(doc! { "orgId": 1, "waiting": 1, "lastAt": -1 }),
+            keys(doc! { "orgId": 1, "waiting": 1, "waitingSince": 1 }),
         ])
         .await?;
     on(LINES)
@@ -323,6 +348,9 @@ pub async fn ensure(records: &Records) -> Result<(), mongodb::error::Error> {
         .await?;
     on(INBOX)
         .create_indexes([keys(doc! { "state": 1, "chat": 1, "order": 1 }), expires()])
+        .await?;
+    on(AI)
+        .create_indexes([keys(doc! { "orgId": 1, "at": -1 }), expires()])
         .await?;
     on(LOG)
         .create_indexes([keys(doc! { "orgId": 1, "at": -1 }), expires()])
@@ -517,6 +545,61 @@ pub async fn save_graph(records: &Records, org: &str, bot: &str, graph: &Graph) 
             doc! { "$set": { "orgId": org, "bot": bot, "graph": graph.text(), "updatedAt": DateTime::now() } },
         )
         .upsert(true)
+        .await?;
+    Ok(())
+}
+
+/// What a published bot is being changed into: only the settings that differ, and its steps.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Changes {
+    pub values: String,
+    pub graph: String,
+    pub by: String,
+}
+
+impl Changes {
+    pub fn new(values: &Map<String, Value>, graph: &Graph, by: &str) -> Self {
+        Self {
+            values: Value::Object(values.clone()).to_string(),
+            graph: graph.text(),
+            by: by.to_owned(),
+        }
+    }
+
+    pub fn values(&self) -> Map<String, Value> {
+        serde_json::from_str(&self.values).unwrap_or_default()
+    }
+
+    pub fn graph(&self) -> Graph {
+        Graph::parse(&self.graph)
+    }
+}
+
+pub async fn changes(records: &Records, org: &str, bot: &str) -> ApiResult<Option<Changes>> {
+    let rows = records.db.collection::<Changes>(DRAFTS);
+    let row = rows.find_one(doc! { "_id": format!("{org}|{bot}") });
+    Ok(row.await?)
+}
+
+pub async fn save_changes(
+    records: &Records,
+    org: &str,
+    bot: &str,
+    changes: &Changes,
+) -> ApiResult<()> {
+    let mut set = to_document(changes).map_err(|e| ApiError::internal(&e))?;
+    set.insert("orgId", org);
+    let rows = records.db.collection::<Document>(DRAFTS);
+    rows.update_one(doc! { "_id": format!("{org}|{bot}") }, doc! { "$set": set })
+        .upsert(true)
+        .await?;
+    Ok(())
+}
+
+pub async fn drop_changes(records: &Records, org: &str, bot: &str) -> ApiResult<()> {
+    let rows = records.db.collection::<Document>(DRAFTS);
+    rows.delete_one(doc! { "_id": format!("{org}|{bot}") })
         .await?;
     Ok(())
 }

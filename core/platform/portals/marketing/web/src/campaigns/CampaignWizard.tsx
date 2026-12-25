@@ -14,6 +14,8 @@ import { campaignSchema } from '../schemas.ts';
 import { ButtonLinks, TemplateField } from '../WhatsApp.tsx';
 import { EmailBlocks } from './EmailBlocks.tsx';
 import { ownFieldsPath, readDesign, type OwnFields } from './email.ts';
+import { mailRulesPath, type MailRulesValue } from './MailRules.tsx';
+import { WriteEmail } from './WriteEmail.tsx';
 import { peoplePath, saveHand, sends, type AudienceCheck, type Hand } from './api.ts';
 
 /** The contact's values a message can use, as `{{field|text when empty}}`. */
@@ -39,15 +41,16 @@ type FormProps = Readonly<{ campaign: PortalRecord | null; hand: Hand; lists: Po
 
 function Form({ campaign, hand, lists, onCancel, onDone }: FormProps) {
   const { org } = usePortal();
+  const kinds = useApi<MailRulesValue>(mailRulesPath(org.slug)).data?.kinds ?? [];
   const v = campaign?.values ?? {};
   const record = useRef(campaign);
   const form = useSchemaForm(campaignSchema, {
     defaultValues: {
-      name: str(v.name), goal: str(v.goal), channel: sends(v.channel) ? str(v.channel) : 'email', audience: str(v.audience), exclude: hand.exclude, subject: str(v.subject),
+      name: str(v.name), goal: str(v.goal), channel: sends(v.channel) ? str(v.channel) : 'email', audience: str(v.audience), exclude: hand.exclude, kind: hand.kind ?? '', subject: str(v.subject),
       preheader: str(v.preheader), bodyMode: str(v.bodyMode) || 'text', body: str(v.body), template: str(v.template), params: str(v.params), mediaUrl: str(v.mediaUrl), buttonLinks: str(v.buttonLinks),
       scheduledAt: localInput(str(v.scheduledAt)), ...readDesign(str(v.design)),
     },
-    onSubmit: async ({ exclude, blocks, noLogo, ...c }) => {
+    onSubmit: async ({ exclude, kind, blocks, noLogo, ...c }) => {
       const mail = c.channel === 'email';
       const made = mail && c.bodyMode === 'blocks';
       const values = {
@@ -57,8 +60,9 @@ function Form({ campaign, hand, lists, onCancel, onDone }: FormProps) {
       // A second try, after the excluded lists failed to save, changes the campaign the first try made.
       const saved = record.current ? await updateRecord(org.slug, 'campaigns', record.current, values) : await createRecord(org.slug, 'campaigns', { ...values, status: 'planned' });
       record.current = saved;
-      const listsChanged = exclude.join() !== hand.exclude.join();
-      await (listsChanged && saveHand(org.slug, saved.id, { ...hand, exclude }));
+      const kept = mail ? kind : '';
+      const handChanged = exclude.join() !== hand.exclude.join() || kept !== (hand.kind ?? '');
+      await (handChanged && saveHand(org.slug, saved.id, { ...hand, exclude, kind: kept }));
       onDone(saved.id);
     },
   });
@@ -87,7 +91,7 @@ function Form({ campaign, hand, lists, onCancel, onDone }: FormProps) {
     },
     {
       label: 'Audience',
-      fields: ['audience', 'exclude'],
+      fields: ['audience', 'exclude', 'kind'],
       content: (
         <Stack spacing={2}>
           {lists.length === 0 && <Alert severity="info">There are no audiences yet. Make one under Audiences first.</Alert>}
@@ -98,6 +102,9 @@ function Form({ campaign, hand, lists, onCancel, onDone }: FormProps) {
             options={lists.map((l) => ({ value: l.id, label: `${str(l.values.name)} (${plural(num(l.values.memberCount) ?? 0, 'person', 'people')})` }))}
           />
           <FormAutocomplete name="exclude" multiple label="But not to anyone in (optional)" options={known.filter((x) => x !== now.audience).map((x) => ({ value: x, label: listName(x) }))} />
+          {email && kinds.length > 0 && (
+            <FormSelect name="kind" label="Kind of email" hint="People can leave one kind and still get the others." none="Marketing in general" options={kinds.map((k) => ({ value: k.key, label: k.label }))} />
+          )}
         </Stack>
       ),
     },
@@ -106,6 +113,10 @@ function Form({ campaign, hand, lists, onCancel, onDone }: FormProps) {
       fields: ['subject', 'preheader', 'body', 'blocks', 'template', 'params', 'mediaUrl', 'buttonLinks'],
       content: email ? (
         <Stack spacing={2}>
+          <WriteEmail
+            campaign={now.name} goal={str(now.goal)} now={now.bodyMode === 'text' ? now.body : ''}
+            onWritten={(w) => { add('bodyMode', 'text'); add('subject', w.subject); add('preheader', w.preheader); add('body', w.body); }}
+          />
           <FormText name="subject" label="Subject" />
           <FormText name="preheader" label="Preview text (optional)" hint="The grey line after the subject in an inbox." />
           <FormSelect name="bodyMode" label="Format" sx={{ maxWidth: 240 }} options={FORMATS.map(([value, label]) => ({ value, label }))} />

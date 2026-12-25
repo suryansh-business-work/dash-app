@@ -1,5 +1,5 @@
 import { mockApi, record, renderPage } from '@dashapp/platform-ui/testing';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { API, definition, M, member, page } from './fixtures.ts';
@@ -47,6 +47,38 @@ describe('Slack workspace', () => {
       values: { title: 'Deploy finished', channel: '#support', text: 'Deploy finished', origin: 'manual', status: 'queued' },
     });
     await waitFor(() => expect(screen.getByLabelText('Message #support')).toHaveValue(''));
+  });
+
+  it('posts under another name with a layout, and answers in a thread', async () => {
+    const seen = record({ name: 'team', channelId: 'C9', active: true }, { id: 'c9' });
+    const line = { ts: '1700000000.1', who: 'Ravi', app: false, mine: false, text: 'Who is on call?', replies: 0, edited: false, files: [], event: false };
+    const api = mockApi({ ...routes([seen]), [`POST ${M}/slack-messages`]: record({ status: 'queued' }, { id: 's3' }), [`GET ${API}/slack/channels/c9/history`]: { items: [line], next: '' } });
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Name, picture and layout' }));
+    fireEvent.change(screen.getByLabelText('Message #team'), { target: { value: 'Released' } });
+    fireEvent.change(screen.getByLabelText('Posted as'), { target: { value: 'Deploys' } });
+    fireEvent.change(screen.getByLabelText('Picture'), { target: { value: 'rocket' } });
+    const layout = screen.getByLabelText('Layout', { selector: 'textarea' });
+    for (const bad of ['{', 'null', '{"blocks":[]}']) {
+      fireEvent.change(layout, { target: { value: bad } });
+      await userEvent.click(screen.getByRole('button', { name: 'Post' }));
+      expect(await screen.findByText(/^Not a layout of Slack/)).toBeInTheDocument();
+    }
+    expect(screen.getByText('An emoji such as :bell:, or an https address')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Picture'), { target: { value: ':rocket:' } });
+    fireEvent.change(layout, { target: { value: '[{"type":"divider"}]' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Post' }));
+    await waitFor(() => expect(api.to(`POST ${M}/slack-messages`)).toHaveLength(1));
+    expect(api.to(`POST ${M}/slack-messages`)[0]?.body).toMatchObject({ values: { text: 'Released', senderName: 'Deploys', senderIcon: ':rocket:', layout: '[{"type":"divider"}]' } });
+    await waitFor(() => expect(screen.getByLabelText('Message #team')).toHaveValue(''));
+    expect(screen.getByLabelText('Posted as')).toHaveValue('Deploys');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Said in Slack' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Reply' }));
+    await userEvent.type(screen.getByLabelText('Answer in the thread'), 'Me');
+    await userEvent.click(screen.getByRole('button', { name: 'Post' }));
+    expect(await screen.findByText(/^Your answer is on its way/)).toBeInTheDocument();
+    expect(api.to(`POST ${M}/slack-messages`)[1]?.body).toMatchObject({ values: { channel: 'C9', text: 'Me', thread: '1700000000.1' } });
   });
 
   it('adds a channel, checking its name', async () => {

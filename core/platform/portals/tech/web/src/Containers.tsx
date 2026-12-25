@@ -1,5 +1,5 @@
 /** The containers of the platform: whether each is up, what it uses, its last lines, and starting it again. */
-import { Card, CodeBlock, StatusChip, useApi, usePortal, type Tone } from '@dashapp/platform-ui';
+import { Card, CodeBlock, StatusChip, TrendChart, useApi, usePortal, type Tone } from '@dashapp/platform-ui';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
@@ -10,8 +10,9 @@ import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
-import { Loaded, Loading, Problem, Rows, Stats } from './common.tsx';
-import { ask, toolPath, type Container } from './serverTools.ts';
+import { Empty, Loaded, Loading, Problem, Rows, Stats } from './common.tsx';
+import { SPANS, when } from './Server.tsx';
+import { ask, toolPath, usagePath, type Container, type Usage } from './serverTools.ts';
 import { at, ToolPage, WhyDialog } from './ServerTools.tsx';
 
 const ABOUT = 'Every service of the platform on this server. Restarting one closes it for a few seconds; the page shows no settings of a container, because they hold passwords.';
@@ -21,11 +22,52 @@ export function Containers({ title }: Readonly<{ title: string }>) {
   return (
     <ToolPage title={title} description={ABOUT}>
       {(now) => (
-        <Loaded<{ containers: Container[] }> path={toolPath(org.slug, 'containers?usage=true')}>
-          {({ containers }, reload) => <List all={containers} locked={now.locked} reload={reload} />}
-        </Loaded>
+        <>
+          <Loaded<{ containers: Container[] }> path={toolPath(org.slug, 'containers?usage=true')}>
+            {({ containers }, reload) => <List all={containers} locked={now.locked} reload={reload} />}
+          </Loaded>
+          <OverTime />
+        </>
       )}
     </ToolPage>
+  );
+}
+
+/** Which service used how much over the last days, and the line of one of them. */
+function OverTime() {
+  const { org } = usePortal();
+  const [days, setDays] = useState(7);
+  const [service, setService] = useState('');
+  return (
+    <Card
+      title="Use over time"
+      action={(
+        <TextField select label="Window" value={days} onChange={(e) => setDays(Number(e.target.value))} sx={{ minWidth: 160 }}>
+          {SPANS.map(([value, label]) => <MenuItem key={value} value={value}>{label}</MenuItem>)}
+        </TextField>
+      )}
+    >
+      <Loaded<Usage> path={usagePath(org.slug, days, service)}>
+        {({ chosen, services, points }) => (chosen === null ? <Empty>No reading yet: the first one comes within five minutes. They are kept for 30 days.</Empty> : (
+          <>
+            <TrendChart
+              title={`${chosen}, usual use in an hour`} axis="category" format="percent" labels={points.map((p) => when(p.at))}
+              series={[{ key: 'cpu', label: 'Processor', data: points.map((p) => p.cpu / 100) }, { key: 'memory', label: 'Memory', data: points.map((p) => p.memory / 100) }]}
+            />
+            <Rows
+              label="Use by service" head={['Service', 'Processor', 'Highest', 'Memory', 'Highest']} empty=""
+              rows={services.map((s) => ({
+                key: s.name,
+                cells: [
+                  <Button key="n" color="inherit" aria-pressed={s.name === chosen} onClick={() => setService(s.name)} sx={{ textTransform: 'none', textAlign: 'left' }}>{s.name}</Button>,
+                  `${s.cpu}%`, `${s.cpuPeak}%`, `${s.memory}%`, `${s.memoryPeak}%`,
+                ],
+              }))}
+            />
+          </>
+        ))}
+      </Loaded>
+    </Card>
   );
 }
 

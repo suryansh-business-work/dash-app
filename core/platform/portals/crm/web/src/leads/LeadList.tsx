@@ -7,7 +7,7 @@
  */
 import {
   DataTable, sectionPath, useStaffSearch, EmailStatusBadge, EmailStatusProvider, formatDate, JobsDrawer, notifyError, notifySuccess, ScoreQuickView, SectionHeader, StatusChip,
-  useApi, useConfirm, usePortal, type DataColumn, type FetchRows,
+  useApi, useConfirm, usePortal, type BulkAction, type TableSelection, type DataColumn, type FetchRows,
 } from '@dashapp/platform-ui';
 import AutoFixHigh from '@mui/icons-material/AutoFixHigh';
 import Description from '@mui/icons-material/Description';
@@ -32,12 +32,20 @@ import { deleteLead, leadsPath, listLeads, metaPath, startLocate, startRescore, 
 import { FileImport, FillWithAi, useImportFields } from './import/ImportPage.tsx';
 import { distanceText } from './model.ts';
 import { useEmailStatusStore } from './useEmailStatusStore.ts';
-import { knownLabel } from './detail/KnownPeople.tsx';
+import { deviceName, knownLabel } from './detail/KnownPeople.tsx';
+import { bulkDelete, bulkEdit, listsPath, type AudienceList } from './audience/api.ts';
+import { BulkEditDialog, changedText } from './audience/BulkEditDialog.tsx';
 import { NearbyChip, NearbyDialog, resultText, type NearSearch } from './Nearby.tsx';
 
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 export const LOW_QUALITY = 50;
 /** What the filter on "Member or customer" offers. */
+/** The bulk actions here take only ticked rows (`scopes`). */
+const idsOf = (s: TableSelection<LeadRow>) => (s as Extract<TableSelection<LeadRow>, { kind: 'rows' }>).ids;
+const APP_OPTIONS = [
+  { value: 'app', label: 'Signed in to an app' },
+  { value: 'none', label: 'No app' },
+];
 const KNOWN_OPTIONS = [
   { value: 'member', label: 'Member' }, { value: 'customer', label: 'Customer' }, { value: 'team', label: 'Team member' }, { value: 'none', label: 'Not known' },
 ];
@@ -88,6 +96,21 @@ function ToolDialog({ tool, onClose }: Readonly<{ tool: 'import' | 'ai'; onClose
   );
 }
 
+/** Tags, a list and the campaign flag for the leads ticked in the table. */
+function EditTicked({ ids, onClose, onSaved }: Readonly<{ ids: string[]; onClose: () => void; onSaved: () => void }>) {
+  const { org } = usePortal();
+  const lists = useApi<{ items: AudienceList[] }>(listsPath(org.slug));
+  return (
+    <BulkEditDialog
+      lists={lists.data?.items ?? []} onClose={onClose}
+      onSubmit={async (edit) => {
+        notifySuccess(changedText(await bulkEdit(org.slug, { ids }, edit)));
+        onSaved();
+      }}
+    />
+  );
+}
+
 /** Starts a download of `href` (the template or the export). */
 function download(href: string) {
   const a = document.createElement('a');
@@ -99,7 +122,9 @@ function download(href: string) {
 }
 
 export function LeadList({ title, onOpen, onEdit, onNew }: Readonly<{ title: string; onOpen: (id: string) => void; onEdit: (id: string) => void; onNew: () => void }>) {
-  const { org, definition } = usePortal();
+  const { org, definition, session } = usePortal();
+  const manager = session.user.admin || org.role === 'owner' || org.role === 'admin';
+  const [ticked, setTicked] = useState<string[] | null>(null);
   const navigate = useNavigate();
   const meta = useApi<FormMeta>(metaPath(org.slug));
   const staff = useStaffSearch('', { limit: 50 });
@@ -157,6 +182,14 @@ export function LeadList({ title, onOpen, onEdit, onNew }: Readonly<{ title: str
     }
   };
 
+  const bulkActions: BulkAction<LeadRow>[] = [
+    { id: 'edit', label: 'Tags and lists', scopes: ['rows'], keepSelection: true, run: (s) => setTicked(idsOf(s)) },
+    ...(manager ? [{
+      id: 'delete', label: 'Delete', scopes: ['rows'] as const, destructive: true, confirm: (n: number) => `Delete ${n} leads? They go to the bin and can be restored.`,
+      run: async (s: TableSelection<LeadRow>) => notifySuccess(`Deleted ${(await bulkDelete(org.slug, { ids: idsOf(s) })).deleted} leads.`),
+    }] : []),
+  ];
+
   const columns: DataColumn<LeadRow>[] = [
     {
       field: 'name', header: 'Name', hideable: false, minWidth: 200, value: (r) => str(r.values.name),
@@ -185,6 +218,11 @@ export function LeadList({ title, onOpen, onEdit, onNew }: Readonly<{ title: str
       field: 'known', header: 'Member or customer', type: 'enum', options: KNOWN_OPTIONS, value: (r) => r.knownPerson?.kind ?? 'none',
       render: (r) => (r.knownPerson ? <StatusChip label={knownLabel(r.knownPerson)} tone="good" /> : ''),
     },
+    {
+      field: 'devices', header: 'Uses an app', type: 'enum', options: APP_OPTIONS, value: (r) => (r.knownPerson?.devices.length ? 'app' : 'none'),
+      render: (r) => r.knownPerson?.devices.map(deviceName).join('; ') ?? '',
+    },
+    { field: 'lastSeen', header: 'Last seen', type: 'date', value: (r) => r.knownPerson?.lastSeen || null, render: (r) => (r.knownPerson?.lastSeen ? formatDate(r.knownPerson.lastSeen) : '') },
     { field: 'priority', header: 'Priority', type: 'enum', options: optionsOf('priority'), value: (r) => str(r.values.priority), render: (r) => <PriorityChip value={str(r.values.priority)} label={labelOf(optionsOf('priority'), str(r.values.priority))} /> },
     { field: 'category', header: 'Category', type: 'enum', options: categoryOptions, hidden: true, value: (r) => str(r.values.category) },
     { field: 'assignee', header: 'Assigned to', type: 'enum', options: staffOptions, render: (r) => r.assigneeName || str(r.values.owner), exportValue: (r) => r.assigneeName || str(r.values.owner) || null },
@@ -264,6 +302,7 @@ export function LeadList({ title, onOpen, onEdit, onNew }: Readonly<{ title: str
           getRowId={(r) => r.id}
           rowLabel={(r) => str(r.values.name)}
           onRowClick={(r) => onOpen(r.id)}
+          bulkActions={bulkActions}
           rowTone={(r) => (r.quality && r.quality.score < LOW_QUALITY ? 'bad' : undefined)}
           defaultSort={{ field: 'nextFollowUp', dir: 'asc' }}
           searchPlaceholder="Search name, city, phone or email"
@@ -282,6 +321,7 @@ export function LeadList({ title, onOpen, onEdit, onNew }: Readonly<{ title: str
             </Stack>
           )}
         />
+        {ticked && <EditTicked ids={ticked} onClose={() => setTicked(null)} onSaved={() => { setTicked(null); refetch.current?.(); }} />}
         <NearbyDialog open={nearOpen} initial={near} onClose={() => setNearOpen(false)} onSearch={(n) => setNear(n)} />
       </Stack>
     </EmailStatusProvider>

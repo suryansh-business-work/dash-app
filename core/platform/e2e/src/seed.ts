@@ -24,6 +24,16 @@ const EXCHANGE = 'dashapp.events';
 /** A 1x1 PNG. */
 export const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 
+/** The first bytes of an MP4, by which the portals know one. */
+const FILM = Buffer.from([0, 0, 0, 20, ...Buffer.from('ftypisom'), 0, 0, 2, 0, ...Buffer.from('isom')]);
+
+/** A small file of a kind the field takes. */
+function sample(accept: readonly string[] = ['image/*']): File {
+  if (accept.some((a) => a.startsWith('image/'))) return new File([PIXEL], 'photo.png', { type: 'image/png' });
+  if (accept.includes('video/mp4')) return new File([FILM], 'film.mp4', { type: 'video/mp4' });
+  return new File(['%PDF-1.4\n%%EOF\n'], 'paper.pdf', { type: 'application/pdf' });
+}
+
 type Member = { org: string; email: string; role: 'owner' | 'admin' | 'member'; portals: string[] };
 type StoredRecord = { _id: string };
 
@@ -65,8 +75,7 @@ async function seedTenantsAsDocuments(server: PortalServer): Promise<void> {
 async function uploadFiles(api: Api, module: Module, values: Record<string, unknown>): Promise<void> {
   for (const field of module.fields.filter((f) => f.type === 'file')) {
     const form = new FormData();
-    const image = !field.accept || field.accept.some((a) => a.startsWith('image/'));
-    form.append('file', image ? new File([PIXEL], 'photo.png', { type: 'image/png' }) : new File(['%PDF-1.4\n%%EOF\n'], 'paper.pdf', { type: 'application/pdf' }));
+    form.append('file', sample(field.accept));
     const stored = await api.must<{ id: string }>('POST', `/files?module=${module.id}&field=${field.key}`, form);
     values[field.key] = field.multiple ? [{ id: stored.id }] : { id: stored.id };
   }

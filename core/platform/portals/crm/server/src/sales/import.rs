@@ -2,20 +2,26 @@
 //! columns to the module's own fields and sends the rows here; each row is made like the form makes it, so a wrong one
 //! is told by its number and the rest goes in.
 //!
-//! `GET /api/o/{org}/crm/import/{module}` (fields), `GET …/template` (xlsx), `POST …` (`{ rows, firstRow }`).
+//! `GET /api/o/{org}/crm/import/{module}` (fields), `GET …/template` (xlsx), `POST …` (`{ rows, firstRow, mode }`; `mode` is
+//! `create`, `update` or `both`: a contact is found by its email, a company by its website or name, a deal by its name
+//! and company, and only the cells that say something change it).
 
 use super::{COMPANIES, CONTACTS, DEALS, named};
-use crate::leads::import::{MAX_IMPORT, XLSX, choice, file, member, norm, row_error};
-use crate::rules::text;
+use crate::leads::import::{
+    Done, MAX_IMPORT, Mode, NOT_HERE, SEVERAL, XLSX, choice, file, member, norm, row_error,
+};
+use crate::leads::inbound::{exactly, matching};
+use crate::rules::{email_key, text};
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use axum::routing::get;
 use axum::{Json, Router};
+use mongodb::bson::doc;
 use portal_engine::def::{Field, FieldType};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::http::AppState;
-use portal_engine::records::{Actor, Records};
+use portal_engine::records::{Actor, Outcome, RecordView, Records};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
@@ -108,6 +114,7 @@ fn value(f: &Field, raw: &str) -> Value {
             n.parse::<f64>().map_or(json!(raw), |n| json!(n))
         }
         FieldType::Date => json!(day(raw)),
+        FieldType::Url if !raw.contains("://") => json!(format!("https://{raw}")),
         FieldType::Select => {
             let options: Vec<(String, String)> = f
                 .options
@@ -127,6 +134,43 @@ fn value(f: &Field, raw: &str) -> Value {
     }
 }
 
+/// The records a row is about.
+async fn same(
+    records: &Records,
+    org: &str,
+    module: &str,
+    values: &Map<String, Value>,
+) -> ApiResult<Vec<RecordView>> {
+    let of = |k: &str| text(values, k).unwrap_or_default();
+    let by = match module {
+        CONTACTS => match email_key(&of("email")) {
+            Some(email) => {
+                doc! { "$or": [{ "values.email": exactly(&email) }, { "values.moreEmails": exactly(&email) }] }
+            }
+            None => return Ok(Vec::new()),
+        },
+        COMPANIES => {
+            let site = of("website").to_lowercase();
+            let host = site.split("://").last().unwrap_or_default();
+            let host = host.trim_start_matches("www.");
+            let host = host.split(['/', '?', '#']).next().unwrap_or_default();
+            if !host.is_empty() {
+                let at = format!("^(https?://)?(www\\.)?{}([/?#]|$)", regex::escape(host));
+                let by = doc! { "values.website": { "$regex": at, "$options": "i" } };
+                let found = matching(records, org, module, by).await?;
+                if !found.is_empty() {
+                    return Ok(found);
+                }
+            }
+            doc! { "values.name": exactly(&of("name")) }
+        }
+        _ => {
+            doc! { "values.name": exactly(&of("name")), "values.company": exactly(&of("company")) }
+        }
+    };
+    matching(records, org, module, by).await
+}
+
 /// Makes one row; a company it names is linked, and made when the CRM does not have it.
 async fn one(
     records: &Records,
@@ -134,14 +178,36 @@ async fn one(
     module: &str,
     fields: &[Field],
     row: &Map<String, Value>,
+    mode: Mode,
     actor: &Actor,
-) -> ApiResult<String> {
+) -> ApiResult<Done> {
     let mut values = Map::new();
     for f in fields {
         if let Some(raw) = text(row, &f.key) {
             values.insert(f.key.clone(), value(f, raw.trim()));
         }
     }
+    if mode != Mode::Create {
+        match &same(records, org, module, &values).await?[..] {
+            [there] => {
+                let mut all = there.values.clone();
+                all.extend(values);
+                super::complete(records, org, module, &mut all).await?;
+                return match records
+                    .update(org, module, &there.id, &all, there.version, actor)
+                    .await?
+                {
+                    Outcome::Done(_) => Ok(Done::Changed),
+                    Outcome::Conflict(r) => Err(ApiError::conflict(r.json())),
+                    Outcome::NotFound => Err(ApiError::bad_request(NOT_HERE)),
+                };
+            }
+            [] if mode == Mode::Update => return Err(ApiError::bad_request(NOT_HERE)),
+            [] => {}
+            _ => return Err(ApiError::bad_request(SEVERAL)),
+        }
+    }
+    let origin = format!("A file {} imported", actor.email);
     if module == COMPANIES {
         let name = text(&values, "name").unwrap_or_default();
         if !name.is_empty() && named(records, org, COMPANIES, &name).await?.is_some() {
@@ -152,6 +218,7 @@ async fn one(
     {
         let mut c = Map::new();
         c.insert("name".into(), json!(name));
+        c.insert("origin".into(), json!(origin));
         let made = records.create(org, COMPANIES, &c, None, actor).await?;
         values.insert("account".into(), json!(made.id));
     }
@@ -159,19 +226,23 @@ async fn one(
         && let Some(who) = text(&values, "contact")
     {
         let by = if who.contains('@') { "email" } else { "name" };
-        let found = crate::leads::inbound::matching(
+        let found = matching(
             records,
             org,
             CONTACTS,
-            mongodb::bson::doc! { format!("values.{by}"): crate::leads::inbound::exactly(&who) },
+            doc! { format!("values.{by}"): exactly(&who) },
         )
         .await?;
         if let [person] = &found[..] {
             values.insert("person".into(), json!(person.id));
         }
     }
+    if module != DEALS {
+        values.insert("origin".into(), json!(origin));
+    }
     super::complete(records, org, module, &mut values).await?;
-    Ok(records.create(org, module, &values, None, actor).await?.id)
+    let made = records.create(org, module, &values, None, actor).await?;
+    Ok(Done::Made(made.id))
 }
 
 #[derive(Deserialize, Default)]
@@ -179,6 +250,7 @@ async fn one(
 struct Body {
     rows: Vec<Map<String, Value>>,
     first_row: Option<usize>,
+    mode: Mode,
 }
 
 async fn rows(
@@ -200,16 +272,17 @@ async fn rows(
     }
     let fields = columns(&s.records, &org, module)?;
     let actor = Actor::person(&by);
-    let (mut ids, mut errors) = (Vec::new(), Vec::new());
+    let (mut updated, mut ids, mut errors) = (0, Vec::new(), Vec::new());
     for (i, row) in b.rows.iter().enumerate() {
-        match one(&s.records, &org, module, &fields, row, &actor).await {
-            Ok(id) => ids.push(id),
+        match one(&s.records, &org, module, &fields, row, b.mode, &actor).await {
+            Ok(Done::Made(id)) => ids.push(id),
+            Ok(Done::Changed) => updated += 1,
             Err(e) => errors
                 .push(json!({ "row": i + b.first_row.unwrap_or(2), "message": row_error(&e) })),
         }
     }
     Ok(Json(
-        json!({ "inserted": ids.len(), "failed": errors.len(), "errors": errors, "ids": ids }),
+        json!({ "inserted": ids.len(), "updated": updated, "failed": errors.len(), "errors": errors, "ids": ids }),
     ))
 }
 

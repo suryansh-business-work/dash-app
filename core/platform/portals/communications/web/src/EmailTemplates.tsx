@@ -24,13 +24,14 @@ import Typography from '@mui/material/Typography';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import {
   createRecord, detectVariables, listPath, render, sendTest, str, updateRecord, usagePath, variablesOf,
-  type Rendered, type RenderInput, type TemplateUsage, type Variable,
+  type Rendered, type RenderInput, type TemplateUsage, type TemplateVersion, type Variable,
 } from './api.ts';
 import { categoryLabel, Empty, Loading, Problem } from './common.tsx';
 import { draftEmail, installStarters, libraryPath, removeRecord, resetToOriginal, type Library } from './deskApi.ts';
 import { useRecords } from './records.ts';
 import { designOf, firstDesign, firstMjml } from './design.ts';
 import { EmailDesigner } from './EmailDesigner.tsx';
+import { EmailVersions } from './EmailVersions.tsx';
 import { editorSchema, templateSchema, testSchema } from './schemas.ts';
 
 const CATEGORIES = ['transactional', 'authentication', 'marketing', 'service', 'notification', 'support', 'billing', 'legal', 'internal'];
@@ -46,16 +47,16 @@ export function usageLine(u: TemplateUsage | undefined): string {
 
 type Draft = InferType<typeof editorSchema>;
 
-function draftOf(t: PortalRecord): Draft {
-  const vars = variablesOf(t.values.variables);
+function draftOf({ values }: Readonly<{ values: PortalRecord['values'] }>): Draft {
+  const vars = variablesOf(values.variables);
   return {
-    subject: str(t.values.subject),
-    body: str(t.values.body),
-    design: designOf(str(t.values.design)) ? str(t.values.design) : '',
-    mjml: str(t.values.mjml),
-    footerNote: str(t.values.footerNote),
-    fragment: str(t.values.fragment),
-    active: t.values.active !== false,
+    subject: str(values.subject),
+    body: str(values.body),
+    design: designOf(str(values.design)) ? str(values.design) : '',
+    mjml: str(values.mjml),
+    footerNote: str(values.footerNote),
+    fragment: str(values.fragment),
+    active: values.active !== false,
     samples: Object.fromEntries(vars.map((v) => [v.key, v.sample ?? ''])),
   };
 }
@@ -185,6 +186,7 @@ function Editor({ org, template, fragments, usage, manager, resettable, autosave
   const [problem, setProblem] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
   const [writing, setWriting] = useState(false);
+  const [looking, setLooking] = useState(false);
   const now = snapshot(draft);
   const dirty = snapshot(draftOf(template)) !== now;
   const variables = draftVariables(draft);
@@ -221,7 +223,7 @@ function Editor({ org, template, fragments, usage, manager, resettable, autosave
       setProblem(errorMessage(e));
     }
   };
-  const reset = () => act({ title: `Put ${name} back as it was?`, message: 'Your changes to this template are lost.', confirmLabel: 'Put back' }, async () => onReset(await resetToOriginal(org, 'templates', template.id)));
+  const reset = () => act({ title: `Put ${name} back as it was?`, message: 'What it says now stays under Earlier versions.', confirmLabel: 'Put back' }, async () => onReset(await resetToOriginal(org, 'templates', template.id)));
   const remove = () => act({ title: `Delete ${name}?`, message: 'What sends this template stops sending it. The email log stays.', confirmLabel: 'Delete' }, async () => {
     await removeRecord(org, 'templates', template);
     onDeleted();
@@ -240,6 +242,11 @@ function Editor({ org, template, fragments, usage, manager, resettable, autosave
     form.setValue('mjml', firstMjml(draft.subject));
   });
   const design = designOf(draft.design);
+  const ofVersion = (v: TemplateVersion) => ({ ...draftOf({ values: v }), active: draft.active });
+  const lookOf = (v: TemplateVersion) => {
+    const d = ofVersion(v);
+    return inputOf(d, Object.fromEntries(draftVariables(d).map(({ key, sample }) => [key, sample || `{{${key}}}`])));
+  };
 
   return (
     <FormScope value={form}>
@@ -249,6 +256,7 @@ function Editor({ org, template, fragments, usage, manager, resettable, autosave
           <Typography variant="caption" color="text.secondary">{form.busy ? 'Saving…' : dirty ? 'Unsaved changes' : 'All changes saved'}</Typography>
           {manager && <Button color="error" onClick={() => void remove()}>Delete</Button>}
           {resettable && <Button onClick={() => void reset()}>Put back as it was</Button>}
+          <Button onClick={() => setLooking(true)}>Earlier versions</Button>
           <Button onClick={() => setWriting(true)}>Write with AI</Button>
           <Button onClick={() => setTesting(true)} disabled={dirty}>Send test email</Button>
           <Button variant="contained" onClick={() => void form.submit()} disabled={!dirty || form.busy}>Save</Button>
@@ -295,6 +303,12 @@ function Editor({ org, template, fragments, usage, manager, resettable, autosave
             {preview && <HtmlPreview html={preview.html} title="Email preview" height={480} />}
           </Stack>
         </Box>
+        {looking && (
+          <EmailVersions
+            org={org} id={template.id} name={name} inputOf={lookOf} onClose={() => setLooking(false)}
+            onUse={(v) => { form.reset(ofVersion(v)); setLooking(false); notifySuccess('This is the earlier version. Save to keep it.'); }}
+          />
+        )}
         {testing && <TestDialog org={org} template={template} vars={vars} onClose={() => setTesting(false)} />}
         {writing && (
           <WriterDialog

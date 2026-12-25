@@ -24,6 +24,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import cloud.dashapp.sdui.InEnglish
+import cloud.dashapp.sdui.Phrase
+import cloud.dashapp.sdui.Phrasebook
 import cloud.dashapp.sdui.SignalBus
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -46,9 +49,10 @@ fun ScreenHost(
     modifier: Modifier = Modifier,
     registry: Map<String, NodeRenderer> = Components.defaults,
     onUnknown: (String) -> Unit = {},
+    words: Phrasebook = InEnglish,
 ) {
     val launcher = rememberCoroutineScope()
-    val controller = remember(screensUrl, client, bus) { ScreenController(client, screensUrl, bus, env, launcher) }
+    val controller = remember(screensUrl, client, bus, words) { ScreenController(client, screensUrl, bus, env, launcher, words) }
     // Kept from screen to screen, but never longer than the sign-in or the organization they belong to.
     val pictures = remember(screensUrl, client) { Pictures(client) }
     val state by controller.screen.collectAsState()
@@ -73,10 +77,13 @@ fun ScreenHost(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text(s.message, style = MaterialTheme.typography.bodyLarge)
-                    OutlinedButton(onClick = { launcher.launch { controller.reloadNow() } }) { Text("Try again") }
+                    OutlinedButton(onClick = { launcher.launch { controller.reloadNow() } }) { Text(words(Phrase.TryAgain)) }
                 }
             is ScreenState.Ready -> {
-                val scope = remember(s.store, s.runner, registry, pictures) { RenderScope(s.store, bus, client, s.runner, registry, onUnknown, pictures) }
+                val scope =
+                    remember(s.store, s.runner, registry, pictures) {
+                        RenderScope(s.store, bus, client, s.runner, registry, onUnknown, pictures, words)
+                    }
                 Column(
                     Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
                 ) { Render(s.screen.root, scope) }
@@ -90,7 +97,7 @@ fun ScreenHost(
             title = { Text(q.title) },
             text = if (q.text.isNotEmpty()) ({ Text(q.text) }) else null,
             confirmButton = { TextButton(onClick = { controller.answer(true) }) { Text(q.confirmLabel) } },
-            dismissButton = { TextButton(onClick = { controller.answer(false) }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { controller.answer(false) }) { Text(words(Phrase.Cancel)) } },
         )
     }
 }

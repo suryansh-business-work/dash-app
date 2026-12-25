@@ -56,7 +56,7 @@ export const phoneCallSchema = y.object({
 
 // ---- AI calls ----
 
-export type AiCall = { lead: string; to: string; contactName?: string; prompt?: string; workflow?: string; goal: string; firstMessage: string };
+export type AiCall = { lead: string; to: string; contactName?: string; prompt?: string; workflow?: string; goal: string; firstMessage: string; voice?: string };
 
 export const startAiCall = (org: string, call: AiCall) => request<CommLog>(`${crmPath(org)}/ai-calls`, { method: 'POST', body: call });
 
@@ -67,6 +67,7 @@ export const aiCallSchema = y.object({
   goal: y.string().trim().max(2000, 'Keep the goal under 2000 characters').default('')
     .test('something', 'Pick a call prompt or write the goal of the call', (v, { parent }) => v !== '' || parent.prompt !== ''),
   firstMessage: y.string().max(300, 'Keep the first sentence under 300 characters').default(''),
+  voice: y.string().trim().matches(/^\S*$/, 'A voice id has no spaces').max(80, 'Keep the voice id under 80 characters').default(''),
 });
 
 // ---- Call workflows ----
@@ -77,13 +78,14 @@ export const STEP_KINDS = [
 ] as const;
 export const SOURCES = [
   { value: 'lead_profile', label: 'Lead profile' }, { value: 'previous_calls', label: 'Previous calls' }, { value: 'lead_stage', label: 'Lead stage' }, { value: 'notes', label: 'Notes' },
+  { value: 'agent_profile', label: 'The agent: your company and who the call is for' },
 ] as const;
 export const ACTIONS = [
   { value: 'set_lead_stage', label: 'Move the lead to a stage' }, { value: 'schedule_callback', label: 'Schedule a call back' }, { value: 'add_note', label: 'Add a note' },
 ] as const;
 
 export type Branch = { to: string; when: string };
-export type Step = { id: string; kind: string; text: string; source: string; action: string; stage: string; next: Branch[] };
+export type Step = { id: string; kind: string; text: string; source: string; action: string; stage: string; next: Branch[]; x?: number; y?: number };
 export type CallWorkflow = {
   id: string; name: string; description: string; entry: string; active: boolean; steps: Step[]; version: number;
   createdBy: string; updatedBy: string; createdAt: string; updatedAt: string;
@@ -99,7 +101,7 @@ export const deleteWorkflow = (org: string, id: string) => request<unknown>(`${w
 export const previewWorkflow = (org: string, id: string, lead: string) =>
   request<{ instructions: string }>(withQuery(`${workflows(org)}/${enc(id)}/preview`, `lead=${enc(lead)}`));
 
-export const blankStep = (n: number): Step => ({ id: `step-${n}`, kind: 'say', text: '', source: '', action: '', stage: '', next: [] });
+export const blankStep = (n: number): Step => ({ id: `step-${n}`, kind: 'say', text: '', source: '', action: '', stage: '', next: [], x: 20, y: 20 });
 
 const needsText = new Set(['say', 'ask', 'condition']);
 const step = y.object({
@@ -115,6 +117,8 @@ const step = y.object({
     to: y.string().required('Pick the next step'),
     when: y.string().max(300, 'Keep the condition under 300 characters').default(''),
   })).default([]),
+  x: y.number().default(0),
+  y: y.number().default(0),
 });
 
 export const workflowSchema = y.object({
@@ -123,5 +127,9 @@ export const workflowSchema = y.object({
   entry: y.string().trim().required('Say when the AI enters this workflow').max(1000, 'Keep it under 1000 characters'),
   active: y.boolean().default(true),
   steps: y.array(step).min(1, 'Add at least one step').max(60, 'At most 60 steps').default([])
-    .test('ids', 'Two steps have the same id', (list) => new Set(list.map((s) => s.id)).size === list.length),
+    .test('ids', 'Two steps have the same id', (list) => new Set(list.map((s) => s.id)).size === list.length)
+    .test('next', '', function lead(list) {
+      const at = list.findIndex((s, i) => s.kind !== 'end' && s.next.length === 0 && i + 1 < list.length);
+      return at < 0 || this.createError({ path: `steps[${at}].next`, message: 'Say where the conversation goes next' });
+    }),
 });

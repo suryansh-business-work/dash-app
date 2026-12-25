@@ -23,9 +23,9 @@ afterEach(() => vi.useRealTimers());
 
 describe('a finished meeting', () => {
   it('shows who it was about, how it went and the notes', async () => {
-    open(detail({ linked: { portal: 'crm', module: 'leads', id: 'l1', label: 'Ravi Kumar' }, owner: 'ravi@acme.com' }));
+    open(detail({ linked: { portal: 'crm', module: 'leads', id: 'l1', label: 'Ravi Kumar' }, owner: 'ravi@acme.com', guests: ['asha@blue.in'] }));
     expect(await screen.findByRole('heading', { name: 'Weekly sync' })).toBeInTheDocument();
-    expect(screen.getByText('General meeting · Mixed languages · About Ravi Kumar')).toBeInTheDocument();
+    expect(screen.getByText('General meeting · Mixed languages · About Ravi Kumar · With asha@blue.in')).toBeInTheDocument();
     expect(screen.getByText('Completed')).toBeInTheDocument();
     expect(screen.getByText('Notes ready')).toBeInTheDocument();
     expect(screen.getByText('30 min')).toBeInTheDocument();

@@ -79,7 +79,7 @@ fn shown(f: &Field, r: &RecordView, times: &Times) -> String {
 
 impl Page<'_> {
     /// The page's module, when the phone shows it and the person may see it.
-    async fn module(&self, id: &str) -> ApiResult<(Module, Option<String>)> {
+    pub async fn module(&self, id: &str) -> ApiResult<(Module, Option<String>)> {
         if ELSEWHERE.contains(&id) {
             return Err(ApiError::not_found("No such page."));
         }
@@ -115,6 +115,10 @@ impl Page<'_> {
             }
         }
         let mut first = vec![
+            goto("Search", "search".into()),
+            goto("Dial pad", "dial".into()),
+            goto("Ask AI", "ask".into()),
+            goto("Bulk sends", "sends".into()),
             goto("Dashboard", "dashboard".into()),
             goto("Reminders", "reminders".into()),
         ];
@@ -192,7 +196,7 @@ impl Page<'_> {
         Ok(dashapp_sdui::list_page(items, total, page, 25))
     }
 
-    fn title_of(m: &Module, r: &RecordView) -> String {
+    pub fn title_of(m: &Module, r: &RecordView) -> String {
         let title = r.values.get(&m.title_field).and_then(Value::as_str);
         title.unwrap_or(&m.singular).to_owned()
     }

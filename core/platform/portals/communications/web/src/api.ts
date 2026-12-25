@@ -32,6 +32,8 @@ export type TemplateUsage = {
 export type Rendered = { html: string; subject: string; errors: string[]; warnings: string[]; variables: string[]; wrapped: boolean };
 export type RenderInput = { design?: Design; mjml?: string; body: string; subject: string; fragment: string | null; footerNote: string; vars: Record<string, string> };
 
+export type PreferenceChannel = 'email' | 'whatsapp' | 'sms';
+
 export type CategoryRow = { category: string; opted_out_now: number; opt_outs: number; opt_ins: number };
 export type PreferenceSummary = {
   range_days: number;
@@ -54,7 +56,7 @@ export type PreferenceInput = {
   phone: string;
   name: string;
   category: string;
-  channel: 'email' | 'whatsapp';
+  channel: PreferenceChannel;
   subscribed: boolean;
   origin: string;
   reason: string;
@@ -106,6 +108,11 @@ export type SlackSummary = { total: number; sent: number; failed: number; waitin
 const enc = encodeURIComponent;
 
 export const dashboardPath = (org: string, days: number) => `${orgApi(org)}/email/dashboard?days=${days}`;
+/** What an email template said before, newest first. */
+export type TemplateVersion = { version: number; at: string; by: string; subject: string; body: string; design: string; mjml: string; footerNote: string; fragment: string; variables: string };
+export const versionsPath = (org: string, id: string) => `${orgApi(org)}/email/templates/${enc(id)}/versions`;
+export const sendingDomainsPath = (org: string) => `${orgApi(org)}/email/domains`;
+export const checkSendingDomain = (org: string, domain: string) => request<unknown>(`${sendingDomainsPath(org)}/check`, { method: 'POST', body: { domain } });
 export const usagePath = (org: string) => `${orgApi(org)}/email/usage`;
 export const preferenceSummaryPath = (org: string, days: number, channel: string) =>
   `${orgApi(org)}/preferences/summary?days=${days}&channel=${enc(channel)}`;
@@ -114,6 +121,11 @@ export const personPath = (org: string, email: string, channel: string) =>
 export const otpPath = (org: string, start: string, end: string, today: string) =>
   `${orgApi(org)}/otp/analytics?start=${enc(start)}&end=${enc(end)}&today=${enc(today)}`;
 export const callStatsPath = (org: string, days: number) => `${orgApi(org)}/calls/stats?days=${days}`;
+/** Whether every recorded call is turned into text and a summary by itself. */
+export const callWordsPath = (org: string) => `${orgApi(org)}/calls/words`;
+export const saveCallWords = (org: string, automatic: boolean) => request<{ automatic: boolean }>(callWordsPath(org), { method: 'PUT', body: { automatic } });
+/** The recording of one call as text, with a summary, the mood and the outcome. */
+export const writeDownCall = (org: string, id: string) => request<PortalRecord>(`${orgApi(org)}/calls/${enc(id)}/words`, { method: 'POST', body: {} });
 export const slackSummaryPath = (org: string) => `${orgApi(org)}/slack/summary`;
 
 /** Every record of a module that matches `filters`, in the module's own order (at most 100: these lists are short). */

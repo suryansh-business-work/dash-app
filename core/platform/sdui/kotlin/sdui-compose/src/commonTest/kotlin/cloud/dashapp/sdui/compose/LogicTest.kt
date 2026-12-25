@@ -100,6 +100,13 @@ class FakeEnv : ScreenEnvironment {
         log += "open $url"
     }
 
+    override fun share(
+        text: String,
+        url: String,
+    ) {
+        log += "share $text $url"
+    }
+
     override fun switchOrg(org: String) {
         log += "org $org"
     }
@@ -437,11 +444,12 @@ class LogicTest {
                     Action.Request(url = "/api/do", onSuccess = listOf(Action.Navigate("${'$'}event.route"))),
                     Action.Back,
                     Action.OpenUrl("https://x"),
+                    Action.Share("Green tea", "/p/tea"),
                     Action.SwitchOrg("beta"),
                     Action.Toast("Saved", Tone.SUCCESS),
                 ),
             )
-            assertEquals(listOf("navigate ticket/9", "back", "open https://x", "org beta", "toast success Saved"), env.log)
+            assertEquals(listOf("navigate ticket/9", "back", "open https://x", "share Green tea /p/tea", "org beta", "toast success Saved"), env.log)
             c.run(emptyList())
             c.reload()
             val asked = async { c.confirm("Sure?", "", "Yes") }

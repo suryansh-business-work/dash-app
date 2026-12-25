@@ -448,6 +448,63 @@ pub async fn summary(
     }
 }
 
+/// How much waits on each page that says so: `{ section: count }`, without the pages where nothing waits.
+/// `open`: the modules a member may see, when they may open only some pages.
+pub async fn waiting(
+    records: &Records,
+    org: &str,
+    today: &str,
+    viewer: Option<&str>,
+    platform: bool,
+    open: Option<&[String]>,
+) -> ApiResult<Value> {
+    if parse_date(today).is_none() {
+        return Err(ApiError::bad_request("today must be YYYY-MM-DD."));
+    }
+    let own = records.def_for(org);
+    let def = records.def.clone();
+    let shown = |k: &Kpi| {
+        (platform || !def.admin_only(&k.module))
+            && open.is_none_or(|modules| modules.contains(&k.module))
+    };
+    let pages: Vec<(&str, &Kpi)> = def
+        .sections
+        .iter()
+        .filter(|s| platform || !s.admin)
+        .filter_map(|s| {
+            let id = s.waiting.as_ref()?;
+            let k = def.kpis.iter().find(|k| k.id == *id && shown(k))?;
+            Some((s.id.as_str(), k))
+        })
+        .collect();
+    let read: Vec<&Module> = pages
+        .iter()
+        .filter_map(|(_, k)| def.module(&k.module))
+        .collect();
+    let ids: Vec<&str> = pages.iter().map(|(id, _)| *id).collect();
+    let ask = Ask {
+        org,
+        def: &own,
+        what: "waiting",
+        modules: read.iter().flat_map(|m| read_from(m)).collect(),
+        viewer: json!(viewer.filter(|_| read.iter().any(|m| m.owner.is_some()))),
+        query: format!("{today} {}", ids.join(" ")),
+    };
+    let load = async {
+        let mut counts = serde_json::Map::new();
+        for (id, k) in &pages {
+            let module = module_of(&own, &k.module)?;
+            let filter = matcher(org, module, viewer, &k.filters, today)?;
+            let n = records.coll(&k.module).count_documents(filter).await?;
+            if n > 0 {
+                counts.insert((*id).to_owned(), n.into());
+            }
+        }
+        Ok(Value::Object(counts))
+    };
+    records.cache.read(&ask, load).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

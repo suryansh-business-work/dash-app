@@ -48,7 +48,7 @@ async fn keep(records: &Records, ev: &Envelope, v: &Map<String, Value>) -> ApiRe
         return Ok(());
     }
     let values = json!({
-        "name": vs(v, "visitor"), "email": email, "phone": tail.map(|_| vs(v, "phone")), "type": "customer",
+        "name": vs(v, "visitor"), "email": email, "phone": tail.map(|_| vs(v, "phone")), "type": "customer", "origin": "Website chat",
         "notes": format!("From live chat {}", vs(v, "chatNo")).trim(),
     });
     let values = values.as_object().cloned().unwrap_or_default();

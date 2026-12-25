@@ -1,12 +1,16 @@
 //! The booking page: what anyone can see and do without an account once an organization opened it. No staff session
 //! counts here. Whoever books shows that an email address is theirs by a code ([`crate::proof`]); a booking is opened
-//! with the private key from a message and nothing else. Nobody learns who else booked: only how many places are left.
+//! with the private key from a message and nothing else. Nobody learns who else booked, only how many places are left;
+//! in a group chat that the team switched on, people who booked see first names.
 
 use crate::bookings::{self, Ask, Booking, By, MODULE, Off, To};
 use crate::cx::{Cx, DAY, Read, Rec, VISITOR, amount, bad, iso, ms_of, now};
-use crate::setup::{Policy, Setup, questions};
+use crate::setup::{Policy, Setup};
 use crate::slots::{Crew, Plan};
-use crate::{door, events, lengths, notices, online, proof, ticket, types};
+use crate::{
+    door, events, group, invites, lengths, notices, online, price, proof, questions, ratings,
+    ticket, types, upi, visits,
+};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -45,6 +49,7 @@ pub fn router() -> Router<AppState> {
         .route(&at("/slots"), get(slots))
         .route(&at("/events"), get(event_list))
         .route(&at("/events/{id}"), get(event_one))
+        .route(&at("/events.ics"), get(event_feed))
         .route(&at("/code"), post(send_code))
         .route(&at("/verify"), post(verify))
         .route(&at("/quote"), post(quote))
@@ -59,8 +64,17 @@ pub fn router() -> Router<AppState> {
         .route(&at("/my/pay"), post(pay))
         .route(&at("/my/say"), post(say))
         .route(&at("/my/names"), post(names))
+        .route(&at("/my/invites"), post(invite))
+        .route(&at("/my/upi"), post(paid_by_upi))
+        .route(&at("/my/rate"), post(rate))
+        .route(&at("/my/join"), post(join))
+        .route(&at("/invite/join"), post(invited_joins))
+        .route(&at("/invite"), get(invited))
+        .route(&at("/invite/calendar"), get(invited_calendar))
+        .route(&at("/view"), post(view))
         .route(&at("/my/tickets"), get(tickets))
         .route(&at("/my/calendar"), get(calendar))
+        .merge(group::visitors())
         .merge(crate::me::router())
         .merge(crate::screens::router())
 }
@@ -112,14 +126,7 @@ pub fn policy_json(p: &Policy) -> Value {
     json!({ "name": p.name, "lines": p.lines(), "text": p.text })
 }
 
-fn asks(v: &crate::cx::Values) -> Value {
-    questions(v)
-        .into_iter()
-        .map(|(q, needed)| json!({ "question": q, "needed": needed }))
-        .collect()
-}
-
-fn service_json(setup: &Setup, s: &Rec, crew: Crew) -> Value {
+fn service_json(setup: &Setup, s: &Rec, crew: Crew) -> ApiResult<Value> {
     let v = &s.v;
     let plan = Plan::new(setup, s, crew);
     let choice = lengths::all(v);
@@ -131,14 +138,14 @@ fn service_json(setup: &Setup, s: &Rec, crew: Crew) -> Value {
             json!({ "id": r.id, "name": r.v.s("name"), "title": r.v.s("title"), "bio": r.v.s("bio"), "photo": photo })
         })
         .collect();
-    json!({
+    Ok(json!({
         "id": s.id, "name": v.s("name"), "category": v.s("category"), "description": v.s("description"),
         "image": v.get("image").map_or(&Value::Null, |i| &i["id"]), "duration": v.n("duration"), "lengths": choice, "seats": v.n("seats"),
         "maxGuests": v.n("maxGuests").max(1), "price": amount(v.cents("price")), "fee": amount(v.cents("fee")), "perPerson": v.on("perPerson"),
         "payment": v.s("payment"), "approval": v.on("approval"), "place": v.s("place"), "online": v.on("online"),
-        "timeZone": plan.zone.name, "people": people, "questions": asks(v), "policy": policy_json(&setup.policy(v.s("policy"))),
-        "until": plan.zone.day(plan.window().1 - DAY),
-    })
+        "timeZone": plan.zone.name, "people": people, "questions": questions::json(s)?, "policy": policy_json(&setup.policy(v.s("policy"))),
+        "until": plan.zone.day(plan.window().1 - DAY), "invites": invites::alone(v),
+    }))
 }
 
 /// The services on the page.
@@ -147,10 +154,9 @@ pub async fn services(cx: Cx<'_>, setup: &Setup) -> ApiResult<Vec<Value>> {
     let order = doc! { "values.position": 1, "values.name": 1 };
     let all = cx.find("services", shown, order).await?;
     let mut crews = Crew::all(cx).await?;
-    Ok(all
-        .iter()
+    all.iter()
         .map(|x| service_json(setup, x, crews.remove(&x.id).unwrap_or_default()))
-        .collect())
+        .collect()
 }
 
 async fn facts(State(st): State<AppState>, Path(org): Path<String>, h: HeaderMap) -> Answer {
@@ -188,7 +194,7 @@ async fn facts(State(st): State<AppState>, Path(org): Path<String>, h: HeaderMap
     Ok(Json(json!({
         "name": setup.name, "logo": logo, "headline": s.headline, "about": s.about, "colour": s.colour, "look": s.look,
         "shape": s.shape, "email": s.email, "phone": s.phone, "website": s.website, "terms": s.terms,
-        "privacyUrl": s.privacy_url, "timeZone": setup.zone.name, "currency": setup.currency, "services": services, "places": places,
+        "privacyUrl": s.privacy_url, "timeZone": setup.zone.name, "currency": setup.currency, "taxExtra": s.tax.extra(&setup.currency), "services": services, "places": places,
         "serviceCategories": options("services"), "eventCategories": options(events::MODULE),
         "cancelReasons": cx.r.offered(&org, MODULE, "cancelReason").iter().map(|(value, label)| json!({ "value": value, "label": label })).collect::<Vec<_>>(),
     })))
@@ -374,6 +380,11 @@ struct Search {
     page: usize,
 }
 
+/// The events that lists show.
+fn listed() -> Document {
+    doc! { "values.public": true, "values.unlisted": { "$ne": true }, "values.status": "published" }
+}
+
 async fn event_list(
     State(st): State<AppState>,
     Path(org): Path<String>,
@@ -383,7 +394,8 @@ async fn event_list(
     const PAGE: usize = 24;
     let who = visitor();
     let (cx, setup) = enter(&st, &h, &org, &who, LOOK).await?;
-    let open = doc! { "values.public": true, "values.unlisted": { "$ne": true }, "values.status": "published", "values.startsAt": { "$gt": iso(now()) } };
+    let mut open = listed();
+    open.insert("values.startsAt", doc! { "$gt": iso(now()) });
     let all = cx
         .find(events::MODULE, open, doc! { "values.startsAt": 1 })
         .await?;
@@ -411,6 +423,28 @@ async fn event_list(
     ))
 }
 
+/// The coming events everybody may see, as a calendar to subscribe to. Unlisted ones and drafts are not in it.
+async fn event_feed(
+    State(st): State<AppState>,
+    Path(org): Path<String>,
+    h: HeaderMap,
+) -> ApiResult<Response> {
+    let who = visitor();
+    let (cx, setup) = enter(&st, &h, &org, &who, LOOK).await?;
+    let mut open = listed();
+    open.insert("values.endsAt", doc! { "$gt": iso(now()) });
+    let all = cx
+        .find(events::MODULE, open, doc! { "values.startsAt": 1 })
+        .await?;
+    let page = |e: &Rec| notices::page(&org, &format!("/e/{}", events::address(e)));
+    let file = ticket::feed(&setup, &all, page);
+    Ok(still(
+        "text/calendar; charset=utf-8",
+        900,
+        file.into_bytes(),
+    ))
+}
+
 async fn event_one(
     State(st): State<AppState>,
     Path((org, id)): Path<(String, String)>,
@@ -422,15 +456,18 @@ async fn event_one(
     let room = events::room(&e, &events::kept(cx).await?)?;
     let mut out = events::card(&setup, &e, &room);
     out["status"] = json!(e.v.s("status"));
-    out["questions"] = asks(&e.v);
+    out["questions"] = questions::json(&e)?;
+    out["approval"] = json!(e.v.on("approval"));
     out["policy"] = policy_json(&setup.policy(e.v.s("policy")));
     out["prepare"] = json!(e.v.s("prepare"));
+    out["imageCredit"] = json!(e.v.s("imageCredit"));
+    out["colour"] = json!(e.v.s("colour"));
+    out["look"] = json!(e.v.s("look"));
     if !e.v.s("series").is_empty() {
-        let more = doc! {
-            "values.series": e.v.s("series"), "values.status": "published", "values.public": true, "_id": { "$ne": &e.id },
-            "values.unlisted": { "$ne": true },
-            "values.startsAt": { "$gt": iso(now()) },
-        };
+        let mut more = listed();
+        more.extend(doc! {
+            "values.series": e.v.s("series"), "_id": { "$ne": &e.id }, "values.startsAt": { "$gt": iso(now()) },
+        });
         let more = cx
             .find(events::MODULE, more, doc! { "values.startsAt": 1 })
             .await?;
@@ -498,6 +535,8 @@ struct Wish {
     phone: String,
     note: String,
     answers: Vec<String>,
+    /// Addresses of others who get the invite.
+    invites: Vec<String>,
     coupon: String,
     with: String,
     /// Shows whose address it is: a proof, or the key of an offer from the waiting list.
@@ -526,6 +565,7 @@ impl Wish {
             phone: self.phone,
             note: self.note,
             answers: self.answers,
+            invites: self.invites,
             coupon: self.coupon,
             with: self.with,
             channel: "online",
@@ -630,7 +670,7 @@ async fn follow(
 }
 
 /// The private key of a request: in a header, so it is in no address and no log.
-fn key_of(h: &HeaderMap) -> &str {
+pub fn key_of(h: &HeaderMap) -> &str {
     h.get("x-booking-key")
         .and_then(|v| v.to_str().ok())
         .unwrap_or_default()
@@ -670,7 +710,14 @@ pub async fn my_json(cx: Cx<'_>, setup: &Setup, b: &Booking) -> ApiResult<Value>
         .map(|g| json!({ "name": g.name, "code": if sure { &g.code } else { "" }, "qr": sure.then(|| qr_rows(&g.code)), "came": !g.came.is_empty() }))
         .collect();
     let with = setup.resources.get(v.s("resource")).map(|r| r.v.s("name"));
-    Ok(json!({
+    let rating = ratings::of(cx, &b.rec.id).await?;
+    let mut out = json!({
+        "tax": amount(v.cents("tax")), "taxName": price::word(&setup.currency), "taxRate": v.get("taxRate"),
+        "upi": upi::json(setup, b), "canRate": ratings::open(b), "rating": ratings::json(rating.as_ref()),
+        "invites": d.invites.iter().map(|i| &i.email).collect::<Vec<_>>(),
+        "invitesMost": if b.live() { invites::most(b) } else { 0 },
+    });
+    let facts = json!({
         "number": v.s("number"), "kind": v.s("kind"), "what": v.s("what"), "service": v.s("service"), "event": v.s("event"), "ticketType": v.s("ticketType"),
         "startsAt": v.s("startsAt"), "endsAt": v.s("endsAt"), "timeZone": v.s("timeZone"), "place": v.s("place"), "with": with,
         "name": v.s("name"), "email": v.s("email"), "phone": v.s("phone"), "guests": guests, "status": v.s("status"),
@@ -679,8 +726,12 @@ pub async fn my_json(cx: Cx<'_>, setup: &Setup, b: &Booking) -> ApiResult<Value>
         "owed": amount(b.owed()), "holdUntil": v.s("holdUntil"), "payNote": setup.settings.pay_note, "payLink": notices::pay_link(setup, b), "payPage": online::state(cx, setup, b).await?,
         "waitTeam": d.wait_team, "canCancel": open, "back": amount(back), "canMove": open && v.n("moves") < d.policy.moves,
         "policy": policy_json(&d.policy), "prepare": d.prepare, "link": if sure { b.link() } else { "" },
-        "cancelNote": v.s("cancelNote"), "talk": door::talk(cx, &b.rec.id).await?,
-    }))
+        "cancelNote": v.s("cancelNote"), "chat": group::of(cx, b).await?.is_some(), "talk": door::talk(cx, &b.rec.id).await?,
+    });
+    if let (Some(all), Value::Object(facts)) = (out.as_object_mut(), facts) {
+        all.extend(facts);
+    }
+    Ok(out)
 }
 
 /// A code's QR picture as rows of 0 and 1, which the page draws.
@@ -689,6 +740,28 @@ pub fn qr_rows(code: &str) -> Vec<String> {
     rows.iter()
         .map(|r| r.iter().map(|dark| if *dark { '1' } else { '0' }).collect())
         .collect()
+}
+
+/// They open the link to join from their private page: near the time that counts as being there.
+async fn join(State(st): State<AppState>, Path(org): Path<String>, h: HeaderMap) -> Answer {
+    let who = visitor();
+    let (cx, _) = enter(&st, &h, &org, &who, KEY).await?;
+    let b = bookings::by_key(cx, key_of(&h)).await?;
+    let here = door::joined(cx, &b.rec.id, 0).await?;
+    Ok(Json(json!({ "here": here })))
+}
+
+/// The same for somebody who was invited.
+async fn invited_joins(
+    State(st): State<AppState>,
+    Path(org): Path<String>,
+    h: HeaderMap,
+) -> Answer {
+    let who = visitor();
+    let (cx, _) = enter(&st, &h, &org, &who, KEY).await?;
+    let (b, i) = invites::by_key(cx, key_of(&h)).await?;
+    let here = door::joined(cx, &b.rec.id, i + 1).await?;
+    Ok(Json(json!({ "here": here })))
 }
 
 async fn mine(State(st): State<AppState>, Path(org): Path<String>, h: HeaderMap) -> Answer {
@@ -710,6 +783,10 @@ struct Change {
     ticket_type: String,
     text: String,
     names: Vec<String>,
+    invites: Vec<String>,
+    reference: String,
+    stars: i64,
+    comment: String,
 }
 
 /// Runs a change of the visitor's own booking and answers the booking after it.
@@ -780,6 +857,82 @@ own!(names, |cx, setup, b, c| {
     };
     bookings::edit(cx, &setup, &b.rec.id, &e).await
 });
+
+own!(invite, |cx, setup, b, c| {
+    if !b.live() {
+        return Err(crate::cx::taken("This booking is over or cancelled."));
+    }
+    let e = bookings::Edit {
+        invites: Some(c.invites),
+        ..bookings::Edit::default()
+    };
+    bookings::edit(cx, &setup, &b.rec.id, &e).await
+});
+own!(paid_by_upi, |cx, setup, b, c| upi::claim(
+    cx,
+    &setup,
+    &b.rec.id,
+    &c.reference
+)
+.await);
+own!(rate, |cx, setup, b, c| ratings::rate(
+    cx, &b, c.stars, &c.comment
+)
+.await);
+
+/// What somebody sees who was invited: the visit and their own ticket, and nothing about money or the others.
+async fn invited(State(st): State<AppState>, Path(org): Path<String>, h: HeaderMap) -> Answer {
+    let who = visitor();
+    let (cx, setup) = enter(&st, &h, &org, &who, KEY).await?;
+    let (b, i) = invites::by_key(cx, key_of(&h)).await?;
+    let v = &b.rec.v;
+    let sure = matches!(v.s("status"), "confirmed" | "completed");
+    let place = setup.place(v.s("place"));
+    let place = place.map(|p| json!({ "name": p.v.s("name"), "address": p.v.s("address"), "city": p.v.s("city"), "map": p.v.s("map"), "directions": p.v.s("directions") }));
+    let guest = b.detail.guests.get(i + 1).filter(|_| sure);
+    Ok(Json(json!({
+        "what": v.s("what"), "by": v.s("name"), "startsAt": v.s("startsAt"), "endsAt": v.s("endsAt"), "timeZone": v.s("timeZone"),
+        "status": v.s("status"), "place": place, "with": setup.resources.get(v.s("resource")).map(|r| r.v.s("name")),
+        "prepare": b.detail.prepare, "link": if sure { b.link() } else { "" },
+        "ticket": guest.map(|g| json!({ "name": g.name, "code": g.code, "qr": qr_rows(&g.code) })),
+    })))
+}
+
+async fn invited_calendar(
+    State(st): State<AppState>,
+    Path(org): Path<String>,
+    h: HeaderMap,
+) -> ApiResult<Response> {
+    let who = visitor();
+    let (cx, setup) = enter(&st, &h, &org, &who, KEY).await?;
+    let (b, _) = invites::by_key(cx, key_of(&h)).await?;
+    Ok(calendar_file(&setup, &b))
+}
+
+/// The page of an event or a service was opened.
+#[derive(Deserialize)]
+struct Seen {
+    kind: String,
+    id: String,
+}
+
+async fn view(
+    State(st): State<AppState>,
+    Path(org): Path<String>,
+    h: HeaderMap,
+    Json(s): Json<Seen>,
+) -> Answer {
+    let who = visitor();
+    let (cx, setup) = enter(&st, &h, &org, &who, LOOK).await?;
+    let (module, id) = if s.kind == "event" {
+        (events::MODULE, events::named(cx, &s.id).await?)
+    } else {
+        ("services", s.id)
+    };
+    on_page(cx, module, &id).await?;
+    visits::seen(cx, &setup, module, &id).await?;
+    Ok(Json(json!({ "ok": true })))
+}
 
 /// The tickets of a booking that is sure.
 pub fn tickets_pdf(setup: &Setup, b: &Booking) -> ApiResult<Response> {

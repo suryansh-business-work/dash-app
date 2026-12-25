@@ -5,6 +5,7 @@
 //! executes anything it is sent or opens a link it is given.
 
 mod bug_page;
+mod bug_share;
 mod bugs;
 mod case_files;
 mod case_log;
@@ -96,6 +97,7 @@ impl Extension for Tests {
                 case_files::on_event(records, ev).await?;
                 e2e::on_event(records, ev).await?;
                 errors::on_event(records, ev).await?;
+                stress::on_event(records, ev).await?;
                 tickets::on_event(records, ev).await
             };
             done.await.map_err(|e| format!("{e:?}"))
@@ -107,6 +109,7 @@ impl Extension for Tests {
         all.push(case_log::HEARD.into());
         all.push(e2e::HEARD.into());
         all.push(tickets::HEARD.into());
+        all.push(stress::LOAD.into());
         all.push(portal_engine::asks::HEARD.into());
         all
     }
@@ -117,6 +120,10 @@ impl Extension for Tests {
 
     fn public_routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
         intake::router().merge(stress::router())
+    }
+
+    fn public_pages(self: Arc<Self>) -> Vec<portal_engine::links::PublicPage> {
+        vec![bug_share::page()]
     }
 
     fn schedules(self: Arc<Self>) -> Vec<Schedule> {

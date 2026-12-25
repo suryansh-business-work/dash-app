@@ -33,7 +33,7 @@ import { callbackSchema, myTicketsSchema, questionSchema, urgentSchema, visitorP
 import { VisitorChat } from './VisitorChat.tsx';
 
 type Extra = 'chat' | 'tickets' | 'sos' | 'learnings';
-type Info = { org: string; extras: Extra[]; chatWelcome: string; sum?: boolean; files: { maxMb: number; screenshots: number }; problem: { categories: Option[]; question: string; hint: string; minLength: number } };
+type Info = { org: string; extras: Extra[]; chatWelcome: string; chatAway?: string | null; sum?: boolean; files: { maxMb: number; screenshots: number }; problem: { categories: Option[]; question: string; hint: string; minLength: number } };
 type Faqs = { items: Array<{ id: string; question: string; answer: string; topic: string | null }>; categories: Option[]; audiences: Option[] };
 type Articles = { items: Array<{ id: string; title: string; category: string | null; updatedAt: string }> };
 type Article = { title: string; body: string | null; updatedAt: string };
@@ -64,7 +64,7 @@ export function HelpPage({ org }: Readonly<{ org: string }>) {
     return info.error instanceof ApiError && info.error.status === 404 ? <Alert severity="info">This help page is not open.</Alert> : <Problem error={info.error} retry={info.reload} />;
   }
   if (!info.data) return <Loading />;
-  const { problem, extras, chatWelcome, files } = info.data;
+  const { problem, extras, chatWelcome, chatAway, files } = info.data;
   const sum = info.data.sum ? `${base}/sum` : undefined;
   const offered = EXTRAS.filter((e) => extras.includes(e.value));
   const place = picked ?? offered.find((e) => e.value === tab)?.value ?? 'faqs';
@@ -124,7 +124,7 @@ export function HelpPage({ org }: Readonly<{ org: string }>) {
           submitLabel="Ask for a call"
         />
       )}
-      {place === 'chat' && <VisitorChat org={org} base={base} welcome={chatWelcome} from={from} maxMb={files.maxMb} />}
+      {place === 'chat' && <VisitorChat org={org} base={base} welcome={chatWelcome} away={chatAway} from={from} maxMb={files.maxMb} />}
       {place === 'tickets' && (
         <SendForm
           key="tickets"

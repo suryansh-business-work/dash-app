@@ -179,6 +179,11 @@ fn reads() -> Vec<McpTool> {
             },
         ),
         McpTool::read(
+            "get_post_quality",
+            "How good the social posts are that are not out yet: the average of their last AI checks, by what the AI looks at (0 to 10) and by network (0 to 100), the posts to improve first with their weakest point, and which ones still need a check.",
+            |c: ToolCall, _: NoArgs| async move { ai_studio::quality(&c.state.records, &c.org).await },
+        ),
+        McpTool::read(
             "estimate_push_reach",
             "How many people a push notification would reach now, how many of them have a device, and how many are left out.",
             |c: ToolCall, a: ReachArgs| async move {

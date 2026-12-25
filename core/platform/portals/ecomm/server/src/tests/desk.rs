@@ -165,6 +165,8 @@ async fn parcels_that_need_somebody_are_listed() {
         all["counts"],
         json!({ "booking": 1, "pickup": 1, "delivery": 1, "back": 0 })
     );
+    let todo = w.get("/dashboard").await["todo"].clone();
+    assert_eq!((&todo["booking"], &todo["back"]), (&json!(1), &json!(0)));
     assert_eq!(all["items"][0]["case"], "pickup", "the oldest first");
     let one = needs("?status=booking&q=asha").await;
     assert_eq!(

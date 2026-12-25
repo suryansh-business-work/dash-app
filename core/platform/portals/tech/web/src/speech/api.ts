@@ -41,6 +41,26 @@ export const cancelJob = (org: string, id: string) => request<Job>(`${jobPath(or
 export const deleteJob = (org: string, id: string) => request<unknown>(jobPath(org, id), { method: 'DELETE' });
 export const saveLines = (org: string, id: string, lines: SpeechLine[]) => request<Job>(`${jobPath(org, id)}/lines`, { method: 'PUT', body: { lines } });
 
+// ---- How a conversation went ----
+
+export type ReviewScore = { criterion: string; ai: number; why: string; quote: string; corrected: { score: number; why: string; by: string; at: number } | null };
+export type Reviewed = {
+  overall: number | null; outdated: boolean; summary: string; commitments: string[]; objections: string[]; nextSteps: string[]; scores: ReviewScore[]; by: string; at: number;
+};
+export type ReviewPage = {
+  figures: {
+    speakers: Array<{ speaker: string; talkMs: number; share: number; words: number; wordsPerMinute: number; fillers: number; interruptions: number; longestMs: number }>;
+    pauses: number; silentMs: number;
+  };
+  criteria: Array<{ key: string; label: string; weight: number }>;
+  review: Reviewed | null;
+  canManage: boolean;
+};
+export const reviewPath = (org: string, id: string) => `${jobPath(org, id)}/review`;
+export const writeReview = (org: string, id: string) => request<unknown>(reviewPath(org, id), { method: 'POST' });
+/** Another score in place of the AI's; null goes back to it. */
+export const correctScore = (org: string, id: string, body: { criterion: string; score: number | null; why: string }) => request<unknown>(reviewPath(org, id), { method: 'PUT', body });
+
 /** 75500 ms → "1:15.5"; an hour or more → "1:02:03.0". */
 export function clockText(ms: number): string {
   const s = Math.max(0, ms) / 1000;

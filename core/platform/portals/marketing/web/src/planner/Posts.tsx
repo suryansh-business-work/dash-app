@@ -13,6 +13,7 @@ import { Composer, type Start } from './Composer.tsx';
 import { BulkDialog, IdeasDialog, SettingsDialog, StopDialog } from './dialogs.tsx';
 import { Labels } from './Labels.tsx';
 import { PostDrawer } from './PostDrawer.tsx';
+import { QualityReport } from './QualityReport.tsx';
 import { bulkText } from './rules.ts';
 
 /** The tabs: which statuses each shows. */
@@ -30,7 +31,7 @@ const engagement = (r: PostRow) => ['likes', 'comments', 'shares'].reduce<number
   return n === null ? sum : (sum ?? 0) + n;
 }, null);
 
-type Dialog = { kind: 'write'; start: Start } | { kind: 'ideas' } | { kind: 'settings' } | { kind: 'stop' } | { kind: 'schedule' | 'shift' | 'labels'; ids: string[] };
+type Dialog = { kind: 'write'; start: Start } | { kind: 'ideas' } | { kind: 'quality' } | { kind: 'settings' } | { kind: 'stop' } | { kind: 'schedule' | 'shift' | 'labels'; ids: string[] };
 
 export function Posts({ title }: Readonly<{ title: string }>) {
   const { org } = usePortal();
@@ -70,6 +71,7 @@ export function Posts({ title }: Readonly<{ title: string }>) {
         actions={(
           <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap' }}>
             <Button onClick={() => setDialog({ kind: 'ideas' })}>Find ideas</Button>
+            <Button onClick={() => setDialog({ kind: 'quality' })}>Quality report</Button>
             {p.manager && <Button onClick={() => setDialog({ kind: 'settings' })}>Settings</Button>}
             {p.manager && !p.guard.paused && <Button color="error" onClick={() => setDialog({ kind: 'stop' })}>Stop publishing</Button>}
             <Button variant="contained" onClick={() => setDialog({ kind: 'write', start: {} })}>New post</Button>
@@ -107,9 +109,20 @@ export function Posts({ title }: Readonly<{ title: string }>) {
           planner={p}
           start={dialog.start}
           onClose={close}
+          onChecked={posts.reload}
           onDone={() => {
             show(null);
             done('Saved.')();
+          }}
+        />
+      )}
+      {dialog?.kind === 'quality' && (
+        <QualityReport
+          onClose={close}
+          onChanged={reload}
+          onOpen={(id) => {
+            close();
+            show(id);
           }}
         />
       )}

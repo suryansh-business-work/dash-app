@@ -6,7 +6,7 @@
 //! opt-out leaves the lead out of every later broadcast, and too many opt-outs pause the broadcast.
 
 use crate::leads::audience::{self, Selector, Tree};
-use crate::leads::service;
+use crate::leads::{conversations, service};
 use crate::rules::{self, text};
 use crate::store;
 use axum::http::StatusCode;
@@ -562,16 +562,23 @@ pub async fn set_status(
             values.insert("skipped".into(), json!(a.skipped.values().sum::<usize>()));
             values.insert("startedAt".into(), json!(store::now_iso()));
             values.insert("queuedAt".into(), json!(store::now_iso()));
+            // One file for everybody, on top of a WhatsApp message.
+            let file = values.get("file").and_then(|f| f["id"].as_str());
+            let media = match file.filter(|_| channel == "whatsapp") {
+                Some(file) => Some(conversations::chat_file(records, org, file, by).await?),
+                None => None,
+            };
             let claimed = save(records, org, &b, values, by).await?;
             let items: Vec<(String, Value)> = a
                 .eligible
                 .iter()
                 .map(|(l, to)| {
                     let (s, m) = r.render(l, &subject, &body);
-                    (
-                        l.id.clone(),
-                        json!({ "recipient": to, "broadcast": id, "lead": l.id, "channel": channel, "subject": s, "body": m, "status": "queued" }),
-                    )
+                    let mut message = json!({ "recipient": to, "broadcast": id, "lead": l.id, "channel": channel, "subject": s, "body": m, "status": "queued" });
+                    if let Some(at) = &media {
+                        message["mediaUrl"] = json!(at);
+                    }
+                    (l.id.clone(), message)
                 })
                 .collect();
             let queued = s.enqueue(org, SENDER, id, items, by).await?;

@@ -94,6 +94,18 @@ describe('Lead surveys settings, editing', () => {
     expect(screen.getByText('Old one')).toBeInTheDocument();
   });
 
+  it('starts a new survey, switched off, as a copy of one', async () => {
+    const api = mockApi({ [`GET ${CRM}/surveys`]: { surveys: [survey] }, [`POST ${CRM}/surveys`]: { ...survey, id: 's9' } });
+    renderPage(<SurveySettings title="Lead surveys" />, { session: owner, definition });
+    await userEvent.click(await screen.findByRole('button', { name: 'Duplicate' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New survey' });
+    expect(within(dialog).getByRole('textbox', { name: /^Title/ })).toHaveValue(`Copy of ${survey.title}`);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.to(`POST ${CRM}/surveys`)).toHaveLength(1));
+    expect(api.to(`POST ${CRM}/surveys`)[0]!.body).toMatchObject({ title: `Copy of ${survey.title}`, active: false });
+    expect((api.to(`POST ${CRM}/surveys`)[0]!.body as Survey).questions).toHaveLength(survey.questions.length);
+  });
+
   it('offers only "Every type" when the portal has no lead types, and shows a failed load', async () => {
     const bare = { ...definition, modules: definition.modules.map((m) => (m.id === 'leads' ? { ...m, fields: [] } : m)) } as PortalDefinition;
     mockApi({ [`GET ${CRM}/surveys`]: { surveys: [{ ...survey, category: 'business' }] } });

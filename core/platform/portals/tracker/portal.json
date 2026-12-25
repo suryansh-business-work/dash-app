@@ -286,7 +286,7 @@
   "sections": [
     { "id": "overview", "label": "Overview", "kind": "overview" },
     { "id": "my-time", "label": "My time", "kind": "custom", "module": "daily-totals", "group": "Me" },
-    { "id": "off-computer", "label": "Off-computer time", "kind": "custom", "module": "claims", "group": "Me" },
+    { "id": "off-computer", "label": "Off-computer time", "kind": "custom", "module": "claims", "group": "Me", "waiting": "claims-waiting" },
     { "id": "messages", "label": "Messages", "kind": "custom", "group": "Me" },
     { "id": "downloads", "label": "Get the app", "kind": "custom", "group": "Me" },
     { "id": "live", "label": "Live", "kind": "custom", "group": "Team" },

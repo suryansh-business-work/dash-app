@@ -2,6 +2,7 @@
 //! cases and raises bugs; tokens, settings and deleting test runs are for its owners and admins. The MCP tools call
 //! the same functions.
 
+use crate::bug_share::{self, NewShare};
 use crate::bugs::{self, NewBug};
 use crate::case_files::{self, Delete};
 use crate::desk::{self, NewComment};
@@ -57,8 +58,12 @@ pub fn router() -> Router<AppState> {
         .route("/o/{org}/case-deletions", get(case_deletions))
         .route("/o/{org}/bugs/{id}/page", get(bug))
         .route("/o/{org}/bugs/{id}/ticket", post(ticket_of_bug))
+        .route("/o/{org}/bugs/{id}/share", post(share_bug))
         .route("/o/{org}/cases/{id}/comments", post(comment))
-        .route("/o/{org}/cases/{id}/comments/{comment}", delete(uncomment))
+        .route(
+            "/o/{org}/cases/{id}/comments/{comment}",
+            put(recomment).delete(uncomment),
+        )
         .route("/o/{org}/manual-runs", post(start))
         .route(
             "/o/{org}/manual-runs/{id}",
@@ -442,6 +447,30 @@ async fn comment(
     let who = who(&s, &h, &org).await?;
     Ok(made(
         desk::add_comment(&s.records, &org, &who, &id, &input.body).await?,
+    ))
+}
+
+async fn recomment(
+    State(s): State<AppState>,
+    h: HeaderMap,
+    Path((org, id, comment)): Path<(String, String, String)>,
+    Json(input): Json<NewComment>,
+) -> Answer {
+    let who = who(&s, &h, &org).await?;
+    Ok(Json(
+        desk::edit_comment(&s.records, &org, &who, (&id, &comment), &input.body).await?,
+    ))
+}
+
+async fn share_bug(
+    State(s): State<AppState>,
+    h: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+    Json(input): Json<NewShare>,
+) -> Made {
+    let who = who(&s, &h, &org).await?;
+    Ok(made(
+        bug_share::create(&s.records, &org, &who, &id, &input).await?,
     ))
 }
 

@@ -32,11 +32,12 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { Empty, Loading, Problem } from '../../common.tsx';
 import {
   aiFilter, aiLists, askInsight, bulkDelete, bulkEdit, cleanData, countAudience, deleteList, exportAudience, facetsPath, insightPath, listsPath, saveList, startTagging,
-  statsPath, tablePage, type AudienceList, type AudiencePage as Page, type AudienceRow, type AudienceStats, type BulkEdit, type Facets, type InsightAnswer,
+  statsPath, tablePage, type AudienceList, type AudiencePage as Page, type AudienceRow, type AudienceStats, type Facets, type InsightAnswer,
   type Selector, type Suggestion,
 } from './api.ts';
-import { bulkEditSchema, listSchema } from '../../schemas.ts';
+import { listSchema } from '../../schemas.ts';
 import { LeadEditor } from '../LeadEditor.tsx';
+import { BulkEditDialog, changedText } from './BulkEditDialog.tsx';
 import { BulkSends, NewSend, SafetyPanel } from './BulkSends.tsx';
 
 /** The quick chips: one rule each. */
@@ -95,21 +96,6 @@ function FilterDrawer({ open, fields, value, onClose, onApply }: Readonly<{ open
         </Stack>
       </Stack>
     </Drawer>
-  );
-}
-
-function BulkEditDialog({ lists, onClose, onSubmit }: Readonly<{ lists: AudienceList[]; onClose: () => void; onSubmit: (e: BulkEdit) => Promise<void> }>) {
-  const form = useSchemaForm(bulkEditSchema, {
-    defaultValues: { addTags: '', removeTags: '', list: '', campaign: '' },
-    onSubmit: ({ list, ...edit }) => onSubmit({ ...edit, addLists: list ? [list] : [] }),
-  });
-  return (
-    <FormDialog title="Edit leads" description="Empty boxes change nothing." submitLabel="Apply" form={form} onClose={onClose}>
-      <FormText name="addTags" label="Add tags" hint="Separate tags with commas." />
-      <FormText name="removeTags" label="Remove tags" />
-      <FormSelect name="list" label="Add to list" none="No list" options={lists.filter((l) => l.kind === 'manual').map((l) => ({ value: l.id, label: l.name }))} />
-      <FormSelect name="campaign" label="Campaigns" none="No change" options={[{ value: 'exclude', label: 'Leave out of campaigns' }, { value: 'include', label: 'Include in campaigns again' }]} />
-    </FormDialog>
   );
 }
 
@@ -374,7 +360,7 @@ function LeadsTab({ lists, reloadLists }: Readonly<{ lists: AudienceList[]; relo
       {editing && <BulkEditDialog lists={lists} onClose={() => setEditing(false)} onSubmit={async (e) => {
         const r = await bulkEdit(org.slug, target, e);
         setEditing(false);
-        notifySuccess(`Changed ${r.changed} leads.${r.failed ? ` ${r.failed} could not be changed.` : ''}`);
+        notifySuccess(changedText(r));
         reload();
       }} />}
       {open && <ContactDrawer row={open} onClose={() => setOpen(null)} />}

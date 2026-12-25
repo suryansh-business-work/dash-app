@@ -46,7 +46,7 @@ const fn tile(
     }
 }
 
-const NOW: [Tile; 8] = [
+const NOW: [Tile; 9] = [
     tile(
         "alerts",
         "Urgent alerts",
@@ -78,6 +78,17 @@ const NOW: [Tile; 8] = [
         "tickets",
         "tickets",
         &[("status", "open"), ("dueBy", "$untilToday")],
+    ),
+    tile(
+        "unresolved",
+        "Past time to resolve",
+        "Tickets not finished when promised",
+        "tickets",
+        "tickets",
+        &[
+            ("status", "open,waiting-on-customer"),
+            ("resolution", "overdue"),
+        ],
     ),
     tile(
         "callbacks",
@@ -113,7 +124,7 @@ const NOW: [Tile; 8] = [
     ),
 ];
 
-const PERIOD: [Tile; 7] = [
+const PERIOD: [Tile; 8] = [
     tile(
         "opened",
         "Tickets opened",
@@ -129,6 +140,18 @@ const PERIOD: [Tile; 7] = [
         "tickets",
         "tickets",
         &[("status", "resolved,closed"), ("resolvedAt", "$period")],
+    ),
+    tile(
+        "late",
+        "Tickets finished late",
+        "",
+        "tickets",
+        "tickets",
+        &[
+            ("status", "resolved,closed"),
+            ("resolvedAt", "$period"),
+            ("resolution", "late"),
+        ],
     ),
     tile(
         "called",

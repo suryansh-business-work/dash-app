@@ -9,7 +9,7 @@ import Typography from '@mui/material/Typography';
 import useMediaQuery from '@mui/material/useMediaQuery';
 import { useState } from 'react';
 import { t } from '../i18n/texts.ts';
-import { ApiError, moduleApi, recordApi, request } from '../api.ts';
+import { moduleApi, newerOf, recordApi, request } from '../api.ts';
 import { initialFormValues } from '../fields.ts';
 import { FormScope } from '../forms/Form.tsx';
 import { FormRecordInput } from '../forms/FormFields.tsx';
@@ -29,13 +29,6 @@ type Props = Readonly<{
   start?: Pick<PortalRecord, 'values' | 'refs'>;
 }>;
 
-/** The newer record a 409 answer carries, if any. */
-function conflictRecord(error: unknown): PortalRecord | null {
-  if (!(error instanceof ApiError) || error.status !== 409) return null;
-  const body = error.body as { current?: PortalRecord } | null;
-  return body?.current ?? null;
-}
-
 /** Create or edit a record. The form is built from the module's fields and checked before it is sent. */
 export function RecordDialog({ org, module, record, apps, onSaved, onClose, createUrl, start }: Props) {
   const fullScreen = useMediaQuery(theme.breakpoints.down('sm'), { noSsr: true });
@@ -52,7 +45,7 @@ export function RecordDialog({ org, module, record, apps, onSaved, onClose, crea
           ? await request<PortalRecord>(recordApi(org, module.id, base.id), { method: 'PUT', body: { values, version: base.version } })
           : await request<PortalRecord>(createUrl ?? moduleApi(org, module.id), { method: 'POST', body: { values } }));
       } catch (error) {
-        const current = conflictRecord(error);
+        const current = newerOf<PortalRecord>(error);
         if (!current) throw error;
         setConflict(current);
       }

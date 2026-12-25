@@ -76,9 +76,9 @@ class RidingTest {
 
     @Test
     fun theTabsAreInTheRidersLanguage() {
-        assertEquals(listOf("आज", "काम", "कमाई"), Kind.Rider.tabs.map { it.label("hi-IN") })
-        assertEquals(listOf("Today", "Jobs", "Earnings"), Kind.Rider.tabs.map { it.label("en-IN") })
-        assertEquals("Today", Kind.Salon.tabs.first().let { Tab("home", "Today", it.glyph).label("hi-IN") })
+        fun tabs(phone: String) = Kind.Rider.tabs.map { Words.of(Language.of(phone))(it.label) }
+        assertEquals(listOf("आज", "काम", "कमाई"), tabs("hi-IN"))
+        assertEquals(listOf("Today", "Jobs", "Earnings"), tabs("en-IN"))
     }
 
     @Test

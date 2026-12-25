@@ -171,7 +171,7 @@ of features (`crm.score.*`) that belong to it although the question names none. 
 The AI portal owns the switch of each feature and the allowances; `ai_limits.rs` hears them (`ai.features.*`, `ai.limits.*`,
 `ai.limit-settings.*`, `ai.usage.created` and `.updated`) and keeps what it needs in `_ai_rules` and `_ai_spent`. Before a model is
 asked, a call is refused when its feature is off or when its person, channel or portal used up the allowance of the day, week
-or month. The delivery then fails with the reason and `stoppedBy` (`feature` or `limit`), and the asking portal gets the same
+or month, or when the monthly budget of the whole organization (`monthlyBudgetUsd`) is used up. The delivery then fails with the reason and `stoppedBy` (`feature` or `limit`), and the asking portal gets the same
 in `integrations.ai-answers.created`. The default allowance counts only once the organization's limit settings were heard. A
 prompt tried by hand on a connection is not limited. When this portal starts it asks for the rules (`platform.snapshot.requested`)
 and the AI portal says them again, one `ai.rules.snapshot` per organization; a rule heard later than that snapshot stays. The diagnostics of an AI connection say what is known.
@@ -220,7 +220,7 @@ courier and are not kept here. Shiprocket counts in rupees: `currency` says so, 
 
 ## Payments
 
-Gateways (Razorpay, Stripe) and bank payouts (RazorpayX) sit behind one trait (`gateway.rs`); a new one is one more adapter.
+Gateways (Razorpay, Stripe, PayPal) and bank payouts (RazorpayX) sit behind one trait (`gateway.rs`); a new one is one more adapter.
 Amounts are whole numbers of the currency's smallest unit, and a fee includes its tax.
 
 **Ask**: `<portal>.payment-requests.created` with `status: "queued"`, a `kind`, your own `requestId` and a `reference` you get back:
@@ -236,7 +236,7 @@ Amounts are whole numbers of the currency's smallest unit, and a fee includes it
 
 The answers carry the `source` of the request. Finance may ask for all of it. Another portal (Ecomm does) may open checkouts and refund only what was paid on a page of its own; everything else of it is refused.
 
-A checkout is a page at the gateway (a Payment Link of Razorpay, a Checkout Session of Stripe), so no card ever reaches DashApp. It opens on the default
+A checkout is a page at the gateway (a Payment Link of Razorpay, a Checkout Session of Stripe, an order of PayPal), so no card ever reaches DashApp. It opens on the default
 gateway connection the portal may use. Asked again with the same `requestId`, the gateway is asked how it stands now and the answer told again; a second page is never made.
 
 - **Once.** One `requestId` is sent one time. It is kept as a claim, which is turned from "new" to "sent" before the gateway is
@@ -258,7 +258,11 @@ gateway connection the portal may use. Asked again with the same `requestId`, th
 `settlementId`, `payments` (`{ providerPaymentId, amount, fee, tax }`), `refunds`, `total`, `currency`, `bankReference`, `settledAt`. More than
 1000 payments come in several events (`part` of `parts`).
 
-Stripe pays nobody else out, so payouts need RazorpayX, which sends rupees to Indian accounts and UPI ids only. A key that starts
+PayPal (`paypal.rs`) posts nothing here: an open page is asked about every minute and when the payer comes back. The payer agrees at
+PayPal and the money moves when the order is captured here, so a closed page takes nothing. A payment PayPal holds for a review is
+told once it is through. Refunds made in PayPal itself and what it pays to the bank are not read.
+
+Stripe and PayPal pay nobody else out, so payouts need RazorpayX, which sends rupees to Indian accounts and UPI ids only. A key that starts
 with `rzp_test_` or `sk_test_` moves no real money; the test of the connection says which it is.
 
 ## Incoming email
@@ -268,6 +272,11 @@ each new mail is one `integrations.inbound-emails.created`. Its id stays the sam
 `channel` (`email`), `connection`, `mailbox`, `from`, `name`, `to`, `cc`, `replyTo`, `subject`, `text` (at most 20,000 characters; `cut` says
 whether it was longer), `messageId`, `threadId`, `inReplyTo`, `references`, `automated` (a newsletter, bounce or auto-reply: never
 answer one by itself), `attachments` (`name`, `type`, `size`; not their content) and `at`.
+
+With **yes, and sort it** (Gmail and Microsoft 365) the sign-in also asks to change mail (`gmail.modify`, `Mail.ReadWrite`), and
+the CRM's Mail page can star, archive and bin it. The page asks `webmail.accounts`, `webmail.threads`, `webmail.thread`,
+`webmail.file` and `webmail.change` (`webmail.rs`); with only **yes** it reads. `webmail.senders` lists the email
+connections one email may go through; a message names the one picked in `connection`. Nothing of it is kept here.
 
 Nothing in the mailbox is changed, and no mail is kept here. Mails that were there before, that the mailbox sent itself, and
 drafts, spam and trash are not told. An SMTP connection is read over IMAP
@@ -282,6 +291,11 @@ the address of the provider's sign-in page and never a token. The sign-in is the
 only for who started it, with PKCE; the browser goes back to Communications when it began there. Reading is switched on only
 after the consent. `add` makes a connection through the developer app of another one and refuses an account that is there already.
 Disconnecting gives Google's access back, deletes the tokens, and deletes a connection that was added from Communications.
+
+A member's own mailbox (`mailbox_own.rs`, `mailbox.own-accounts`, `-add`, `-connect`, `-usual`, `-test`, `-disconnect`) is a
+connection in the slot `personal` with an `owner`. It asks for sending only. No list, health check, default or grant of this portal
+shows or uses it; an email with `sendAs` goes through the usual mailbox of that person and fails with the reason when they have none.
+Admin's `member.removed` disconnects the mailboxes of who left, `member.email-changed` keeps them.
 
 Gmail's permission to read is a restricted one: Google wants the app verified before people outside its test users can agree.
 
@@ -388,12 +402,14 @@ values `{ kind, status: "completed" | "failed", data, error }`. Each request is 
 | `call.connections`, `call.end` (`live_calls.rs`) | `{}`; `{ record }` (the asking portal's `calls` record) | `{ connections: [{ id, name, provider, from, recording, isDefault, browser, hangup, phases }] }`; `{ ended, already? }`: hangs up both lines at Twilio, Plivo or Vobiz through the connection the call went out by. Exotel cannot, and says so |
 | `vobiz.browser-token`, `vobiz.presence` (`vobiz.rs`) | `{}`; `{ platform: web \| android \| ios, registered, error? }` | `{ token, identity, expiresAt, callerId }`: a Vobiz calling token of 4 hours, outgoing calls only, through the connection's **Browser calling application**, for the member who asks (their calling setting must be on); presence saves whether their browser or phone is registered |
 | `voice-agent.call`, `voice-agent.result` (`voice_agent.rs`) | `{ to, instructions, firstMessage?, language?, reference?, steps? }`; `{ id }` | `{ id, status }`; `{ id, status (queued, ringing, in-progress, completed, no-answer, busy, failed), seconds, cost, currency, recordingUrl, transcript, error }`: an AI voice agent (Vapi) calls from the connection's phone number with the given instructions. `steps` (`{ url, tools }`) are functions it may run while it talks: Vapi posts them to that https address of the asking portal |
+| `voice-agent.answer`, `voice-agent.answered` (`voice_agent.rs`) | `{ on, instructions, firstMessage?, language?, assistant? }`; `{ since }` | `{ assistant, number }`: puts an assistant on the connection's number so it picks up calls, or takes it off; `{ calls }`: the calls it took since then that are over, as `voice-agent.result` answers them, with `from`, `at` and `endedAt` |
+| `slack.post` | `{ channel, title, text, link }` | `{ link, reference }`: posted at once |
 | `gmail.search`, `slack.history`, `github.repos`, `github.issues`, `github.readme` | see `sources.rs` | what Intel reads |
 | `github.workflow-dispatch` | `{ owner?, repo, workflow, ref, inputs? }` (`workflow` is the file name like `e2e.yml`; inputs are text, at most 25) | `{ dispatched: true, repository, workflow, ref }`: starts the workflow with the code connection's token. GitHub does not say which run it started, so the caller puts its own id in `inputs`. Written to the Deliveries as a "Setup change" |
 | `drive.status`, `drive.files`, `drive.drives`, `drive.permissions` (`drive.rs`) | `{}`; `{ search?, kind?, folder?, drive?, pageToken? }`; `{}`; `{ file }` | the account, its space and access; a page of files (`{ files, nextPageToken, incomplete }`); the shared drives; who a file is shared with. Browsing beyond what the connection made needs its access `read` or `manage` |
 | `drive.share`, `drive.unshare` | `{ file, type: user \| group \| domain \| anyone, role: reader \| commenter \| writer, email?, domain?, notify? }`; `{ file, permission }` | `{ permission }`; `{ removed }`: needs the access `manage`; written to the Deliveries as a "Setup change" |
 | `social.pages`, `social.choose-page` (`pages.rs`) | `{}`; `{ page }`, the connection named | `{ pages: [{ id, name, chosen }] }`; `{ id, name }`: the Facebook or LinkedIn Page the connection posts as from now on; written to the Deliveries as a "Setup change" |
-| `calendar.accounts`, `calendar.events` (`calendar.rs`) | `{}`; `{ from, to }` (RFC 3339) | `{ accounts: [{ id, name, account, by, problem }] }`: the connected calendars, whose account each is and what is wrong with it; `{ events: [{ id, title, start, end, link, organizer, people }] }` of one calendar, without whole days, cancelled and declined events; each time of a repeating meeting is an event |
+| `calendar.accounts`, `calendar.events` (`calendar.rs`) | `{}`; `{ from, to }` (RFC 3339) | `{ accounts: [{ id, name, account, by, problem }] }`: the connected calendars, whose account each is and what is wrong with it; `{ events: [{ id, title, start, end, link, organizer, people, guests }] }` of one calendar, without whole days, cancelled and declined events; each time of a repeating meeting is an event |
 | `drive.fetch`, `drive.scan` | `{ file }`; `{ folder? }` | `{ file: { id, name, mime, size, data (base64) } }` for a picture, video, recording or PDF of at most 8 MB; `{ files, totalBytes, truncated, byKind, duplicates }` over at most 5,000 files, copies told by checksum and size |
 | `googlebusiness.locations`, `googlebusiness.reviews` (`google_business.rs`) | `{}`; `{ location, pageToken? }` | `{ locations: [{ location, name, address, city, placeId, reviewLink }] }` of the person who authorized; `{ reviews: [{ review, author, stars, text, at, changedAt, reply }], nextPageToken, average, total }`, 50 a page, the ones that changed last first |
 | `googlebusiness.reply` | `{ review, text (at most 4096 bytes) }` | `{ review, text, at }`: the business's public answer; one that was there is replaced; written to the Deliveries as a "Setup change" |
@@ -411,6 +427,11 @@ values `{ kind, status: "completed" | "failed", data, error }`. Each request is 
 | `sonarqube.quality` (`reads.rs`) | `{ project, branch? }` | `{ gate, conditions, measures, issues, analysedAt }`: the quality gate, measures (bugs, vulnerabilities, hotspots, smells, coverage, duplication, debt, lines) and the 100 worst open issues |
 | `stt.transcribe` (`media.rs`) | `{ url (https, at most 25 MB), language?, prompt? }` | `{ text, language, seconds, segments: [{ start, end, text, speaker? }] (ms), vtt, provider, model }`: a timed transcript and its WebVTT. OpenAI `whisper-1`, Deepgram (speakers named), ElevenLabs or, when nothing else can, Sarvam `saaras:v4` (at most 30 seconds) |
 | `maps.distance` (`maps.rs`) | `{ from: { lat, lng }, to: [{ lat, lng }] (1 to 24) }` | `{ items: [{ meters, seconds } or null where no road leads], provider }` by car without traffic, in the order asked: Google Maps (the server key, Routes API) or Mapbox (Matrix API) |
+| `maps.geocode` (`maps.rs`) | `{ address }` (3 to 300 characters) | `{ items: [{ name, lat, lng }] (up to 5, the likeliest first), provider }`: Google Maps (the server key, Geocoding API), Leaflet's address search, Mapbox, MapTiler, HERE or TomTom |
+
+**Said before a recorded call.** `record_notice` on a connection of Twilio, Plivo or Vobiz that records is said to the person who is called when
+they pick up, before they are connected (`/api/voice/notice/{connection}/{key}`, signed): Twilio's `<Number url>`, `confirmSound` of the others.
+Twilio also says Hindi. Exotel has nothing like it for a plain call: its notice belongs into a flow at Exotel.
 
 **Call recordings** (`recordings.rs`): when a calling connection has "Record calls" on, `calls.costs` also looks for the
 recording of each finished call (after 2 and 10 minutes, an hour and a day) at Twilio, Plivo, Vobiz or Exotel, and writes
@@ -418,14 +439,14 @@ recording of each finished call (after 2 and 10 minutes, an hour and a day) at T
 hears the sound, fetched from the carrier with the connection's keys each time. Nothing is stored here, and a connection that is
 switched off or removed ends its links.
 
-**Who may ask what** (`requests_in::allowed`): AI asks `calendar.*` (the note taker joins the meetings of the connected calendars); Marketing asks `social.pages` and `social.choose-page`, `tts.speak` and `image.generate` (reel voiceovers and pictures) and `drive.*` (its Google Drive page); Customers `googlebusiness.*` (reviews of its places); Website, Tech, Support and Admin `stt.transcribe` (captions, the transcription studio, calls, recorded team calls); Tech asks `dns.*`, `slack.channels`, `appstore.*` and `googleplay.*` (`requests_in::STORE_WORK`); Communications `slack.channels` and `vobiz.*`; the CRM `maps.distance` and its calling kinds; Finance, Support and Tests `slack.channels`; Tests and Mobile Apps `github.workflow-dispatch` (end to end and stress runs; builds and releases of apps);
+**Who may ask what** (`requests_in::allowed`): AI asks `calendar.*` (the note taker joins the meetings of the connected calendars) and `slack.post` (it posts the notes of a meeting, and no portal keeps the text); Marketing asks `social.pages` and `social.choose-page`, `tts.speak` and `image.generate` (reel voiceovers and pictures) and `drive.*` (its Google Drive page); Customers `googlebusiness.*` (reviews of its places); Website, Tech, Support and Admin `stt.transcribe` (captions, the transcription studio, calls, recorded team calls); Website `dns.domains`, `dns.records` and `dns.save` (the address of a site); Tech asks `dns.*`, `slack.channels`, `appstore.*` and `googleplay.*` (`requests_in::STORE_WORK`); Communications `slack.channels` and `vobiz.*`; the CRM `maps.distance`, `maps.geocode` and its calling kinds; Finance, Support and Tests `slack.channels`; Tests and Mobile Apps `github.workflow-dispatch` (end to end and stress runs; builds and releases of apps);
 Intel `slack.channels`, `gmail.search`, `slack.history`, `github.*` and `mcp.*`; Analytics `analytics.ga-report`, `applestats.reviews`, `playstats.reviews` and `sonarqube.quality`; every portal `storage.upload` and `analytics.track`. Any other request is
 answered `failed` ("<portal> may not ask for this kind of work.") and nothing reaches the provider. The connection is looked up in the
 organization of the event only. An answer never holds a key: one that contains a secret of its connection is withheld and answered as a failure.
 
 **A call step by step.** A call delivery stays `initiated` until it is over; `phase` says where it is: `agent-ringing`, `customer-ringing`, `talking`. Twilio posts both legs to the connection's address (the customer's names the agent's in `ParentCallSid`); Plivo and Vobiz post the agent's ring, fetch the signed answer link when the agent picks up (`/api/voice/answer`), and post what the dial came to (`?leg=customer`, `?leg=dial`, `ref` is the carrier's id of the call). Steps never go back, and `durationMs` becomes the talk with the customer. Exotel only says how a call ended. Calls from the browser ask `/api/voice/browser/{connection}/{key}` what to do: the address holds a key made for that connection, and only the identity of a member who may call gets through, with the number set for them.
 
-**Calls for the CRM.** The CRM asks `call.connections` and `call.end`, `vobiz.browser-token` and `vobiz.presence` (calling from the browser) and `voice-agent.call` and `voice-agent.result` (AI calls) and nothing else. The AI voice agent slot (`voice-agent`) holds Vapi: a private API key, the id of the phone number it calls from, the model and an optional voice; the connection test reads that phone number. A call costs at Vapi, and people should be told they talk with an AI.
+**Calls for the CRM.** The CRM asks `call.connections` and `call.end`, `vobiz.browser-token` and `vobiz.presence` (calling from the browser) and `voice-agent.call`, `voice-agent.result`, `voice-agent.answer` and `voice-agent.answered` (AI calls, out and in) and nothing else. The answer to `call.route` may name a `last` number that rings when nobody of the team picks up, or say that `only` it rings: the AI agent's. The AI voice agent slot (`voice-agent`) holds Vapi: a private API key, the id of the phone number it calls from, the model and an optional voice; the connection test reads that phone number. A call costs at Vapi, and people should be told they talk with an AI.
 
 DNS names are the provider's: Cloudflare writes the whole name (`www.example.com`), the others relative names with `@` for the domain.
 Types are A, AAAA, CNAME, MX, TXT and NS; `ttl` 1 is automatic. A `dns.save` or `dns.delete` that is not a dry run is written to the
@@ -452,6 +473,7 @@ dashboard.
 | `integrations.templates.created`, `.updated`, `.deleted` | The provider's WhatsApp templates changed; all again (as `.updated`) on `platform.snapshot.requested` from communications, marketing, workflows, agents, ai or crm | `name`, `templateId`, `language`, `category` (marketing, utility, authentication, other), `status` (approved, pending, rejected, paused, disabled, other), `reason`, `header` (none, text, image, video, document, location), `headerText`, `body`, `footer`, `buttons`, `variables` (how many), `variableNames`, `provider`, `connection`, `connectionName` |
 | `integrations.numbers.created`, `.updated`, `.deleted` | The organization's WhatsApp, SMS and calling numbers; all again (as `.updated`) on `platform.snapshot.requested` from agents or ai | `channel`, `number`, `label`, `connection`, `provider`, `active` |
 | `integrations.inbound-calls.created` | A call rings on the organization's number: Twilio, Plivo and Exotel post it to the connection's address ("Receive messages and reports"); the same carrier id is told once. Communications writes the call and routes it | `from` (the caller), `to` (the number called), `reference` (the carrier's call id), `provider`, `connection`, `contact` (the caller's name when the carrier knows it), `at` |
+| `integrations.inbound-calls.updated` | An incoming call that rang people ended (Twilio, Plivo, Vobiz with **Incoming calls ring people** on): the phones the CRM named with `call.route` ring one after the other, 20 seconds each, then the connection's shared phone, and then the caller hears its message (`pickup.rs`). `created` says so with `ringsPeople` | `from`, `to`, `reference`, `provider`, `connection`, `status` (`answered` or `missed`), `phone` (who took it), `seconds` |
 | `integrations.alerts.created` (the module `alerts`, kept as a list) | A working connection stopped working or works again, its sign-in ends within days, or its credit is low | `kind`, `title`, `message`, `connection`, `connectionName`, `provider`, `slot`, `isDefault`, `link` |
 | `integrations.ai-models.created`, `.updated`, `.deleted` | The models the AI connections can use; all again for the AI portal on `platform.snapshot.requested` | The fields of the module `ai-models` |
 | `integrations.message-rates.*` | The organization's message prices; all again (as `.updated`) for marketing on `platform.snapshot.requested` | `name`, `category`, `countryCode`, `price` |

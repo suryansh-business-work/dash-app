@@ -174,10 +174,12 @@ impl Extension for Crm {
             leads::whatsapp::EVENT.to_owned(),
             leads::whatsapp::TEMPLATE_EVENTS.to_owned(),
             leads::calling::INBOUND.to_owned(),
+            leads::call_routing::ENDED.to_owned(),
             portal_engine::asks::HEARD.to_owned(),
             sales::DEAL_EVENTS.to_owned(),
+            templates::apps::EVENTS.to_owned(),
         ];
-        all.extend(sales::page::EVENTS.map(str::to_owned));
+        all.extend(sales::touches::EVENTS.map(str::to_owned));
         all.extend(leads::meetings::EVENTS.map(str::to_owned));
         all.extend(leads::people::events());
         all
@@ -209,8 +211,10 @@ impl Extension for Crm {
             leads::people::on_event(records, ev).await?;
             leads::whatsapp::on_event(records, ev).await?;
             leads::calling::on_event(records, ev).await?;
+            leads::call_routing::on_event(records, ev).await?;
             leads::calling::LINE.heard(records, ev).await?;
-            leads::inbound::on_event(records, ev).await
+            leads::inbound::on_event(records, ev).await?;
+            templates::apps::on_event(records, ev).await
         })
     }
 

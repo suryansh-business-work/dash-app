@@ -1,5 +1,5 @@
 /** One service with its free times, and one event with its places or its waiting list. */
-import { Loading, useApi, withQuery } from '@dashapp/platform-ui';
+import { Loading, request, useApi, withQuery } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Avatar from '@mui/material/Avatar';
 import Box from '@mui/material/Box';
@@ -21,15 +21,31 @@ import { Block, FactLine, Note, PlaceText, Title, WithEmail, Words } from './par
 
 const WHY = 'We send a code to your address, so that your booking reaches you and nobody books in your name.';
 
+const ANSWER = 'We look at each request and answer by email.';
+
+/** Counts one look at a page in each visit: the business sees how often it is opened, and nothing about who looked. */
+function useSeen(kind: 'event' | 'service', id: string | undefined) {
+  const { api } = useVisit();
+  useEffect(() => {
+    const once = `seen:${kind}/${id}`;
+    if (!id || sessionStorage.getItem(once)) return;
+    sessionStorage.setItem(once, '1');
+    // A look that is not counted harms nobody.
+    request(`${api}/view`, { method: 'POST', body: { kind, id } }).catch(() => undefined);
+  }, [api, kind, id]);
+}
+
 const Guests = ({ most, value, onChange }: Readonly<{ most: number; value: number; onChange: (n: number) => void }>) => (most > 1 ? (
   <TextField select label="How many people?" value={value} onChange={(e) => onChange(Number(e.target.value))} sx={{ maxWidth: 240 }}>
     {Array.from({ length: most }, (_, i) => <MenuItem key={i} value={i + 1}>{people(i + 1)}</MenuItem>)}
   </TextField>
 ) : null);
 
-function Picture({ image }: Readonly<{ image: string | null }>) {
+function Picture({ image, credit = '' }: Readonly<{ image: string | null; credit?: string }>) {
   const { picture } = useVisit();
-  return image && <Box component="img" src={picture(image)} alt="" sx={{ width: '100%', maxHeight: 360, objectFit: 'cover', borderRadius: 'var(--corner)' }} />;
+  if (!image) return null;
+  const shown = <Box component="img" src={picture(image)} alt="" sx={{ width: '100%', maxHeight: 360, objectFit: 'cover', borderRadius: 'var(--corner)' }} />;
+  return credit ? <Box component="figure" sx={{ m: 0 }}>{shown}<Typography component="figcaption" variant="caption" color="text.secondary">Photo: {credit}</Typography></Box> : shown;
 }
 
 const ANYBODY: Person = { id: '', name: 'Whoever is free', title: '', bio: '', photo: null };
@@ -63,7 +79,8 @@ const Length = ({ all, value, onChange }: Readonly<{ all: number[]; value: numbe
 ) : null);
 
 function BookService({ s }: Readonly<{ s: Service }>) {
-  const { api, money, placeOf } = useVisit();
+  const { api, listed, placeOf } = useVisit();
+  useSeen('service', s.id);
   const [guests, setGuests] = useState(1);
   const [person, setPerson] = useState('');
   const [minutes, setMinutes] = useState(s.lengths[0] ?? 0);
@@ -72,22 +89,22 @@ function BookService({ s }: Readonly<{ s: Service }>) {
   const query = (from: string) => new URLSearchParams({ service: s.id, from, days: '7', guests: String(guests), with: person, ...(minutes > 0 && { minutes: String(minutes) }) }).toString();
   return (
     <>
-      <Title sub={serviceFacts(s, money).filter(Boolean).join(' · ')}>{s.name}</Title>
+      <Title sub={serviceFacts(s, listed).filter(Boolean).join(' · ')}>{s.name}</Title>
       <Picture image={s.image} />
       <Words>{s.description}</Words>
-      {s.approval && <Note text="We look at each request and answer by email." />}
+      {s.approval && <Note text={ANSWER} />}
       <Block title="When">
         {/* More people, somebody else, or a longer visit have other free times. */}
         <Length all={s.lengths} value={minutes} onChange={(n) => { setMinutes(n); setSlot(null); }} />
         <Guests most={s.maxGuests} value={guests} onChange={(n) => { setGuests(n); setSlot(null); }} />
         {s.people.length > 1 && <Team all={s.people} value={person} onChange={(id) => { setPerson(id); setSlot(null); }} />}
-        <SlotPicker key={`${guests}/${person}/${minutes}`} details money={money} value={slot?.start ?? ''} until={s.until} onPick={setSlot} path={(from) => withQuery(`${api}/slots`, query(from))} />
+        <SlotPicker key={`${guests}/${person}/${minutes}`} details money={listed} value={slot?.start ?? ''} until={s.until} onPick={setSlot} path={(from) => withQuery(`${api}/slots`, query(from))} />
       </Block>
       {slot && (
         <Block title="Your details">
           <Typography role="status">You chose <strong>{when(slot.start, s.timeZone)}</strong>{minutes > 0 && ` for ${length(minutes)}`}.</Typography>
           <WithEmail why={WHY}>
-            {({ proof }) => <BookForm key={guests} proof={proof} wanted={{ service: s.id, start: slot.start, with: person, ...(minutes > 0 && { minutes }) }} guests={guests} asks={s.questions} policy={s.policy} payment={s.payment} />}
+            {({ proof }) => <BookForm key={guests} proof={proof} wanted={{ service: s.id, start: slot.start, with: person, ...(minutes > 0 && { minutes }) }} guests={guests} asks={s.questions} policy={s.policy} payment={s.payment} approval={s.approval} invites={Math.max(s.invites, guests - 1)} />}
           </WithEmail>
         </Block>
       )}
@@ -115,7 +132,7 @@ function useOffer(key: string): KeptPlace | null | undefined {
 
 /** The kinds of ticket, each with its price, what is in it and how many are left. */
 function Kinds({ all, value, onChange }: Readonly<{ all: TicketKind[]; value: string; onChange: (id: string) => void }>) {
-  const { money } = useVisit();
+  const { listed } = useVisit();
   return (
     <Stack component="fieldset" sx={{ border: 0, p: 0, m: 0 }}>
       <Typography component="legend" variant="subtitle2" sx={{ mb: 1 }}>Which ticket?</Typography>
@@ -126,7 +143,7 @@ function Kinds({ all, value, onChange }: Readonly<{ all: TicketKind[]; value: st
             sx={{ justifyContent: 'flex-start', alignItems: 'flex-start', textAlign: 'left', minHeight: 52, overflowWrap: 'anywhere' }}
           >
             <span>
-              {t.name}, {free(t.price, money)}
+              {t.name}, {free(t.price, listed)}
               <Typography component="span" variant="caption" sx={{ display: 'block', color: 'inherit' }}>{t.left > 0 ? `${t.left} left` : 'Sold out, with a waiting list'}</Typography>
               {t.note && <Typography component="span" variant="caption" sx={{ display: 'block', color: 'inherit' }}>{t.note}</Typography>}
             </span>
@@ -151,7 +168,7 @@ function BookEvent({ e, offer }: Readonly<{ e: EventFacts; offer?: KeptPlace }>)
   const n = offer?.guests ?? guests;
   const waits = !offer && n > left;
   const form = (proof: string) => (
-    <BookForm key={`${n}/${waits}/${ticketType}`} proof={proof} wanted={{ event: e.id, ...(ticketType && { ticketType }) }} guests={n} asks={e.questions} policy={e.policy} payment={e.payment} waits={waits} offer={offer} />
+    <BookForm key={`${n}/${waits}/${ticketType}`} proof={proof} wanted={{ event: e.id, ...(ticketType && { ticketType }) }} guests={n} asks={e.questions} policy={e.policy} payment={e.payment} approval={e.approval} invites={n - 1} waits={waits} offer={offer} />
   );
   if (offer) return <Block title="Book"><Alert severity="success">We keep {people(n)}{ticket && ` (${ticket.name})`} for you until {when(offer.until, e.timeZone)}.</Alert>{form('')}</Block>;
   return (
@@ -167,11 +184,14 @@ function BookEvent({ e, offer }: Readonly<{ e: EventFacts; offer?: KeptPlace }>)
 const CLOSED: Readonly<Record<string, string>> = { cancelled: 'This event was cancelled.', completed: 'This event is over.' };
 
 export function EventPage() {
-  const { api, facts, money, placeOf } = useVisit();
+  const { api, facts, listed, placeOf, wear } = useVisit();
   const { id } = useParams();
-  const key = useLocation().hash.slice(1);
+  const { hash, pathname } = useLocation();
+  const key = hash.slice(1);
   const offer = useOffer(key);
   const { data: e, error } = useApi<EventFacts>(`${api}/events/${id}`);
+  useSeen('event', e?.id);
+  useEffect(() => { if (e) wear({ path: pathname, colour: e.colour, look: e.look }); }, [e, pathname, wear]);
   if (error) return <Note text="This event is not on the page any more." />;
   if (!e || (key && offer === undefined)) return <Loading />;
   const place = placeOf(e.place);
@@ -179,11 +199,12 @@ export function EventPage() {
   return (
     <>
       <Title sub={`${longDay(e.startsAt, e.timeZone)}, ${span(e.startsAt, e.endsAt, e.timeZone)}`}>{e.title}</Title>
-      <FactLine of={[category, ...eventFacts(e, place?.name, money), e.room, e.interested > 0 && `${people(e.interested)} interested`]} />
-      <Picture image={e.image} />
+      <FactLine of={[category, ...eventFacts(e, place?.name, listed), e.room, e.interested > 0 && `${people(e.interested)} interested`]} />
+      <Picture image={e.image} credit={e.imageCredit} />
       <Words>{e.description}</Words>
       {e.prepare && <Block title="Good to know"><Words>{e.prepare}</Words></Block>}
       {offer === null && <Alert severity="warning">This place was not taken in time and went to somebody else.</Alert>}
+      {e.open && e.approval && <Note text={ANSWER} />}
       {e.open ? <BookEvent e={e} offer={offer ?? undefined} /> : <Note text={CLOSED[e.status] ?? 'Booking for this event is closed.'} />}
       {e.status === 'published' && <Follow event={e.id} />}
       {e.otherDates && e.otherDates.length > 0 && (

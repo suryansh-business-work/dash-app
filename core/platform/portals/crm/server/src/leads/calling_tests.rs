@@ -513,7 +513,14 @@ async fn an_ai_call_is_placed_followed_and_summarised() {
         .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
 
-    let start = json!({ "lead": id, "to": "+91 98765 43210", "goal": "Book a visit", "firstMessage": "Hello!" });
+    let mut start = json!({ "lead": id, "to": "+91 98765 43210", "goal": "Book a visit", "firstMessage": "Hello!" });
+    start["voice"] = json!("two words");
+    let (s, e) = w
+        .call(&w.member, Method::POST, "/ai-calls", Some(start.clone()))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(e["fields"]["voice"].is_string());
+    start["voice"] = json!(" asha-hi ");
     let (started, asked) = serve(
         &LINE,
         &w.h,
@@ -529,6 +536,7 @@ async fn an_ai_call_is_placed_followed_and_summarised() {
         (&json!("AI"), &json!("RINGING"))
     );
     let args = &asked[0]["args"];
+    assert_eq!(args["voice"], "asha-hi");
     assert_eq!(
         (
             &asked[0]["kind"],
@@ -679,6 +687,30 @@ async fn the_nearest_leads_are_measured_by_road() {
 }
 
 #[tokio::test]
+async fn a_typed_address_becomes_a_point_on_the_map() {
+    let w = world(true).await;
+    let spot = json!({ "items": [{ "name": "12 Baner Road", "lat": 18.55, "lng": 73.78 }], "provider": "HERE" });
+    let ask = Some(json!({ "address": " 12 Baner Road " }));
+    let ((s, v), asked) = serve(
+        &LINE,
+        &w.h,
+        ORG,
+        w.call(&w.member, Method::POST, "/places/find", ask),
+        |_| Ok(spot.clone()),
+    )
+    .await;
+    assert_eq!((s, &v), (StatusCode::OK, &spot));
+    assert_eq!(
+        (&asked[0]["kind"], &asked[0]["args"]["address"]),
+        (&json!("maps.geocode"), &json!("12 Baner Road"))
+    );
+    let short = Some(json!({ "address": "ab" }));
+    let (s, _) = w.call(&w.member, Method::POST, "/places/find", short).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    w.h.drop().await;
+}
+
+#[tokio::test]
 async fn an_ai_call_runs_the_steps_of_its_workflow_while_it_talks() {
     let w = world(true).await;
     let id = w.lead("Blue Cafe", "+91 98765 43210", json!({})).await;
@@ -811,5 +843,80 @@ async fn an_ai_call_runs_the_steps_of_its_workflow_while_it_talks() {
     let late = json!({ "message": { "toolCallList": [{ "id": "t2", "name": "run_workflow_step", "arguments": {} }] } });
     let (s, _) = w.h.post(path, late).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn an_incoming_call_rings_who_spoke_last_then_who_looks_after_the_lead() {
+    let w = world(true).await;
+    let care = json!({ "assignee": "sam@acme.com", "owner": "gone@acme.com" });
+    let id = w.lead("Blue Cafe", "+91 98765 43210", care).await;
+    // Both have called from their own phone; Ravi spoke to the lead last.
+    for (who, phone) in [
+        (&w.member, "+91 98111 11111"),
+        (&w.other, "+91 98222 22222"),
+    ] {
+        let call = json!({ "lead": id, "to": "+91 98765 43210", "agentPhone": phone });
+        w.ok(who, Method::POST, "/calls", Some(call)).await;
+    }
+    let spoke = json!({ "clientCallId": "c-9", "number": "9876543210", "direction": "OUTBOUND", "outcome": "COMPLETED", "durationSeconds": 60 });
+    w.ok(&w.other, Method::POST, "/calls/device", Some(spoke))
+        .await;
+
+    let mut ev = ring("CA9", "+919876543210");
+    ev.data["values"]["ringsPeople"] = json!(true);
+    ev.data["values"]["connection"] = json!("tw1");
+    let status = async |status: &str| {
+        for _ in 0..100 {
+            let logs = w.logs(&id).await;
+            if let Some(l) = logs
+                .iter()
+                .find(|l| l["direction"] == "INBOUND" && l["status"] == status)
+            {
+                return l.clone();
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        panic!("no incoming call is {status}");
+    };
+    let (_, asked) = serve(
+        &LINE,
+        &w.h,
+        ORG,
+        async {
+            w.h.send(ev).await;
+            status("RINGING").await;
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        },
+        |_| Ok(json!({ "phones": 2 })),
+    )
+    .await;
+    let route = asked
+        .iter()
+        .find(|a| a["kind"] == "call.route")
+        .expect("a route");
+    assert_eq!(route["connection"], "tw1");
+    assert_eq!(
+        route["args"],
+        json!({ "reference": "CA9", "phones": ["+91 98222 22222", "+91 98111 11111"] })
+    );
+
+    let ended = |reference: &str, how: &str| {
+        let values = json!({ "reference": reference, "status": how, "phone": "+91 98111 11111", "seconds": 42 });
+        let mut ev = ring(reference, "+919876543210");
+        ev.kind = crate::leads::call_routing::ENDED.into();
+        ev.data["values"] = values;
+        ev
+    };
+    w.h.send(ended("CA9", "answered")).await;
+    let log = status("COMPLETED").await;
+    assert_eq!(
+        (&log["talkSeconds"], &log["createdBy"]),
+        (&json!(42), &json!("sam@acme.com"))
+    );
+
+    w.h.send(ring("CA10", "+919876543210")).await;
+    w.h.send(ended("CA10", "missed")).await;
+    status("NO_ANSWER").await;
     w.h.drop().await;
 }

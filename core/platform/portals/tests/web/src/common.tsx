@@ -1,6 +1,6 @@
 /** Pieces every page of Tests shares: the address, the project in view, chips, small tables and the "Raise a bug" form. */
 import {
-  ApiError, Empty, errorMessage, fileUrl, type FileValue, FormDialog, FormSelect, FormStaff, FormText, listQuery, Loading, moduleApi, notifyError, notifySuccess, type PortalRecord,
+  ApiError, dates, Empty, errorMessage, fileUrl, type FileValue, formatDate, FormDialog, FormSelect, FormStaff, FormText, listQuery, Loading, moduleApi, notifyError, notifySuccess, type PortalRecord,
   Problem, type RecordPage, request, ScrollBox, sectionPath, StatusChip, type Tone, useApi, useChoices, usePortal, useSchemaForm, withQuery,
 } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
@@ -180,6 +180,11 @@ export function BugDialog({ path, title, extra, onDone, onClose }: Readonly<{
       <FormText name="description" label="What happens (optional)" multiline minRows={3} />
     </FormDialog>
   );
+}
+
+/** A day something is due, and whether it is `late`: past, while it still waits. */
+export function Due({ day, waits }: Readonly<{ day: string; waits: boolean }>) {
+  return <>{formatDate(day)}{waits && day < dates.todayKey() && <> <StatusChip label="Late" tone="bad" /></>}</>;
 }
 
 /** The files a record's field holds. */

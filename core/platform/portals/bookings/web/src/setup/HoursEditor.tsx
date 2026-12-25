@@ -27,8 +27,8 @@ export function weekRows(week: readonly Span[][]): Open[] {
 }
 
 /** A clock has no 24:00, so the end of the day is 00:00 in the form. */
-const shown = ({ from, until }: Span): Span => ({ from, until: until === '24:00' ? '00:00' : until });
-const kept = ({ from, until }: Span): Span => ({ from, until: until === '00:00' ? '24:00' : until });
+export const shown = ({ from, until }: Span): Span => ({ from, until: until === '24:00' ? '00:00' : until });
+export const kept = ({ from, until }: Span): Span => ({ from, until: until === '00:00' ? '24:00' : until });
 
 export function hoursOf(week: readonly Open[], days: readonly Special[]): Hours {
   const out = new Map<string, { date: string; spans: Span[]; note: string }>();
@@ -41,12 +41,15 @@ export function hoursOf(week: readonly Open[], days: readonly Special[]): Hours 
 
 const isAfter = msg('The end must be after the start.');
 const ends = (until: string | undefined, from: string) => !until || !from || until === '00:00' || until > from;
+export const spanFields = {
+  from: y.string().required('Enter when it opens.'),
+  until: y.string().required('Enter when it closes.').test('after', isAfter, (until, { parent }) => ends(until, (parent as Span).from)),
+};
 export const hoursSchema = y.object({
   own: y.boolean().required(),
   week: y.array(y.object({
     days: y.array(y.string().required()).min(1, msg('Choose at least one day.')).required(),
-    from: y.string().required('Enter when it opens.'),
-    until: y.string().required('Enter when it closes.').test('after', isAfter, (until, { parent }) => ends(until, (parent as Span).from)),
+    ...spanFields,
   })).required(),
   days: y.array(y.object({
     date: rules.day().required('Choose the day.'),

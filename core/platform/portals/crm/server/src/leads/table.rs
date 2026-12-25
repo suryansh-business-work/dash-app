@@ -113,6 +113,18 @@ pub fn field_value(row: &Row, field: &str) -> Value {
             .known_person
             .as_ref()
             .map_or(json!("none"), |k| k["kind"].clone()),
+        "devices" => {
+            let known = row.known_person.as_ref();
+            let some =
+                known.is_some_and(|k| k["devices"].as_array().is_some_and(|d| !d.is_empty()));
+            json!(if some { "app" } else { "none" })
+        }
+        "lastSeen" => row
+            .known_person
+            .as_ref()
+            .and_then(|k| k["lastSeen"].as_str())
+            .filter(|s| !s.is_empty())
+            .map_or(Value::Null, |s| json!(s)),
         "assignee" => v.get("assignee").cloned().unwrap_or(Value::Null),
         "assigneeName" => row
             .assignee_name

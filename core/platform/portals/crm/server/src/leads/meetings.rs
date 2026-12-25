@@ -5,9 +5,11 @@
 //! what to keep on the lead: a note, tasks from the action items. Nothing is kept by itself, and the lead's stage is
 //! never moved.
 
+use super::inbound::{leads_with, matching};
 use super::notes::{Author, NoteInput};
 use super::reminders::{self, ReminderInput};
 use super::{notes, service, social::vs};
+use crate::rules::email_key;
 use crate::store;
 use axum::http::StatusCode;
 use futures::TryStreamExt;
@@ -158,7 +160,39 @@ async fn gone(records: &Records, ev: &Envelope) -> ApiResult<()> {
     Ok(())
 }
 
-/// The id, values and lead of an event about a meeting; None when it is not about one of this organization's leads.
+/// The addresses of the people a meeting is with, as the AI portal says them.
+fn guests_of(v: &Map<String, Value>) -> Vec<String> {
+    let all = v.get("guests").and_then(Value::as_array);
+    all.into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter_map(email_key)
+        .take(MOST_LINES)
+        .collect()
+}
+
+/// Who of the guests the CRM knows: the first one's lead, else a contact, for whom the lead stays empty (their page
+/// and their deals find the meeting by its guests).
+async fn of_guests(
+    records: &Records,
+    org: &str,
+    guests: &[String],
+) -> ApiResult<Option<(String, String)>> {
+    for email in guests {
+        if let Some(l) = leads_with(records, org, email).await?.first() {
+            let name = crate::rules::text(&l.values, "name").unwrap_or_default();
+            return Ok(Some((l.id.clone(), clip(&name, 200))));
+        }
+    }
+    let by = doc! { "$or": [{ "values.email": { "$in": guests } }, { "values.moreEmails": { "$in": guests } }] };
+    let contacts = matching(records, org, crate::sales::CONTACTS, by).await?;
+    Ok(contacts.first().map(|c| {
+        let name = crate::rules::text(&c.values, "name").unwrap_or_default();
+        (String::new(), clip(&name, 200))
+    }))
+}
+
+/// The id, values and lead of an event about a meeting; None when it is about nobody this organization's CRM knows.
 async fn about_lead<'a>(
     records: &Records,
     ev: &'a Envelope,
@@ -170,15 +204,23 @@ async fn about_lead<'a>(
         return Ok(None);
     };
     let coll = store::coll(&records.db, COPIES);
-    let Some((lead, label)) = link_of(v) else {
-        // A meeting that is no longer about a lead is no longer ours.
-        coll.delete_one(copy_key(ev, id)).await?;
-        return Ok(None);
-    };
-    if service::lead(records, &ev.org_id, &lead).await.is_err() {
-        return Ok(None);
+    if let Some((lead, label)) = link_of(v) {
+        if service::lead(records, &ev.org_id, &lead).await.is_err() {
+            return Ok(None);
+        }
+        return Ok(Some((id, v, lead, label)));
     }
-    Ok(Some((id, v, lead, label)))
+    // Reviewed notes do not say who was invited: they go where the meeting is.
+    if ev.kind.starts_with("ai.meeting-notes.") {
+        let at = coll.find_one(copy_key(ev, id)).await?;
+        return Ok(at.map(|d| (id, v, text(&d, "lead"), text(&d, "label"))));
+    }
+    let known = of_guests(records, &ev.org_id, &guests_of(v)).await?;
+    if known.is_none() {
+        // A meeting that is no longer about a lead, or with anybody the CRM knows, is no longer ours.
+        coll.delete_one(copy_key(ev, id)).await?;
+    }
+    Ok(known.map(|(lead, label)| (id, v, lead, label)))
 }
 
 async fn meeting(records: &Records, ev: &Envelope) -> ApiResult<()> {
@@ -197,7 +239,7 @@ async fn meeting(records: &Records, ev: &Envelope) -> ApiResult<()> {
     }
     let mut set = doc! {
         "org": &ev.org_id, "meeting": id, "lead": lead, "label": label, "statusAt": &ev.occurred_at,
-        "updatedAt": DateTime::now(),
+        "updatedAt": DateTime::now(), "guests": guests_of(v),
     };
     for (to, from) in [
         ("title", "title"),
@@ -421,6 +463,9 @@ pub(crate) async fn gather(
     let mut by = doc! { "org": org };
     if let Some(l) = lead {
         by.insert("lead", l);
+    } else {
+        // A meeting with a contact who is no lead shows on the contact's page.
+        by.insert("lead", doc! { "$ne": "" });
     }
     let copies: Vec<Document> = store::coll(&records.db, COPIES)
         .find(by.clone())
@@ -438,6 +483,24 @@ pub(crate) async fn gather(
     let mut items: Vec<Value> = copies.iter().map(|d| meeting_item(d, true)).collect();
     items.extend(asked.iter().map(request_item));
     Ok(items)
+}
+
+/// The meetings people with these addresses were invited to, without those of `but` (leads whose meetings are read
+/// already).
+pub(crate) async fn with_guests(
+    records: &Records,
+    org: &str,
+    people: &[String],
+    but: &[&str],
+) -> ApiResult<Vec<Value>> {
+    let by = doc! { "org": org, "guests": { "$in": people }, "lead": { "$nin": but } };
+    let copies: Vec<Document> = store::coll(&records.db, COPIES)
+        .find(by)
+        .limit(MOST)
+        .await?
+        .try_collect()
+        .await?;
+    Ok(copies.iter().map(|d| meeting_item(d, true)).collect())
 }
 
 /// A lead's meetings, the latest first, with how many are in each tab.

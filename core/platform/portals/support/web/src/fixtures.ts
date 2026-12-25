@@ -29,6 +29,7 @@ export function ticketAnswer(over: Partial<TicketDetail> = {}, values: Record<st
       record({ ticket: 't1', author: 'agent@acme.com', role: 'note', body: 'Checked the ledger.' }, { id: 'r2' }),
     ],
     sla: { state: 'on-track', dueAt: '2026-12-10T14:00:00Z', firstResponseAt: null, hours: 4 },
+    resolve: { state: 'on-track', dueAt: '2026-12-11T10:00:00Z', hours: 24 },
     reopen: { days: 3, deadline: null, expired: false },
     ...over,
   };
@@ -36,6 +37,7 @@ export function ticketAnswer(over: Partial<TicketDetail> = {}, values: Record<st
 
 export const settings: SupportSettings = {
   sla: { urgent: 1, high: 4, medium: 24, low: 72 },
+  promises: { urgent: 8, high: 24, medium: 72, low: 168, off: [], warnings: true, escalate: true },
   reopenDays: 3,
   utcOffsetMinutes: 330,
   customerWhatsapp: false,
@@ -44,6 +46,11 @@ export const settings: SupportSettings = {
   helpExtras: [],
   chatAi: false,
   chatWelcome: 'Hi! How can we help?',
+  chatAgents: [],
+  chatAiAfter: 0,
+  chatIdleMinutes: 0,
+  chatTranscript: false,
+  chatHours: { on: false, zone: 'Asia/Kolkata', days: [0, 1, 2, 3, 4, 5, 6].map((n) => ({ open: n < 5, from: '09:00', to: '18:00' })), offline: 'We are away right now.' },
   problem: {
     categories: [
       { key: 'BUG', label: 'Bug', active: true, sortOrder: 0 },

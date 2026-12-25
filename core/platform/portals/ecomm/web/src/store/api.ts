@@ -14,7 +14,7 @@ export type Option = { value: string; label: string };
 export type Facts = {
   /** The languages the page can be read in, none where the organization chose none, and the one it starts with. */
   languages: Array<{ code: string; name: string; nativeName: string; rtl: boolean }>; language: string;
-  name: string; logo: string | null; open: boolean; currency: string; tagline: string; announcement: string; email: string; phone: string; address: string;
+  name: string; logo: string | null; open: boolean; currency: string; tagline: string; /** What the shop chose to say of itself to search engines and messengers; '' for its name, tagline and logo. */ seoTitle: string; seoDescription: string; sharePicture: string; announcement: string; email: string; phone: string; address: string;
   legalName: string; taxNumber: string; whatsapp: string; socialLinks: string[]; categories: Category[]; brands: Group[]; collections: Group[];
   pages: Array<{ slug: string; title: string; footer: boolean }>; productTypes: Option[]; topics: { value: string; label: string }[]; returnReasons: Option[]; pricesIncludeTax: boolean; minOrder: number;
   maxPerLine: number; returnsOn: boolean; returnDays: number; codOn: boolean; payLaterOn: boolean; payNote: string; reviewsOn: boolean; alertsOn: boolean;

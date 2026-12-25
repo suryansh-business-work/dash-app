@@ -1,14 +1,15 @@
 /**
- * Support settings: first-reply times by priority, the reopen window and the time zone it is counted in, what
+ * Support settings: first-reply and resolve times by priority, the reopen window and the time zone it is counted in, what
  * customers get (WhatsApp updates, the public help page, the AI check of callback reasons), the Report a Problem form (categories, prompt, minimum length, screenshots) and the rules for learnings. Everyone
  * sees them; owners and admins change them.
  */
 import {
-  Card, check, CodeBlock, Form, FormCheckboxes, FormField, FormNumber, FormSubmit, FormSwitch, FormText, SectionHeader, useApi, useFormField, usePortal, useSchemaForm,
+  Card, check, CodeBlock, Form, FormAutocomplete, FormCheckboxes, FormField, FormNumber, FormSubmit, FormSwitch, FormText, SectionHeader, StaffPicker, useApi, useFormField, usePortal, useSchemaForm,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
+import Chip from '@mui/material/Chip';
 import Checkbox from '@mui/material/Checkbox';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import FormHelperText from '@mui/material/FormHelperText';
@@ -18,8 +19,8 @@ import Switch from '@mui/material/Switch';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
-import { saveSettings, settingsPath, type SupportSettings } from './api.ts';
-import { Loading, Problem } from './common.tsx';
+import { saveSettings, settingsPath, type ChatDay, type SupportSettings } from './api.ts';
+import { Loading, PRIORITIES, Problem } from './common.tsx';
 import { settingsSchema, VIDEO_FORMATS } from './schemas.ts';
 
 type Row = { key?: string; label: string; active: boolean };
@@ -56,6 +57,13 @@ export function valuesOf({ learning: l, problem: p, ...s }: SupportSettings) {
     slaHighHours: String(s.sla.high),
     slaMediumHours: String(s.sla.medium),
     slaLowHours: String(s.sla.low),
+    resolveUrgentHours: String(s.promises.urgent),
+    resolveHighHours: String(s.promises.high),
+    resolveMediumHours: String(s.promises.medium),
+    resolveLowHours: String(s.promises.low),
+    slaOff: s.promises.off,
+    slaWarnings: s.promises.warnings,
+    slaEscalate: s.promises.escalate,
     reopenDays: String(s.reopenDays),
     utcOffsetMinutes: String(s.utcOffsetMinutes),
     customerWhatsapp: s.customerWhatsapp,
@@ -64,6 +72,14 @@ export function valuesOf({ learning: l, problem: p, ...s }: SupportSettings) {
     helpExtras: s.helpExtras,
     chatWelcome: s.chatWelcome,
     chatAi: s.chatAi,
+    chatAgents: s.chatAgents,
+    chatAiAfter: String(s.chatAiAfter),
+    chatIdleMinutes: String(s.chatIdleMinutes),
+    chatTranscript: s.chatTranscript,
+    chatHoursOn: s.chatHours.on,
+    chatZone: s.chatHours.zone,
+    chatDays: s.chatHours.days,
+    chatOffline: s.chatHours.offline,
     problemCategories: p.categories.map(({ key, label, active }): Row => ({ key, label, active })),
     problemQuestion: p.question,
     problemHint: p.hint,
@@ -111,6 +127,51 @@ function Categories({ disabled }: Readonly<{ disabled: boolean }>) {
   );
 }
 
+/** The usual ones first, then every time zone the browser knows. */
+const ZONES = ['Asia/Kolkata', 'Asia/Dubai', 'Asia/Singapore', 'Europe/London', 'America/New_York', 'UTC', ...Intl.supportedValuesOf('timeZone')];
+const zones = (saved: string) => [...new Set([saved, ...ZONES])].map((zone) => ({ value: zone, label: zone }));
+const WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+/** The colleagues new chats go to. */
+function ChatAgents({ disabled }: Readonly<{ disabled: boolean }>) {
+  const { value: emails, onChange, error } = useFormField<string[]>('chatAgents');
+  return (
+    <Stack spacing={1}>
+      <Typography variant="subtitle2">Who takes chats</Typography>
+      <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1 }}>
+        {emails.map((email) => <Chip key={email} label={email} size="small" onDelete={disabled ? undefined : () => onChange(emails.filter((one) => one !== email))} />)}
+      </Stack>
+      <StaffPicker
+        label="Add a colleague"
+        value={null}
+        disabled={disabled}
+        onChange={(member) => member && !emails.includes(member.email) && onChange([...emails, member.email])}
+        error={Boolean(error)}
+        helperText={error ?? 'A new chat goes to one with Support open first, then to the one with the fewest chats. With nobody here, a chat waits for anyone.'}
+      />
+    </Stack>
+  );
+}
+
+/** The week of live chat: which days are open, from when to when. */
+function ChatDays({ disabled }: Readonly<{ disabled: boolean }>) {
+  const { value: days, onChange, error } = useFormField<ChatDay[]>('chatDays');
+  const set = (at: number, part: Partial<ChatDay>) => onChange(days.map((day, i) => (i === at ? { ...day, ...part } : day)));
+  return (
+    <Stack spacing={1}>
+      {days.map((day, i) => (
+        <Stack key={WEEK[i]} direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+          <FormControlLabel sx={{ width: 140 }} label={WEEK[i]} control={<Checkbox checked={day.open} disabled={disabled} onChange={(e) => set(i, { open: e.target.checked })} />} />
+          {(['from', 'to'] as const).map((end) => (
+            <TextField key={end} type="time" size="small" label={`${WEEK[i]} ${end}`} value={day[end]} disabled={disabled || !day.open} onChange={(e) => set(i, { [end]: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
+          ))}
+        </Stack>
+      ))}
+      <FormHelperText error={Boolean(error)}>{error ?? 'An end before the start is on the next day. The same start and end is all day.'}</FormHelperText>
+    </Stack>
+  );
+}
+
 export function Settings({ title }: Readonly<{ title: string }>) {
   const { org } = usePortal();
   const loaded = useApi<SupportSettings>(settingsPath(org.slug));
@@ -134,7 +195,7 @@ function SettingsForm({ title, settings }: Readonly<{ title: string; settings: S
     },
   });
   const readOnly = !settings.canEdit;
-  const [publicHelp, helpExtras] = form.watch(['publicHelp', 'helpExtras']);
+  const [publicHelp, helpExtras, hoursOn] = form.watch(['publicHelp', 'helpExtras', 'chatHoursOn']);
   const num = (name: string, label: string, hint?: string) => <FormNumber name={name} label={label} hint={hint} size="small" disabled={readOnly} />;
 
   return (
@@ -153,6 +214,19 @@ function SettingsForm({ title, settings }: Readonly<{ title: string; settings: S
           {num('slaMediumHours', 'Medium')}
           {num('slaLowHours', 'Low')}
         </Box>
+      </Card>
+      <Card title="Time to resolve by priority (hours)">
+        <Stack spacing={1.5}>
+          <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' } }}>
+            {num('resolveUrgentHours', 'Resolve urgent')}
+            {num('resolveHighHours', 'Resolve high')}
+            {num('resolveMediumHours', 'Resolve medium')}
+            {num('resolveLowHours', 'Resolve low')}
+          </Box>
+          <FormCheckboxes name="slaOff" label="No promise for" hint="These tickets have no time to reply and no time to resolve." options={PRIORITIES.map((p) => ({ value: p.value, label: `${p.label} tickets` }))} disabled={readOnly} />
+          <FormSwitch name="slaWarnings" label="Tell the team before and after a time is missed" hint="An email at most once a day: to whoever has the ticket, or to everyone in Support when nobody has it." disabled={readOnly} />
+          <FormSwitch name="slaEscalate" label="Escalate a late ticket once by itself" hint="Its priority goes one step up and whoever has it is told." disabled={readOnly} />
+        </Stack>
       </Card>
       <Card title="Reopening">
         <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' } }}>
@@ -192,6 +266,20 @@ function SettingsForm({ title, settings }: Readonly<{ title: string; settings: S
               hint="It answers from the FAQs and published articles, and gives the chat to the team when it cannot help or the visitor asks for a person."
               disabled={readOnly}
             />
+            <ChatAgents disabled={readOnly} />
+            <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' } }}>
+              {num('chatAiAfter', 'AI answers when nobody does (seconds)', '0 for never. It answers once, until a person is needed.')}
+              {num('chatIdleMinutes', 'Close a quiet chat (minutes)', '0 for never. A visitor who waits for an answer is not closed.')}
+            </Box>
+            <FormSwitch name="chatTranscript" label="Email a closed chat to its visitor" hint="When they gave an email address." disabled={readOnly} />
+            <FormSwitch name="chatHoursOn" label="Opening hours" hint="Outside them visitors read the offline message, and AI answers instead of people." disabled={readOnly} />
+            {hoursOn && (
+              <>
+                <FormAutocomplete name="chatZone" label="Time zone of the hours" options={zones(settings.chatHours.zone)} disabled={readOnly} />
+                <ChatDays disabled={readOnly} />
+                <FormText name="chatOffline" label="Offline message" size="small" multiline minRows={2} disabled={readOnly} />
+              </>
+            )}
             <Box>
               <Typography variant="subtitle2">Chat button for your website</Typography>
               <Typography variant="body2" color="text.secondary">Put this line at the end of every page.</Typography>

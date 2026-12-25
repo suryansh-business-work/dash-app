@@ -57,6 +57,29 @@ describe('Composer', () => {
     });
   });
 
+  it('has a saved post checked by itself when the settings say so', async () => {
+    const check = `POST ${API}/planner/check`;
+    const api = mockApi({ ...base, [`POST ${API}/planner/posts`]: { posts: [{ id: 'n1' }] }, [check]: { status: 500, body: { error: 'AI is away' } } });
+    const auto = { ...planner, settings: { ...planner.settings, autoCheck: true } };
+    const checked = vi.fn();
+    const write = async (text: string, onChecked?: () => void) => {
+      const shown = renderPage(<Composer planner={auto} start={{ title: 'Opening', text }} onClose={vi.fn()} onDone={() => shown.unmount()} onChecked={onChecked} />, { definition, session: owner });
+      await userEvent.click(screen.getByRole('checkbox', { name: 'X' }));
+      await userEvent.click(button('Create post'));
+      await waitFor(() => expect(screen.queryByLabelText('Title')).toBeNull());
+    };
+    await write('');
+    expect(api.to(check)).toHaveLength(0);
+    await write('Open now');
+    expect(api.to(check)[0]?.body).toEqual({ ids: ['n1'] });
+    api.set(check, { done: 0, failed: 1, results: [{ id: 'n1', ok: false, message: 'AI is off' }] });
+    await write('Open now', checked);
+    await waitFor(() => expect(checked).toHaveBeenCalledTimes(1));
+    api.set(check, { done: 1, failed: 0, results: [] });
+    await write('Open now');
+    await waitFor(() => expect(api.to(check)).toHaveLength(3));
+  });
+
   it('takes a format for each network, several pictures and a first comment', async () => {
     const api = mockApi(base);
     const { done } = open({ title: 'Tour', text: 'Look' });
@@ -183,7 +206,9 @@ describe('Composer', () => {
     expect(screen.queryByText('Terms')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Use' }));
     await waitFor(() => expect(screen.getByLabelText('Image or video address')).toHaveValue(url));
-    expect(await screen.findByRole('img', { name: 'The post\'s picture' })).toHaveAttribute('src', url);
+    const shown = await screen.findByRole('img', { name: 'The post\'s picture' });
+    expect(shown).toHaveAttribute('src', url);
+    fireEvent.load(shown);
     // What the library says about it comes along, unless something is written already.
     expect(screen.getByLabelText('What the picture shows')).toHaveValue('Our door');
     await userEvent.clear(screen.getByLabelText('What the picture shows'));
@@ -202,6 +227,25 @@ describe('Composer', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Use' }));
     await waitFor(() => expect(screen.getByLabelText('More images and videos')).toHaveValue(`https://cdn.example/a.jpg\n${url}`));
     expect(await screen.findByRole('img', { name: 'Picture or video 2' })).toHaveAttribute('src', url);
+  });
+
+  it('says when a picture does not fit the network', () => {
+    const show = (check?: (w: number, h: number) => string | null) => renderPage(<Shown address={`${window.location.origin}/a.png`} check={check} />);
+    const first = show((w, h) => (w === h ? null : `${w} by ${h} is too wide`));
+    const img = screen.getByRole('img');
+    const load = (w: number, h: number, on = img) => {
+      Object.defineProperty(on, 'naturalWidth', { value: w, configurable: true });
+      Object.defineProperty(on, 'naturalHeight', { value: h, configurable: true });
+      fireEvent.load(on);
+    };
+    load(900, 300);
+    expect(screen.getByText('900 by 300 is too wide')).toBeInTheDocument();
+    load(900, 900);
+    expect(screen.queryByText(/too wide/)).toBeNull();
+    first.unmount();
+    show();
+    load(900, 300, screen.getByRole('img'));
+    expect(screen.queryByText(/too wide/)).toBeNull();
   });
 
   it('shows nothing for a post without a picture', () => {

@@ -13,9 +13,17 @@ import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { Empty, FormRecord, Loading, plural, Problem, useRun } from '../common.tsx';
 import { personSchema, tieSchema } from '../schemas.ts';
-import { judgeChat, keepPerson, personName, personPath, when, type ChatPerson, type TrackedLink } from './api.ts';
+import { judgeChat, keepPerson, personName, personPath, when, type ChatPerson, type Mood, type TrackedLink } from './api.ts';
 
 const MOODS = { positive: ['Happy', 'good'], neutral: ['Neutral', 'neutral'], negative: ['Unhappy', 'bad'] } as const;
+
+const WORTH = { negative: 0, neutral: 1, positive: 2 } as const;
+/** Where the chat is going since AI read it before, and what helps. */
+function direction(moods: Mood[]): string {
+  const [before, now] = moods.slice(-2).map((m) => WORTH[m.mood]) as [number, number];
+  if (now < before) return 'The mood got worse. Let a person answer soon.';
+  return now > before ? 'The mood got better.' : 'The mood stayed the same.';
+}
 
 export function PersonPanel({ id, onClose, onChange }: Readonly<{ id: string; onClose: () => void; onChange: () => void }>) {
   const { org } = usePortal();
@@ -30,6 +38,7 @@ export function PersonPanel({ id, onClose, onChange }: Readonly<{ id: string; on
   if (!d) return <DetailDrawer open onClose={onClose} title="Person">{info.error ? <Problem error={info.error} retry={info.reload} /> : <Loading />}</DetailDrawer>;
   const { chat, contact } = d;
   const j = chat.judged;
+  const moods = chat.moods ?? [];
   const judge = () => run(() => judgeChat(org.slug, id), 'AI read the chat.').then(again);
   return (
     <DetailDrawer open onClose={onClose} title={personName(chat)} subtitle={[d.account, plural(d.messages, 'message', 'messages')].filter(Boolean).join(' · ')}>
@@ -45,6 +54,12 @@ export function PersonPanel({ id, onClose, onChange }: Readonly<{ id: string; on
               </Box>
             </Stack>
             <KeyValues items={[['Needs', j.need], ['Email', j.email], ['Phone', j.phone], ['Company', j.company], ['City', j.city], ['Read', when(chat.judgedAt)]]} />
+            {moods.length > 1 && (
+              <Box>
+                <Typography variant="subtitle2">{direction(moods)}</Typography>
+                {moods.toReversed().map((m) => <Typography key={m.at} variant="body2">{`${when(m.at)}: ${MOODS[m.mood][0]}, score ${m.score}`}</Typography>)}
+              </Box>
+            )}
           </Stack>
         )}
       </PanelSection>

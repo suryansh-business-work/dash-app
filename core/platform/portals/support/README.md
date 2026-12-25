@@ -12,8 +12,8 @@ page, once it is turned on in Settings; with live chat, My tickets and urgent he
   customer history, `rating.rs`, `my_tickets.rs` and `help.rs` the public pages, `me.rs` help in the customer apps, `visitor_chat.rs` and `visitor_live.rs` the customer's side of
   live chat, `sos.rs` urgent alerts, `payments.rs` the payment a ticket is about, `mail_rules.rs` word rules and incoming
   addresses, `mail_in.rs` what an arriving email does, `dashboard.rs` the dashboard, `rich.rs` the formatted text of replies, `uploads.rs` the files of
-  people who do not sign in, `subtitles.rs` the subtitles of learnings, `versions.rs` a learning in other languages, `inbox.rs` the inboxes connected in Integrations, `alerts.rs` alert rules, `approvals.rs` what needs a yes from Admin, `playbook.rs` answers from the playbook, `ask.rs` the AI prompts, `mcp.rs` the MCP tools. The Learning console is `audience.rs` (who may watch, areas, chapters), `progress.rs` (how far each person got), `playlists.rs`, `learn.rs` (the library and the player's data) and `learn_mcp.rs`. End-to-end tests are in
-  `src/tests.rs`, `src/more_tests.rs`, `src/new_tests.rs`, `src/visitor_live_tests.rs`, `src/file_tests.rs`, `src/dashboard_tests.rs`, `src/inbox_tests.rs`, `src/answer_tests.rs`, `src/subtitles_tests.rs`, `src/versions_tests.rs` and `src/learn_tests.rs`.
+  people who do not sign in, `subtitles.rs` the subtitles of learnings, `versions.rs` a learning in other languages, `inbox.rs` the inboxes connected in Integrations, `alerts.rs` alert rules, `approvals.rs` what needs a yes from Admin, `suggest.rs` the drafted reply of a ticket, `playbook.rs` answers from the playbook, `canned.rs` the canned replies, `comments.rs` taking comments off learnings, `promises.rs` the time to resolve, `escalate.rs` escalations, `overdue.rs` the hourly look at tickets close to or past a promised time, `ask.rs` the AI prompts, `hours.rs` when people answer live chat, `chat_desk.rs` who gets a new chat, `mcp.rs` the MCP tools. The Learning console is `audience.rs` (who may watch, areas, chapters), `progress.rs` (how far each person got), `team.rs` (the training report of the team), `playlists.rs`, `learn.rs` (the library and the player's data) and `learn_mcp.rs`. End-to-end tests are in
+  `src/tests.rs`, `src/more_tests.rs`, `src/new_tests.rs`, `src/visitor_live_tests.rs`, `src/file_tests.rs`, `src/dashboard_tests.rs`, `src/inbox_tests.rs`, `src/answer_tests.rs`, `src/subtitles_tests.rs`, `src/versions_tests.rs`, `src/desk_tests.rs` and `src/learn_tests.rs`.
 - `web/`: the generated app plus pages of its own (`src/custom.tsx`), each with a vitest test next to it;
   `public/chat.js` is the chat button for other websites.
 
@@ -36,25 +36,28 @@ page, once it is turned on in Settings; with live chat, My tickets and urgent he
 | `alert-rules` | Which event alerts which Slack channel, email, WhatsApp or SMS destination, in the usual text or in the rule's own words (`message`, with `{{title}}` and `{{detail}}`). |
 | `chats`, `chat-messages` | Live chat sessions (`CH-XXXXXX`) and their messages. |
 | `sos-alerts` | Urgent alerts (`SOS-XXXXXX`): how to reach the person, where they are, who took it and how it ended. |
-| `settings` | One record: first-reply hours by priority, reopen window and its time zone, the Report a Problem form, learning rules, what the help page also offers (live chat, My tickets, urgent help, learning videos, a small sum on its forms), the first line of a chat, and switches that start off: WhatsApp updates to customers, the AI check of callback reasons, AI answering chats first, the public help page. |
+| `settings` | One record: first-reply and resolve hours by priority (`promises`, with the priorities that have none), reopen window and its time zone, the Report a Problem form, learning rules, what the help page also offers (live chat, My tickets, urgent help, learning videos, a small sum on its forms), the first line of a chat, who takes chats, the opening hours of live chat with their time zone and offline message, and switches that start off: WhatsApp updates to customers, the AI check of callback reasons, AI answering chats first, the public help page. |
 
 ## API of its own (`/api/o/:org/support/...`)
 
 | Route | Does |
 | --- | --- |
-| `GET dashboard?from&to&compare` | What waits right now, and a period of at most 366 days (any two dates, or a press for the last 7, 30, 90 or 365 days, this month or last month) next to the same number of days just before it (`compare=before`, the default) or the same dates a year earlier (`compare=year`; anything else answers 400). Twelve numbers of the period are compared (tickets opened and resolved, callbacks made, chats started, problems reported, questions asked, urgent alerts raised, first reply on time, time to first reply, time to resolve, satisfied customers, average rating). Charts: tickets opened and resolved by day, average first-reply and resolve minutes of the tickets opened each day, chats, callbacks and urgent alerts by day; breakdowns of the tickets opened by status, priority, category and channel and by rating stars, and of the problems reported by category; who resolved the most. Each number that is a list is counted with the filters its tile opens the list with. |
+| `GET dashboard?from&to&compare` | What waits right now, and a period of at most 366 days (any two dates, or a press for the last 7, 30, 90 or 365 days, this month or last month) next to the same number of days just before it (`compare=before`, the default) or the same dates a year earlier (`compare=year`; anything else answers 400). Thirteen numbers of the period are compared (tickets opened, resolved and finished late, callbacks made, chats started, problems reported, questions asked, urgent alerts raised, first reply on time, time to first reply, time to resolve, satisfied customers, average rating). Charts: tickets opened and resolved by day, average first-reply and resolve minutes of the tickets opened each day, chats, callbacks and urgent alerts by day; breakdowns of the tickets opened by status, priority, category and channel and by rating stars, and of the problems reported by category; who resolved the most. Each number that is a list is counted with the filters its tile opens the list with. |
 | `POST table/:module` | One page of a queue's table (tickets, callbacks, problems, urgent alerts, learnings, questions, mailboxes, alert rules …): search, column filters, sort and, for tickets, urgent and overdue first. |
 | `POST table/:module/bulk` | `ignore` many questions, or switch `on`, `off` or `delete` many alert rules. Takes the same selection as `tickets/bulk` and answers how many changed and why others could not. |
 | `GET/PUT settings` | Read (everyone) or change (owners and admins) the settings, checked. |
 | `POST tickets` | Opens a ticket: number, first-reply due time from the priority, first message, `ticket-created` alert. |
-| `GET tickets/:id` | Ticket, conversation, first-reply state (`met`, `late`, `overdue`, `due-soon`, `on-track`) and reopen window. |
+| `GET tickets/:id` | Ticket, conversation, first-reply state (`met`, `late`, `overdue`, `due-soon`, `on-track`, `none`), the same for its time to resolve (`resolve`) and reopen window. The time to resolve counts from when the ticket was opened, also while it waits for the customer; a reopened ticket keeps it, and a new priority sets it again until the ticket is done. The table filters by it (`resolution`), and the dashboard counts tickets past it and tickets finished late. |
 | `POST tickets/:id/replies` | `agent` reply (waits on the customer, stamps the first reply, queues an email), `note`, or `customer` message (reopens within the window). |
-| `POST tickets/:id/status`, `/triage`, `/reopen`, `/feedback` | Status with a system line and customer update; priority (recomputes the due time), category, assignee; reopen with a reason; rating once, after resolution (2 or less alerts). |
+| `POST tickets/:id/status`, `/triage`, `/reopen`, `/feedback` | Status with a system line and customer update; priority (recomputes both due times), category, assignee; reopen with a reason; rating once, after resolution (2 or less alerts). |
 | `POST tickets/bulk` | One status, priority or assignee for many tickets: chosen ones, everything a table query matches, or a row range of it. Answers how many changed and why others could not. |
 | `POST tickets/:id/rating-link` | A link the customer can rate a resolved or closed ticket with, once, within 30 days. |
 | `PUT tickets/:id/payment` | The payment, refund or order a ticket is about (`reference`; empty takes it off). Finance's and the shop's events then keep its status; a finished refund tells the customer and resolves the ticket. |
 | `POST tickets/:id/approval`, `DELETE tickets/:id/approval` | `{ what, why, kind: refund\|expense\|change\|other }` asks owners and admins for a yes, in Admin under Approvals; the second takes it back, as closing the ticket does. The answer shows on the ticket and in its conversation. |
 | `POST playbook/ask` | `{ question }`: AI answers only from the playbook: `{ known, answer, sources: [{ id, question }] }`. Nothing fits: `known` is false and it says "I don't know". |
+| `POST tickets/:id/escalate` | `{ reason }`: see Promised times. A finished ticket is refused. |
+| `POST tickets/:id/draft` | AI writes the next reply from the conversation (without internal notes), the FAQs and the published articles: `{ reply, sources: [{ module, id, title }] }`. It is only a draft: nothing is saved or sent, and the agent changes it and sends it. |
+| `GET canned-replies?q&offered`, `POST canned-replies`, `PUT/DELETE canned-replies/:id` | Answers the team wrote once (`title`, `category`: a ticket category or empty, `body`, `active`), at most 500, in `_canned_replies`. The Canned replies page keeps them; the picker in the reply box of a ticket and a chat (`offered=true`: only the ones in use) adds one after what is typed. Nothing is sent by itself. |
 | `GET tickets/:id/transcript?format=txt\|docx`, `POST tickets/:id/transcript/email` | The transcript without internal notes, as a text or Word file, or emailed to `to`. The same two exist for `chats/:id`. |
 | `GET customers?q` | People who wrote before, by name, email or phone, for the customer picker of a new ticket. |
 | `GET customer?email&phone` | Everything one customer asked: tickets, callbacks, chats, reported problems and questions, newest first, with their open tickets and average rating, and their last 20 shop orders (`orders`; told by `ecomm.orders.*`, so an order from before Support listened comes in when it changes). |
@@ -69,6 +72,7 @@ page, once it is turned on in Settings; with live chat, My tickets and urgent he
 | `POST faq-submissions`, `/:id/convert`, `/:id/ignore` | Ask, publish as an FAQ, set aside. |
 | `POST problems` | Report a problem with the Settings categories and minimum length. |
 | `POST learnings`, `PUT learnings/:id`, `POST learnings/:id/activity`, `GET insights?from&to&learning` | Learnings checked against the Settings rules; activity counted; insights over at most 366 days. |
+| `GET learnings/:id/comments`, `POST .../comments/:comment/remove` | The newest hundred comments of the help page, and taking one off with a `reason`, which stays with the deleted record. |
 | `POST learnings/video`, `POST learnings/video/:key/:n`, `POST learnings/video/:key/done`, `GET learnings/:id/video` | Sends a video from a device in 200 KB pieces (a request holds 256 KB). `done` reads the file itself (MP4/MOV `moov`, WebM EBML) for its length, size and whether it is vertical, and checks them against the Settings rules (formats, size, length, orientation). The learning takes the kept video with `videoFile`; `GET` streams it with byte ranges. Unused uploads expire after a day. |
 | `audioVersions` of `POST/PUT learnings`, `GET learnings/:id/video/:language` | The same recording in up to 5 other languages: each a language of the list other than the video's own (once), an https link to a video or a sound file (mp3, m4a, aac, ogg, wav), or a video sent like the main one (`file`), at most 2 seconds longer or shorter than the video. Kept as a JSON list with its kind (video or sound); a sent video streams with byte ranges and goes when its language does. |
 | `audience`, `audienceEmails`, `audienceRoles`, `area`, `playlist` and `chapters` of `POST/PUT learnings`, `PUT learnings/:id/audience`, `PUT learnings/:id/chapters` | Who may watch (`everyone`, `staff`, `customers`, `chosen`), for a chosen audience the lower-cased emails (at most 100) and roles (`owner`, `admin`, `member`), the area (a value of the Learning areas list of the organization), the playlist and up to 40 chapters (a whole second inside the video, a title of at most 80 characters). A field an edit leaves out stays as it is; the two `PUT` routes change only these. |
@@ -89,11 +93,23 @@ The `Learning console` page (`learn`) is for every person of the organization, a
 | `GET learn/:id` | One video to watch: `videoUrl`, `audioVersions`, `subtitles`, `chapters`, `progress` and its `playlist` with `previous` and `next`. A video the person may not watch, or a draft, is `404 This video is not here any more.` |
 | `PUT learn/:id/progress` (`positionSec`, `done`), `DELETE learn/:id/progress` | Keeps where the person is, and marks finished or not; starts it again. The first save of a day counts a play and a view in the insights, a finish marks the view as completed. |
 | `GET learn/:id/video`, `.../video/:language`, `.../subtitles/:language` | The streams, checked with the same audience; they sit under `learn` so a member limited to that page can watch. |
+| `GET team-training?from&to&area`, `GET team-training/:email` | Owners and admins only. For each colleague: the videos meant for them, how many are finished, the minutes watched, the active days and the days in a row; for one colleague also every video and the minutes of each day. The time is what really played between two saves (`_learning_watched`, by person, video and day), so a video that was finished by a jump to its end is marked as skipped. Nothing is known from before the time was kept. |
 | `GET/POST playlists`, `PUT/DELETE playlists/:id`, `POST playlists/:id/order` | Playlists with their videos in order and the videos in none. A name is unique, a delete refuses a playlist that still holds learnings, and `order` (`ids`) puts the named learnings in the playlist in that order and takes the others out. |
 
 Who may watch: `everyone` (also the help page), `customers` (the help page only), `staff` (every person of the organization; when the learning has an area that is one of the portals, only members who may open that portal, and managers), and `chosen` (the listed emails or roles; strict, also for owners). A learning saved before there was an audience is for everyone. The Learnings page lists every learning for its editors, whatever the audience, so they can preview it. A read-only member cannot keep their place.
 
 The help page (`GET /api/public/o/:org/support/learnings`) shows only `everyone` and `customers` videos, with `chapters` and, for a visitor key, `progress`; `POST /api/public/o/:org/support/learnings/:id/progress` (`visitor`, `positionSec`, `done`) keeps a visitor's place.
+
+### Promised times
+
+Every hour (`support.promises`) the open tickets of each organization are looked at. One that is in the last quarter of the
+time to its first reply or to resolve it, or past it, goes into one email to whoever has it, or to everyone in Support when
+nobody has it: at most once a day for each of these times, and never while the ticket waits for its customer. The alert rules
+"A ticket is close to a promised time" and "A ticket is past a promised time" tell a channel. Settings turns this off.
+
+`POST tickets/:id/escalate` with a `reason` puts the priority one step up with its due times, counts the `escalation` level, keeps the
+reason as an internal note and tells whoever has the ticket (an email, and `support.escalated` on their open pages). A ticket
+that went past a promised time within the last day is escalated the same way by itself, once; Settings turns that off.
 
 ### Without sign-in
 
@@ -166,6 +182,20 @@ when the browser opens no windows. It stores nothing on that website, and passes
 With "AI answers chats first" on, AI answers from the published FAQs and articles. When it cannot help, fails, or the
 visitor asks for a person, the chat goes to the team and the alert rules hear of it. A colleague who answers takes over.
 
+Settings can name the colleagues who take chats (at most 20). A new chat, or one AI hands over, then goes to the one with a Support page
+open first, then with the fewest open chats, then who was given one longest ago (`_chat_agents`; an open page says so every minute with
+`POST here`). They hear it on their open pages (`support.chat-assigned`) or, with none open, by email. The chat stays `waiting`: anyone may
+still pick it up, and the visitor reads a name only then. Nobody is given a chat outside the opening hours.
+
+`chat_clock.rs` looks at quiet chats every 15 seconds. When Settings has a time for it, AI steps in for a visitor nobody answered in
+time, with a line that says so; it does that once, and never after it gave the chat to the team. A chat in which nobody wrote for the set
+minutes is closed, unless the visitor waits for an answer; both sides read when (`closesAt`). Settings can also email every closed
+chat to its visitor. All three start off.
+
+Settings can give live chat opening hours: from when to when on each weekday, in a named time zone; an end before the start is on the
+next day. Outside them the help page and the chat show the offline message (`chatAway`, `away`), and AI answers first even
+when it is off otherwise. A visitor who asks for a person then, or whom AI cannot help, reads that the team answers when it is back.
+
 ## MCP tools
 
 Every tool checks the same permissions as its route. The ones that change something ask for a reason; those marked *
@@ -174,14 +204,18 @@ also need a person's yes.
 | Tools | For |
 | --- | --- |
 | `support_dashboard` (`from`, `to`, `compare`), `support_list`, `support_get_ticket`, `support_find_customers`, `support_customer_history`, `support_transcript`, `support_mail_threads` | Reading a queue, one ticket, one customer, a transcript, the latest emails. |
-| `support_open_ticket`, `support_reply_to_ticket`, `support_set_ticket_status`, `support_triage_ticket`, `support_reopen_ticket`, `support_change_tickets`*, `support_rating_link`, `support_email_transcript`*, `support_link_payment`, `support_ask_approval`, `support_withdraw_approval` | Working on tickets. |
+| `support_open_ticket`, `support_reply_to_ticket`, `support_set_ticket_status`, `support_triage_ticket`, `support_reopen_ticket`, `support_escalate_ticket`, `support_change_tickets`*, `support_rating_link`, `support_email_transcript`*, `support_link_payment`, `support_ask_approval`, `support_withdraw_approval` | Working on tickets. |
 | `support_raise_urgent_alert`, `support_take_urgent_alert`, `support_resolve_urgent_alert`, `support_urgent_alert_to_ticket` | Urgent alerts. |
 | `support_request_callback`, `support_check_callback_reason`, `support_record_call` | Callbacks. |
 | `support_get_chat`, `support_reply_to_chat`, `support_close_chat`, `support_chat_to_ticket`, `support_name_chat_visitor`, `support_chat_to_customer` | Live chat. |
 | `support_set_mail_words`, `support_list_inboxes`, `support_read_inbox`*, `support_alert_results`, `support_slack_channels`, `support_test_alert`* | Word rules of a mailbox and the connected inbox it reads (owners and admins), alert rules. |
+| `support_learning_comments`, `support_remove_learning_comment`* | Comments under a learning on the help page. |
+| `support_draft_reply` | A drafted reply for a ticket, not sent. |
+| `support_canned_replies`, `support_save_canned_reply`, `support_delete_canned_reply`* | Ready answers for tickets and chats. |
 | `support_ask_playbook` | An answer from the playbook, with the entries it is from. |
 | `support_publish_learning`, `support_delete_learning`* | Learnings. |
 | `support_learning_library`, `support_watch_learning`, `support_save_learning_progress`, `support_restart_learning` | The Learning console for the connected person (every member): what they may watch, one video, their place. The operator sees what a manager sees and has no progress. |
+| `support_team_training` | How the team is doing with the learning videos, or one colleague (owners and admins). |
 | `support_playlists`, `support_save_playlist`, `support_delete_playlist`*, `support_order_playlist`, `support_set_learning_audience`, `support_set_learning_chapters` | Arranging learnings (owners and admins): playlists, who may watch, area, chapters. |
 | `support_learning_languages`, `support_set_learning_languages` | The other languages a learning is heard in, as links. |
 | `support_list_subtitles`, `support_save_subtitles`, `support_translate_subtitles`, `support_write_subtitles_from_speech`, `support_delete_subtitles`* | The subtitles of a learning. |

@@ -49,6 +49,8 @@ pub enum Scope {
     Person,
     Channel,
     App,
+    /// Everything the organization uses together: only its monthly budget (`budget`), never a limit to set.
+    Organization,
 }
 
 impl Scope {
@@ -66,6 +68,7 @@ impl Scope {
             Self::Person => "person",
             Self::Channel => "channel",
             Self::App => "app",
+            Self::Organization => "organization",
         }
     }
 }
@@ -144,6 +147,9 @@ pub struct Settings {
     pub email_people: bool,
     pub alert_emails: Vec<String>,
     pub utc_offset_minutes: i64,
+    /// USD for the whole organization per calendar month; None = no budget.
+    pub monthly_budget_usd: Option<f64>,
+    pub budget_warn_percent: f64,
 }
 
 impl Default for Settings {
@@ -159,6 +165,8 @@ impl Default for Settings {
             email_people: true,
             alert_emails: Vec::new(),
             utc_offset_minutes: 330,
+            monthly_budget_usd: None,
+            budget_warn_percent: NEAR_LIMIT_PERCENT,
         }
     }
 }
@@ -185,6 +193,10 @@ impl Settings {
             email_people: flag(v, "emailPeople", d.email_people),
             alert_emails: list(v, "alertEmails"),
             utc_offset_minutes: offset,
+            monthly_budget_usd: num(v, "monthlyBudgetUsd"),
+            budget_warn_percent: num(v, "budgetWarnPercent")
+                .unwrap_or(d.budget_warn_percent)
+                .clamp(1.0, 99.0),
         }
     }
 }
@@ -459,7 +471,7 @@ fn owner_of(a: &Allowance) -> String {
     match a.scope {
         Scope::Person => "Your".into(),
         Scope::Channel => format!("The {}", channel_name(&a.key)),
-        Scope::App => format!("The {}", a.key),
+        Scope::App | Scope::Organization => format!("The {}", a.key),
     }
 }
 
@@ -472,7 +484,9 @@ pub fn refusal(a: &Allowance, reason: Reason, period: Period, resets_at: i64) ->
                     .into()
             }
             Scope::Channel => format!("AI usage is switched off for {}.", channel_name(&a.key)),
-            Scope::App => format!("AI usage is switched off for {}.", a.key),
+            Scope::App | Scope::Organization => {
+                format!("AI usage is switched off for {}.", a.key)
+            }
         },
         _ => {
             let limit = if reason == Reason::Usd {
@@ -530,6 +544,7 @@ pub fn check_target(scope: Scope, key: &str) -> Result<(), &'static str> {
         Scope::Channel => Err("That channel is not known."),
         Scope::App if !key.is_empty() && key.len() <= 60 => Ok(()),
         Scope::App => Err("Enter the app or portal id, e.g. crm."),
+        Scope::Organization => Err("The organization has a monthly budget instead."),
     }
 }
 
@@ -676,9 +691,8 @@ pub fn limit_alerts(settings: &Settings, r: &Refusal) -> Vec<LimitAlert> {
         return Vec::new();
     }
     let who = match r.scope {
-        Scope::Person => r.key.clone(),
         Scope::Channel => channel_name(&r.key),
-        Scope::App => r.key.clone(),
+        _ => r.key.clone(),
     };
     let day = r.resets_at.get(0..10).unwrap_or(&r.resets_at);
     let every = match r.period {

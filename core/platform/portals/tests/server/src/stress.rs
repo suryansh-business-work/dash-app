@@ -23,6 +23,7 @@ use mongodb::bson::{Bson, DateTime, Document, doc};
 use mongodb::options::IndexOptions;
 use mongodb::{Collection, IndexModel};
 use portal_engine::error::{ApiError, ApiResult};
+use portal_engine::events::Envelope;
 use portal_engine::http::AppState;
 use portal_engine::mcp::schemars;
 use portal_engine::records::{Actor, RecordView, Records};
@@ -33,6 +34,8 @@ use std::time::Duration;
 
 pub const SETTINGS: &str = "tests_stress_settings";
 pub const MODULE: &str = "stress-runs";
+/// How full the server is, told by Tech after each report.
+pub const LOAD: &str = "tech.server-load.created";
 const SAMPLES: &str = "tests_stress_samples";
 const LIVE: [&str; 3] = ["queued", "running", "stopping"];
 const RUNNER: &str = "runner@tests";
@@ -72,6 +75,8 @@ pub struct StressSettings {
     pub max_duration_seconds: u32,
     /// Stop a run when a report shows more than this percent of requests failing; 0 never stops it.
     pub abort_error_percent: u32,
+    /// Stop a run when the processor or the memory of the server is this full in two reports after each other, in percent; 0 never stops it.
+    pub stop_server_percent: u32,
 }
 
 impl Default for StressSettings {
@@ -86,6 +91,7 @@ impl Default for StressSettings {
             max_users: 100,
             max_duration_seconds: 600,
             abort_error_percent: 50,
+            stop_server_percent: 90,
         }
     }
 }
@@ -126,6 +132,12 @@ impl StressSettings {
         if self.abort_error_percent > 100 {
             return Err(field(
                 "abortErrorPercent",
+                "Use a percentage from 0 to 100.",
+            ));
+        }
+        if self.stop_server_percent > 100 {
+            return Err(field(
+                "stopServerPercent",
                 "Use a percentage from 0 to 100.",
             ));
         }
@@ -424,6 +436,7 @@ pub async fn live_view(records: &Records, org: &str, who: &Who, id: &str) -> Api
                 "at": d.get_datetime("at").map(|t| util::iso(*t)).unwrap_or_default(),
                 "users": n("users"), "rps": n("rps"), "requests": n("requests"), "errors": n("errors"),
                 "p50Ms": n("p50"), "p95Ms": n("p95"), "p99Ms": n("p99"),
+                "serverCpu": d.get_f64("cpu").ok(), "serverMemory": d.get_f64("memory").ok(),
             })
         })
         .collect();
@@ -587,6 +600,59 @@ pub async fn report(
         reason = text(&done.values, "message").to_owned();
     }
     Ok(json!({ "stop": stop, "reason": reason }))
+}
+
+/// How full the server was at a report, told by Tech right after it. Kept with the report; a server that is too full in
+/// two reports after each other stops the run at its next one.
+pub async fn on_event(records: &Records, ev: &Envelope) -> ApiResult<()> {
+    if ev.kind != LOAD || ev.source != "tech" {
+        return Ok(());
+    }
+    let org = ev.org_id.as_str();
+    let said = &ev.data["values"];
+    let id = said["run"].as_str().unwrap_or_default();
+    let Some(run) = records.get(org, MODULE, id).await? else {
+        return Ok(());
+    };
+    if run.deleted_at.is_some() || !LIVE.contains(&text(&run.values, "status")) {
+        return Ok(());
+    }
+    let last: Vec<Document> = samples(records)
+        .find(doc! { "orgId": org, "run": id })
+        .sort(doc! { "at": -1 })
+        .limit(2)
+        .await?
+        .try_collect()
+        .await?;
+    let Some(newest) = last.first() else {
+        return Ok(());
+    };
+    let (cpu, memory) = (figure(said, "cpu"), figure(said, "memory"));
+    samples(records)
+        .update_one(
+            doc! { "_id": newest.get("_id") },
+            doc! { "$set": { "cpu": cpu, "memory": memory } },
+        )
+        .await?;
+    let s = prefs::get::<StressSettings>(records, SETTINGS, org)
+        .await?
+        .settings;
+    let most = f64::from(s.stop_server_percent);
+    let before = |k: &str| last.get(1).and_then(|d| d.get_f64(k).ok()).unwrap_or(0.0);
+    let too_full = |now: f64, k: &str| most > 0.0 && now >= most && before(k) >= most;
+    let what = if too_full(cpu, "cpu") {
+        format!("the processor of the server was {}% busy", rounded(cpu))
+    } else if too_full(memory, "memory") {
+        format!("the memory of the server was {}% full", rounded(memory))
+    } else {
+        return Ok(());
+    };
+    if text(&run.values, "status") == "running" {
+        let why = format!("Stopped: {what}, over the limit of {most}%.");
+        let changes = json!({ "status": "stopping", "stopRequested": true, "message": why });
+        set(records, org, id, changes).await?;
+    }
+    Ok(())
 }
 
 /// How the run ended, with its own totals when the runner has them.
@@ -799,6 +865,7 @@ mod tests {
         assert!(bad(|s| s.max_users = 100_001)["maxUsers"].is_string());
         assert!(bad(|s| s.max_duration_seconds = 5)["maxDurationSeconds"].is_string());
         assert!(bad(|s| s.abort_error_percent = 101)["abortErrorPercent"].is_string());
+        assert!(bad(|s| s.stop_server_percent = 101)["stopServerPercent"].is_string());
         assert!(bad(|s| s.enabled = true)["enabled"].is_string());
         let on = StressSettings {
             enabled: true,

@@ -2,10 +2,16 @@
 
 mod answers;
 mod app;
+mod approval;
 mod booking;
+mod calendar;
 mod chat;
+mod door;
 mod event;
+mod group;
 mod hourly;
+mod insight;
+mod invited;
 mod links;
 mod meetings;
 mod money;
@@ -13,8 +19,10 @@ mod online;
 mod page;
 mod partner;
 mod salon;
+mod tax;
 mod team;
 mod tickets;
+mod upi;
 
 use crate::cx::{DAY, Read, Values, iso, now, values};
 use crate::{Bookings, DEFINITION};

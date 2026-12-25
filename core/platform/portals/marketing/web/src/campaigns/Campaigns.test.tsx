@@ -1,11 +1,11 @@
 import { formatMoney } from '@dashapp/platform-ui';
 import { mockApi, record, renderPage } from '@dashapp/platform-ui/testing';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { API, definition, member, owner } from '../fixtures.ts';
 import { Campaigns } from './Campaigns.tsx';
-import { change } from './Dashboard.tsx';
+import { change, datesProblem } from './Dashboard.tsx';
 import { clock } from './CampaignSettings.tsx';
 
 vi.mock('@dashapp/platform-ui', async (original) => ({ ...(await original<object>()), TrendChart: ({ title }: { title: string }) => <h3>{title}</h3> }));
@@ -45,6 +45,21 @@ describe('Campaign dashboard', () => {
     await waitFor(() => expect(api.to(`GET ${C}/dashboard`)).toHaveLength(2));
     await userEvent.click(screen.getByText('Campaign x1'));
     expect(await screen.findByText('Not found here')).toBeInTheDocument();
+  });
+
+  it('takes dates of one\'s own', async () => {
+    const api = mockApi({ ...around, [`GET ${C}/dashboard`]: board });
+    show('overview');
+    await screen.findByText('Diwali');
+    await userEvent.click(screen.getByLabelText('Period'));
+    await userEvent.click(screen.getByRole('option', { name: 'Own dates' }));
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-02-01' } });
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-03-01' } });
+    expect(await screen.findByText('The first date comes after the last one')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-01-05' } });
+    await waitFor(() => expect(Object.fromEntries(api.to(`GET ${C}/dashboard`).at(-1)!.query)).toMatchObject({ from: '2026-01-05', to: '2026-02-01' }));
+    expect(datesProblem('', '2026-01-01')).toBe('Pick both dates');
+    expect(datesProblem('2025-01-01', '2026-01-02')).toBe('Pick at most 366 days');
   });
 
   it('opens the best campaign', async () => {

@@ -38,6 +38,13 @@ describe('Member or customer box', () => {
     expect(screen.getByText(/^Not a known member or customer/)).toBeInTheDocument();
   });
 
+  it('shows the phones somebody is signed in on and when they were last seen', () => {
+    show({}, known([person({ lastSeen: '2026-12-20T10:00:00Z', devices: [{ app: 'Shop', device: 'Pixel 9' }, { app: 'Bookings', device: '' }] })]));
+    expect(screen.getByText('Shop, Pixel 9')).toBeInTheDocument();
+    expect(screen.getByText('Bookings')).toBeInTheDocument();
+    expect(screen.getByText(/Last seen/)).toBeInTheDocument();
+  });
+
   it('names a person by email or phone when there is no name', async () => {
     show({}, known([person({ name: '' }), person({ key: 'ecomm.customers:c2', name: '', email: '', phone: '+91 90000 11111' })], [person({ key: 'ecomm.customers:c3', name: '' })]));
     expect(screen.getAllByText('asha@blue.in').length).toBeGreaterThan(0);

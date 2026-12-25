@@ -1,0 +1,30 @@
+name: Mac again
+# GitHub's Macs are often all taken: a job that gets none within 15 minutes is cancelled and its run turns red. This
+# starts only such jobs again, after a run and every half hour, until a Mac is free (core/ci/mac-again.mjs). It runs from
+# main alone, whatever branch the run was of.
+on:
+  workflow_run:
+    workflows: [dashapp deploy, tracker app, mobile app, App release, app builder]
+    types: [completed]
+  schedule:
+    - cron: '7,37 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+  checks: read
+  actions: write
+concurrency:
+  group: mac-again
+jobs:
+  again:
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.conclusion != 'skipped')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - run: node core/ci/mac-again.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+        env:
+          GH_TOKEN: ${{ github.token }}

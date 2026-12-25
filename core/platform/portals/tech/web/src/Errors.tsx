@@ -9,8 +9,8 @@ import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import { useRef, useState } from 'react';
-import { errorsPath, errorSummaryPath, sendError, str, triageError, type DayCount, type ErrorDetail, type ErrorSummary } from './api.ts';
-import { Loaded, Stats, Status, useAct } from './common.tsx';
+import { errorsPath, errorSummaryPath, fixPrompt, sendError, str, triageError, type DayCount, type ErrorDetail, type ErrorSummary } from './api.ts';
+import { copy, Loaded, Stats, Status, useAct } from './common.tsx';
 
 const LIVE = ['error-groups'];
 
@@ -23,9 +23,13 @@ export function Errors({ title }: Readonly<{ title: string }>) {
   const module = definition.modules.find((m) => m.id === 'error-groups')!;
   const [opened, setOpened] = useState<PortalRecord | null>(null);
   const refetch = useRef<(() => void) | null>(null);
+  const { busy, act } = useAct();
   return (
     <Stack spacing={2}>
-      <SectionHeader title={title} description="Errors your apps send to the Logs portal, counted together. A resolved error that happens again opens by itself." />
+      <SectionHeader
+        title={title} description="Errors your apps send to the Logs portal, counted together. A resolved error that happens again opens by itself."
+        actions={<Button variant="outlined" color="inherit" disabled={busy} onClick={() => void act(() => copyPrompt(org.slug), 'Copied. Paste it to your coding assistant.')}>Copy fix prompt for open errors</Button>}
+      />
       <Loaded<ErrorSummary> path={errorSummaryPath(org.slug)} live={LIVE}>
         {(s) => (
           <>
@@ -45,6 +49,9 @@ export function Errors({ title }: Readonly<{ title: string }>) {
     </Stack>
   );
 }
+
+/** Words for a coding assistant, on the clipboard. */
+const copyPrompt = async (org: string, id?: string) => copy((await fixPrompt(org, id)).text);
 
 const time = (v: unknown) => (v ? formatDateTime(str(v)) : null);
 
@@ -67,6 +74,7 @@ function Detail({ detail: { error, days }, reload }: Readonly<{ detail: ErrorDet
           {button('Open again', v.status !== 'open', () => triage({ status: 'open' }, 'Open again.'))}
           {button('Create an issue', !v.issue, () => send('issue', 'The issue is made.'))}
           {button('Create a bug', !v.bugAt, () => send('bug', 'Sent to the Tests portal.'))}
+          {button('Copy fix prompt', true, () => void act(() => copyPrompt(org.slug, error.id), 'Copied. Paste it to your coding assistant.'))}
         </Stack>
         <Stack direction="row" spacing={1}>
           <TextField label="Who looks into it" type="email" value={assignee} onChange={(e) => setAssignee(e.target.value)} fullWidth />

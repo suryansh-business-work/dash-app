@@ -53,7 +53,8 @@ if [[ $SHARD == 1/* ]] && [ "$(portals | grep -cxE 'customers|dine|salon|develop
   cp test-results/a11y-findings.json "$WORK/" # this run writes its own
   docker run -d --name e2e-rabbit -p 5673:5672 rabbitmq:4-alpine >/dev/null
   RABBIT=started
-  timeout 90 bash -c 'until docker exec e2e-rabbit rabbitmq-diagnostics -q check_port_connectivity >/dev/null 2>&1; do sleep 1; done'
+  # As its own user: root, asking before the server has started, would make its cookie, and the server could not read it.
+  timeout 90 bash -c 'until docker exec -u rabbitmq e2e-rabbit rabbitmq-diagnostics -q check_port_connectivity >/dev/null 2>&1; do sleep 1; done'
   REPORT_DIR='' E2E_TOGETHER=1 TEST_AMQP_URL='amqp://guest:guest@localhost:5673/%2f' \
     npx playwright test tests/together.spec.ts --output test-results/together || failed=1
   cp "$WORK/a11y-findings.json" test-results/

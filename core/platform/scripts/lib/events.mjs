@@ -20,7 +20,7 @@ export const ENGINE_SENDS = {
   'mcp-calls.created': 'An AI app used a tool', 'mcp-tools.snapshot': 'The tools of the portal',
   'definition-requests.created': 'Asks every portal for its definition', 'definition.snapshot': 'The definition of the portal',
   'screen-texts.snapshot': 'The texts of the screens',
-  'blocked-requests.created': 'Requests over a limit', 'traffic.snapshot': 'How many requests there were',
+  'blocked-requests.created': 'Requests over a limit', 'traffic.snapshot': 'How many requests there were', 'pace.snapshot': 'How fast it answers and how often it fails',
   'screen-errors.created': 'A page broke', 'server-errors.created': 'The server failed at something',
 };
 /** Sent by every portal under one name: the only event without its sender's id in front. */

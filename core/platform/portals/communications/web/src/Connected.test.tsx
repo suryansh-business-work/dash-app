@@ -32,4 +32,11 @@ describe('the connections of the channels', () => {
     renderPage(<Connected />, { definition, session: member });
     expect(await screen.findByText(/could not be read: No answer/)).toBeInTheDocument();
   });
+
+  it('says so when Integrations is away', async () => {
+    mockApi({ [PATH]: { items: [], setup: '', away: true } });
+    renderPage(<Connected />, { definition, session: member });
+    expect(await screen.findByText(/does not answer just now/)).toBeInTheDocument();
+    expect(screen.queryByRole('list')).not.toBeInTheDocument();
+  });
 });

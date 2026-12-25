@@ -36,11 +36,12 @@ type About = {
 /** The browser's title, and what search engines and messengers show of the page. */
 export function useTitle(title: string, { text, at, hidden = false, photo }: About = {}): void {
   const { facts, org, image } = useStore();
-  const full = title ? `${title} | ${facts.name}` : facts.name;
-  const about = text || facts.tagline;
+  const full = title ? `${title} | ${facts.name}` : facts.seoTitle || facts.name;
+  const about = text || facts.seoDescription || facts.tagline;
   const url = SITE + (at === undefined ? window.location.pathname : `/p/${org}${at}`);
   const unseen = hidden || facts.testOn;
-  const picture = photo ? image(photo) : facts.logo;
+  const chosen = photo || facts.sharePicture;
+  const picture = chosen ? image(chosen) : facts.logo;
   useEffect(() => {
     document.title = full;
     meta('name', 'description', about);

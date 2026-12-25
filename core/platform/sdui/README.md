@@ -75,12 +75,22 @@ A list item: `{ id, title, image?, subtitle?, meta?, badge? { text, tone }, prog
 ## Actions
 
 `navigate { route }`, `back`, `reload`, `request { method, url, body?, busy?, errors?, into?, onSuccess?, onError? }`,
-`emit { signal, value? }`, `set { signal, value }`, `toast { text, tone }`, `openUrl { url }`, `switchOrg { org }`,
-`confirm { title, text?, confirmLabel, then }`.
+`emit { signal, value? }`, `set { signal, value }`, `toast { text, tone }`, `openUrl { url }`, `share { text, url }`,
+`switchOrg { org }`, `confirm { title, text?, confirmLabel, then }`.
+
+`share` opens the share sheet of the phone, or of the browser; a browser without one copies the text and the address. `url` is a
+page anybody may open: `https`, or a path of the portal's own website (`/shop/acme/p/tea`), never `/api/…`; it and `text` may be
+templates. An action type an app does not know is skipped, like an unknown component: a phone with an older version stays as it
+is and does nothing on `share`, so a screen should not hang anything else on it.
 
 A list stops at the first action that fails or a cancelled confirm. A request sets `busy` while it runs and ignores
 repeat clicks; a 422 answer's `fields` go to the `errors` signal; another failure shows its `error` as a toast unless
 `onError` is given. URLs must start with `/api/`.
+
+## Words of the renderer
+
+What the Kotlin renderer says by itself ("Load more", "Try again", what went wrong) is the enum `Phrase` in `sdui-core`, in
+English. An app that speaks other languages gives `ScreenHost` a `Phrasebook`; every other text is the server's.
 
 ## In Rust
 

@@ -1,5 +1,6 @@
 package cloud.dashapp.tracker
 
+import cloud.dashapp.sdui.compose.Look
 import cloud.dashapp.sdui.compose.ThemeMode
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -256,10 +257,16 @@ class AppModelTest {
                 }
             val platform = FakePlatform(portal.engine, MemoryStore(mapOf(SecureStore.TOKEN to "dtk_abc")))
             val m = model(portal, platform)
-            m.loadDay()
-            assertNull(m.day.value, "no day before the first heartbeat")
-            m.loadMonth()
-            assertNull(m.month.value)
+            val h = m.history
+            h.loadDay()
+            assertNull(h.day.value, "no day before the first heartbeat")
+            h.stepDay(1)
+            h.loadMonth()
+            assertNull(h.month.value)
+            h.loadRecent()
+            h.loadToday()
+            m.shareMonth()
+            assertTrue(platform.shared.isEmpty())
             m.start()
             m.startTracking("p1", null)
             assertEquals(setOf("note"), m.setPresence("lunch", "x".repeat(141)).keys)
@@ -275,19 +282,24 @@ class AppModelTest {
             assertTrue(m.attendance.value!!.marked)
             portal.on("POST /attendance", """{"error":"Not today","code":"day-off"}""", 403)
             assertEquals(mapOf("form" to "Not today"), m.markAttendance("remote", ""))
-            m.loadDay()
-            assertEquals(TODAY, m.recordsDay)
-            assertEquals("Homepage", m.day.value!!.sessions.single().task)
+            h.loadDay()
+            assertEquals(TODAY, h.recordsDay)
+            assertEquals("Homepage", h.day.value!!.sessions.single().task)
             m.deleteShot("sh1")
-            assertTrue(m.day.value!!.screenshots.isEmpty())
+            assertTrue(h.day.value!!.screenshots.isEmpty())
             m.deleteShot("sh2")
             assertTrue(m.status.value!!.startsWith("No route"))
-            m.loadMonth()
-            assertEquals("2026-09-01", m.reportMonth)
-            assertEquals(92, m.month.value!!.total.activity)
-            assertEquals(20.0, m.earnings.value!!.today.amount)
-            m.loadMonth(-1)
-            assertEquals("2026-08-01", m.reportMonth)
+            h.loadMonth()
+            assertEquals("2026-09-01", h.reportMonth)
+            assertEquals(92, h.month.value!!.total.activity)
+            assertEquals(20.0, h.earnings.value!!.today.amount)
+            m.shareMonth()
+            assertEquals("time-2026-09.csv", platform.shared.single().first)
+            assertTrue("$TODAY,short,,2.00,2.00,0.00,0.00,8.00,92" in platform.shared.single().second, platform.shared.single().second)
+            h.loadMonth(-1)
+            assertEquals("2026-08-01", h.reportMonth)
+            h.showMonth(TODAY)
+            assertEquals("2026-09-01", h.reportMonth)
             m.loadMessages()
             assertEquals("Hello", m.messages.value.messages.single().text)
             assertEquals(1, portal.count("POST /messages/read"))
@@ -315,6 +327,12 @@ class AppModelTest {
             m.setTheme(ThemeMode.Dark)
             assertEquals("Dark", platform.store[SecureStore.THEME])
             assertEquals(ThemeMode.Dark, AppModel(platform).theme.value)
+            m.setLook(Look.Ocean)
+            assertEquals(Look.Ocean, AppModel(platform).look.value)
+            m.setProgressBar(true)
+            assertTrue(AppModel(platform).progressBar.value)
+            m.setProgressBar(false)
+            assertNull(platform.store[SecureStore.PROGRESS])
             m.select(Tab.Report)
             assertEquals(Tab.Report, m.tab.value)
             m.openPortal()
@@ -323,9 +341,39 @@ class AppModelTest {
             assertEquals(Phase.SignedOut(), m.phase.value)
             assertNull(platform.store[SecureStore.TOKEN])
             assertEquals(Tab.Today, m.tab.value)
+            assertNull(h.month.value, "the next person sees nothing of this one")
+            assertEquals("", h.recordsDay)
             m.openPortal()
             assertEquals("https://tracker.dashapp.cloud", platform.opened.last())
             assertEquals(1, portal.count("POST /sign-out"))
+        }
+
+    @Test
+    fun aPersonPausesAndIsToldBeforeRecordingPausesItself() =
+        runTest {
+            val portal = ready()
+            val platform = FakePlatform(portal.engine, MemoryStore(mapOf(SecureStore.TOKEN to "dtk_abc")))
+            val m = model(portal, platform)
+            m.start()
+            m.startTracking("p1", null)
+            assertEquals(platform.clock, m.lastSent.value)
+            platform.clock += 60_000
+            portal.offline = true
+            m.pauseTracking()
+            assertEquals(RecState.Paused to "you", m.tracking.value.state to m.tracking.value.pauseReason)
+            assertEquals("off", platform.alive.last())
+            assertEquals(1, m.waiting.value, "the minute waits until the portal answers")
+            portal.offline = false
+            m.resume()
+            assertEquals(RecState.Recording to "p1", m.tracking.value.state to m.tracking.value.project)
+            assertEquals(0, m.waiting.value)
+            platform.using = false
+            repeat(15) {
+                platform.clock += 60_000
+                m.step()
+            }
+            assertEquals(listOf("Recording pauses in a minute, because the phone is not in use."), platform.reminders)
+            assertEquals(RecState.Paused, m.tracking.value.state)
         }
 
     @Test

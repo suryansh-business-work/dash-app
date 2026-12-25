@@ -1,9 +1,10 @@
 //! MCP tools for the same things people do in the portal: bots, numbers, live chats, runs, the event log and the
 //! settings.
 
-use crate::bots::{self, LinkInput, SaveInput};
+use crate::bots::{self, LinkInput, SaveInput, VersionInput};
 use crate::chats::{self, Query, SayInput, StartInput};
 use crate::flow::{Graph, TestInput};
+use crate::report::{self, ReportInput};
 use crate::routes::try_out;
 use crate::store::{self, Settings};
 use crate::templates;
@@ -43,6 +44,14 @@ struct SaveArgs {
     bot: String,
     #[serde(flatten)]
     save: SaveInput,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+struct VersionArgs {
+    /// The bot's id.
+    bot: String,
+    #[serde(flatten)]
+    input: VersionInput,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -191,7 +200,8 @@ pub fn tools() -> Vec<McpTool> {
         ),
         McpTool::read(
             "get_bot",
-            "One chat bot with its steps (graph) and the problems that keep it from going live. Read it before save_bot.",
+            "One chat bot with its steps (graph), the problems that keep it from going live, the version customers have \
+             (published) and whether it has changes they do not see yet (draft). Read it before save_bot.",
             |c, a: BotArgs| async move { bots::read(&c.state.records, &c.org, &a.bot).await },
         ),
         McpTool::write(
@@ -206,13 +216,30 @@ pub fn tools() -> Vec<McpTool> {
         ),
         McpTool::write(
             "save_bot",
-            "Change a chat bot's settings or steps. Answers the problems left; a live bot with problems is paused. Step kinds: \
+            "Change a chat bot's settings or steps. Answers the problems left. The changes of a live bot wait as a draft: \
+             customers get them with publish_bot. Step kinds: \
              trigger, message, buttons, list, question, media, template, keywords, condition, set_variable, delay, ai_answer, \
              ai_sort, tag, handover, end; get_bot of an existing bot shows their config.",
             |c, a: SaveArgs| async move {
                 bots::save(&c.state.records, &c.org, &a.bot, a.save, &c.actor).await
             },
         ),
+        McpTool::write(
+            "publish_bot",
+            "Give the unpublished changes of a chat bot to its customers as a new version. Ask the user first.",
+            |c, a: VersionArgs| async move {
+                bots::publish(&c.state.records, &c.org, &a.bot, &a.input, &c.actor).await
+            },
+        )
+        .confirmed(),
+        McpTool::write(
+            "discard_bot_changes",
+            "Throw the unpublished changes of a chat bot away, so it is again as its customers have it.",
+            |c, a: VersionArgs| async move {
+                bots::discard(&c.state.records, &c.org, &a.bot, &a.input, &c.actor).await
+            },
+        )
+        .confirmed(),
         McpTool::write(
             "set_bot_status",
             "Switch a chat bot live, pause it (its runs end) or make it a draft again. Live answers real customers: ask the user \
@@ -280,7 +307,8 @@ pub fn tools() -> Vec<McpTool> {
         ),
         McpTool::read(
             "list_chats",
-            "Live chats, newest first: who wrote, the last message, whether a person has it or is waited for.",
+            "Live chats, newest first: who wrote, the last message, whether a person has it or is waited for. With view waiting: \
+             the queue for a person, the longest wait first, with why and since when.",
             |c, a: ListArgs| async move {
                 chats::list(&c.state.records, &c.org, &a.query()).await
             },
@@ -314,6 +342,12 @@ pub fn tools() -> Vec<McpTool> {
             |c, a: OneChat| async move {
                 chats::release(&c.state.records, &c.org, &a.chat, &c.actor.email).await
             },
+        ),
+        McpTool::read(
+            "get_bot_report",
+            "How the bots did in a range of days: people, conversations started, finished, given to a person, abandoned and \
+             failed, per day and per bot, and what the AI steps took. With a bot: how many people reached each step.",
+            |c, a: ReportInput| async move { report::read(&c.state.records, &c.org, &a).await },
         ),
         McpTool::read(
             "list_bot_runs",

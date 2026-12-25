@@ -40,6 +40,7 @@ async fn the_person_of_a_chat_is_judged_kept_and_passed_on() {
     let judge = format!("/chats/{id}/judge");
     let (d, _) = tokio::join!(w.act(&judge, json!({})), w.h.ai_reply(ORG, Ok(&verdict), 9));
     let j = &d["chat"]["judged"];
+    assert_eq!(d["chat"]["moods"][0]["mood"], j["mood"]);
     assert_eq!(
         (&j["score"], &j["mood"], &j["email"]),
         (&json!(91), &json!("positive"), &json!("asha@home.test"))
@@ -182,10 +183,23 @@ async fn ai_looks_back_on_the_messages_of_some_days() {
     let file = format!("/chats/messages.csv?from={}&to={now}&account=c1", now - DAY);
     let call = w.call(&w.member, Method::GET, &file, None).await;
     assert_eq!(call.0, StatusCode::OK);
-    let bytes = review::file(&w.h.records, ORG, &serde_json::from_value(time).unwrap())
-        .await
-        .unwrap();
-    let text = String::from_utf8(bytes).unwrap();
+    let time: review::Period = serde_json::from_value(time).unwrap();
+    let mut texts = Vec::new();
+    for kind in ["csv", "txt", "json"] {
+        let path = file.replace(".csv", &format!(".{kind}"));
+        let call = w.call(&w.member, Method::GET, &path, None).await;
+        assert_eq!(call.0, StatusCode::OK, "{kind}");
+        let bytes = review::file(&w.h.records, ORG, &time, kind).await.unwrap();
+        texts.push(String::from_utf8(bytes).unwrap());
+    }
+    assert!(
+        texts[1].contains("Asha Rao (instagram) They: Is there a table?"),
+        "{}",
+        texts[1]
+    );
+    let whole: Value = serde_json::from_str(&texts[2]).unwrap();
+    assert_eq!(whole["messages"].as_array().unwrap().len(), 2);
+    let text = &texts[0];
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(lines.len(), 3, "{text}");
     assert!(lines[1].contains("Is there a table?") && lines[1].contains("They"));
@@ -228,11 +242,41 @@ async fn ai_answers_chats_and_follows_up_when_it_may() {
     tokio::join!(w.minute(), w.h.ai_reply(ORG, Ok(&left), 7));
     w.minute().await;
     assert_eq!(w.actions().await.len(), 1);
+    // It stays out of that chat until somebody lets it go on.
+    w.message("m2b", "u2", "Hello?", false, now_ms()).await;
+    w.minute().await;
+    assert_eq!(w.actions().await.len(), 1);
+    let chats = w.see("/chats").await;
+    let of = |p: &str| {
+        let all = chats["chats"].as_array().unwrap();
+        all.iter().find(|c| c["person"] == p).unwrap().clone()
+    };
+    assert_eq!(of("u2")["paused"], "Left to people: A complaint");
+    assert_eq!(of("u1")["paused"], "");
+    let path = format!("/chats/{}", of("u2")["id"].as_str().unwrap());
+    assert_eq!(w.act(&path, json!({ "ai": true })).await["paused"], "");
+    let by_hand = w.act(&path, json!({ "ai": false })).await;
+    assert_eq!(by_hand["paused"], "Switched off for this chat.");
+    // It says what it is in its first message, and only then.
+    let line =
+        json!({ "assistantLine": "I am the assistant.", "tone": "Warm", "language": "Hindi" });
+    w.set(line).await;
+    w.act(&path, json!({ "ai": true })).await;
+    w.message("m2c", "u2", "Are you there?", false, now_ms())
+        .await;
+    tokio::join!(w.minute(), w.h.ai_reply(ORG, Ok(&good), 7));
+    let all = w.actions().await;
+    assert!(
+        all.iter()
+            .any(|a| a.data.text == "I am the assistant.\n\nEvery day at nine."),
+        "{all:?}"
+    );
+    let n = all.len();
     // An error rests AI for a while instead of asking every minute.
     w.message("m3", "u3", "Hi", false, now_ms()).await;
     tokio::join!(w.minute(), w.h.ai_reply(ORG, Err("No credit left"), 0));
     w.minute().await;
-    assert_eq!(w.actions().await.len(), 1);
+    assert_eq!(w.actions().await.len(), n);
     w.h.drop().await;
 
     // One message after hours of silence, once; nothing to somebody who answered or asked for quiet.
@@ -264,6 +308,30 @@ async fn ai_answers_chats_and_follows_up_when_it_may() {
     w.answer(true, json!({ "ids": ["f1"] })).await;
     w.minute().await;
     assert_eq!(w.actions().await.len(), 1, "one follow-up is enough");
+
+    // Quiet chats close by themselves; who waits for an answer stays.
+    let mut s = w.see("/social/automation").await["settings"].clone();
+    s["closeAfter"] = json!(91);
+    w.refused(
+        &w.owner,
+        Method::PUT,
+        "/social/automation",
+        Some(s),
+        StatusCode::UNPROCESSABLE_ENTITY,
+    )
+    .await;
+    w.message("d1", "u4", "Hi", false, now - 9 * DAY).await;
+    w.message("d2", "u4", "Hello", true, now - 8 * DAY).await;
+    w.message("e1", "u5", "Hi?", false, now - 8 * DAY).await;
+    let on = json!({ "followUp": false, "closeAfter": 7, "accounts": ["c1"] });
+    w.set(on).await;
+    w.minute().await;
+    let done = mongodb::bson::doc! { "data.status": "done" };
+    let all = crate::store::find::<crate::social::chats::Chat>(&w.h.records, ORG, done)
+        .await
+        .unwrap();
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].data.person, "u4");
     w.h.drop().await;
 }
 

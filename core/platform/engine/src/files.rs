@@ -242,6 +242,36 @@ pub async fn ensure_indexes(db: &Database) -> Result<(), mongodb::error::Error> 
             IndexModel::builder().keys(doc! { "uploadDate": 1 }).build(),
         ])
         .await?;
+    db.collection::<Document>(HELD)
+        .create_index(
+            IndexModel::builder()
+                .keys(doc! { "orgId": 1, "files": 1 })
+                .build(),
+        )
+        .await?;
+    Ok(())
+}
+
+/// Files that something other than a record needs, one document per `org|key`.
+const HELD: &str = "_files_held";
+
+/// Keeps uploaded files that no record has (yet), such as the photos of a request that waits for an answer: from now on
+/// `key` needs `ids` and nothing else, or nothing at all when there are none. [`sweep`] leaves them alone.
+pub async fn hold(
+    db: &Database,
+    org: &str,
+    key: &str,
+    ids: &[String],
+) -> Result<(), mongodb::error::Error> {
+    let held = db.collection::<Document>(HELD);
+    let one = doc! { "_id": format!("{org}|{key}") };
+    if ids.is_empty() {
+        held.delete_one(one).await?;
+    } else {
+        held.update_one(one, doc! { "$set": { "orgId": org, "files": ids } })
+            .upsert(true)
+            .await?;
+    }
     Ok(())
 }
 
@@ -407,7 +437,8 @@ pub(crate) async fn write_stream(
     Ok(())
 }
 
-/// Removes the files uploaded before `cutoff` that no record (deleted ones included) of any `file` field uses.
+/// Removes the files uploaded before `cutoff` that no record (deleted ones included) of any `file` field uses
+/// and nothing holds ([`hold`]).
 /// Returns how many it removed. A file is only ever removed after this check, so a record never loses one it holds.
 pub async fn sweep(
     records: &crate::records::Records,
@@ -453,6 +484,11 @@ pub async fn sweep(
                 .await?
                 .into_iter()
                 .collect();
+            let held = db
+                .collection::<Document>(HELD)
+                .distinct("files", doc! { "orgId": &org, "files": { "$in": batch } })
+                .await?;
+            used.extend(held.iter().filter_map(|b| b.as_str().map(str::to_owned)));
             for (module, path) in &fields {
                 let found = records
                     .coll(module)
@@ -496,10 +532,10 @@ pub async fn upload(
     mut multipart: Multipart,
 ) -> ApiResult<Response> {
     let (user, _) = s.org(&headers, &org).await?;
+    let def = s.records.def_for(&org);
     let field = match (q.get("module"), q.get("field")) {
         (Some(m), Some(f)) => Some(
-            s.records
-                .module(m)?
+            crate::records::module_of(&def, m)?
                 .field(f)
                 .filter(|f| f.kind == crate::def::FieldType::File)
                 .ok_or_else(|| ApiError::bad_request(format!("{f} is not a file field.")))?,
@@ -568,7 +604,7 @@ pub async fn member_may_read(
         Some(false) => true,
         None => false,
     };
-    for m in &records.def.modules {
+    for m in &records.def_for(org).modules {
         for f in m
             .fields
             .iter()

@@ -4,7 +4,7 @@
 //! submission is assigned only to a colleague.
 
 use crate::rules::{self, Errors, text};
-use crate::{banners, consent, films, live, store, usage};
+use crate::{banners, consent, films, languages, live, store, usage};
 use axum::http::StatusCode;
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::extension::{Draft, WriteKind};
@@ -156,6 +156,9 @@ async fn site(records: &Records, d: &mut Draft) -> ApiResult<()> {
             format!("“{bad}” is not a path. Start with /, like /thank-you."),
         );
     }
+    for (field, message) in languages::check(&mut d.values) {
+        e.insert(field, message);
+    }
     for (field, message) in consent::problems(&d.values) {
         e.insert(field, message);
     }
@@ -221,6 +224,15 @@ async fn design_record(records: &Records, d: &Draft) -> ApiResult<()> {
     }
     if !saves(d) {
         return Ok(());
+    }
+    if d.module == "pages"
+        && d.text("path") != d.was("path")
+        && let Some(site) = records.get(&d.org, "sites", d.text("site")).await?
+    {
+        let l = languages::Languages::of(&site.values);
+        if let Some(help) = languages::taken_by(&l, d.text("path")) {
+            return Err(one("path", help));
+        }
     }
     if d.module == "pages" && d.text("kind").starts_with("collection-") {
         template(records, d).await?;

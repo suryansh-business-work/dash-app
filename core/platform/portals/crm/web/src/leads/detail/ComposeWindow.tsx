@@ -7,6 +7,7 @@ import {
   EmailStatusBadge, errorMessage, FloatingWindow, Form, FormAutocomplete, FormField, FormFile, FormSelect, FormSubmit, FormText, HtmlPreview, Loading, notifySuccess, Problem, RichTextEditor,
   useApi, usePortal, useSchemaForm, type FileValue,
 } from '@dashapp/platform-ui';
+import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
 import EmailOutlined from '@mui/icons-material/EmailOutlined';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
@@ -17,7 +18,8 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
 import { useEffect, useState } from 'react';
 import { composeSchema } from '../../schemas.ts';
-import { composePath, idsOf, renderEmail, seedValue, sendEmail, textToHtml, type ComposeOptions, type EmailMode, type Rendered } from './api.ts';
+import { ColdEmails } from './ColdEmails.tsx';
+import { composePath, idsOf, renderEmail, seedValue, sendEmail, sendersPath, textToHtml, type ComposeOptions, type EmailMode, type EmailSenders, type Rendered } from './api.ts';
 
 /** `subject` / `body` start the window as simple text with that draft (an Ask AI email proposal). */
 export type ComposeTarget = { leadId: string; leadName: string; to: string; contactName?: string; subject?: string; body?: string };
@@ -25,6 +27,7 @@ export type ComposeTarget = { leadId: string; leadName: string; to: string; cont
 export function ComposeWindow({ target, onClose, onSent }: Readonly<{ target: ComposeTarget; onClose: () => void; onSent: () => void }>) {
   const { org } = usePortal();
   const options = useApi<ComposeOptions>(composePath(org.slug, target.leadId));
+  const senders = useApi<EmailSenders>(sendersPath(org.slug));
   const form = useSchemaForm(composeSchema, {
     defaultValues: {
       provider: 'default',
@@ -40,7 +43,7 @@ export function ComposeWindow({ target, onClose, onSent }: Readonly<{ target: Co
     },
     onSubmit: async ({ to, cc, files, provider, subject, mode, template: picked, values, text, rich }) => {
       const r = await sendEmail(org.slug, target.leadId, {
-        to, cc, files: idsOf(files), contactName: target.contactName, mode, subject, provider,
+        to, cc, files: idsOf(files), contactName: target.contactName, mode, subject, provider, draft,
         ...(mode === 'template' ? { template: picked, values, body: '' } : { body: mode === 'text' ? text : rich }),
       });
       notifySuccess(r.message || 'Email queued.');
@@ -50,8 +53,11 @@ export function ComposeWindow({ target, onClose, onSent }: Readonly<{ target: Co
   });
   const [rendered, setRendered] = useState<Rendered | null>(null);
   const [rendering, setRendering] = useState(false);
+  const [writing, setWriting] = useState(false);
+  const [draft, setDraft] = useState<string>();
 
   const opts = options.data;
+  const others = (senders.data?.senders ?? []).filter((s) => !s.isDefault);
   const { to, mode, template: templateId, values, text } = form.watch();
   const typed = JSON.stringify(values);
   const template = opts?.templates.find((t) => t.id === templateId);
@@ -87,7 +93,10 @@ export function ComposeWindow({ target, onClose, onSent }: Readonly<{ target: Co
             label="Send through"
             disabled={opts.providers.length === 0}
             hint={opts.providers.length === 0 ? 'No active providers' : undefined}
-            options={opts.providers.map((p) => ({ value: p.id, label: p.isDefault ? `${p.name} · default` : p.name }))}
+            options={[
+              ...opts.providers.map((p) => ({ value: p.id, label: p.isDefault ? `${p.name} · default` : p.name })),
+              ...others.map((s) => ({ value: s.id, label: s.account && s.account !== s.name ? `${s.name} (${s.account})` : s.name })),
+            ]}
           />
           <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>
             <FormAutocomplete name="to" label="To (email)" freeSolo options={opts.to.map((address) => ({ value: address, label: address }))} />
@@ -95,6 +104,7 @@ export function ComposeWindow({ target, onClose, onSent }: Readonly<{ target: Co
           </Stack>
           <FormText name="cc" label="Copy to (optional)" />
           <FormText name="subject" label="Subject" />
+          <Button size="small" color="inherit" startIcon={<AutoAwesomeOutlined fontSize="small" />} onClick={() => setWriting(true)} sx={{ alignSelf: 'flex-start' }}>Write versions with AI</Button>
           <ToggleButtonGroup exclusive size="small" value={mode} onChange={(_, v: EmailMode | null) => v && form.setValue('mode', v)} aria-label="Email content type">
             <ToggleButton value="template">Template</ToggleButton>
             <ToggleButton value="text">Simple Text</ToggleButton>
@@ -138,6 +148,18 @@ export function ComposeWindow({ target, onClose, onSent }: Readonly<{ target: Co
             <FormSubmit color="primary" busyLabel="Sending…">Send email</FormSubmit>
           </Stack>
         </Form>
+      )}
+      {writing && (
+        <ColdEmails
+          leadId={target.leadId} leadName={target.leadName} onClose={() => setWriting(false)}
+          onUse={(version) => {
+            form.setValue('mode', 'text');
+            form.setValue('subject', version.subject);
+            form.setValue('text', version.body);
+            setDraft(version.id);
+            setWriting(false);
+          }}
+        />
       )}
     </FloatingWindow>
   );

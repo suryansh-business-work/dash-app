@@ -48,6 +48,7 @@ import kotlin.coroutines.resume
 
 /** Android entry point; [BuildConfig] says which app this is. The back button walks the app's stack. */
 class MainActivity : ComponentActivity() {
+    private var model: AppModel? = null
     private var answer: ((Boolean) -> Unit)? = null
     private val asking =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { given ->
@@ -68,6 +69,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val platform = AndroidPlatform(this, ::ask, ::take)
         val model = AppModel(platform)
+        this.model = model
+        // Turned around, or opened again from the list of recent apps, it has the link of long ago.
+        val old = savedInstanceState != null || (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+        if (!old) opened(intent)
         onBackPressedDispatcher.addCallback(
             this,
             object : OnBackPressedCallback(true) {
@@ -81,6 +86,16 @@ class MainActivity : ComponentActivity() {
             },
         )
         setContent { App(platform, model) }
+    }
+
+    /** A link while the app is open already. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        opened(intent)
+    }
+
+    private fun opened(intent: Intent) {
+        if (intent.action == Intent.ACTION_VIEW) intent.dataString?.let { model?.linkOpened(it) }
     }
 
     /** Opens the camera, which writes the picture to [into]; false when none was taken. */
@@ -115,6 +130,8 @@ class AndroidPlatform(
             BuildConfig.APP_CODE,
             BuildConfig.APP_COLOR,
             BuildConfig.VERSION_NAME,
+            BuildConfig.APP_SCHEME,
+            BuildConfig.APP_LINK_HOST,
         )
     override val system = "android"
     override val language: String get() = Locale.getDefault().toLanguageTag()
@@ -123,9 +140,23 @@ class AndroidPlatform(
     override val model = "${Build.MANUFACTURER} ${Build.MODEL}"
     override val os = "Android ${Build.VERSION.RELEASE}"
     override val crashes: SecureStore = FileStore(context.filesDir.resolve("broken"))
+    override val screens: SecureStore = FileStore(context.filesDir.resolve("seen"))
     private var refused = false
+    private var words: () -> Words = { Words.English }
+
+    override fun speaks(words: () -> Words) {
+        this.words = words
+    }
 
     override fun onCrash(told: (Throwable) -> Unit) = LastWords.listen(told)
+
+    override fun share(
+        text: String,
+        url: String,
+    ) {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "$text\n$url")
+        show(Intent.createChooser(send, null))
+    }
 
     override fun openUrl(url: String) = show(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
 
@@ -205,7 +236,7 @@ class AndroidPlatform(
                     false
                 }
             }
-        if (!taken) Toast.makeText(context, "No app on this phone opens it.", Toast.LENGTH_LONG).show()
+        if (!taken) Toast.makeText(context, words()(Word.NoAppForIt), Toast.LENGTH_LONG).show()
     }
 
     private fun may(permission: String) = ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED

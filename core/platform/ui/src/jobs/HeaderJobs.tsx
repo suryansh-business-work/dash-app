@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { t } from '../i18n/texts.ts';
 import { errorMessage } from '../api.ts';
 import { usePortal } from '../context.ts';
-import { BULK_DELETE, BULK_RESTORE, canUndo, undoBulkDelete } from '../engine/bulk.ts';
+import { BULK_DELETE, BULK_RESTORE, IMPORT_LIST, canUndo, undoBulkDelete } from '../engine/bulk.ts';
 import { jobStarted, onJobStarted, recordsChanged } from '../engine/happened.ts';
 import { isJobActive, useJobs, type Job } from '../engine/jobs.ts';
 import { notify, notifyError } from '../feedback/notify.tsx';
@@ -27,7 +27,7 @@ export function HeaderJobs() {
       const before = seen.current.get(job.id);
       seen.current.set(job.id, job.status);
       if (before !== 'running' || isJobActive(job)) continue;
-      if (job.kind === BULK_DELETE || job.kind === BULK_RESTORE) recordsChanged((job.params as { module: string }).module);
+      if ([BULK_DELETE, BULK_RESTORE, IMPORT_LIST].includes(job.kind)) recordsChanged((job.params as { module: string }).module);
       notify(job.status === 'completed' ? t('Done: {{job}}', { job: job.label }) : t('Stopped: {{job}}', { job: job.label }), {
         severity: job.status === 'completed' && job.failed === 0 ? 'success' : 'warning',
         duration: 10_000,

@@ -242,8 +242,8 @@ pub async fn remove(records: &Records, org: &str, id: &str) -> ApiResult<Value> 
     Ok(json!({ "removed": true }))
 }
 
-/// Every message of a time as a CSV file, oldest first; the newest 20,000 when there are more.
-pub async fn file(records: &Records, org: &str, p: &Period) -> ApiResult<Vec<u8>> {
+/// Every message of a time as a file (csv, txt or json), oldest first; the newest 20,000 when there are more.
+pub async fn file(records: &Records, org: &str, p: &Period, kind: &str) -> ApiResult<Vec<u8>> {
     p.check()?;
     let newest = doc! { "data.at": -1 };
     let mut rows = store::some::<Message>(records, org, p.filter(), newest, 0, FILE).await?;
@@ -251,11 +251,31 @@ pub async fn file(records: &Records, org: &str, p: &Period) -> ApiResult<Vec<u8>
     let chats = store::find::<Chat>(records, org, doc! {}).await?;
     let chats: HashMap<&str, &Chat> = chats.iter().map(|c| (c.id.as_str(), &c.data)).collect();
     let none = Chat::default();
+    let chat_of = |m: &Message| chats.get(m.chat.as_str()).copied().unwrap_or(&none);
+    if kind == "txt" {
+        let line = |r: &Row<Message>| {
+            let c = chat_of(&r.data);
+            let at = instant(r.data.at);
+            format!("{at} {} ({}) {}\n", c.title(), c.network, said(&r.data))
+        };
+        return Ok(rows.iter().map(line).collect::<String>().into_bytes());
+    }
+    if kind == "json" {
+        let one = |r: &Row<Message>| {
+            let (m, c) = (&r.data, chat_of(&r.data));
+            json!({
+                "at": instant(m.at), "chat": m.chat, "network": c.network, "person": c.title(), "handle": c.handle,
+                "out": m.out, "text": m.text, "files": m.files, "sender": m.sender, "lead": c.lead,
+            })
+        };
+        let all: Vec<Value> = rows.iter().map(one).collect();
+        return Ok(json!({ "messages": all }).to_string().into_bytes());
+    }
     let lines: Vec<Vec<Value>> = rows
         .iter()
         .map(|r| {
             let m = &r.data;
-            let c = chats.get(m.chat.as_str()).copied().unwrap_or(&none);
+            let c = chat_of(m);
             let files: Vec<&str> = m.files.iter().map(|f| f.url.as_str()).collect();
             let side = if m.out { "We" } else { "They" };
             vec![
@@ -286,7 +306,7 @@ pub async fn file(records: &Records, org: &str, p: &Period) -> ApiResult<Vec<u8>
 }
 
 /// The name of the file, with the day it was made.
-pub fn file_name() -> String {
+pub fn file_name(kind: &str) -> String {
     let day: String = instant(now_ms()).chars().take(10).collect();
-    format!("messages-{day}.csv")
+    format!("messages-{day}.{kind}")
 }

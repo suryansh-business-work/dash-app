@@ -1,8 +1,8 @@
 import { mockApi, renderPage } from '@dashapp/platform-ui/testing';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import type { Compare, Expiry, Live } from './api.ts';
+import type { Compare, Expiry, Live, Registration } from './api.ts';
 import { Certificates, Domains, PortMapping, StagingHosts } from './Domains.tsx';
 import { emptyPage, M, options, TECH } from './fixtures.ts';
 
@@ -93,6 +93,37 @@ describe('Domains overview', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Check now' }));
     expect(await screen.findByText('Checked.')).toBeInTheDocument();
     expect(api.to(`GET ${TECH}/expiry`)).toHaveLength(2);
+  });
+});
+
+describe('The registration of a domain', () => {
+  const base = { level: 'healthy' as const, autoRenew: true, renewWarning: false, expiresOn: '2027-05-01', daysLeft: 133 };
+  const registration: Registration = {
+    states: ['client transfer prohibited'], locked: true, transferProtected: true, deleteProtected: false, private: true, after: null, signed: false, nameservers: ['ns1.example.net'], registeredOn: '2020-01-01', changedOn: null,
+    contacts: [{ role: 'Registrant', name: null, company: 'Acme', email: null, phone: null, address: null, hidden: true }, { role: 'Admin', name: null, company: null, email: null, phone: null, address: null, hidden: true }],
+  };
+  const live: Live = { checkedAt: '2026-12-19T10:00:00Z', status: 200, error: null, certificate: null, registryEnds: '2027-05-01', registrar: 'Example Names', registryError: null };
+
+  it('shows its lock, its dates and who it names', async () => {
+    const open = { ...registration, states: [], locked: false, transferProtected: false, private: null, signed: null, contacts: [], after: 'It has run out.' };
+    mockApi({
+      [`GET ${TECH}/expiry`]: { today: '2026-12-19', certificates: [], domains: [{ ...base, id: 'd1', name: 'safe.example', live: { ...live, registration } }, { ...base, id: 'd2', name: 'open.example', live: { ...live, registrar: null, registration: open } }] },
+      [`GET ${M}/domains`]: emptyPage,
+    });
+    renderPage(<Domains title="Domains" />, options());
+    await userEvent.click(await screen.findByRole('button', { name: 'Registration of safe.example' }));
+    const safe = within(await screen.findByRole('dialog', { name: 'safe.example' }));
+    expect(safe.getByText('2027-05-01 (133 days left)')).toBeInTheDocument();
+    expect(safe.getByText('Acme')).toBeInTheDocument();
+    expect(safe.getByText('Hidden from the public.')).toBeInTheDocument();
+    await userEvent.click(safe.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await userEvent.click(screen.getByRole('button', { name: 'Registration of open.example' }));
+    const free = within(await screen.findByRole('dialog', { name: 'open.example' }));
+    expect(free.getByText('It has run out.')).toBeInTheDocument();
+    expect(free.getByText(/Nothing stops a move/)).toBeInTheDocument();
+    expect(free.getByText('The registry names nobody')).toBeInTheDocument();
+    expect(free.getByText(/registry does not name them/)).toBeInTheDocument();
   });
 });
 

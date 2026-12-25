@@ -7,6 +7,9 @@ import { API, definition, member, owner } from '../fixtures.ts';
 import { moved } from './AudienceCheck.tsx';
 import { CampaignPage } from './CampaignPage.tsx';
 
+// The real chart needs a canvas and is tested in platform-ui.
+vi.mock('@dashapp/platform-ui', async (original) => ({ ...(await original<object>()), TrendChart: ({ title }: { title: string }) => <p>{title}</p> }));
+
 const C = `${API}/campaigns/c1`;
 const onBack = vi.fn();
 const onEdit = vi.fn();
@@ -14,14 +17,14 @@ const onOpen = vi.fn();
 beforeEach(() => { vi.clearAllMocks(); });
 vi.setConfig({ testTimeout: 20_000 });
 
-const counts = { all: 60, waiting: 5, reached: 50, delivered: 45, opened: 20, 'not-opened': 30, clicked: 8, converted: 2, unsubscribed: 1, failed: 3, skipped: 2, cancelled: 0 };
+const counts = { all: 60, waiting: 5, reached: 50, delivered: 45, opened: 20, 'not-opened': 30, clicked: 8, replied: 6, converted: 2, unsubscribed: 1, failed: 3, skipped: 2, cancelled: 0 };
 const zero = Object.fromEntries(Object.keys(counts).map((k) => [k, 0]));
 const detail = (values: object, more: object = {}) => ({
   campaign: { ...record({ name: 'Winter', channel: 'email', status: 'planned', goal: 'Ten orders', audience: 'a1', ...values }, { id: 'c1' }), refs: { audience: { id: 'a1', title: 'Buyers', module: 'audiences' } } },
-  counts: zero, leftOut: [], failures: [], links: [], buttons: [], devices: [], machineOpens: 0, quietNow: false, ...more,
+  counts: zero, leftOut: [], failures: [], links: [], buttons: [], facts: {}, days: [], hours: [], machineOpens: 0, quietNow: false, ...more,
 });
 const launched = { launchedAt: '2026-12-01T10:00:00.000Z', launchedBy: 'boss@acme.com' };
-const preview = { contact: 'p1', name: 'Asha', to: 'asha@x.com', channel: 'email', subject: 'Hi Asha', preheader: 'New things', body: '<p>Hello Asha</p>', mediaUrl: null, problems: {}, fields: [] };
+const preview = { contact: 'p1', name: 'Asha', to: 'asha@x.com', channel: 'email', subject: 'Hi Asha', preheader: 'New things', body: '<p>Hello Asha</p>', mediaUrl: null, problems: {}, checks: [], fields: [] };
 const people = {
   reached: 1, leftOut: 2, reasons: [{ reason: 'In an excluded list', count: 1 }], items: [{ id: 'p1', name: 'Asha', email: 'asha@x.com', phone: null, company: 'Acme', reason: null, added: true }],
   total: 30, page: 1, pageSize: 25, hand: { exclude: [], include: ['p1'], leaveOut: [] },
@@ -67,9 +70,10 @@ describe('A campaign before it goes out', () => {
   });
 
   it('says what is missing and why a launch was refused', async () => {
-    const api = mockApi({ [`GET ${C}/detail`]: detail({}), [`GET ${C}/preview`]: { ...preview, contact: null, name: null, to: null, problems: { subject: 'Write a subject', body: 'Write the message' } } });
+    const api = mockApi({ [`GET ${C}/detail`]: detail({}), [`GET ${C}/preview`]: { ...preview, contact: null, name: null, to: null, problems: { subject: 'Write a subject', body: 'Write the message' }, checks: [{ level: 'error', field: 'body', text: 'A link is broken' }, { level: 'warning', field: 'subject', text: 'The subject is long' }] } });
     const { unmount } = show();
-    expect(await screen.findByText('Before it can go out: Write a subject. Write the message.')).toBeInTheDocument();
+    expect(await screen.findByText('Before it can go out: Write a subject. Write the message. A link is broken.')).toBeInTheDocument();
+    expect(screen.getByText('The subject is long')).toBeInTheDocument();
     expect(screen.getByText('Nobody is in the audience yet, so personal fields are empty.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Launch' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Ask for approval' })).toBeDisabled();
@@ -198,7 +202,8 @@ describe('Who gets it', () => {
 describe('A launched campaign', () => {
   const done = detail({ status: 'completed', sentAt: '2026-12-01T11:00:00.000Z', recipients: 60, unsubscribes: 1, ...launched }, {
     counts, leftOut: [{ reason: 'Opted out of marketing email', count: 2 }], failures: [{ reason: 'Mailbox full', count: 3 }],
-    links: [{ url: 'https://shop.example/', clicks: 9, people: 1 }], buttons: [{ text: 'Book', url: 'https://m.example/r/a', clicks: 1 }, { text: 'Help', url: 'https://help.example/', clicks: null }], devices: [{ device: 'phone', count: 12 }], machineOpens: 4,
+    links: [{ url: 'https://shop.example/', clicks: 9, people: 1 }], buttons: [{ text: 'Book', url: 'https://m.example/r/a', clicks: 1 }, { text: 'Help', url: 'https://help.example/', clicks: null }], facts: { device: [{ value: 'phone', count: 12 }], os: [{ value: 'unknown', count: 3 }], browser: [], country: [{ value: 'India', count: 9 }] },
+    days: [{ day: '2026-12-01', opens: 12, clicks: 9 }], hours: Array.from({ length: 24 }, (_, h) => ({ opens: h === 23 ? 12 : 0, clicks: h === 9 ? 9 : 0 })), machineOpens: 4,
   });
 
   it('shows the results and tries the failed ones again', async () => {
@@ -207,7 +212,8 @@ describe('A launched campaign', () => {
     expect(await screen.findByText('https://shop.example/: 9 clicks by 1 person')).toBeInTheDocument();
     expect(screen.getByText('Button “Book”, https://m.example/r/a: 1 click')).toBeInTheDocument();
     expect(screen.getByText(/^Button “Help”, .*not counted/)).toBeInTheDocument();
-    expect(screen.getByText('phone: 12')).toBeInTheDocument();
+    for (const text of ['phone: 12', 'Not known: 3', 'India: 9', 'Most of them between 23:00 and 00:00.', 'Opens and clicks by day']) expect(screen.getAllByText(text)[0]).toBeInTheDocument();
+    expect(screen.getByText('Replied').parentElement).toHaveTextContent('6');
     expect(screen.getByText('Opted out of marketing email: 2')).toBeInTheDocument();
     expect(screen.getByText('Mailbox full: 3')).toBeInTheDocument();
     expect(screen.getByText('Buyers')).toBeInTheDocument();
@@ -251,10 +257,10 @@ describe('A launched campaign', () => {
   });
 
   it('lists the people by what they did, with one story, a file and a new audience', async () => {
-    const asha = { id: 'r1', contact: 'p1', name: 'Asha', email: 'asha@x.com', phone: null, status: 'delivered', reason: null, sentAt: '2026-12-01T10:05:00.000Z', deliveredAt: null, openedAt: null, clickedAt: null, unsubscribedAt: null, opens: 2, clicks: 1, conversions: 1, revenue: 450 };
+    const asha = { id: 'r1', contact: 'p1', name: 'Asha', email: 'asha@x.com', phone: null, status: 'delivered', reason: null, sentAt: '2026-12-01T10:05:00.000Z', deliveredAt: null, openedAt: null, clickedAt: null, unsubscribedAt: null, repliedAt: null, opens: 2, clicks: 1, conversions: 1, revenue: 450 };
     const ben = { ...asha, id: 'r2', name: 'Ben', email: null, phone: '+9198', status: 'skipped', reason: 'No email address', sentAt: null, conversions: 0 };
     const api = mockApi({
-      [`GET ${C}/detail`]: done, [`GET ${C}/preview`]: preview, [`GET ${C}/recipients`]: { items: [asha, ben], total: 60, page: 1, pageSize: 25 },
+      [`GET ${C}/detail`]: done, [`GET ${C}/preview`]: preview, [`GET ${C}/recipients`]: { items: [asha, ben, { ...ben, id: 'r3', name: 'Cem', status: 'delivered', reason: null, repliedAt: '2026-12-01T11:00:00.000Z' }], total: 60, page: 1, pageSize: 25 },
       [`GET ${API}/campaign-people/r1/events`]: { items: [{ kind: 'sent', detail: null, device: null, at: '2026-12-01T10:05:00.000Z' }, { kind: 'click', detail: 'https://shop.example/', device: 'phone, Chrome', at: '2026-12-01T10:06:00.000Z' }] },
       [`GET ${API}/campaign-people/r2/events`]: { status: 500, body: { error: 'The story is not available' } },
       [`GET ${API}/contacts/p1/campaigns`]: { items: [], reached: 0, opened: 0, clicked: 0 },
@@ -263,6 +269,7 @@ describe('A launched campaign', () => {
     show(owner, '/o/acme/campaigns?campaign=c1&view=people');
     expect(await screen.findByText('No email address')).toBeInTheDocument();
     expect(screen.getByText('Left out')).toBeInTheDocument();
+    expect(screen.getByText('Replied')).toBeInTheDocument();
     expect(screen.getByText(formatMoney(450))).toBeInTheDocument();
     await userEvent.click(screen.getAllByRole('button', { name: 'Story' })[0]!);
     expect(await screen.findByText(/Pressed a link: https:\/\/shop.example\/ \(phone, Chrome\)/)).toBeInTheDocument();

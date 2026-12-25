@@ -19,6 +19,7 @@ import { useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import { count, Empty, Loading, Problem } from './common.tsx';
 import { type Catalogue, cataloguePath, type ProviderTemplate } from './deskApi.ts';
+import { ReadyScenarios } from './ReadyScenarios.tsx';
 import { scenarioSchema } from './schemas.ts';
 import { deleteScenario, type Happening, previewScenario, saveScenario, type Scenario, type ScenarioBody, type ScenarioLook, type Scenarios, scenariosPath } from './whatsappApi.ts';
 import { WhatsappBubble } from './WhatsappBubble.tsx';
@@ -49,9 +50,9 @@ function Look({ look }: Readonly<{ look: ScenarioLook }>) {
   );
 }
 
-type EditorProps = Readonly<{ was?: Scenario; happenings: Happening[]; templates: ProviderTemplate[]; onClose: () => void; onSaved: (all: Scenarios) => void }>;
+type EditorProps = Readonly<{ was?: Scenario; picture: string; happenings: Happening[]; templates: ProviderTemplate[]; onClose: () => void; onSaved: (all: Scenarios) => void }>;
 
-function Editor({ was, happenings, templates, onClose, onSaved }: EditorProps) {
+function Editor({ was, picture, happenings, templates, onClose, onSaved }: EditorProps) {
   const { org } = usePortal();
   const [look, setLook] = useState<{ of: string; look: ScenarioLook } | null>(null);
   const keysOf = (id: string) => templates.find((t) => t.id === id)?.variables ?? [];
@@ -79,7 +80,8 @@ function Editor({ was, happenings, templates, onClose, onSaved }: EditorProps) {
     },
   });
   const draft = form.watch();
-  const known = happenings.find((h) => h.id === draft.event)?.vars ?? [];
+  const happening = happenings.find((h) => h.id === draft.event);
+  const known = happening?.vars ?? [];
   const picked = templates.find((t) => t.id === draft.template);
   const gone = draft.template !== '' && !picked;
   const add = (key: string, name: string) => {
@@ -93,7 +95,11 @@ function Editor({ was, happenings, templates, onClose, onSaved }: EditorProps) {
       <FormSelect name="event" label="When" required>
         {happenings.map((h) => <MenuItem key={h.id} value={h.id}>{h.group}: {h.label}</MenuItem>)}
       </FormSelect>
-      <FormRadio name="audience" label="Who gets it" row options={[{ value: 'person', label: 'The person it is about' }, { value: 'team', label: 'Numbers of the team' }]} />
+      <FormRadio
+        name="audience" label="Who gets it" row
+        hint={happening?.byEmail && draft.audience === 'person' ? 'It goes to the number Customers has for the email address. Nobody gets it when there is none.' : undefined}
+        options={[{ value: 'person', label: 'The person it is about' }, { value: 'team', label: 'Numbers of the team' }]}
+      />
       {draft.audience === 'team' && <FormText name="numbers" label="Numbers" required multiline hint="Up to 10, with their country code, separated by commas or lines." />}
       <FormSelect
         name="template" label="Approved template" required
@@ -102,7 +108,7 @@ function Editor({ was, happenings, templates, onClose, onSaved }: EditorProps) {
         {gone && <MenuItem value={draft.template} disabled>{was!.templateName || 'No longer there'}</MenuItem>}
         {templates.map((t) => <MenuItem key={t.id} value={t.id}>{t.name} ({t.language}{t.connection && `, ${t.connection}`})</MenuItem>)}
       </FormSelect>
-      {picked && MEDIA.includes(picked.header) && <FormText name="mediaUrl" label={`Address of the ${picked.header}`} required hint="A public address that starts with https://" />}
+      {picked && MEDIA.includes(picked.header) && <FormText name="mediaUrl" label={`Address of the ${picked.header}`} required={!(picked.header === 'image' && picture)} hint={picked.header === 'image' && picture ? 'Empty shows the picture of the ready-made scenarios.' : 'A public address that starts with https://'} />}
       {picked && picked.variables.length > 0 && (
         <Stack spacing={1.5} role="group" aria-label="Values">
           <Typography variant="body2" color="text.secondary">
@@ -124,6 +130,12 @@ function Editor({ was, happenings, templates, onClose, onSaved }: EditorProps) {
     </FormDialog>
   );
 }
+
+/** How the template of a ready-made one stands at WhatsApp. */
+const standing = ({ status, note }: { status: string; note: string }) =>
+  status === 'pending-approval' || status === 'approved'
+    ? 'It switches itself on once WhatsApp approved its text.'
+    : `WhatsApp did not approve its text${note && `: ${note}`}. Change it under WhatsApp templates and send it again.`;
 
 const whom = (s: Scenario) => (s.audience === 'team' ? `to ${count(s.numbers.split(/[,;\n]+/).filter((n) => n.trim()).length)} of the team` : 'to the person it is about');
 
@@ -153,10 +165,11 @@ function Row({ scenario: s, label, editable, onEdit, onSaved }: RowProps) {
         <Box sx={{ flexGrow: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
           <Typography variant="body2" sx={{ fontWeight: 600 }}>{s.name}</Typography>
           <Typography variant="body2" color="text.secondary">{label}: {s.templateName || 'no template yet'}, {whom(s)}</Typography>
+          {s.waiting && <Typography variant="body2">{standing(s.waiting)}</Typography>}
           <Typography variant="caption" color="text.secondary" component="div">{s.sent ? `${count(s.sent)} written, the last ${formatDateTime(s.lastAt!)}` : 'Nothing sent yet'}</Typography>
         </Box>
         <Switch
-          checked={s.enabled} disabled={!editable || busy} slotProps={{ input: { 'aria-label': `Send: ${s.name}` } }}
+          checked={s.enabled} disabled={!editable || busy || Boolean(s.waiting)} slotProps={{ input: { 'aria-label': `Send: ${s.name}` } }}
           onChange={(e) => { const enabled = e.target.checked; void run(() => saveScenario(org.slug, { ...bodyOf(s), enabled }, s)); }}
         />
       </Stack>
@@ -177,6 +190,7 @@ export function WhatsappScenarios({ title }: Readonly<{ title: string }>) {
   const approved = useApi<Catalogue>(cataloguePath(org.slug, 'approved', ''));
   const [saved, setSaved] = useState<Scenarios | null>(null);
   const [open, setOpen] = useState<Scenario | 'new' | null>(null);
+  const [ready, setReady] = useState(false);
   const editable = canManage(session, org);
   const all = saved ?? data;
   const of = new Map(all?.happenings.map((h) => [h.id, h]));
@@ -187,7 +201,12 @@ export function WhatsappScenarios({ title }: Readonly<{ title: string }>) {
     <Stack spacing={2}>
       <SectionHeader
         title={title} description="What happens in your other portals and is also sent on WhatsApp, once each time, with a template WhatsApp approved."
-        actions={editable && <Button variant="contained" onClick={() => setOpen('new')} disabled={!all || !approved.data}>New scenario</Button>}
+        actions={editable && (
+          <>
+            <Button variant="outlined" onClick={() => setReady(true)} disabled={!all}>Ready-made</Button>
+            <Button variant="contained" onClick={() => setOpen('new')} disabled={!all || !approved.data}>New scenario</Button>
+          </>
+        )}
       />
       {!editable && <Alert severity="info">Only owners and admins of the organization can change these.</Alert>}
       <Typography variant="body2" color="text.secondary">
@@ -206,7 +225,8 @@ export function WhatsappScenarios({ title }: Readonly<{ title: string }>) {
           </Card>
         ))}
       </Box>
-      {open && <Editor was={open === 'new' ? undefined : open} happenings={all!.happenings} templates={templates} onClose={() => setOpen(null)} onSaved={(now) => { setSaved(now); setOpen(null); }} />}
+      {ready && <ReadyScenarios all={all!} onClose={() => setReady(false)} onSaved={setSaved} />}
+      {open && <Editor was={open === 'new' ? undefined : open} picture={all!.picture} happenings={all!.happenings} templates={templates} onClose={() => setOpen(null)} onSaved={(now) => { setSaved(now); setOpen(null); }} />}
     </Stack>
   );
 }

@@ -10,11 +10,13 @@
 
 use crate::clock::{DAY_MS, MINUTE_MS, day_of, format, now_ms};
 use crate::monitors::whole;
+use crate::trail;
 use futures::TryStreamExt;
 use mongodb::Collection;
 use mongodb::bson::{Bson, DateTime, Document, doc};
 use portal_engine::catalog::catalog;
-use portal_engine::error::ApiResult;
+use portal_engine::error::{ApiError, ApiResult};
+use portal_engine::events::{Envelope, OUTBOX};
 use portal_engine::records::Records;
 use portal_engine::screen_errors;
 use serde_json::{Value, json};
@@ -116,6 +118,65 @@ fn weight(status: &str) -> u8 {
     }
 }
 
+/// What each of Tech's own jobs does, in one line.
+fn about(job: &str) -> Option<&'static str> {
+    Some(match job {
+        "tech.note-taker" => {
+            "Tells the note taker its rules, and to pause while the server is full."
+        }
+        "tech.monitors" => "Checks every monitor that is due, and moves planned work along.",
+        "tech.status-emails" => "Writes to people who follow a status page when there is news.",
+        "tech.portal-modes" => "Tells every portal which ones are closed.",
+        "tech.it" => "Reminds of licences, warranties and access that end.",
+        "tech.limits" => "Counts the requests that were limited, and lifts blocks that ended.",
+        "tech.server-tools" => {
+            "Starts the backup that is due and removes old backups and installers."
+        }
+        "tech.container-usage" => "Keeps what each service uses of the processor and the memory.",
+        "tech.server" => "Keeps a reading of the server: processor, memory, disk and load.",
+        "tech.portal-answers" => "Asks every portal whether it answers, and how fast.",
+        "tech.readings" => "Looks at the readings and tells of what is wrong.",
+        "tech.upkeep" => "Looks for newer versions of packages and old notes to remove.",
+        "tech.domains" => {
+            "Asks the internet about every domain: certificate, registration and DNS."
+        }
+        "tech.deletions" => "Deletes accounts whose waiting time is over.",
+        "tech.job-health" => "Remembers how each job of this list did.",
+        "tech.sign-ins" => "Removes old sign-in checks.",
+        _ => return None,
+    })
+}
+
+/// Runs a job at once: one of Tech's own, or one that another portal told of (`<portal>:<job>`, as the list says it).
+pub async fn run_now(records: &Records, org: &str, id: &str, by: &str) -> ApiResult<Value> {
+    let gone = || ApiError::not_found("This job is not on the list any more.");
+    let (portal, job) = id.split_once(':').ok_or_else(gone)?;
+    if portal == OWN {
+        let row = rows(records).await?;
+        let row = row
+            .iter()
+            .find(|r| r.get_str("_id") == Ok(job))
+            .ok_or_else(gone)?;
+        if standing(row, now_ms()) == "running" {
+            return Err(crate::routes::clash("It is running now."));
+        }
+        portal_engine::schedule::due_now(records, job).await?;
+    } else {
+        let told = doc! { "name": FAILED_RUN, "portal": portal, "component": job };
+        let known = records.db.collection::<Document>("tech_own_errors");
+        known.find_one(told).await?.ok_or_else(gone)?;
+    }
+    // The portal hears it; and the event log keeps who asked.
+    let values = json!({ "portal": portal, "job": job });
+    let data = json!({ "id": portal_engine::seal::token(12), "title": id, "values": values, "changed": [], "source": null });
+    let ev = Envelope::new(portal_engine::schedule::RUN, OWN, org, by, 0, data);
+    let outbox = records.db.collection::<Document>(OUTBOX);
+    outbox.insert_one(ev.outbox_doc()).await?;
+    records.outbox_ready.notify_one();
+    trail::note(records, org, &format!("job:{id}"), "Ran it now", by).await?;
+    Ok(json!({ "asked": true }))
+}
+
 /// Every scheduled job, the ones that have problems first, for the last `days` days.
 pub async fn overview(records: &Records, days: i64) -> ApiResult<Value> {
     let days = days.clamp(1, DAYS);
@@ -159,7 +220,7 @@ pub async fn overview(records: &Records, days: i64) -> ApiResult<Value> {
             _ => known.as_ref().map(|k| k.2.clone()).unwrap_or_default(),
         };
         jobs.push(json!({
-            "id": format!("{OWN}:{name}"), "portal": "Tech", "job": name, "own": true, "status": status,
+            "id": format!("{OWN}:{name}"), "portal": "Tech", "job": name, "own": true, "about": about(&name), "status": status,
             "runs": whole(&row, "runs"), "failures": known.as_ref().map_or(0, |k| k.0),
             "consecutive": whole(&kept, "consecutive"), "lastOk": stamp(whole(&kept, "lastOkAt")),
             "lastFailure": if ended_badly { stamp(finished) } else { known.as_ref().map_or(Value::Null, |k| stamp(k.1)) },

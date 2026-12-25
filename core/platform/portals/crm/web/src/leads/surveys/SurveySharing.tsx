@@ -2,7 +2,7 @@
  * Sharing a survey with everybody: without a name or only with a proven email address, the thank-you text, the link to
  * copy (with a source, to see where people came from) and stopping it. Owners and admins change it.
  */
-import { Card, errorMessage, Form, FormRadio, FormSubmit, FormText, notifyError, notifySuccess, useConfirm, usePortal, useSchemaForm } from '@dashapp/platform-ui';
+import { Card, errorMessage, Form, FormDate, FormNumber, FormRadio, FormSubmit, FormText, notifyError, notifySuccess, useConfirm, usePortal, useSchemaForm } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
@@ -45,7 +45,7 @@ export function SurveySharing({ survey, onChanged }: Readonly<{ survey: Survey; 
   const share = survey.share;
   const live = share?.state === 'live';
   const form = useSchemaForm(surveyShareSchema, {
-    defaultValues: { mode: share?.mode ?? 'anonymous', thanks: share?.thanks ?? '' },
+    defaultValues: { mode: share?.mode ?? 'anonymous', thanks: share?.thanks ?? '', closesOn: share?.closesOn ?? '', maxAnswers: share?.maxAnswers ?? null },
     onSubmit: async (values) => {
       await shareSurvey(org.slug, survey.id, values);
       notifySuccess(live ? 'Saved.' : 'The survey is live. Copy its link.');
@@ -73,6 +73,10 @@ export function SurveySharing({ survey, onChanged }: Readonly<{ survey: Survey; 
               { value: 'verified', label: 'With an email address, proven by a code. They get a copy, and the answers show on the lead with that address' },
             ]} />
             <FormText name="thanks" label="Thank-you text (optional)" multiline minRows={2} />
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+              <FormDate name="closesOn" label="Last day to answer (optional)" />
+              <FormNumber name="maxAnswers" label="Close after this many answers (optional)" />
+            </Stack>
             <div><FormSubmit>{live ? 'Save' : 'Share the survey'}</FormSubmit></div>
           </Form>
         </Card>

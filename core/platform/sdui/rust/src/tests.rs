@@ -91,6 +91,7 @@ fn every_action_serializes_with_its_type_and_camel_case_fields() {
         },
         Action::SwitchOrg { org: "acme".into() },
         Action::confirm("Sure?", "", "Yes", vec![Action::Back]),
+        Action::share("Green tea", "/shop/acme/p/tea"),
     ];
     let v = serde_json::to_value(&all).unwrap();
     let kinds: Vec<&str> = v
@@ -110,6 +111,10 @@ fn every_action_serializes_with_its_type_and_camel_case_fields() {
         json!({ "type": "confirm", "title": "Sure?", "confirmLabel": "Yes", "then": [{ "type": "back" }] })
     );
     assert_eq!(v[7], json!({ "type": "openUrl", "url": "https://x" }));
+    assert_eq!(
+        v[10],
+        json!({ "type": "share", "text": "Green tea", "url": "/shop/acme/p/tea" })
+    );
     // `with` leaves non-requests alone.
     assert_eq!(Action::Back.with("b", None, vec![]), Action::Back);
 }
@@ -436,4 +441,31 @@ fn a_screen_says_where_it_leads() {
     assert!(seen.contains(&to("home")) && !seen.contains(&to("sent")));
     assert_eq!(seen.len(), 3);
     assert_eq!(opened.get(), 3, "each once");
+}
+
+#[test]
+fn what_is_shared_has_words_and_a_page_that_opens_outside_the_app() {
+    let problems = |text: &str, url: &str| {
+        let press = vec![Action::share(text, url)];
+        let screen = Screen::new("s", "S", ui::button("Share", "text", press));
+        check(&screen.state("link", "")).len()
+    };
+    for url in [
+        "/shop/acme/p/tea",
+        "https://acme.in/tea",
+        "$event.url",
+        "$signal:link",
+    ] {
+        assert_eq!(problems("Green tea", url), 0, "{url}");
+    }
+    for url in [
+        "",
+        "/api/public/x",
+        "//evil.example",
+        "http://acme.in",
+        "$signal:other",
+    ] {
+        assert_eq!(problems("Green tea", url), 1, "{url}");
+    }
+    assert_eq!(problems(" ", "/shop"), 1);
 }

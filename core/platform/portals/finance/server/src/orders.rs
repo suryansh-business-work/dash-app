@@ -60,6 +60,7 @@ pub async fn remember(
         RETURNS
     } else {
         facts.extend(doc! {
+            "coupon": t("discountCode"), "discount": cash("discount"), "phone": t("phone"),
             "total": cash("total"), "paid": cash("paid"), "refunded": cash("refunded"),
             "reason": words(&t("cancelReason")), "since": t("cancelledAt"),
             "test": rules::flag(v, "test") == Some(true),
@@ -127,6 +128,16 @@ pub async fn some(
 pub async fn numbered(records: &Records, org: &str, number: &str) -> ApiResult<Option<Document>> {
     let mine = doc! { "number": number };
     Ok(some(records, ORDERS, org, mine).await?.into_iter().next())
+}
+
+/// An order as the page of its payment shows it: what was bought, the coupon and who to call.
+pub fn shown(d: &Document) -> Value {
+    let cash = |k: &str| major(d.get_i64(k).unwrap_or(0));
+    json!({
+        "number": word(d, "number"), "status": word(d, "status"), "items": word(d, "items"),
+        "coupon": word(d, "coupon"), "discount": cash("discount"), "total": cash("total"),
+        "customer": word(d, "customer"), "email": word(d, "email"), "phone": word(d, "phone"),
+    })
 }
 
 pub fn word<'a>(d: &'a Document, key: &str) -> &'a str {
@@ -246,7 +257,17 @@ async fn owed(records: &Records, org: &str) -> ApiResult<Vec<Owed>> {
 }
 
 pub async fn payments_of(records: &Records, org: &str, order: &str) -> ApiResult<Vec<RecordView>> {
-    let mine = obj(json!({ "gateway": SHOP, "gatewayOrderId": order }));
+    paid_at(records, org, SHOP, order).await
+}
+
+/// The payments another portal (`gateway`: "Shop", "Bookings") told of for one of its numbers.
+async fn paid_at(
+    records: &Records,
+    org: &str,
+    gateway: &str,
+    order: &str,
+) -> ApiResult<Vec<RecordView>> {
+    let mine = obj(json!({ "gateway": gateway, "gatewayOrderId": order }));
     records.all(org, "payments", &mine).await
 }
 
@@ -282,9 +303,14 @@ pub fn is_open(r: &RecordView) -> bool {
     OPEN.contains(&status_of(r).as_str())
 }
 
-/// Every refund on the payments of an order.
-pub async fn refunds_of(records: &Records, org: &str, order: &str) -> ApiResult<Vec<RecordView>> {
-    let paid = payments_of(records, org, order).await?;
+/// Every refund on the payments of an order of the shop or of a booking.
+pub async fn refunds_of(
+    records: &Records,
+    org: &str,
+    gateway: &str,
+    order: &str,
+) -> ApiResult<Vec<RecordView>> {
+    let paid = paid_at(records, org, gateway, order).await?;
     let ids: Vec<&str> = paid.iter().map(|p| p.id.as_str()).collect();
     let mine = doc! { "values.payment": { "$in": ids } };
     found(records, org, "refunds", mine, &[]).await
@@ -292,7 +318,7 @@ pub async fn refunds_of(records: &Records, org: &str, order: &str) -> ApiResult<
 
 /// Refunds Finance already asked for on an order's payments and nobody finished.
 pub async fn open_refunds(records: &Records, org: &str, order: &str) -> ApiResult<Vec<RecordView>> {
-    let mut all = refunds_of(records, org, order).await?;
+    let mut all = refunds_of(records, org, SHOP, order).await?;
     all.retain(is_open);
     Ok(all)
 }

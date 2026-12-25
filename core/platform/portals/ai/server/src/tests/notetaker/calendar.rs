@@ -13,12 +13,16 @@ fn event(id: &str, link: &str, minutes: i64) -> Value {
     // Milliseconds that end in no zero: a time is kept without those.
     let start = iso((now_ms() / 1000 + minutes * 60) * 1000 + 123);
     json!({ "id": id, "title": format!("Meeting {id}"), "start": start, "end": "", "link": link,
-        "organizer": "", "people": 2 })
+        "organizer": "", "people": 2, "guests": ["Ravi@blue.in", "room", "ravi@blue.in"] })
 }
 
 impl World {
     /// Answers what the portal asks Integrations until `n` questions are answered.
-    async fn integrations(&self, n: usize, of: impl Fn(&str, &str) -> Result<Value, String>) {
+    pub(super) async fn integrations(
+        &self,
+        n: usize,
+        of: impl Fn(&str, &str) -> Result<Value, String>,
+    ) {
         let asks = self.h.records.db.collection::<Document>("_asks");
         let mut done = 0;
         while done < n {
@@ -135,6 +139,14 @@ async fn books_moves_and_cancels_what_the_calendar_says() {
         json!([{ "id": "c1", "name": "asha@acme.com", "owner": "asha@acme.com", "meetings": 2, "problem": null }])
     );
     assert!(said["at"].is_string() && said["error"].is_null(), "{said}");
+
+    let guests = |m: &Value| m["guests"].clone();
+    let (_, listed) = w.get(&w.admin, &nt("/meetings")).await;
+    let two_of = listed["items"].as_array().unwrap();
+    assert!(
+        two_of.iter().all(|m| guests(m) == json!(["ravi@blue.in"])),
+        "{listed}"
+    );
 
     // The same again changes nothing; a new time moves the meeting; one that is gone is cancelled.
     let moved = event("one", LINK, 90);

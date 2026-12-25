@@ -6,7 +6,7 @@ use crate::clock::{DAY_MS, MINUTE_MS, flag, format, list, now_ms, parse, text};
 use crate::incidents::{self, INCIDENTS, MAINTENANCE};
 use crate::monitors::{self, Watched, touches};
 use crate::pages::Online;
-use crate::reports::REPORTS;
+use crate::reports::{self, REPORTS};
 use crate::routes::{every, field_error};
 use crate::settings;
 use crate::{store, subscribers};
@@ -33,10 +33,13 @@ pub fn page() -> PublicPage {
         seen(&ctx.records, &ctx.org).await
     })
     .on_submit(|ctx, body| async move {
-        if body["step"] == "subscribe" {
-            subscribers::ask(&ctx.records, &ctx.org, &body).await
-        } else {
-            report(&ctx.records, &ctx.org, &body).await
+        match body["step"].as_str() {
+            Some("subscribe") => subscribers::ask(&ctx.records, &ctx.org, &body).await,
+            Some("look-up") => {
+                let number = body["number"].as_str().unwrap_or_default();
+                reports::look_up(&ctx.records, &ctx.org, number).await
+            }
+            _ => report(&ctx.records, &ctx.org, &body).await,
         }
     })
 }
@@ -241,14 +244,15 @@ async fn report(records: &Records, org: &str, body: &Value) -> ApiResult<Value> 
     }
     let screenshots = pictures(records, org, body).await?;
     let some = |s: &str| if s.is_empty() { Value::Null } else { json!(s) };
-    let values = json!({ "summary": summary, "details": some(&details), "reportedBy": some(&email),
+    let number = reports::number();
+    let values = json!({ "number": number, "summary": summary, "details": some(&details), "reportedBy": some(&email),
         "service": some(&service), "page": "Status page", "status": "open", "severity": "medium",
         "screenshots": screenshots });
     let values = values.as_object().cloned().unwrap_or_default();
     records
         .create(org, REPORTS, &values, None, &Actor::person(VISITOR))
         .await?;
-    Ok(json!({ "saved": true }))
+    Ok(json!({ "saved": true, "number": number }))
 }
 
 /// The status page as its own people see it: the link, what visitors see, and the open incidents with every update.

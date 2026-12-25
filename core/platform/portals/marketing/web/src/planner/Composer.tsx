@@ -1,6 +1,6 @@
 /** Writing a post once for several networks: its own words for each, a picture, hashtags, the AI, and when it goes out. */
 import {
-  ApiError, fileUrl, formatDateTime, formatValue, FormAutocomplete, FormDateTime, FormDialog, FormField, FormSelect, FormTags, FormText, ImageLibrary, listQuery, moduleApi, useApi, usePortal,
+  ApiError, errorMessage, fileUrl, formatDateTime, formatValue, FormAutocomplete, FormDateTime, FormDialog, FormField, FormSelect, FormTags, FormText, ImageLibrary, listQuery, moduleApi, notifyWarning, useApi, usePortal,
   useSchemaForm, withQuery, type LibraryImage,
 } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
@@ -24,8 +24,8 @@ import { list, str, type Page } from '../api.ts';
 import { choices, FormRecord, localInput, useRun } from '../common.tsx';
 import { addFile } from '../media/api.ts';
 import { composeSchema } from '../schemas.ts';
-import { compose, editPost, mediaAddress, timesPath, writeCaptions, type Compose, type NetworkRule, type Planner, type PostRow } from './api.ts';
-import { FORMATS, formatOf, mediaOf, nextAt, places, staysOut, stillNeeds, WEEKDAYS, withTags } from './rules.ts';
+import { checkPosts, compose, editPost, mediaAddress, timesPath, writeCaptions, type Compose, type NetworkRule, type Planner, type PostRow } from './api.ts';
+import { bulkText, FORMATS, formatOf, mediaOf, nextAt, places, shapeProblem, staysOut, stillNeeds, WEEKDAYS, withTags } from './rules.ts';
 
 /** What the composer starts with: a post to change, or the first words of a new one. */
 export type Start = { post?: PostRow; title?: string; text?: string; brief?: string; at?: string; media?: string; alt?: string; campaign?: string };
@@ -66,7 +66,7 @@ function placed({ status, message, fields }: ApiError): never {
   throw new ApiError(status, message, Object.fromEntries(Object.entries(fields).map(([k, m]) => [here(k), m])));
 }
 
-export function Composer({ planner, start, onClose, onDone }: Readonly<{ planner: Planner; start: Start; onClose: () => void; onDone: () => void }>) {
+export function Composer({ planner, start, onClose, onDone, onChecked }: Readonly<{ planner: Planner; start: Start; onClose: () => void; onDone: () => void; /** The posts have a new score. */ onChecked?: () => void }>) {
   const { org } = usePortal();
   const { post } = start;
   const options = places(planner);
@@ -79,8 +79,17 @@ export function Composer({ planner, start, onClose, onDone }: Readonly<{ planner
         title, text, captions: own(captions), targets: picked.map(({ network, account }) => ({ network, account })), media_url: media,
         media_urls: mediaOf('', more), formats: own(formats), first_comment: comment, alt_text: alt, collaborators, link, campaign, labels, action, at: at ? new Date(at).toISOString() : '',
       };
-      await (post ? editPost(org.slug, post.id, body) : compose(org.slug, body)).catch(placed);
+      const saved = post
+        ? editPost(org.slug, post.id, body).then((r) => [r.post])
+        : compose(org.slug, body).then((r) => r.posts);
+      const posts = await saved.catch(placed);
       onDone();
+      // Up to ten at once; the lists show the scores when they are there.
+      if (!planner.settings.autoCheck || !text.trim()) return;
+      void checkPosts(org.slug, posts.slice(0, 10).map((p) => p.id)).then((r) => {
+        if (r.failed > 0) notifyWarning(bulkText(r, 'checked'));
+        onChecked?.();
+      }, (e: unknown) => notifyWarning(`The post was not checked: ${errorMessage(e)}`));
     },
   });
   const values = form.watch();
@@ -206,7 +215,7 @@ function Preview({ rule, values }: Readonly<{ rule: NetworkRule; values: Values 
             options={rule.formats.map((f) => ({ value: f, label: FORMATS[f]! }))}
           />
         )}
-        {media.map((m, n) => <Shown key={m} address={m} name={media.length > 1 ? `Picture or video ${n + 1}` : undefined} />)}
+        {media.map((m, n) => <Shown key={m} address={m} check={(w, h) => shapeProblem(rule.id, formatOf(rule, draft), w, h)} name={media.length > 1 ? `Picture or video ${n + 1}` : undefined} />)}
         <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{words || 'Nothing written yet.'}</Typography>
         {link && <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{link}</Typography>}
         {comment && !out.includes('the first comment') && <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>First comment: {comment}</Typography>}
@@ -219,9 +228,21 @@ function Preview({ rule, values }: Readonly<{ rule: NetworkRule; values: Values 
 }
 
 /** A picture of this portal, or a link: pages may not load pictures from other sites. */
-export function Shown({ address, name }: Readonly<{ address: string; name?: string }>) {
+export function Shown({ address, name, check }: Readonly<{ address: string; name?: string; /** What does not fit about its shape, once it was loaded. */ check?: (width: number, height: number) => string | null }>) {
+  const [size, setSize] = useState<[number, number] | null>(null);
   if (!address) return null;
-  if (address.startsWith(`${window.location.origin}/`)) return <Box component="img" src={address} alt={name ?? 'The post\'s picture'} sx={{ maxWidth: '100%', maxHeight: 240, objectFit: 'contain' }} />;
+  if (address.startsWith(`${window.location.origin}/`)) {
+    const problem = size && check?.(...size);
+    return (
+      <>
+        <Box
+          component="img" src={address} alt={name ?? 'The post\'s picture'} sx={{ maxWidth: '100%', maxHeight: 240, objectFit: 'contain' }}
+          onLoad={(e) => { const { naturalWidth: w, naturalHeight: h } = e.currentTarget as HTMLImageElement; setSize([w, h]); }}
+        />
+        {problem && <Typography variant="body2" color="error">{problem}</Typography>}
+      </>
+    );
+  }
   return <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}><Link href={address} target="_blank" rel="noreferrer" variant="body2">{name ? `Open ${name.toLowerCase()}` : 'Open the picture or video'}</Link></Typography>;
 }
 

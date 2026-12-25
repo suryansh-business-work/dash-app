@@ -286,12 +286,17 @@ pub async fn load(records: &Records) -> Result<(), mongodb::error::Error> {
             money.insert(org.to_owned(), code.to_owned());
         }
     }
+    let mut fields = crate::own_fields::read(records).await?;
+    for org in fields.keys() {
+        lists.entry(org.clone()).or_default();
+    }
     let defs = lists
         .into_iter()
         .map(|(org, own)| {
+            let fields = fields.remove(&org).unwrap_or_default();
             let def = records
                 .def
-                .for_org(&own, money.get(&org).map(String::as_str));
+                .for_org(&own, &fields, money.get(&org).map(String::as_str));
             (org, Arc::new(def))
         })
         .collect();
@@ -331,7 +336,31 @@ pub fn for_session(records: &Records, org: &str) -> Value {
             lists.insert(id.clone(), json!(f.options[f.own_options..]));
         }
     }
-    json!({ "lists": lists, "currency": records.currency(org) })
+    json!({ "lists": lists, "currency": records.currency(org), "fields": crate::own_fields::for_session(&def) })
+}
+
+/// Records of `org` per value of one field (per item when it is a list), deleted ones included.
+pub(crate) async fn field_usage(
+    records: &Records,
+    org: &str,
+    module: &str,
+    field: &str,
+    is_list: bool,
+) -> ApiResult<HashMap<String, i64>> {
+    let path = format!("$values.{field}");
+    let mut p = vec![doc! { "$match": { "orgId": org, &path[1..]: { "$nin": [Bson::Null, ""] } } }];
+    if is_list {
+        p.push(doc! { "$unwind": &path });
+    }
+    p.push(doc! { "$group": { "_id": &path, "n": { "$sum": 1_i64 } } });
+    let rows: Vec<Document> = records
+        .coll(module)
+        .aggregate(p)
+        .await?
+        .try_collect()
+        .await?;
+    let count = |r: &Document| Some((r.get_str("_id").ok()?.to_owned(), r.get_i64("n").ok()?));
+    Ok(rows.iter().filter_map(count).collect())
 }
 
 /// Records of `org` per option of `list`, deleted ones included (they can be restored).
@@ -343,23 +372,8 @@ async fn usage(records: &Records, org: &str, list: &str) -> ApiResult<HashMap<St
             .iter()
             .filter(|f| f.option_list.as_deref() == Some(list))
         {
-            let path = format!("$values.{}", f.key);
-            let mut p =
-                vec![doc! { "$match": { "orgId": org, &path[1..]: { "$nin": [Bson::Null, ""] } } }];
-            if f.kind.is_list() {
-                p.push(doc! { "$unwind": &path });
-            }
-            p.push(doc! { "$group": { "_id": &path, "n": { "$sum": 1_i64 } } });
-            let rows: Vec<Document> = records
-                .coll(&m.id)
-                .aggregate(p)
-                .await?
-                .try_collect()
-                .await?;
-            for r in rows {
-                if let Ok(v) = r.get_str("_id") {
-                    *out.entry(v.to_owned()).or_default() += r.get_i64("n").unwrap_or(0);
-                }
+            for (v, n) in field_usage(records, org, &m.id, &f.key, f.kind.is_list()).await? {
+                *out.entry(v).or_default() += n;
             }
         }
     }
@@ -499,7 +513,7 @@ async fn write(
     Ok(true)
 }
 
-fn now() -> String {
+pub(crate) fn now() -> String {
     stamp(DateTime::now())
 }
 
@@ -703,11 +717,11 @@ pub(crate) fn routes() -> Router<AppState> {
 }
 
 /// The signed-in owner or admin of the organization.
-async fn manager(s: &AppState, headers: &HeaderMap, org: &str) -> ApiResult<String> {
+pub(crate) async fn manager(s: &AppState, headers: &HeaderMap, org: &str) -> ApiResult<String> {
     let (user, access) = s.org(headers, org).await?;
     if limited(&user, &access) {
         return Err(ApiError::forbidden(
-            "Only owners and admins of the organization change its lists.",
+            "Only owners and admins of the organization change its lists and fields.",
         ));
     }
     Ok(user.email)

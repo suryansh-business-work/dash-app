@@ -4,7 +4,7 @@
  * the exact words the agent gets for one lead.
  */
 import {
-  errorMessage, FormDialog, FormRows, FormSelect, FormSwitch, FormText, Loading, notifyError, notifySuccess, Problem, StatusChip, useApi, useConfirm, usePortal,
+  errorMessage, FormDialog, FormSwitch, FormText, Loading, notifyError, notifySuccess, Problem, StatusChip, useApi, useConfirm, usePortal,
   useSchemaForm, y,
 } from '@dashapp/platform-ui';
 import AccountTreeOutlined from '@mui/icons-material/AccountTreeOutlined';
@@ -17,9 +17,10 @@ import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { crmPath } from '../api.ts';
 import {
-  ACTIONS, blankStep, deleteWorkflow, previewWorkflow, saveWorkflow, SOURCES, STEP_KINDS, workflowSchema, type CallWorkflow, type Step, type WorkflowValues,
+  blankStep, deleteWorkflow, previewWorkflow, saveWorkflow, STEP_KINDS, workflowSchema, type CallWorkflow, type Step, type WorkflowValues,
 } from '../leads/detail/callingApi.ts';
 import { listLeads, type LeadRow } from '../leads/api.ts';
+import { WorkflowCanvas } from './WorkflowCanvas.tsx';
 
 const kindLabel = (k: string) => STEP_KINDS.find((s) => s.value === k)?.label ?? k;
 
@@ -90,7 +91,7 @@ export function CallWorkflows(_props: Readonly<{ title: string }>) {
   );
 }
 
-/** Create or change one workflow, step by step. */
+/** Create or change one workflow, its steps on a canvas. */
 export function WorkflowDialog({ workflow, onClose, onSaved }: Readonly<{ workflow: CallWorkflow | null; onClose: () => void; onSaved: () => void }>) {
   const { org } = usePortal();
   const form = useSchemaForm(workflowSchema, {
@@ -104,38 +105,13 @@ export function WorkflowDialog({ workflow, onClose, onSaved }: Readonly<{ workfl
     },
   });
   const steps = form.watch('steps') as Step[];
-  const ids = steps.map((s) => s.id).filter(Boolean).map((id) => ({ value: id, label: id }));
   return (
-    <FormDialog title={workflow ? 'Edit workflow' : 'Add workflow'} submitLabel={workflow ? 'Save changes' : 'Add'} form={form} onClose={onClose} maxWidth="md">
+    <FormDialog title={workflow ? 'Edit workflow' : 'Add workflow'} submitLabel={workflow ? 'Save changes' : 'Add'} form={form} onClose={onClose} maxWidth="lg">
       <FormText name="name" label="Name" required autoFocus />
       <FormText name="description" label="Description" />
       <FormText name="entry" label="When the AI uses it" required multiline minRows={2} hint={'Such as "The lead wants to book a visit".'} />
       <FormSwitch name="active" label="Active" />
-      <FormRows<Step> name="steps" label="Step" addLabel="Add step" max={60} reorderable newRow={() => blankStep(steps.length + 1)} rowTitle={(s, i) => `${i + 1}. ${kindLabel(s.kind)} (${s.id || 'no id'})`}>
-        {(nameOf, index) => {
-          const step = steps[index];
-          return (
-            <Stack spacing={1}>
-              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-                <FormText name={nameOf('id')} label="Step id" required />
-                <FormSelect name={nameOf('kind')} label="Kind" options={[...STEP_KINDS]} />
-              </Stack>
-              <FormText name={nameOf('text')} label="What the AI says, asks or checks" multiline minRows={1} />
-              {step?.kind === 'data' && <FormSelect name={nameOf('source')} label="Data to read" options={[...SOURCES]} />}
-              {step?.kind === 'action' && <FormSelect name={nameOf('action')} label="Action" options={[...ACTIONS]} />}
-              {step?.kind === 'action' && step.action === 'set_lead_stage' && <FormText name={nameOf('stage')} label="Stage" />}
-              <FormRows<{ to: string; when: string }> name={nameOf('next')} label="Next" addLabel="Add a next step" max={10} newRow={() => ({ to: '', when: '' })}>
-                {(branch) => (
-                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-                    <FormSelect name={branch('to')} label="Go to" options={ids} />
-                    <FormText name={branch('when')} label="When" hint="Empty: always." />
-                  </Stack>
-                )}
-              </FormRows>
-            </Stack>
-          );
-        }}
-      </FormRows>
+      <WorkflowCanvas steps={steps} errors={form.formState.errors.steps} onChange={(next) => form.setValue('steps', next, { shouldDirty: true, shouldValidate: form.formState.isSubmitted })} />
     </FormDialog>
   );
 }

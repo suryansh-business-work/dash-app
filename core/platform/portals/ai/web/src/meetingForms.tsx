@@ -41,7 +41,7 @@ function WordsFields({ form }: Readonly<{ form: Form }>) {
 
 /** What the server is sent for a filled-in form. */
 export function bookingOf(v: InferType<typeof meetingSchema>): Booking {
-  const body: Booking = { title: v.title, language: v.language, use: v.use || undefined };
+  const body: Booking = { title: v.title, language: v.language, use: v.use || undefined, guests: v.guests.length > 0 ? v.guests : undefined };
   if (v.how === 'words') return { ...body, transcript: { text: v.text, name: v.fileName || undefined } };
   return { ...body, meetUrl: v.meetUrl, consent: true, scheduledAt: v.when === 'later' ? new Date(v.startsAt).toISOString() : undefined };
 }
@@ -54,7 +54,7 @@ export function MeetingDialog({ options, onDone, onClose }: BookProps) {
   const form = useSchemaForm(meetingSchema, {
     defaultValues: {
       how: 'meet' as 'meet' | 'words', title: '', meetUrl: '', when: 'now' as 'now' | 'later', startsAt: '', language: options.defaultLanguage,
-      use: options.uses[0]?.value ?? '', consent: false, text: '', fileName: '',
+      use: options.uses[0]?.value ?? '', guests: '', consent: false, text: '', fileName: '',
     },
     onSubmit: async (values) => onDone(await bookMeeting(org.slug, bookingOf(values))),
   });
@@ -81,6 +81,7 @@ export function MeetingDialog({ options, onDone, onClose }: BookProps) {
         <FormSelect name="language" label="Language" options={options.languages} />
         <FormSelect name="use" label="Kind of meeting" hint="The notes are written for this kind." options={options.uses} />
       </Stack>
+      <FormText name="guests" label="People invited" hint="Their email addresses. The CRM shows the meeting with the contacts and deals it knows them from." />
       {meet && <FormSwitch name="consent" label="Everyone in the meeting has been told it is recorded." />}
     </FormDialog>
   );

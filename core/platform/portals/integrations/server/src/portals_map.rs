@@ -43,7 +43,7 @@ fn is_on(d: &Document) -> bool {
 
 /// The organization's connections, as [`crate::dispatch::pick`] sorts them.
 async fn all(state: &AppState, org: &str, slot: Option<&str>) -> ApiResult<Vec<Document>> {
-    let mut which = doc! { "org": org };
+    let mut which = store::all_of(org);
     if let Some(s) = slot {
         which.insert("slot", s);
     }

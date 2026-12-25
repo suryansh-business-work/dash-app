@@ -79,9 +79,34 @@ pub const FIELDS: &[(&str, Kind)] = &[
     ("whatsappOptedOut", Kind::Flag),
     ("hasEmail", Kind::Flag),
     ("hasPhone", Kind::Flag),
+    ("customer", Kind::Flag),
+    ("customerSeen", Kind::Activity),
+    ("visits", Kind::Number),
+    ("spent", Kind::Number),
+    ("campaignSent", Kind::Activity),
+    ("campaignOpened", Kind::Activity),
+    ("campaignClicked", Kind::Activity),
+    ("campaignReplied", Kind::Activity),
 ];
 
+/// The fields that are worked out from other records; `crate::facts` puts them with the contact.
+pub const FACTS: [&str; 8] = [
+    "customer",
+    "customerSeen",
+    "visits",
+    "spent",
+    "campaignSent",
+    "campaignOpened",
+    "campaignClicked",
+    "campaignReplied",
+];
+/// What the key of one of the organization's own contact fields starts with here.
+pub const OWN: &str = "own:";
+
 pub fn kind_of(field: &str) -> Option<Kind> {
+    if field.strip_prefix(OWN).is_some_and(|k| !k.is_empty()) {
+        return Some(Kind::Text);
+    }
     FIELDS.iter().find(|(f, _)| *f == field).map(|(_, k)| *k)
 }
 

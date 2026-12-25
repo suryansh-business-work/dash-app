@@ -2,8 +2,9 @@
 //! as the routes, so opt-outs, pauses and limits hold here too.
 
 use crate::{
-    campaigns, catalogue, compose, design, inbound, library, logs, mailboxes, notices, otp, outbox,
-    preferences, routes, rules, scenarios, slack, traffic, whatsapp,
+    call_words, campaigns, catalogue, compose, design, domains, inbound, library, logs, mailboxes,
+    notices, otp, outbox, own_mailboxes, preferences, ready, routes, rules, scenarios, slack,
+    traffic, versions, whatsapp,
 };
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::mcp::schemars::{self, JsonSchema};
@@ -60,9 +61,9 @@ struct AccountArgs {
 #[derive(Default, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 struct MailboxArgs {
-    /// The id of the mailbox, from list_inboxes.
+    /// The id of the mailbox, from list_inboxes or list_my_mailboxes.
     mailbox: String,
-    /// connect, read, stop or disconnect.
+    /// What to do with it, as the tool says.
     action: String,
 }
 
@@ -183,6 +184,37 @@ struct CampaignAct {
     campaign_id: String,
     /// start, pause, resume, cancel (for good), retry (sends its failed messages again) or copy (a new draft).
     action: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct VersionsArgs {
+    /// The email template's id.
+    template_id: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ReadyArgs {
+    /// The id of a happening, from list_whatsapp_scenarios.
+    event: String,
+    /// The id of the connection, from list_whatsapp_accounts.
+    connection: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct CallArgs {
+    /// The id of the calls record.
+    call_id: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct VersionArgs {
+    /// The email template's id.
+    template_id: String,
+    version: i64,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -314,14 +346,14 @@ struct ChangeArgs {
 #[serde(default, deny_unknown_fields)]
 struct PersonArgs {
     email: String,
-    /// email (default) or whatsapp.
+    /// email (default), whatsapp or sms.
     channel: String,
 }
 
 #[derive(Default, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 struct SummaryArgs {
-    /// email (default) or whatsapp.
+    /// email (default), whatsapp or sms.
     channel: String,
     days: Option<i64>,
 }
@@ -333,14 +365,6 @@ struct OtpArgs {
     start: String,
     /// Last day, YYYY-MM-DD (at most 31 days later).
     end: String,
-}
-
-fn channel(asked: &str) -> &'static str {
-    if asked == "whatsapp" {
-        "whatsapp"
-    } else {
-        "email"
-    }
 }
 
 fn today() -> String {
@@ -507,7 +531,7 @@ fn reads() -> Vec<McpTool> {
                     &call.state.records,
                     &call.org,
                     &a.email,
-                    channel(&a.channel),
+                    rules::preference_channel(&a.channel),
                 )
                 .await
             },
@@ -516,8 +540,13 @@ fn reads() -> Vec<McpTool> {
             "get_preference_summary",
             "How many people switched messages off or back on over the last days, by category and reason.",
             |call: ToolCall, a: SummaryArgs| async move {
-                routes::summary_of(&call.state.records, &call.org, channel(&a.channel), a.days)
-                    .await
+                routes::summary_of(
+                    &call.state.records,
+                    &call.org,
+                    rules::preference_channel(&a.channel),
+                    a.days,
+                )
+                .await
             },
         ),
         McpTool::read(
@@ -743,6 +772,24 @@ fn writes() -> Vec<McpTool> {
                 mailboxes::list(&call.state.records, &call.org, &call.actor).await
             },
         ),
+        McpTool::read(
+            "list_my_mailboxes",
+            "The Gmail and Microsoft mailboxes the person you act for connected as their own, to send emails from (send_message with connection `mine`); the one marked usual is used. `apps` are the ways to sign in to another.",
+            |call: ToolCall, _: NoArgs| async move {
+                own_mailboxes::list(&call.state.records, &call.org, &call.actor).await
+            },
+        ),
+        McpTool::write(
+            "manage_my_mailbox",
+            "Does one thing with a mailbox of the person you act for. add (mailbox: the id of an app) and connect: answers the address of the provider's sign-in page, which they have to open and agree on themselves. usual: emails go from this one. test: sends an email to the mailbox itself. disconnect: ends the sign-in; ask before it.",
+            |call: ToolCall, a: MailboxArgs| async move {
+                let r = &call.state.records;
+                if a.action == "add" {
+                    return own_mailboxes::add(r, &call.org, &a.mailbox, &call.actor).await;
+                }
+                own_mailboxes::act(r, &call.org, &a.mailbox, &a.action, &call.actor).await
+            },
+        ),
         McpTool::write(
             "manage_inbox",
             "Does one thing with a mailbox. connect: answers the address of the provider's sign-in page, which the person you act for has to open and agree on themselves. read: reads new mails now. stop: no longer reads the inbox. disconnect: ends the sign-in; one that was added here goes away. Ask the person before stop and disconnect.",
@@ -816,6 +863,14 @@ fn writes() -> Vec<McpTool> {
         )
         .confirmed(),
         McpTool::write(
+            "set_up_ready_whatsapp_scenario",
+            "Sends the ready-made wording of a happening (ready in list_whatsapp_scenarios) to WhatsApp for approval and makes its scenario. Once it is approved the scenario switches itself on and real people get the message: show the user the wording and ask first.",
+            |call: ToolCall, a: ReadyArgs| async move {
+                ready::set_up(&call.state.records, &call.org, &a.event, &a.connection, &call.actor).await
+            },
+        )
+        .confirmed(),
+        McpTool::write(
             "delete_whatsapp_scenario",
             "Deletes a WhatsApp scenario, so its message no longer goes out. Ask the user first.",
             |call: ToolCall, a: ScenarioId| async move {
@@ -842,6 +897,44 @@ fn writes() -> Vec<McpTool> {
             |call: ToolCall, a: DesignArgs| async move {
                 let r = &call.state.records;
                 design::save(r, &call.org, &a.template_id, &a.design, &a.subject, &call.actor).await
+            },
+        ),
+        McpTool::read(
+            "list_email_template_versions",
+            "The earlier versions of an email template (at most 50), newest first: when each was saved, by whom, and its whole text.",
+            |call: ToolCall, a: VersionsArgs| async move {
+                versions::list(&call.state.records, &call.org, &a.template_id).await
+            },
+        ),
+        McpTool::read(
+            "list_sending_domains",
+            "The domains email really goes out from (those of the email connections): a score out of 100 for SPF, DKIM, DMARC, mail servers and block lists, the score before, and what to fix.",
+            |call: ToolCall, _: NoArgs| async move {
+                domains::list(&call.state.records, &call.org).await
+            },
+        ),
+        McpTool::read(
+            "check_sending_domain",
+            "Checks one of the sending domains now instead of waiting for the daily check.",
+            |call: ToolCall, a: domains::One| async move {
+                domains::check_now(&call.state.records, &call.org, &a).await
+            },
+        ),
+        McpTool::write(
+            "write_down_call",
+            "Turns the recording of a call into a transcript, and writes its summary, mood and outcome with AI. It uses the organization's transcription connection and AI credit.",
+            |call: ToolCall, a: CallArgs| async move {
+                let r = &call.state.records;
+                let c = call_words::write_down(r, &call.org, &a.call_id, &call.actor).await?;
+                Ok::<_, ApiError>(json!({ "call": c }))
+            },
+        ),
+        McpTool::write(
+            "restore_email_template_version",
+            "Puts an email template back to an earlier version (list_email_template_versions). What it says now is kept as a version. Show the user that version first.",
+            |call: ToolCall, a: VersionArgs| async move {
+                let r = &call.state.records;
+                versions::restore(r, &call.org, &a.template_id, a.version, &call.actor).await
             },
         ),
         McpTool::write(

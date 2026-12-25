@@ -18,11 +18,13 @@ import { describeEvent, formatDuration, originLabel, personLabel, when } from '.
 import { PeriodBar, usePeriod } from './Period.tsx';
 import { Profile } from './Person.tsx';
 import { Loaded } from './Shared.tsx';
+import { TestCase } from './TestCase.tsx';
 
 const joined = (parts: string[]) => parts.filter(Boolean).join(' · ');
 
 function SessionDialog({ id, onClose, onPerson }: Readonly<{ id: string; onClose: () => void; onPerson: (actor: string) => void }>) {
   const { org } = usePortal();
+  const [repeat, setRepeat] = useState(false);
   const state = useApi<SessionAnswer>(analyticsApi(org.slug, `sessions/${encodeURIComponent(id)}`));
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="md" aria-labelledby="session-title">
@@ -45,7 +47,8 @@ function SessionDialog({ id, onClose, onPerson }: Readonly<{ id: string; onClose
                   ['Country', originLabel('country', d.session.country)],
                 ]}
               />
-              <ScrollBox label="Timeline">
+              <Button size="small" color="inherit" variant="outlined" sx={{ alignSelf: 'flex-start' }} aria-expanded={repeat} onClick={() => setRepeat(!repeat)}>{repeat ? 'Back to the timeline' : 'Make a test case'}</Button>
+              {repeat ? <TestCase visit={d} /> : <ScrollBox label="Timeline">
                 <Table size="small" aria-label="Timeline">
                   <TableBody>
                     {d.events.map((e, i) => (
@@ -56,7 +59,7 @@ function SessionDialog({ id, onClose, onPerson }: Readonly<{ id: string; onClose
                     ))}
                   </TableBody>
                 </Table>
-              </ScrollBox>
+              </ScrollBox>}
             </Stack>
           )}
         </Loaded>

@@ -3,6 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { definition, member, owner } from '../fixtures.ts';
+import { choose } from '../planner/fixtures.ts';
 import { automationSchema } from '../schemas.ts';
 import type { Account, AutomationView } from './api.ts';
 import { Automation, hooksText } from './Automation.tsx';
@@ -111,6 +112,29 @@ describe('Settings', () => {
     expect(api.to(`PUT ${S}`)[0]?.body).toEqual({ ...settings, accounts: ['k1'], answerChats: true, followUp: true, followAfter: 3, followText: 'Still there?' });
   });
 
+  it('sets when and how AI answers messages', async () => {
+    const api = mockApi({ [`GET ${S}`]: view({ settings: { ...settings, accounts: ['k1'] } }), [`PUT ${S}`]: view() });
+    show('settings');
+    await screen.findByRole('switch', { name: 'AI answers direct messages no rule fits' });
+    expect(screen.queryByLabelText('How it sounds')).toBeNull();
+    await userEvent.click(screen.getByRole('switch', { name: 'AI answers direct messages no rule fits' }));
+    expect(screen.queryByLabelText('AI stops at')).toBeNull();
+    await choose('When AI answers', 'Only outside these hours');
+    await choose('AI stops at', '9:00');
+    await choose('Language', 'Hindi');
+    await userEvent.type(screen.getByLabelText('How it sounds'), 'Warm');
+    await userEvent.type(screen.getByLabelText('What it knows'), 'Open 9 to 5');
+    await userEvent.type(screen.getByLabelText('Line that says it is an assistant'), 'I am the assistant.');
+    await press('Save settings');
+    expect(await screen.findByText('Pick another hour than the first')).toBeInTheDocument();
+    await choose('AI stops at', '17:00');
+    await press('Save settings');
+    expect(await screen.findByText('Settings saved.')).toBeInTheDocument();
+    expect(api.to(`PUT ${S}`)[0]?.body).toEqual({
+      ...settings, accounts: ['k1'], answerChats: true, chatHours: 'outside', chatFrom: 9, chatTo: 17, language: 'Hindi', tone: 'Warm', knowledge: 'Open 9 to 5', assistantLine: 'I am the assistant.',
+    });
+  });
+
   it('only shows them to a member, and says when nothing is connected or it did not load', async () => {
     const api = mockApi({ [`GET ${S}`]: down });
     show('settings', member);
@@ -189,6 +213,41 @@ describe('Keyword rules', () => {
     expect(await screen.findByText('1 answer this week')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add a rule' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Change Prices' })).toBeNull();
+  });
+});
+
+describe('The Page of an account', () => {
+  const P = `${SOCIAL}/accounts/k1/pages`;
+  const linked = { [`GET ${SOCIAL}/accounts`]: { accounts: [account({ network: 'linkedin' })], canManage: true } };
+  it('is picked by an owner', async () => {
+    const api = mockApi({ ...linked, [`GET ${P}`]: down, [`POST ${P}`]: { status: 502, body: { error: 'LinkedIn said no' } } });
+    show('accounts');
+    const open = () => press('Choose the Page of Acme Café');
+    await screen.findByRole('region', { name: 'Acme Café' });
+    await open();
+    expect(await screen.findByText('It is down')).toBeInTheDocument();
+    api.set(`GET ${P}`, { pages: [] });
+    await press('Try again');
+    expect(await screen.findByText('This sign-in reaches no Page you may post to.')).toBeInTheDocument();
+    await press('Close');
+    await closed();
+    api.set(`GET ${P}`, { pages: [{ id: '1', name: 'Acme', chosen: true }, { id: '2', name: 'Acme Labs', chosen: false }] });
+    await open();
+    expect(await screen.findByRole('button', { name: 'Acme (chosen)' })).toBeDisabled();
+    await press('Acme Labs');
+    expect(await screen.findByText('LinkedIn said no')).toBeInTheDocument();
+    api.set(`POST ${P}`, account());
+    await press('Acme Labs');
+    expect(await screen.findByText(/^Posts as Acme Labs from now on/)).toBeInTheDocument();
+    await closed();
+    expect(api.to(`POST ${P}`).at(-1)?.body).toEqual({ page: '2' });
+  });
+
+  it('is not offered to a member', async () => {
+    mockApi(linked);
+    show('accounts', member);
+    await screen.findByRole('region', { name: 'Acme Café' });
+    expect(screen.queryByRole('button', { name: /Choose the Page/ })).toBeNull();
   });
 });
 

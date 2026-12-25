@@ -484,3 +484,146 @@ async fn an_old_incident_is_no_news_and_erasing_takes_the_address_out() {
     assert!(mcp.call("remove_status_subscriber", gone).await.is_err());
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn followers_hear_of_planned_work_too() {
+    let (w, _) = online().await;
+    let page = w.published().await;
+    let ask = json!({ "step": "subscribe", "email": "ana@example.com" });
+    w.visit(&page, Some(ask)).await;
+    let people = w.h.records.db.collection::<Document>("tech_subscribers");
+    let yes = doc! { "$set": { "confirmedAt": mongodb::bson::DateTime::now() } };
+    people.update_one(doc! {}, yes).await.unwrap();
+    let hour = DAY_MS / 24;
+    let work = |title: &str, status: &str, from: i64, public: bool| {
+        json!({ "title": title, "status": status, "startsAt": format(now_ms() + from),
+        "endsAt": format(now_ms() + from + hour), "public": public, "services": [], "details": "Sign-in is closed." })
+    };
+    let id = w
+        .seed(
+            "maintenance",
+            work("New disks", "scheduled", 5 * hour, true),
+        )
+        .await;
+    for quiet in [
+        work("Inside", "scheduled", hour, false),
+        work("Over", "completed", -2 * hour, true),
+        work("Long over", "completed", -40 * hour, true),
+    ] {
+        w.seed("maintenance", quiet).await;
+    }
+    let mut seen = 1;
+    let mut next = async |subject: &str, says: &str| {
+        for _ in 0..2 {
+            w.runs("tech.status-emails").await;
+        }
+        seen += 1;
+        let all = w.letters().await;
+        assert_eq!(all.len(), seen, "{subject}");
+        let last = &all[seen - 1]["values"];
+        assert_eq!(last["subject"], subject);
+        assert!(last["body"].as_str().unwrap().contains(says), "{last}");
+    };
+    next("Planned work: New disks", "Sign-in is closed.").await;
+    let change = async |more: Value| {
+        let r = w.h.records.get(ORG, "maintenance", &id).await.unwrap();
+        let more = more.as_object().cloned().unwrap();
+        let r = r.unwrap();
+        portal_engine::writes::save(&w.h.records, ORG, "maintenance", &r, more, "dev@acme.com")
+            .await
+            .unwrap();
+    };
+    // Moved, begun, done.
+    change(json!({ "startsAt": format(now_ms() + hour / 2) })).await;
+    next("Planned work: New disks", "From ").await;
+    change(json!({ "startsAt": format(now_ms() - hour) })).await;
+    next("Planned work has begun: New disks", "From ").await;
+    change(json!({ "status": "completed" })).await;
+    next(
+        "Planned work is done: New disks",
+        "Everything is open again.",
+    )
+    .await;
+    change(json!({ "status": "cancelled" })).await;
+    next(
+        "Planned work is called off: New disks",
+        "It does not take place.",
+    )
+    .await;
+    let mails = format!("/status/mails/maintenance:{id}");
+    let v = w.ok(&w.owner, GET, &mails, None).await;
+    assert_eq!(v["items"].as_array().unwrap().len(), 5);
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn a_visitor_follows_the_report_by_its_number() {
+    let (w, _) = online().await;
+    let page = w.published().await;
+    let report = json!({ "summary": "Cart is empty", "email": "a@b.com" });
+    let (_, v) = w.visit(&page, Some(report)).await;
+    let number = v["number"].as_str().unwrap().to_owned();
+    let ask = |number: &str| Some(json!({ "step": "look-up", "number": number }));
+    for wrong in ["", "PR-AAAA-AAAA-AAAA"] {
+        assert_eq!(w.visit(&page, ask(wrong)).await.0, REFUSED);
+    }
+    let (_, v) = w
+        .visit(&page, ask(&format!(" {} ", number.to_lowercase())))
+        .await;
+    assert_eq!(
+        (&v["status"], &v["summary"], &v["said"]),
+        (&json!("open"), &json!("Cart is empty"), &Value::Null)
+    );
+    let r =
+        w.h.records
+            .all(ORG, "status-reports", &serde_json::Map::new())
+            .await
+            .unwrap()
+            .remove(0);
+    let path = format!("/reports/{}", r.id);
+    let done = json!({ "status": "resolved", "resolution": "Fixed it" });
+    w.ok(&w.dev, PUT, &path, Some(done)).await;
+    let (_, v) = w.visit(&page, ask(&number)).await;
+    assert_eq!(
+        (&v["status"], &v["said"]),
+        (&json!("resolved"), &json!("Fixed it"))
+    );
+    // The email about it: once, and not to who moved it or without a new state.
+    let mut values = json!(r.values);
+    values["status"] = json!("resolved");
+    values["resolution"] = json!("Fixed it");
+    let moved = |changed: &str, by: &str, values: &Value| {
+        let data = json!({ "id": r.id, "title": "", "values": values, "changed": [changed], "source": null });
+        Envelope::new(crate::reports::HEARD, "tech", ORG, by, 0, data)
+    };
+    let ev = moved("status", "dev@acme.com", &values);
+    for one in [
+        ev.clone(),
+        ev,
+        moved("severity", "dev@acme.com", &values),
+        moved("status", "A@b.com", &values),
+    ] {
+        crate::reports::heard(&w.h.records, &one).await.unwrap();
+    }
+    let letters = w.letters().await;
+    assert_eq!(letters.len(), 1);
+    let v = &letters[0]["values"];
+    assert_eq!(v["email"], "a@b.com");
+    let body = v["body"].as_str().unwrap();
+    assert!(
+        body.contains("Fixed it") && body.contains(&format!("report={number}")),
+        "{body}"
+    );
+    for (status, says) in [
+        ("open", "open again"),
+        ("investigating", "looking into it"),
+        ("dismissed", "closed it"),
+    ] {
+        values["status"] = json!(status);
+        let ev = moved("status", "dev@acme.com", &values);
+        crate::reports::heard(&w.h.records, &ev).await.unwrap();
+        let last = w.letters().await.pop().unwrap();
+        assert!(last["values"]["subject"].as_str().unwrap().contains(says));
+    }
+    w.h.drop().await;
+}

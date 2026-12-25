@@ -3,12 +3,15 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { CRM, definition, M } from '../fixtures.ts';
 import { ConvertDialog } from './ConvertDialog.tsx';
-import type { ConvertPreview, Kind, Line, SalesPageAnswer } from './api.ts';
+import type { Business, BusinessKind, ConvertPreview, Kind, Line, SalesPageAnswer } from './api.ts';
 import { salesPage } from './SalesPage.tsx';
 import { DueBell } from '../shared/DueBell.tsx';
 import { words } from './Timeline.tsx';
 
 vi.setConfig({ testTimeout: 30_000 });
+
+const sent = vi.hoisted(() => vi.fn());
+vi.mock('@dashapp/platform-ui', async (real) => ({ ...await real<typeof import('@dashapp/platform-ui')>(), uploadFile: sent }));
 
 const open = opener(definition, {});
 const line = (kind: Kind, over: Partial<Line> = {}): Line => ({ kind, id: `${kind}:1`, at: '2026-12-01T10:00:00Z', title: `A ${kind}`, detail: '', status: '', by: 'sam@acme.com', link: '', ...over });
@@ -19,12 +22,94 @@ const task = rec('a1', { title: 'Send offer', kind: 'task', status: 'open', dueA
 const note = rec('a2', { title: 'Likes blue', kind: 'note', status: 'done' });
 const answerOf = (over: Partial<SalesPageAnswer> = {}): SalesPageAnswer => ({
   record: blue, companies: [], contacts: [asha], deals: [deal], leads: [{ id: 'l1', name: 'Blue Cafe', stage: 'converted' }], activities: [task, note],
-  totals: { open: 900, won: 0, timeline: 4 },
+  totals: { open: 900, won: 0, owed: 0, timeline: 4 }, business: [],
   timeline: [
     line('email', { title: 'Order', detail: '<p>Ten <b>please</b></p>', status: 'received' }), line('deal', { title: 'Deal: Lunches', link: '/deals/d1' }),
     line('ticket', { title: 'T-1 Broken', detail: 'It broke', link: 'https://support.example/o/acme/tickets' }),
   ],
   ...over,
+});
+
+describe('a recording', () => {
+  const at = `GET ${CRM}/companies/c1/page`;
+  const off = vi.fn();
+  class Recorder {
+    static mime = 'audio/webm';
+    mimeType = Recorder.mime;
+    ondataavailable: (e: { data: Blob }) => void = () => undefined;
+    onstop: () => void = () => undefined;
+    constructor(readonly stream: unknown) {}
+    start() { this.ondataavailable({ data: new Blob(['sound']) }); }
+    stop() { this.onstop(); }
+  }
+  const ready = () => {
+    vi.stubGlobal('MediaRecorder', Recorder);
+    URL.createObjectURL = () => 'blob:1';
+    URL.revokeObjectURL = () => undefined;
+    const getUserMedia = vi.fn(async () => ({ getTracks: () => [{ stop: off }] }));
+    Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia }, configurable: true });
+    const page = open(salesPage('companies'), 'companies/c1', { [at]: answerOf() });
+    return { ...page, getUserMedia };
+  };
+  const dialog = async () => {
+    await click('Add');
+    await click('Recording', 'menuitem');
+  };
+
+  it('of a voice goes on a new activity', async () => {
+    ready();
+    sent.mockRejectedValueOnce(new Error('Too big')).mockResolvedValueOnce({ id: 'f1', name: 'voice-recording.webm', mime: 'video/webm', size: 5 });
+    await dialog();
+    expect(screen.getByRole('button', { name: 'Use recording' })).toBeDisabled();
+    await click('Record voice');
+    expect(await screen.findByRole('timer')).toHaveTextContent('Recording: 0 min 0 s');
+    await waitFor(() => expect(screen.getByRole('timer')).toHaveTextContent('Recording: 0 min 1 s'), { timeout: 5000 });
+    await click('Stop');
+    expect(await screen.findByLabelText('Recording')).toHaveAttribute('src', 'blob:1');
+    await waitFor(() => expect(off).toHaveBeenCalled());
+    await click('Use recording');
+    expect(await screen.findByText('Too big')).toBeInTheDocument();
+    await click('Use recording');
+    expect(await screen.findByDisplayValue('Voice recording')).toBeInTheDocument();
+    expect(screen.getByText('voice-recording.webm')).toBeInTheDocument();
+    expect(sent.mock.calls[0]![1]).toMatchObject({ name: 'voice-recording.webm', type: 'video/webm' });
+  });
+
+  it('of a video shows the camera and stops at the longest time', async () => {
+    Recorder.mime = 'video/mp4';
+    const { getUserMedia } = ready();
+    sent.mockResolvedValueOnce({ id: 'f2', name: 'video-recording.mp4', mime: 'video/mp4', size: 5 });
+    await dialog();
+    getUserMedia.mockRejectedValueOnce(new Error('no'));
+    await click('Record video');
+    expect(await screen.findByText(/did not give the microphone or camera/)).toBeInTheDocument();
+    const clock = vi.spyOn(Date, 'now');
+    await click('Record video');
+    expect(await screen.findByLabelText('Camera')).toBeInTheDocument();
+    clock.mockReturnValue(new Date('2099-01-01').getTime());
+    expect(await screen.findByLabelText('Recording', {}, { timeout: 5000 })).toBeInTheDocument();
+    clock.mockRestore();
+    await click('Use recording');
+    expect(await screen.findByDisplayValue('Video recording')).toBeInTheDocument();
+    await answer('Cancel');
+    await dialog();
+    await click('Cancel');
+    await waitFor(() => expect(screen.queryByText('Record voice')).not.toBeInTheDocument());
+  });
+});
+
+describe('the Google rating of a company', () => {
+  it('is looked up and kept', async () => {
+    const at = `GET ${CRM}/companies/c1/page`;
+    const rate = `POST ${CRM}/companies/c1/google-rating`;
+    const answers: unknown[] = [{ rating: 4.5, reviews: 90 }, { rating: 4, reviews: null }, { rating: null, reviews: null }, refused('Google shows no business')];
+    const { api } = open(salesPage('companies'), 'companies/c1', { [at]: answerOf(), [rate]: () => answers.shift() });
+    for (const said of ['4.5 out of 5 on Google, from 90 reviews.', '4 out of 5 on Google, from 0 reviews.', 'Found on Google, without a rating yet.', 'Google shows no business']) {
+      await click('Google rating');
+      expect(await screen.findByText(said)).toBeInTheDocument();
+    }
+    expect(api.to(at).length).toBeGreaterThan(1);
+  });
 });
 
 describe('the lists', () => {
@@ -81,6 +166,19 @@ describe('the page of a company', () => {
     await waitFor(() => expect(here()).toBe('/leads/l1'));
   });
 
+  it('shows what other portals have of them, each a way there', async () => {
+    const one = (kind: BusinessKind, over: Partial<Business>): Business => ({ kind, id: '1', at: '2026-12-01T10:00:00Z', title: `A ${kind}`, status: '', amount: null, owed: null, due: '', link: `https://other.example/${kind}`, ...over });
+    const business = [one('invoice', { status: 'partially-paid', amount: 500, owed: 200, due: '2026-12-31' }), one('payment', { amount: 300 }), one('project', { status: 'open' })];
+    open(salesPage('companies'), 'companies/c1?selectedtab=business', { [at]: answerOf({ business, totals: { open: 0, won: 0, owed: 200, timeline: 0 } }) });
+    const opened = vi.spyOn(window, 'open').mockReturnValue(null);
+    expect(await screen.findByText('On invoices that are not paid yet')).toBeInTheDocument();
+    expect(screen.getByText('A invoice').closest('tr')).toHaveTextContent(/partially paid.*500.*200/);
+    expect(screen.queryByText('Contracts and papers')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('A project'));
+    expect(opened).toHaveBeenCalledWith('https://other.example/project', '_blank', 'noopener');
+    opened.mockRestore();
+  });
+
   it.each([['contacts', 'Asha', '/contacts/p1'], ['deals', 'Lunches', '/deals/d1']])('opens one of its %s', async (tab, name, where) => {
     open(salesPage('companies'), `companies/c1?selectedtab=${tab}`, { [at]: answerOf(), [`GET ${CRM}/${tab}/${where.split('/')[2]}/page`]: answerOf() });
     fireEvent.click(await screen.findByText(name));
@@ -93,7 +191,7 @@ describe('the page of a company', () => {
   });
 
   it('adds an activity and edits the company', async () => {
-    const { api } = open(salesPage('companies'), 'companies/c1', { [at]: answerOf({ timeline: [], totals: { open: 0, won: 0, timeline: 0 } }), [`POST ${M}/activities`]: task });
+    const { api } = open(salesPage('companies'), 'companies/c1', { [at]: answerOf({ timeline: [], totals: { open: 0, won: 0, owed: 0, timeline: 0 } }), [`POST ${M}/activities`]: task });
     expect(await screen.findByText(/Nothing happened yet/)).toBeInTheDocument();
     await click('Add');
     await click('Meeting', 'menuitem');
@@ -128,8 +226,14 @@ describe('the pages of a contact and a deal', () => {
     type(/^Value/, '10');
     await answer('Save');
     await waitFor(() => expect(api.to(`POST ${M}/deals`)[0]?.body).toMatchObject({ values: { name: 'Dinner', person: 'p1', account: 'account1' } }));
+    expect(screen.getByRole('button', { name: 'SMS' })).toBeDisabled();
     await click('Blue Ltd');
     await waitFor(() => expect(here()).toBe('/companies/account1'));
+  });
+
+  it('sends an SMS to a contact with a number', async () => {
+    open(salesPage('contacts'), 'contacts/p1', { [`GET ${CRM}/contacts/p1/page`]: answerOf({ record: rec('p1', { name: 'Asha', phone: '+91 1' }) }) });
+    expect(await screen.findByRole('button', { name: 'SMS' })).toBeEnabled();
   });
 
   it('shows what a deal is worth and who it is with', async () => {
@@ -151,7 +255,7 @@ describe('the bell', () => {
     const at = '2026-12-20T10:00:00Z';
     const items = [{ id: 'r1', title: 'Send offer', detail: 'Due', at, unread: true, path: '/companies/c1' }];
     const { api } = open(DueBell, 'home', { [`GET ${CRM}/due`]: { items, unread: 1 }, [`PUT ${CRM}/due`]: { items: [], unread: 0 } });
-    await click('Notifications, 1 new');
+    await click('Reminders, 1 new');
     expect(await screen.findByRole('link', { name: /Send offer/ })).toHaveAttribute('href', '/o/acme/companies/c1');
     await click('Mark all as seen');
     await waitFor(() => expect(api.to(`PUT ${CRM}/due`)[0]?.body).toEqual({ at }));

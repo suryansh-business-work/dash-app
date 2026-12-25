@@ -23,6 +23,8 @@ export const assignSchema = y.object({ assignee: text() });
 export const deleteCaseSchema = y.object({ reason: y.string().trim().min(3, 'Say why in a few words.').max(500, 'Use at most 500 characters.').required('Say why in a few words.') });
 export const commentSchema = y.object({ body: text(2000).required('Write the comment first.') });
 
+export const shareSchema = y.object({ expiresInDays: y.number().nullable().default(null) });
+
 const NAME = 'Say what it is for, in at most 80 characters.';
 export const tokenSchema = y.object({ name: y.string().trim().max(80, NAME).required(NAME), expiresInDays: y.number().nullable().default(null) });
 
@@ -159,6 +161,7 @@ export const stressSettingsSchema = y.object({
   maxUsers: whole(1, 100_000, 'Use 1 to 100,000 users.'),
   maxDurationSeconds: whole(10, 7200, 'Use 10 to 7,200 seconds.'),
   abortErrorPercent: whole(0, 100, 'Use a percentage from 0 to 100.'),
+  stopServerPercent: whole(0, 100, 'Use a percentage from 0 to 100.'),
 }).test('ready', 'Choose the project, repository, workflow and staging host before switching it on.', function check(v) {
   return !v.enabled || Boolean(v.project && v.repo && v.workflow && v.allowedHost) || this.createError({ path: 'enabled', message: 'Choose the project, repository, workflow and staging host before switching it on.' });
 });

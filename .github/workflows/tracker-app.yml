@@ -167,6 +167,8 @@ jobs:
           tar -cf "$RUNNER_TEMP/installers.tar" "${files[@]}" notes.txt
           ls -l "$RUNNER_TEMP/installers.tar"
       - name: Upload over the restricted key
+        # Nothing is checked out here, so the workflow's own directory is not there.
+        working-directory: ${{ runner.temp }}
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
