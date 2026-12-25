@@ -6,7 +6,7 @@ use crate::kit::{
 };
 use crate::menu::{self, Line, Menu, Pick};
 use crate::settings::{self, Settings};
-use crate::{floor, kitchen, notify};
+use crate::{floor, kitchen, market, notify};
 use portal_engine::customer::Customer;
 use portal_engine::error::ApiResult;
 use portal_engine::records::{Actor, RecordView, Records};
@@ -196,6 +196,7 @@ pub async fn open(
 ) -> ApiResult<RecordView> {
     let rules = settings::load(records, org).await?;
     let team = matches!(from, From::Team);
+    let marketed = matches!(from, From::App(c) if c.app == market::APP);
     let mut n = n.clone();
     let table = if n.kind == "dine-in" {
         if n.table.is_empty() {
@@ -254,6 +255,9 @@ pub async fn open(
         v.extend(vals(
             json!({ "address": n.address.trim(), "lat": n.lat, "lng": n.lng }),
         ));
+    }
+    if marketed {
+        v.extend(market::mark(records).await?);
     }
     let order = records.create(org, "orders", &v, None, who).await?;
     let made = write_lines(records, org, &order.id, &p.lines, who).await?;
@@ -336,6 +340,11 @@ async fn count(
         "status": status, "items": listed(&mine), "subtotal": s.subtotal, "discount": discount, "tax": s.tax, "total": s.total, "paid": paid,
         "due": due, "payment": payment(s.total, paid, &status),
     })));
+    let mut now = o.values.clone();
+    now.extend(v.clone());
+    if let Some(part) = market::commission(&now) {
+        v.insert("commission".into(), json!(part));
+    }
     if over && o.s("closedAt").is_empty() {
         v.insert("closedAt".into(), json!(stamp(now_ms())));
     }
@@ -640,15 +649,18 @@ pub async fn paid_online(
     org: &str,
     id: &str,
     amount: f64,
+    payment: &str,
     who: &Actor,
 ) -> ApiResult<RecordView> {
     locked(records, org, &key(id), async {
         let o = must(records, org, "orders", id).await?;
-        let m = Money {
-            amount,
-            method: "online".into(),
-        };
-        book(records, org, &o, &m, "received", who).await?;
+        let mut v = vals(json!({
+            "label": o.s("number"), "order": id, "amount": rupees(amount), "method": "online", "status": "received", "at": stamp(now_ms()),
+        }));
+        if !payment.is_empty() {
+            v.insert("gatewayPayment".into(), json!(payment));
+        }
+        records.create(org, "payments", &v, None, who).await?;
         let paid = o.f("paid") + amount;
         count(records, org, id, json!({ "paid": paid }), who).await
     })

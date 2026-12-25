@@ -2,12 +2,17 @@
 //! admins set PINs and change settings; a manager's PIN (not a role of the person signed in) approves big discounts,
 //! voids and refunds.
 
-use crate::after;
+use crate::activity;
+use crate::after::{self, Give};
+use crate::asks;
+use crate::bill;
 use crate::counter;
 use crate::desk::{Desk, values};
 use crate::devices;
+use crate::holds::{self, Held};
 use crate::offers::{self, NewOffer};
 use crate::pricing::CartIn;
+use crate::qr;
 use crate::report;
 use crate::rules::Rules;
 use crate::sales::{self, NewSale};
@@ -52,6 +57,17 @@ pub fn router() -> Router<AppState> {
         .route(&at("sales/{id}"), get(sale))
         .route(&at("sales/{id}/void"), post(void))
         .route(&at("sales/{id}/refund"), post(refund))
+        .route(&at("sales/{id}/refund/ask"), post(ask_refund))
+        .route(&at("sales/{id}/bill.pdf"), get(bill_pdf))
+        .route(&at("refund-requests/{id}/approve"), post(approve_refund))
+        .route(&at("refund-requests/{id}/decline"), post(decline_refund))
+        .route(&at("qr"), post(show_qr))
+        .route(&at("qr/{id}"), get(qr_state))
+        .route(&at("qr/{id}/end"), post(end_qr))
+        .route(&at("holds"), get(held_bills).post(hold_bill))
+        .route(&at("holds/{id}/resume"), post(resume_bill))
+        .route(&at("holds/{id}/discard"), post(discard_bill))
+        .route(&at("activity"), get(activity_log))
 }
 
 /// Who asks, and whether they run the organization.
@@ -259,10 +275,8 @@ async fn sale(
 #[derive(Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 struct Undo {
-    reason: String,
-    note: String,
-    amount: f64,
-    method: String,
+    #[serde(flatten)]
+    give: Give,
     approval: Option<Approval>,
 }
 
@@ -273,8 +287,9 @@ async fn void(
     Json(u): Json<Undo>,
 ) -> Answer {
     let d = who(&st, &h, &org).await?.at(&st, &org);
+    let g = &u.give;
     Ok(Json(
-        after::void(&d, &id, &u.reason, &u.note, u.approval.as_ref()).await?,
+        after::void(&d, &id, &g.reason, &g.note, u.approval.as_ref()).await?,
     ))
 }
 
@@ -286,17 +301,140 @@ async fn refund(
 ) -> Answer {
     let d = who(&st, &h, &org).await?.at(&st, &org);
     Ok(Json(
-        after::refund(
-            &d,
-            &id,
-            u.amount,
-            &u.method,
-            &u.reason,
-            &u.note,
-            u.approval.as_ref(),
-        )
-        .await?,
+        after::refund(&d, &id, &u.give, u.approval.as_ref()).await?,
     ))
+}
+
+/// Asks for a refund, for a manager to answer later.
+async fn ask_refund(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+    Json(g): Json<Give>,
+) -> Answer {
+    let d = who(&st, &h, &org).await?.at(&st, &org);
+    Ok(Json(asks::ask(&d, &id, &g).await?))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Reply {
+    note: String,
+    approval: Option<Approval>,
+}
+
+async fn approve_refund(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+    Json(r): Json<Reply>,
+) -> Answer {
+    let d = who(&st, &h, &org).await?.at(&st, &org);
+    Ok(Json(
+        asks::answer(&d, &id, true, &r.note, r.approval.as_ref()).await?,
+    ))
+}
+
+async fn decline_refund(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+    Json(r): Json<Reply>,
+) -> Answer {
+    let d = who(&st, &h, &org).await?.at(&st, &org);
+    Ok(Json(
+        asks::answer(&d, &id, false, &r.note, r.approval.as_ref()).await?,
+    ))
+}
+
+async fn bill_pdf(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+) -> ApiResult<axum::response::Response> {
+    let d = who(&st, &h, &org).await?.at(&st, &org);
+    let (name, bytes) = bill::pdf(&d, &id, true).await?;
+    Ok(portal_engine::files::made(&name, "application/pdf", bytes))
+}
+
+/// A QR for a cart: the customer pays exactly what it comes to, and the bill makes itself.
+async fn show_qr(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path(org): Path<String>,
+    Json(n): Json<NewSale>,
+) -> Answer {
+    let d = who(&st, &h, &org).await?.at(&st, &org);
+    Ok(Json(qr::for_cart(&d, &n).await?))
+}
+
+async fn qr_state(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+) -> Answer {
+    let d = who(&st, &h, &org).await?.at(&st, &org);
+    Ok(Json(qr::state(&d, &id).await?))
+}
+
+async fn end_qr(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+) -> Answer {
+    let d = who(&st, &h, &org).await?.at(&st, &org);
+    Ok(Json(qr::end(&d, &id).await?))
+}
+
+async fn held_bills(State(st): State<AppState>, h: HeaderMap, Path(org): Path<String>) -> Answer {
+    let d = who(&st, &h, &org).await?.at(&st, &org);
+    Ok(Json(holds::list(&d).await?))
+}
+
+async fn hold_bill(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path(org): Path<String>,
+    Json(b): Json<Held>,
+) -> Answer {
+    let d = who(&st, &h, &org).await?.at(&st, &org);
+    Ok(Json(holds::hold(&d, &b).await?))
+}
+
+async fn resume_bill(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+) -> Answer {
+    let d = who(&st, &h, &org).await?.at(&st, &org);
+    Ok(Json(holds::take(&d, &id, false).await?))
+}
+
+async fn discard_bill(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+) -> Answer {
+    let d = who(&st, &h, &org).await?.at(&st, &org);
+    Ok(Json(holds::take(&d, &id, true).await?))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Log {
+    about: String,
+    who: String,
+    before: i64,
+}
+
+async fn activity_log(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path(org): Path<String>,
+    Query(l): Query<Log>,
+) -> Answer {
+    let d = who(&st, &h, &org).await?.at(&st, &org);
+    Ok(Json(activity::list(&d, &l.about, &l.who, l.before).await?))
 }
 
 #[derive(Deserialize, Default)]

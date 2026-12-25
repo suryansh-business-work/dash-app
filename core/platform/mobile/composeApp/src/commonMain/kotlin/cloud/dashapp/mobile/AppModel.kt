@@ -28,6 +28,9 @@ sealed interface Phase {
         val session: Session,
     ) : Phase
 
+    /** The restaurants of every business, in the one app that has them ([AppModel.market]). */
+    data object Market : Phase
+
     /** Screens of [org] are shown. Staff have their [session] (organizations to switch between); customers have none. */
     data class Ready(
         val org: String,
@@ -79,7 +82,11 @@ class AppModel(
     val riding: Riding? = if (kind == Kind.Rider) Riding(platform, api, outbox) else null
 
     /** The customer's sign-in steps (unused by the staff apps). */
-    val customer = CustomerSignIn(api, store, brand.org.trim(), onSignedIn = { openCustomer(it) })
+    val customer = CustomerSignIn(api, store, brand.org.trim(), onSignedIn = { entered(it) })
+
+    /** The page of restaurants, in the one app with those of many businesses; nothing in the others. */
+    val market: Market? =
+        if (brand.market) Market(api, store, customer, show = { phaseFlow.value = it }, open = ::openCustomer) else null
 
     private val updateFlow = MutableStateFlow(Hello())
 
@@ -103,7 +110,7 @@ class AppModel(
         } else {
             val org = store[SecureStore.ORG]
             if (store[SecureStore.SESSION] == null || org.isNullOrEmpty()) {
-                phaseFlow.value = Phase.SignedOut()
+                phaseFlow.value = if (market == null) Phase.SignedOut() else Phase.Market
             } else {
                 openCustomer(org)
             }
@@ -232,9 +239,30 @@ class AppModel(
         phaseFlow.value = Phase.Ready(org.slug, org.name, session)
     }
 
-    private fun openCustomer(org: String) {
-        stack.value = listOf(HOME)
+    private fun openCustomer(
+        org: String,
+        route: String? = null,
+    ) {
+        stack.value = listOfNotNull(HOME, route)
         phaseFlow.value = Phase.Ready(org, brand.name)
+    }
+
+    private fun entered(org: String) = market?.signedIn(org) ?: openCustomer(org)
+
+    /** True when a restaurant is open behind the page of restaurants. */
+    val hasRestaurant: Boolean get() = market != null && store[SecureStore.SESSION] != null
+
+    /** Back to the page of restaurants, if the app has one; the sign-in here stays. */
+    fun openMarket(): Boolean {
+        if (market != null) phaseFlow.value = Phase.Market
+        return market != null
+    }
+
+    /** From the page of restaurants back into the one that was open, if any. */
+    fun leaveMarket(): Boolean {
+        val org = store[SecureStore.ORG]?.takeIf { store[SecureStore.SESSION] != null } ?: return false
+        phaseFlow.value = Phase.Ready(org, brand.name)
+        return true
     }
 
     /** Staff: switches to another of their organizations; unknown slugs (and customers) are ignored. */
@@ -257,12 +285,12 @@ class AppModel(
     }
 
     /** False when there is nowhere to go back to (the platform may close the app). */
-    fun back(): Boolean {
-        if (phaseFlow.value is Phase.SignedOut) return !kind.staff && customer.back()
-        if (stack.value.size <= 1) return false
-        stack.value = stack.value.dropLast(1)
-        return true
-    }
+    fun back(): Boolean =
+        when (phaseFlow.value) {
+            Phase.Market -> leaveMarket()
+            is Phase.SignedOut -> !kind.staff && (customer.back() || openMarket())
+            else -> (stack.value.size > 1).also { if (it) stack.value = stack.value.dropLast(1) }
+        }
 
     fun setTheme(mode: ThemeMode) {
         themeFlow.value = mode
@@ -286,7 +314,7 @@ class AppModel(
         val ready = phaseFlow.value as? Phase.Ready
         if (!kind.staff && ready != null) {
             try {
-                api.logout(ready.org)
+                market?.signOut() ?: api.logout(ready.org)
             } catch (e: CancellationException) {
                 throw e
             } catch (
@@ -306,12 +334,15 @@ class AppModel(
             customer.signedOut(message)
         }
         stack.value = listOf(HOME)
-        phaseFlow.value = Phase.SignedOut(message)
+        phaseFlow.value = if (market != null && message == null) Phase.Market else Phase.SignedOut(message)
     }
 
-    /** A 401: the token or session ended. */
+    /** A 401: the token or session ended. On the page of restaurants it was for one that is not open any more. */
     private fun expired() {
-        if (phaseFlow.value !is Phase.SignedOut) clear(ENDED)
+        val phase = phaseFlow.value
+        if (phase is Phase.SignedOut || phase is Phase.Market) return
+        clear(ENDED)
+        if (phase is Phase.Ready) market?.ended(phase.org)
     }
 
     companion object {

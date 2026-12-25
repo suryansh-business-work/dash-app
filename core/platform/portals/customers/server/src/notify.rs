@@ -1,7 +1,8 @@
 //! Messages to customers. The portal only writes them; Communications sends them (`customers.notices.*`).
 
-use crate::kit::{Get, notice, reach};
+use crate::kit::{Get, notice};
 use crate::settings;
+use crate::wishes::reach;
 use portal_engine::error::ApiResult;
 use portal_engine::records::{RecordView, Records};
 use serde_json::json;
@@ -21,7 +22,7 @@ async fn tell(
     subject: &str,
     body: &str,
 ) -> ApiResult<bool> {
-    let Some((channel, to)) = reach(&c.values) else {
+    let Some((channel, to)) = reach(&c.values, kind) else {
         return Ok(false);
     };
     if !settings::load(records, org).await?.notify_customers {
@@ -40,13 +41,13 @@ async fn tell(
     Ok(true)
 }
 
-/// The sign-in code. It goes out whatever the rules say.
-pub async fn code(records: &Records, org: &str, phone: &str, code: &str) -> ApiResult<()> {
+/// A code to sign in or to confirm a phone or an email, to `(channel, where)`. It goes out whatever the rules say.
+pub async fn code(records: &Records, org: &str, to: (&str, &str), code: &str) -> ApiResult<()> {
     let body = format!("{code} is your sign-in code. It works for 10 minutes. Do not share it.");
     notice(
         records,
         org,
-        ("whatsapp", phone),
+        to,
         "code",
         ("Your sign-in code", &body),
         json!({}),
@@ -69,6 +70,21 @@ pub async fn points(
     tell(records, org, c, "points", "You got points", &body)
         .await
         .map(|_| ())
+}
+
+/// Points that end soon. False when nobody was told.
+pub async fn ending(
+    records: &Records,
+    org: &str,
+    c: &RecordView,
+    n: f64,
+    until: &str,
+) -> ApiResult<bool> {
+    let body = format!(
+        "{}, {n} of your points end soon, the first ones after {until}. Use them before that.",
+        hello(c)
+    );
+    tell(records, org, c, "points", "Your points end soon", &body).await
 }
 
 pub async fn birthday(records: &Records, org: &str, c: &RecordView, n: u32) -> ApiResult<()> {
@@ -111,8 +127,5 @@ pub async fn offer(
     subject: &str,
     words: &str,
 ) -> ApiResult<bool> {
-    if c.values.get("marketing") == Some(&json!(false)) {
-        return Ok(false);
-    }
     tell(records, org, c, "offer", subject, words).await
 }

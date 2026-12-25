@@ -1,8 +1,10 @@
 //! The API behind DashApp sign-in (`/api/o/{org}/inventory/…`). Members move stock, receive goods and count; owners and admins
-//! send and cancel purchase orders, close counts and change the rules.
+//! send and cancel purchase orders, invite suppliers, decide about their invoices, close counts and change the rules.
 
 use crate::buying::{self, NewOrder, Receive};
+use crate::contacts::{self, Invite};
 use crate::count::{self, NewCount};
+use crate::invoices::{self, No};
 use crate::kit::{Desk, conflict, rules_route};
 use crate::settings::Settings;
 use crate::stock::{self, Move, Transfer};
@@ -34,6 +36,11 @@ pub fn router() -> Router<AppState> {
         .route(&at("orders/{id}/receive"), post(receive))
         .route(&at("orders/{id}/send"), post(send))
         .route(&at("orders/{id}/cancel"), post(cancel_order))
+        .route(&at("suppliers/{id}/contacts"), post(invite))
+        .route(&at("contacts/{id}/invite"), post(invite_again))
+        .route(&at("contacts/{id}/remove"), post(remove))
+        .route(&at("invoices/{id}/approve"), post(approve))
+        .route(&at("invoices/{id}/reject"), post(reject))
         .route(&at("counts"), post(start))
         .route(&at("counts/{id}"), get(one_count))
         .route(&at("counts/{id}/lines/{line}"), post(counted))
@@ -134,6 +141,46 @@ async fn cancel_order(State(st): St, h: HeaderMap, Path((org, id)): One) -> Answ
     d.boss("cancel purchase orders")?;
     buying::cancel(&st.records, &org, &id, &d.who).await?;
     Ok(Json(buying::page(&st.records, &org, &id).await?))
+}
+
+async fn invite(
+    State(st): St,
+    h: HeaderMap,
+    Path((org, id)): One,
+    Json(i): Json<Invite>,
+) -> Answer {
+    let d = Desk::of(&st, &h, &org).await?;
+    d.boss("invite suppliers")?;
+    let made = contacts::invite(&st.records, &org, &id, &i, &d.who).await?;
+    Ok(Json(made.json()))
+}
+
+async fn invite_again(State(st): St, h: HeaderMap, Path((org, id)): One) -> Answer {
+    let d = Desk::of(&st, &h, &org).await?;
+    d.boss("invite suppliers")?;
+    let made = contacts::again(&st.records, &org, &id, &d.who).await?;
+    Ok(Json(made.json()))
+}
+
+async fn remove(State(st): St, h: HeaderMap, Path((org, id)): One) -> Answer {
+    let d = Desk::of(&st, &h, &org).await?;
+    d.boss("remove suppliers")?;
+    let made = contacts::remove(&st.records, &org, &id, &d.who).await?;
+    Ok(Json(made.json()))
+}
+
+async fn approve(State(st): St, h: HeaderMap, Path((org, id)): One) -> Answer {
+    let d = Desk::of(&st, &h, &org).await?;
+    d.boss("approve invoices")?;
+    let made = invoices::approve(&st.records, &org, &id, &d.who).await?;
+    Ok(Json(made.json()))
+}
+
+async fn reject(State(st): St, h: HeaderMap, Path((org, id)): One, Json(n): Json<No>) -> Answer {
+    let d = Desk::of(&st, &h, &org).await?;
+    d.boss("reject invoices")?;
+    let made = invoices::reject(&st.records, &org, &id, &n, &d.who).await?;
+    Ok(Json(made.json()))
 }
 
 async fn start(

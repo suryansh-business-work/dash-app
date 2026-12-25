@@ -913,6 +913,54 @@ async fn one_payment_told_by_two_portals_is_one_payment() {
     )
     .await;
     assert_eq!(w.rows("payments").await.len(), 4);
+
+    // An order at a table and a bill at the counter, whoever tells first; cash has no gateway and is a payment of its own.
+    let order = json!({ "label": "D-1", "amount": 1000, "method": "online", "status": "received", "gatewayPayment": "pay_5", "at": "2026-12-01T10:00:00Z" });
+    let bill = json!({ "number": "B-1", "total": 1000, "paymentType": "upi", "status": "completed", "gatewayPayment": "pay_6", "soldAt": "2026-12-01T10:00:00Z" });
+    w.says(gateway("pay_5", "D-1")).await;
+    w.event("dine.payments.created", "dp1", order.clone(), &[])
+        .await;
+    w.event("pos.sales.created", "ps1", bill.clone(), &[]).await;
+    w.says(gateway("pay_6", "B-1")).await;
+    assert_eq!(w.rows("payments").await.len(), 6);
+    let (mut cash_order, mut cash_bill) = (order, bill);
+    for (v, method) in [(&mut cash_order, "method"), (&mut cash_bill, "paymentType")] {
+        v[method] = json!("cash");
+        v["gatewayPayment"] = Value::Null;
+    }
+    cash_bill["number"] = json!("B-2");
+    w.event("dine.payments.created", "dp2", cash_order, &[])
+        .await;
+    w.event("pos.sales.created", "ps2", cash_bill, &[]).await;
+    assert_eq!(w.rows("payments").await.len(), 8);
+    // What the counter gave back itself is in the books; what goes back online the gateway tells.
+    for (id, kind, method) in [
+        ("r1", "refund", json!("cash")),
+        ("r2", "refund", json!("card")),
+        ("r3", "refund", json!("original")),
+        ("r4", "void", Value::Null),
+    ] {
+        let back = json!({ "number": id, "sale": "ps2", "kind": kind, "amount": 100, "method": method, "reason": "Wrong item", "refundedAt": "2026-12-02T10:00:00Z" });
+        w.event("pos.refunds.created", id, back, &[]).await;
+    }
+    let mut back: Vec<_> = w
+        .rows("refunds")
+        .await
+        .iter()
+        .filter(|r| r.values["amount"].as_f64() == Some(100.0))
+        .map(|r| {
+            format!(
+                "{} {} {}",
+                r.values["reference"], r.values["kind"], r.values["mode"]
+            )
+            .replace('"', "")
+        })
+        .collect();
+    back.sort();
+    assert_eq!(
+        back,
+        ["r1 order cash", "r2 order manual", "r4 cancellation manual"]
+    );
     w.h.drop().await;
 }
 

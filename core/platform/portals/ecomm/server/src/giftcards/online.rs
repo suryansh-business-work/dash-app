@@ -176,7 +176,17 @@ pub async fn sweep(records: &Records) -> Result<(), String> {
             #[allow(clippy::cast_precision_loss)]
             let amount = due(&cards(records, org, &about).await?) as f64 / 100.0;
             if amount > 0.0 {
-                settle(records, org, &Paid { about, amount }, "").await?;
+                settle(
+                    records,
+                    org,
+                    &Paid {
+                        about,
+                        amount,
+                        payment: String::new(),
+                    },
+                    "",
+                )
+                .await?;
             }
             ApiResult::Ok(())
         };

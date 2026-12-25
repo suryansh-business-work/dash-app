@@ -1,7 +1,6 @@
 //! What guests use without a DashApp account. `/api/public/dine/{org}/…`: the restaurants of an organization and their
 //! menus, ordering from the QR code of a table, and, signed in to the food app (the Customers portal signs them in),
-//! takeaway, delivery and reservations. `/api/public/dine-market` lists the restaurants of every organization that chose
-//! to be found in the DashApp food app.
+//! takeaway, delivery and reservations. `market.rs` has the restaurants of every organization together.
 
 use crate::kit::{Get, conflict, find, missing, must, vals};
 use crate::menu::{self, Menu, open_at};
@@ -13,25 +12,21 @@ use axum::http::{HeaderMap, HeaderValue, header};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use mongodb::bson::{Document, doc};
 use portal_engine::checkout::{self, Ask};
 use portal_engine::config::portal_url;
 use portal_engine::customer::{Customer, open, signed_in};
 use portal_engine::error::ApiResult;
 use portal_engine::files;
 use portal_engine::http::AppState;
-use portal_engine::ratelimit::{Limit, client_ip};
+use portal_engine::ratelimit::Limit;
 use portal_engine::records::{Actor, RecordView, Records};
-use portal_engine::tenancy::ORGS;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::collections::HashMap;
 
 pub const LOOK: (&str, Limit) = ("dine.look", Limit::per_minute(120, 6000));
 pub const WRITE: (&str, Limit) = ("dine.write", Limit::per_minute(30, 1200));
 /// A menu asks for the photo of each of its dishes at once, for every guest on the same Wi-Fi.
 const PHOTO: (&str, Limit) = ("dine.photo", Limit::per_minute(900, 30000));
-const MARKET: Limit = Limit::per_minute(120, 6000);
 
 type Answer = ApiResult<Json<Value>>;
 type St = State<AppState>;
@@ -41,7 +36,6 @@ type Two = Path<(String, String, String)>;
 pub fn router() -> Router<AppState> {
     let at = |path: &str| format!("/public/dine/{{org}}{path}");
     Router::new()
-        .route("/public/dine-market", get(market))
         .route(&at(""), get(restaurants))
         .route(&at("/menu/{branch}"), get(menu_of))
         .route(&at("/photo/{id}"), get(photo))
@@ -64,7 +58,7 @@ pub fn app() -> Actor {
 }
 
 /// A restaurant as guests see it.
-fn restaurant(b: &RecordView, now: &str) -> Value {
+pub fn restaurant(b: &RecordView, now: &str) -> Value {
     json!({
         "id": b.id, "name": b.s("name"), "address": b.s("address"), "city": b.s("city"), "phone": b.s("phone"), "opens": b.s("opens"),
         "closes": b.s("closes"), "open": open_at(b, now), "takes": b.list("takes"), "minOrder": b.f("minOrder"), "deliveryFee": b.f("deliveryFee"),
@@ -76,55 +70,9 @@ fn restaurant(b: &RecordView, now: &str) -> Value {
 #[derive(Deserialize, Default)]
 #[serde(default)]
 struct Search {
-    city: String,
-    q: String,
     kind: String,
     day: String,
     guests: f64,
-}
-
-async fn market(State(st): St, h: HeaderMap, Query(q): Query<Search>) -> Answer {
-    let ip = client_ip(&h);
-    st.limiter
-        .check("dine.market", ip.as_deref(), "market", MARKET)?;
-    let db = &st.records.db;
-    let mut f =
-        doc! { "deletedAt": null, "values.listed": true, "values.active": { "$ne": false } };
-    for (field, text) in [("values.city", &q.city), ("values.name", &q.q)] {
-        let text = text.trim();
-        if !text.is_empty() {
-            let like = portal_engine::records::escape(text);
-            f.insert(field, doc! { "$regex": like, "$options": "i" });
-        }
-    }
-    let mut rows = db
-        .collection::<Document>("branches")
-        .find(f)
-        .sort(doc! { "values.name": 1 })
-        .limit(200)
-        .await?;
-    // The names of the organizations that are open, read once each.
-    let mut orgs: HashMap<String, Option<String>> = HashMap::new();
-    let mut out = vec![];
-    while rows.advance().await? {
-        let row: Document = rows.deserialize_current()?;
-        let org = row.get_str("orgId").unwrap_or_default().to_owned();
-        if !orgs.contains_key(&org) {
-            let active =
-                doc! { "_id": &org, "status": { "$nin": ["suspended", "deleted", "disabled"] } };
-            let found = db.collection::<Document>(ORGS).find_one(active).await?;
-            let name = found.map(|o| o.get_str("name").unwrap_or_default().to_owned());
-            orgs.insert(org.clone(), name);
-        }
-        if let Some(Some(name)) = orgs.get(&org) {
-            let now = menu::now(&st.records, &org).await;
-            let mut one = restaurant(&RecordView::from_doc(&row), &now);
-            one["org"] = json!(org);
-            one["business"] = json!(name);
-            out.push(one);
-        }
-    }
-    Ok(Json(json!({ "restaurants": out })))
 }
 
 async fn restaurants(State(st): St, h: HeaderMap, Path(org): Path<String>) -> Answer {
@@ -496,6 +444,7 @@ pub async fn money(records: &Records, ev: &portal_engine::events::Envelope) -> R
             &ev.org_id,
             &p.about,
             p.amount,
+            &p.payment,
             &Actor::person("gateway@dine"),
         )
         .await

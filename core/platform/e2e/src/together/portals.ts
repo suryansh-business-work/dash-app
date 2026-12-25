@@ -81,10 +81,15 @@ export function together() {
   }
 
   /** A customer signs in with the code they were sent; `who` owns the business. */
+  /** The code that was sent to a phone last. */
+  async function codeFor(phone: string, who: Person = people.owner, org = A.slug): Promise<string> {
+    const { items } = await as('customers', who, org).must<{ items: Row[] }>('GET', '/m/notices?pageSize=100');
+    return /\b\d{6}\b/.exec(String(items.find((n) => n.values.kind === 'code' && n.values.phone === phone)!.values.body))![0];
+  }
+
   async function signIn(phone: string, name: string, who: Person = people.owner, org = A.slug): Promise<string> {
     await done('customers', 'POST', '/code', { phone }, '', org);
-    const { items } = await as('customers', who, org).must<{ items: Row[] }>('GET', '/m/notices?pageSize=100');
-    const code = String(items.find((n) => n.values.kind === 'code' && n.values.phone === phone)!.values.body).slice(0, 6);
+    const code = await codeFor(phone, who, org);
     return (await done<{ session: string }>('customers', 'POST', '/verify', { phone, code, name }, '', org)).session;
   }
 
@@ -137,6 +142,6 @@ export function together() {
     return JSON.parse(said.text) as T;
   }
 
-  return { at, guest, start, as, add, rows, app, done, signIn, takeOffer, codeOf, bring, status, tools, ask, tool };
+  return { at, guest, start, as, add, rows, app, done, signIn, codeFor, takeOffer, codeOf, bring, status, tools, ask, tool };
 }
 export type Together = ReturnType<typeof together>;

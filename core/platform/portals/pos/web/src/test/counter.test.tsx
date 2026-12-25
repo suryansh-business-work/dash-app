@@ -36,7 +36,7 @@ describe('what the counter checks', () => {
 
 describe('the pages', () => {
   it('are all named, and a value without a name is shown as it is', () => {
-    expect(Object.keys(custom)).toEqual(['counter', 'devices', 'floor', 'kitchen', 'live', 'menu', 'offers', 'orders', 'poster', 'report', 'requests', 'sales', 'shifts', 'staff', 'settings']);
+    expect(Object.keys(custom)).toEqual(['activity', 'counter', 'devices', 'floor', 'kitchen', 'live', 'menu', 'offers', 'orders', 'poster', 'refund-requests', 'report', 'requests', 'sales', 'shifts', 'staff', 'settings']);
     expect(named([{ value: 'a', label: 'A' }], 'b')).toBe('b');
     expect(named([{ value: 'a', label: 'A' }], 'a')).toBe('A');
   });

@@ -60,8 +60,10 @@ fun App(
                             onPassword = { email, password -> appScope.async { model.signInWithPassword(email, password) }.await() },
                         )
                     } else {
-                        CustomerSignInScreen(model.brand, model.customer, appScope)
+                        val onOther: (() -> Unit)? = model.market?.let { { model.openMarket() } }
+                        CustomerSignInScreen(model.brand, model.customer, appScope, onOther)
                     }
+                Phase.Market -> model.market?.let { MarketScreen(model, it, appScope) }
                 is Phase.Failed -> Message(p.message, "Try again") { model.loadSession() }
                 is Phase.NoOrganization ->
                     Message(

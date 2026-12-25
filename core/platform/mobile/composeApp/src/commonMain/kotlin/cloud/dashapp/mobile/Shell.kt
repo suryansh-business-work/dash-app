@@ -80,7 +80,7 @@ internal fun Shell(
         topBar = { ShellBar(model, ready, routes, inbox, onRefresh = { reloads++ }, onSignOut = signOut) },
         bottomBar = {
             NavigationBar(containerColor = LocalDashPalette.current.card) {
-                model.kind.tabs.forEach { tab -> TabEntry(tab, selected = routes.first() == tab.route) { model.navigate(tab.route) } }
+                model.kind.tabs.forEach { tab -> TabEntry(tab, tab.label(platform.language), selected = routes.first() == tab.route) { model.navigate(tab.route) } }
             }
         },
     ) { padding ->
@@ -144,7 +144,7 @@ private fun ShellBar(
 ) {
     val settings = routes.last() == AppModel.SETTINGS
     val tab = model.kind.tabs.firstOrNull { it.route == routes.first() }
-    val title = if (settings) "Settings" else tab?.label ?: model.brand.name
+    val title = if (settings) "Settings" else tab?.label(model.api.language) ?: model.brand.name
     TopAppBar(
         colors = TopAppBarDefaults.topAppBarColors(containerColor = LocalDashPalette.current.card),
         navigationIcon = {
@@ -161,6 +161,7 @@ private fun ShellBar(
                 AccountMenu(
                     ready.session?.user,
                     onHelp = if (model.kind.staff) null else ({ model.navigate(AppModel.HELP) }),
+                    onOther = model.market?.let { { model.openMarket() } },
                     onSettings = { model.openSettings() },
                     onSignOut = onSignOut,
                 )
@@ -192,6 +193,7 @@ private fun NewVersion(
 @Composable
 private fun RowScope.TabEntry(
     tab: Tab,
+    label: String,
     selected: Boolean,
     onClick: () -> Unit,
 ) {
@@ -201,7 +203,7 @@ private fun RowScope.TabEntry(
         onClick = onClick,
         modifier = Modifier.testTag("tab:${tab.route}"),
         icon = { Text(tab.glyph) },
-        label = { Text(tab.label, maxLines = 1) },
+        label = { Text(label, maxLines = 1) },
         colors =
             NavigationBarItemDefaults.colors(
                 selectedIconColor = p.accentText,
@@ -244,6 +246,7 @@ private fun OrgSwitcher(
 private fun AccountMenu(
     user: SessionUser?,
     onHelp: (() -> Unit)?,
+    onOther: (() -> Unit)?,
     onSettings: () -> Unit,
     onSignOut: () -> Unit,
 ) {
@@ -268,6 +271,16 @@ private fun AccountMenu(
                         it()
                     },
                     modifier = Modifier.testTag("help"),
+                )
+            }
+            onOther?.let { other ->
+                DropdownMenuItem(
+                    text = { Text("Other restaurants") },
+                    onClick = {
+                        open = false
+                        other()
+                    },
+                    modifier = Modifier.testTag("restaurants"),
                 )
             }
             DropdownMenuItem(

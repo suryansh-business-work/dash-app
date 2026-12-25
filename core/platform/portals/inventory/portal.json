@@ -69,9 +69,10 @@
       "description": "Who you buy from.",
       "titleField": "name",
       "defaultSort": {"field": "name", "dir": "asc"},
-      "unique": [["name"]],
+      "unique": [["name"], ["code"]],
       "fields": [
         {"key": "name", "label": "Name", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "code", "label": "Code", "type": "text", "list": true, "search": true, "help": "What you call this supplier in your books."},
         {"key": "contact", "label": "Contact person", "type": "text", "list": true},
         {"key": "phone", "label": "Phone", "type": "phone", "list": true, "search": true},
         {"key": "email", "label": "Email", "type": "email", "list": true, "search": true, "help": "Purchase orders go here."},
@@ -79,7 +80,44 @@
         {"key": "address", "label": "Address", "type": "longtext"},
         {"key": "days", "label": "Days to deliver", "type": "number", "list": true, "defaultValue": 2},
         {"key": "note", "label": "Note", "type": "longtext"},
+        {
+          "key": "onHold",
+          "label": "On hold",
+          "type": "boolean",
+          "defaultValue": false,
+          "list": true,
+          "filter": true,
+          "help": "Nothing new is ordered from this supplier. Orders that were sent go on."
+        },
         {"key": "active", "label": "In use", "type": "boolean", "defaultValue": true, "list": true, "filter": true}
+      ]
+    },
+    {
+      "id": "supplier-contacts",
+      "name": "Supplier sign-ins",
+      "singular": "Supplier contact",
+      "description": "People of your suppliers who may sign in and see their purchase orders.",
+      "titleField": "name",
+      "defaultSort": {"field": "name", "dir": "asc"},
+      "unique": [["email"]],
+      "writes": "extension",
+      "fields": [
+        {"key": "name", "label": "Name", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "email", "label": "Email", "type": "email", "required": true, "list": true, "search": true},
+        {"key": "supplier", "label": "Supplier", "type": "ref", "module": "suppliers", "required": true, "list": true, "filter": true},
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [{"value": "invited", "label": "Invited"}, {"value": "active", "label": "Signs in"}, {"value": "removed", "label": "Removed"}],
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "invited"
+        },
+        {"key": "invitedAt", "label": "Invited at", "type": "datetime", "list": true},
+        {"key": "invitedBy", "label": "Invited by", "type": "text"},
+        {"key": "signedInAt", "label": "Last signed in", "type": "datetime", "list": true}
       ]
     },
     {
@@ -168,13 +206,30 @@
           "defaultValue": "draft"
         },
         {"key": "lines", "label": "Lines", "type": "number", "list": true},
-        {"key": "total", "label": "Total", "type": "currency", "currency": "INR", "list": true},
-        {"key": "received", "label": "Worth received", "type": "currency", "currency": "INR"},
+        {"key": "total", "label": "Total", "type": "number", "list": true, "help": "With tax, in the currency of the order."},
+        {"key": "tax", "label": "Tax", "type": "number", "help": "How much of the total is tax."},
+        {"key": "currency", "label": "Currency", "type": "text", "list": true},
+        {"key": "rate", "label": "Exchange rate", "type": "number", "help": "What one unit of the order's currency is worth in yours."},
+        {"key": "received", "label": "Worth received", "type": "currency", "currency": "INR", "help": "With tax, in your own currency."},
         {"key": "expectedOn", "label": "Expected on", "type": "date", "list": true},
         {"key": "sentAt", "label": "Sent at", "type": "datetime"},
         {"key": "receivedOn", "label": "Received on", "type": "date"},
         {"key": "bill", "label": "Supplier's bill number", "type": "text", "search": true},
-        {"key": "note", "label": "Note", "type": "longtext"}
+        {"key": "note", "label": "Note", "type": "longtext"},
+        {"key": "confirmedAt", "label": "Confirmed at", "type": "datetime"},
+        {"key": "confirmedBy", "label": "Confirmed by", "type": "text"},
+        {"key": "promisedOn", "label": "Supplier expects it on", "type": "date"},
+        {"key": "supplierNote", "label": "Note of the supplier", "type": "longtext"},
+        {
+          "key": "booked",
+          "label": "In Finance by",
+          "type": "select",
+          "options": [{"value": "order", "label": "What came"}, {"value": "invoices", "label": "The supplier's invoices"}],
+          "help": "Kept by itself, so that nothing is booked twice."
+        },
+        {"key": "billed", "label": "Invoiced of what was booked", "type": "currency", "currency": "INR", "help": "Kept by itself."},
+        {"key": "paid", "label": "Paid", "type": "currency", "currency": "INR", "help": "Told by Finance."},
+        {"key": "paidOn", "label": "Paid on", "type": "date", "help": "Told by Finance."}
       ]
     },
     {
@@ -192,8 +247,60 @@
         {"key": "unit", "label": "Unit", "type": "text", "list": true},
         {"key": "quantity", "label": "Ordered", "type": "number", "required": true, "list": true},
         {"key": "received", "label": "Received", "type": "number", "list": true},
-        {"key": "price", "label": "Price of one", "type": "currency", "currency": "INR", "required": true, "list": true},
-        {"key": "total", "label": "Total", "type": "currency", "currency": "INR", "list": true}
+        {"key": "price", "label": "Price of one", "type": "number", "required": true, "list": true, "help": "Without tax, in the currency of the order."},
+        {"key": "tax", "label": "Tax in percent", "type": "number", "list": true},
+        {"key": "total", "label": "Total without tax", "type": "number", "list": true},
+        {"key": "currency", "label": "Currency", "type": "text", "list": true}
+      ]
+    },
+    {
+      "id": "supplier-invoices",
+      "name": "Supplier invoices",
+      "singular": "Supplier invoice",
+      "description": "Invoices your suppliers sent for purchase orders. Approved ones go to Finance to be paid.",
+      "titleField": "label",
+      "defaultSort": {"field": "createdAt", "dir": "desc"},
+      "unique": [["supplier", "number"]],
+      "writes": "extension",
+      "fields": [
+        {"key": "label", "label": "Invoice", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "number", "label": "Number", "type": "text", "required": true, "search": true},
+        {"key": "supplier", "label": "Supplier", "type": "ref", "module": "suppliers", "required": true, "list": true, "filter": true},
+        {"key": "supplierName", "label": "Supplier's name", "type": "text", "search": true},
+        {"key": "order", "label": "Purchase order", "type": "ref", "module": "purchase-orders", "required": true, "list": true, "filter": true},
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [{"value": "submitted", "label": "To approve"}, {"value": "approved", "label": "Approved"}, {"value": "rejected", "label": "Rejected"}, {"value": "paid", "label": "Paid"}],
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "submitted"
+        },
+        {"key": "amount", "label": "Amount", "type": "number", "required": true, "list": true, "help": "With tax, in the currency of the order."},
+        {"key": "tax", "label": "Tax", "type": "number", "help": "How much of the amount is tax."},
+        {"key": "currency", "label": "Currency", "type": "text", "list": true},
+        {"key": "worth", "label": "In your currency", "type": "currency", "currency": "INR"},
+        {"key": "date", "label": "Invoice date", "type": "date", "required": true, "list": true},
+        {"key": "dueOn", "label": "Pay by", "type": "date", "list": true},
+        {"key": "file", "label": "File", "type": "file", "accept": ["application/pdf", "image/png", "image/jpeg", "image/webp"], "maxSizeMb": 10},
+        {"key": "note", "label": "Note of the supplier", "type": "longtext"},
+        {"key": "sentBy", "label": "Sent by", "type": "text"},
+        {"key": "sentEmail", "label": "Their email", "type": "email"},
+        {"key": "sentAt", "label": "Sent at", "type": "datetime"},
+        {"key": "decidedBy", "label": "Decided by", "type": "text"},
+        {"key": "decidedAt", "label": "Decided at", "type": "datetime"},
+        {"key": "reason", "label": "Why it was rejected", "type": "longtext", "help": "The supplier reads this."},
+        {
+          "key": "booked",
+          "label": "In Finance by",
+          "type": "select",
+          "options": [{"value": "order", "label": "What came"}, {"value": "invoice", "label": "This invoice"}],
+          "help": "Kept by itself, so that nothing is booked twice."
+        },
+        {"key": "paidOn", "label": "Paid on", "type": "date", "help": "Told by Finance."},
+        {"key": "reference", "label": "Payment reference", "type": "text", "help": "Told by Finance."}
       ]
     },
     {
@@ -270,7 +377,13 @@
           "key": "kind",
           "label": "About",
           "type": "select",
-          "options": [{"value": "order", "label": "Purchase order"}, {"value": "low", "label": "Running low"}],
+          "options": [
+            {"value": "order", "label": "Purchase order"},
+            {"value": "low", "label": "Running low"},
+            {"value": "invite", "label": "Supplier sign-in"},
+            {"value": "code", "label": "Sign-in code"},
+            {"value": "invoice", "label": "Supplier invoice"}
+          ],
           "list": true,
           "filter": true
         },
@@ -353,6 +466,15 @@
       "featured": true
     },
     {
+      "id": "invoices",
+      "label": "Supplier invoices to approve",
+      "module": "supplier-invoices",
+      "kind": "count",
+      "where": [{"field": "status", "op": "eq", "value": "submitted"}],
+      "format": "number",
+      "hint": "Waiting for an owner or admin"
+    },
+    {
       "id": "wasted",
       "label": "Wasted",
       "module": "moves",
@@ -412,7 +534,9 @@
     {"id": "counts", "label": "Stock counts", "kind": "custom", "group": "Stock", "module": "counts", "paths": ["inventory"]},
     {"id": "moves", "label": "Movements", "kind": "module", "group": "Stock", "module": "moves"},
     {"id": "purchase-orders", "label": "Purchase orders", "kind": "custom", "group": "Buying", "module": "purchase-orders", "paths": ["inventory"]},
+    {"id": "supplier-invoices", "label": "Supplier invoices", "kind": "custom", "group": "Buying", "module": "supplier-invoices", "paths": ["inventory"]},
     {"id": "suppliers", "label": "Suppliers", "kind": "module", "group": "Buying", "module": "suppliers"},
+    {"id": "supplier-contacts", "label": "Supplier sign-ins", "kind": "custom", "group": "Buying", "module": "supplier-contacts", "paths": ["inventory"]},
     {"id": "items", "label": "Items", "kind": "module", "group": "Setup", "module": "items"},
     {"id": "stores", "label": "Stores", "kind": "module", "group": "Setup", "module": "stores"},
     {"id": "settings", "label": "Rules", "kind": "custom", "group": "Setup", "paths": ["inventory"]},

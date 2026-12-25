@@ -129,7 +129,7 @@ private val THUMB = 48.dp
 
 /** The small picture of a list's row. It keeps its place, and says nothing: the row's title does. */
 @Composable
-internal fun Thumb(
+fun Thumb(
     url: String,
     pictures: Pictures,
     modifier: Modifier = Modifier,

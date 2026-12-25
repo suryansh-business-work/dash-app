@@ -1,7 +1,9 @@
 /** What the pages of the Counter POS portal share: where their calls go, money, and a bar of choices. */
 import { canManage, formatMoney, listQuery, moduleApi, orgApi, request, useApi, usePortal, withQuery, type FormOption, type RecordPage } from '@dashapp/platform-ui';
+import Box from '@mui/material/Box';
 import MenuItem from '@mui/material/MenuItem';
 import TextField from '@mui/material/TextField';
+import { DIETS } from './food.ts';
 
 export { act, Line, Lines, Loaded, Page, Side } from '@dashapp/platform-ui';
 
@@ -21,6 +23,17 @@ export function Picker({ label, value, options, onChange }: Readonly<{ label: st
     <TextField select size="small" label={label} value={value} onChange={(e) => onChange(e.target.value)} sx={{ minWidth: 200 }}>
       {options.map((o) => <MenuItem key={o.value} value={o.value}>{o.label}</MenuItem>)}
     </TextField>
+  );
+}
+
+/** The mark of what an item is made of: a dot in a square, as menus print it. Nothing when it is not set. */
+export function DietMark({ diet }: Readonly<{ diet?: string }>) {
+  const mark = DIETS[diet ?? ''];
+  if (!mark) return null;
+  return (
+    <Box component="span" role="img" aria-label={mark.label} title={mark.label} sx={{ display: 'inline-grid', placeItems: 'center', width: 14, height: 14, border: 1.5, borderColor: mark.tone, flex: 'none' }}>
+      <Box component="span" sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: mark.tone }} />
+    </Box>
   );
 }
 

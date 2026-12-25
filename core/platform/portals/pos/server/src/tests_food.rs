@@ -6,17 +6,17 @@ use axum::http::{Method, StatusCode};
 use portal_engine::events::Envelope;
 use serde_json::{Value, json};
 
-fn id(v: &Value) -> String {
+pub(crate) fn id(v: &Value) -> String {
     v["id"].as_str().unwrap_or_default().to_owned()
 }
 
-fn token(url: &str) -> String {
+pub(crate) fn token(url: &str) -> String {
     url.rsplit("/s/").next().unwrap_or_default().to_owned()
 }
 
 impl World {
     /// Turns table service on, with a pizza on the menu and a table.
-    async fn service(&self, t: &Till) -> (String, String) {
+    pub(crate) async fn service(&self, t: &Till) -> (String, String) {
         let s = self.get("pos/settings").await;
         let on = json!({
             "shopName": "Corner Cafe", "discountLimit": 10, "requireShift": true, "tableService": true, "qrOrdering": true,
@@ -52,7 +52,7 @@ impl World {
         (table, pizza)
     }
 
-    async fn page(&self, token: &str, body: Option<Value>) -> Said {
+    pub(crate) async fn page(&self, token: &str, body: Option<Value>) -> Said {
         let method = if body.is_some() {
             Method::POST
         } else {

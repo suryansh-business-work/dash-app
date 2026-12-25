@@ -3,10 +3,12 @@
 //! order is split by items between guests or merged with another, and billed (all of it, or what is left) as a bill of
 //! the counter. Orders are written only here.
 
+use crate::activity;
+use crate::coupons;
 use crate::desk::{Desk, Values, bad, major, minor, now_iso, num, refuse, text, values};
 use crate::kitchen;
 use crate::notify;
-use crate::pricing::{CartIn, Catalogue, DiscountIn, LineIn, price};
+use crate::pricing::{CartIn, Catalogue, CouponRule, DiscountIn, LineIn, price};
 use crate::rules::Rules;
 use crate::sales::{self, Customer, NewSale, Pay};
 use crate::service;
@@ -41,6 +43,27 @@ pub struct OrderLine {
     pub ticket: String,
     /// The bill that paid it; empty until it is billed.
     pub sale: String,
+    /// Taken off after it was sent; it stays on the order, and is not billed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub voided: Option<Voided>,
+}
+
+/// Why a line that was sent is not billed, and who said yes to it.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Voided {
+    pub reason: String,
+    pub note: String,
+    pub by: String,
+    pub approved_by: String,
+    pub at: String,
+}
+
+impl OrderLine {
+    /// Whether it still has to be billed.
+    pub fn due(&self) -> bool {
+        self.sale.is_empty() && self.voided.is_none()
+    }
 }
 
 /// A payment page of the gateway for the guest (`pay.rs`).
@@ -52,6 +75,9 @@ pub struct Online {
     pub status: String,
     pub url: String,
     pub amount: f64,
+    /// The gateway's id of the payment, once it came, and how it was paid.
+    pub payment: String,
+    pub method: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -75,6 +101,8 @@ pub struct NewOrder {
     pub address: String,
     /// A note for the kitchen about the whole order.
     pub note: String,
+    /// A coupon code that goes on the order.
+    pub coupon: String,
     pub lines: Vec<LineIn>,
 }
 
@@ -113,7 +141,26 @@ impl Order {
     }
 
     fn unbilled(&self) -> impl Iterator<Item = &OrderLine> {
-        self.detail.lines.iter().filter(|l| l.sale.is_empty())
+        self.detail.lines.iter().filter(|l| l.due())
+    }
+
+    pub fn table(&self) -> &str {
+        text(&self.rec.values, "table")
+    }
+
+    /// What the guest paid online, once the gateway said so.
+    pub fn paid_online(&self) -> Option<&Online> {
+        self.detail.pay.as_ref().filter(|p| p.status == "paid")
+    }
+
+    /// An order paid online keeps its lines until it is billed: what goes back then goes back from the bill.
+    pub fn not_paid(&self, what: &str) -> ApiResult<()> {
+        if self.paid_online().is_none() {
+            return Ok(());
+        }
+        Err(refuse(format!(
+            "This order is paid online, so it cannot be {what}. Bill it, then give the money back from the bill."
+        )))
     }
 
     /// The order as pages and tools show it.
@@ -122,7 +169,7 @@ impl Order {
     }
 }
 
-fn line_id() -> String {
+pub fn line_id() -> String {
     uuid::Uuid::new_v4().simple().to_string()[..10].to_owned()
 }
 
@@ -133,7 +180,7 @@ pub async fn load(d: &Desk<'_>, id: &str) -> ApiResult<Order> {
 }
 
 /// An order that can still change.
-async fn live(d: &Desk<'_>, id: &str) -> ApiResult<Order> {
+pub async fn live(d: &Desk<'_>, id: &str) -> ApiResult<Order> {
     let o = load(d, id).await?;
     if !LIVE.contains(&o.status()) {
         return Err(refuse(format!("This order is {}.", o.status())));
@@ -158,20 +205,41 @@ fn as_cart(lines: &[&OrderLine]) -> CartIn {
     }
 }
 
+/// Puts the coupon an order carries on its cart, while the cart is big enough for it.
+async fn fitting(d: &Desk<'_>, cart: &mut CartIn, code: &str) -> ApiResult<Option<CouponRule>> {
+    let Some(rule) = coupons::kept(d, code).await? else {
+        return Ok(None);
+    };
+    let rules = Rules::load(d).await?;
+    let bare = price(cart, &Catalogue::load(d).await?, &rules, None, false)?;
+    if bare.subtotal < rule.min_bill {
+        return Ok(None);
+    }
+    cart.coupon.clone_from(&rule.code);
+    Ok(Some(rule))
+}
+
 /// Saves the lines and what is shown of them (the items and the total) with `set`.
-async fn save(d: &Desk<'_>, o: &Order, mut set: Values) -> ApiResult<Order> {
-    let shown: Vec<String> = o
+pub async fn save(d: &Desk<'_>, o: &Order, mut set: Values) -> ApiResult<Order> {
+    let all: Vec<&OrderLine> = o
         .detail
         .lines
         .iter()
+        .filter(|l| l.voided.is_none())
+        .collect();
+    let shown: Vec<String> = all
+        .iter()
         .map(|l| format!("{} × {}", l.qty, l.name))
         .collect();
-    let all: Vec<&OrderLine> = o.detail.lines.iter().collect();
     let total = if all.is_empty() {
         0
     } else {
+        let code = set.get("coupon").and_then(Value::as_str);
+        let code = code.unwrap_or(text(&o.rec.values, "coupon")).to_owned();
+        let mut cart = as_cart(&all);
+        let rule = fitting(d, &mut cart, &code).await?;
         let cat = Catalogue::load(d).await?;
-        price(&as_cart(&all), &cat, &Rules::load(d).await?, None, false).map_or(0, |p| p.total)
+        price(&cart, &cat, &Rules::load(d).await?, rule.as_ref(), false).map_or(0, |p| p.total)
     };
     set.insert("items".into(), json!(shown.join(", ")));
     set.insert("total".into(), json!(major(total)));
@@ -198,6 +266,10 @@ async fn lines_of(d: &Desk<'_>, asked: &[LineIn], guests: bool) -> ApiResult<Vec
         let Some(item) = item.filter(|i| crate::desk::flag(&i.values, "active")) else {
             return Err(bad("lines", "Choose items that are on sale."));
         };
+        if crate::desk::flag(&item.values, "soldOut") {
+            let name = text(&item.values, "name");
+            return Err(bad("lines", format!("{name} is sold out.")));
+        }
         let shown = crate::menu::shown(&item.id, &item.values, minute);
         if guests && !(shown["onMenu"] == true && shown["now"] == true) {
             return Err(bad(
@@ -241,6 +313,28 @@ async fn lines_of(d: &Desk<'_>, asked: &[LineIn], guests: bool) -> ApiResult<Vec
     Ok(out)
 }
 
+/// The coupon a new order carries: the one that was asked for, or for a guest's own order the best that applies by itself.
+async fn coupon_for(
+    d: &Desk<'_>,
+    n: &NewOrder,
+    table: Option<&RecordView>,
+    lines: &[OrderLine],
+    origin: &str,
+) -> ApiResult<String> {
+    let outlet = table.map(|t| text(&t.values, "outlet")).unwrap_or_default();
+    let all: Vec<&OrderLine> = lines.iter().collect();
+    let rule = coupons::rule(d, &n.coupon, outlet, Some(&n.guest_phone)).await?;
+    if all.is_empty() || (rule.is_none() && origin != "qr") {
+        return Ok(rule.map(|r| r.code).unwrap_or_default());
+    }
+    let (cat, rules) = (Catalogue::load(d).await?, Rules::load(d).await?);
+    let priced = price(&as_cart(&all), &cat, &rules, rule.as_ref(), false)?;
+    match rule {
+        Some(r) => Ok(r.code),
+        None => coupons::by_itself(d, outlet, &n.guest_phone, priced.subtotal).await,
+    }
+}
+
 /// Opens an order at the counter (`counter`), or as a guest's order from the table QR (`qr`) that waits for a yes.
 pub async fn open(d: &Desk<'_>, n: &NewOrder, origin: &str) -> ApiResult<Order> {
     let rules = Rules::load(d).await?;
@@ -270,6 +364,7 @@ pub async fn open(d: &Desk<'_>, n: &NewOrder, origin: &str) -> ApiResult<Order> 
         return Err(bad("address", "Write where it goes."));
     }
     let lines = lines_of(d, &n.lines, origin == "qr").await?;
+    let coupon = coupon_for(d, n, table.as_ref(), &lines, origin).await?;
     let session = match &table {
         Some(t) => service::seat(d, t, n.guests).await?,
         None => String::new(),
@@ -278,7 +373,7 @@ pub async fn open(d: &Desk<'_>, n: &NewOrder, origin: &str) -> ApiResult<Order> 
         "number": d.number("ORDER").await?, "kind": kind, "table": table.as_ref().map(|t| t.id.clone()).unwrap_or_default(),
         "status": if origin == "qr" { "placed" } else { "open" }, "origin": origin, "guestName": n.guest_name.trim(),
         "guestPhone": n.guest_phone.trim(), "guests": n.guests.max(0.0), "address": n.address.trim(), "note": n.note.trim(),
-        "payment": "due", "session": session, "placedAt": now_iso(),
+        "payment": "due", "session": session, "placedAt": now_iso(), "coupon": coupon,
     }));
     let rec = d.make(MODULE, &v, None).await?;
     let o = Order {
@@ -314,6 +409,9 @@ pub async fn change_line(
     }
     if !(0.0..=1000.0).contains(&qty) {
         return Err(bad("qty", "Use a quantity from 0 to 1000."));
+    }
+    if qty < o.detail.lines[at].qty {
+        o.not_paid("made smaller")?;
     }
     if qty == 0.0 {
         o.detail.lines.remove(at);
@@ -389,6 +487,7 @@ pub async fn set_status(d: &Desk<'_>, id: &str, to: &str) -> ApiResult<Order> {
                     "Part of this order is billed; it cannot be cancelled.",
                 ));
             }
+            o.not_paid("cancelled")?;
             kitchen::end_of(d, &o.rec.id).await?;
             set.insert("closedAt".into(), json!(now_iso()));
         }
@@ -396,6 +495,8 @@ pub async fn set_status(d: &Desk<'_>, id: &str, to: &str) -> ApiResult<Order> {
     }
     let done = save(d, &o, set).await?;
     if to == "cancelled" {
+        let said = format!("Cancelled order {}", text(&done.rec.values, "number"));
+        activity::note(d, "orders", &said, id).await;
         service::left(d, &done.rec).await?;
     } else {
         notify::guest(d, &done.rec, to).await?;
@@ -435,6 +536,7 @@ pub async fn decline(d: &Desk<'_>, id: &str) -> ApiResult<Order> {
 /// Moves `parts` of the lines to a new order of the same table and guest, to be billed apart.
 pub async fn split(d: &Desk<'_>, id: &str, parts: &[Part]) -> ApiResult<(Order, Order)> {
     let mut o = live(d, id).await?;
+    o.not_paid("split")?;
     if parts.is_empty() {
         return Err(bad("lines", "Choose what goes on the other bill."));
     }
@@ -444,7 +546,7 @@ pub async fn split(d: &Desk<'_>, id: &str, parts: &[Part]) -> ApiResult<(Order, 
             .detail
             .lines
             .iter_mut()
-            .find(|l| l.id == p.line && l.sale.is_empty())
+            .find(|l| l.id == p.line && l.due())
         else {
             return Err(bad(
                 "lines",
@@ -472,6 +574,7 @@ pub async fn split(d: &Desk<'_>, id: &str, parts: &[Part]) -> ApiResult<(Order, 
         "number": d.number("ORDER").await?, "kind": text(v, "kind"), "table": text(v, "table"), "status": text(v, "status"),
         "origin": text(v, "origin"), "guestName": text(v, "guestName"), "guestPhone": text(v, "guestPhone"), "address": text(v, "address"),
         "note": text(v, "note"), "payment": "due", "session": text(v, "session"), "placedAt": text(v, "placedAt"),
+        "coupon": text(v, "coupon"),
     }));
     let rec = d.make(MODULE, &copy, None).await?;
     let other = save(
@@ -497,6 +600,7 @@ pub async fn merge(d: &Desk<'_>, id: &str, from: &str) -> ApiResult<Order> {
     }
     let mut o = live(d, id).await?;
     let other = live(d, from).await?;
+    other.not_paid("merged")?;
     if other.detail.lines.iter().any(|l| !l.sale.is_empty()) {
         return Err(refuse(
             "Part of the other order is billed; bill the rest of it on its own.",
@@ -517,79 +621,120 @@ pub async fn merge(d: &Desk<'_>, id: &str, from: &str) -> ApiResult<Order> {
     save(d, &o, Values::new()).await
 }
 
-fn cart_of(o: &Order, b: &BillOrder) -> CartIn {
+/// The bill for what is left of an order, with the coupon it carries unless another one is typed.
+async fn sale_of(d: &Desk<'_>, o: &Order, b: &BillOrder) -> ApiResult<NewSale> {
     let left: Vec<&OrderLine> = o.unbilled().collect();
-    CartIn {
-        discount: b.discount.clone(),
-        coupon: b.coupon.clone(),
-        ..as_cart(&left)
-    }
-}
-
-/// What billing the rest of the order would cost.
-pub async fn quote(d: &Desk<'_>, id: &str, b: &BillOrder) -> ApiResult<Value> {
-    let o = load(d, id).await?;
-    if o.unbilled().next().is_none() {
-        return Err(refuse("Everything on this order is billed."));
-    }
-    crate::counter::quote(d, &cart_of(&o, b), &b.register, false).await
-}
-
-/// Bills what is left of the order as a bill of the counter. The order is billed; the table gets a task to clear it
-/// when nothing else is open there.
-pub async fn bill(d: &Desk<'_>, id: &str, b: &BillOrder) -> ApiResult<Value> {
-    let o = live(d, id).await?;
-    if o.status() == "placed" {
-        return Err(refuse("Accept the guest's order first."));
-    }
-    if o.unbilled().next().is_none() {
+    if left.is_empty() {
         return Err(refuse("Everything on this order is billed."));
     }
     let v = &o.rec.values;
+    let mut cart = as_cart(&left);
+    let kept_coupon = b.coupon.trim().is_empty();
+    if kept_coupon {
+        fitting(d, &mut cart, text(v, "coupon")).await?;
+    } else {
+        cart.coupon.clone_from(&b.coupon);
+    }
+    cart.discount.clone_from(&b.discount);
     let mut customer = b.customer.clone();
     if customer.name.trim().is_empty() && customer.phone.trim().is_empty() {
         customer.name = text(v, "guestName").to_owned();
         customer.phone = text(v, "guestPhone").to_owned();
     }
-    let n = NewSale {
-        cart: cart_of(&o, b),
+    Ok(NewSale {
+        cart,
         client_id: b.client_id.clone(),
         register: b.register.clone(),
         payments: b.payments.clone(),
         customer,
         approval: b.approval.clone(),
+        kept_coupon,
+        online: o.paid_online().map(|p| sales::Online {
+            payment: p.payment.clone(),
+            cents: minor(p.amount),
+            method: p.method.clone(),
+        }),
         ..NewSale::default()
+    })
+}
+
+/// What billing the rest of the order would cost, and what of it is still to pay.
+pub async fn quote(d: &Desk<'_>, id: &str, b: &BillOrder) -> ApiResult<Value> {
+    let o = load(d, id).await?;
+    let n = sale_of(d, &o, b).await?;
+    let mut v = if n.kept_coupon {
+        let rule = coupons::kept(d, &n.cart.coupon).await?;
+        let (cat, rules) = (Catalogue::load(d).await?, Rules::load(d).await?);
+        let mut p = price(&n.cart, &cat, &rules, rule.as_ref(), false)?;
+        p.over_limit = p.cashier_over(&rules);
+        p.json()
+    } else {
+        crate::counter::quote(d, &n.cart, &b.register, false).await?
     };
-    let sale = sales::sell(d, &n).await?;
+    let paid = n.online.map_or(0, |p| p.cents);
+    let total = minor(v["total"].as_f64().unwrap_or(0.0));
+    v["paidOnline"] = json!(major(paid));
+    v["due"] = json!(major((total - paid).max(0)));
+    Ok(v)
+}
+
+/// An order that can be billed now.
+async fn billable(d: &Desk<'_>, id: &str) -> ApiResult<Order> {
+    let o = live(d, id).await?;
+    if o.status() == "placed" {
+        return Err(refuse("Accept the guest's order first."));
+    }
+    Ok(o)
+}
+
+/// A bill for the rest of the order that waits for its payment (`qr.rs`), with the lines it is for.
+pub async fn to_pay(
+    d: &Desk<'_>,
+    id: &str,
+    b: &BillOrder,
+) -> ApiResult<(sales::Ready, Vec<String>)> {
+    let o = billable(d, id).await?;
+    if o.paid_online().is_some() {
+        return Err(refuse("This order is paid."));
+    }
+    let ready = sales::ready(d, &sale_of(d, &o, b).await?).await?;
+    Ok((ready, o.unbilled().map(|l| l.id.clone()).collect()))
+}
+
+/// Bills what is left of the order as a bill of the counter. The order is billed; the table gets a task to clear it
+/// when nothing else is open there.
+pub async fn bill(d: &Desk<'_>, id: &str, b: &BillOrder) -> ApiResult<Value> {
+    let o = billable(d, id).await?;
+    let sale = sales::sell(d, &sale_of(d, &o, b).await?).await?;
+    let lines: Vec<String> = o.unbilled().map(|l| l.id.clone()).collect();
+    let done = billed(d, id, &lines, &sale).await?;
+    Ok(json!({ "order": done.json(), "sale": sale }))
+}
+
+/// Marks lines as billed on `sale`. The order is billed once nothing is left on it.
+pub async fn billed(d: &Desk<'_>, id: &str, lines: &[String], sale: &Value) -> ApiResult<Order> {
     let sale_id = sale["id"].as_str().unwrap_or_default().to_owned();
     let mut o = load(d, id).await?;
-    for l in o.detail.lines.iter_mut().filter(|l| l.sale.is_empty()) {
-        l.sale.clone_from(&sale_id);
+    for l in &mut o.detail.lines {
+        if l.due() && lines.contains(&l.id) {
+            l.sale.clone_from(&sale_id);
+        }
+    }
+    if o.unbilled().next().is_some() || !LIVE.contains(&o.status()) {
+        return save(d, &o, Values::new()).await;
     }
     let paid = if text(&o.rec.values, "payment") == "online" {
         "online"
     } else {
         "billed"
     };
-    let done = save(
-        d,
-        &o,
-        values(
-            json!({ "status": "billed", "payment": paid, "sale": sale_id, "closedAt": now_iso() }),
-        ),
-    )
-    .await?;
-    service::billed(
-        d,
-        &done.rec,
-        minor(num(
-            &sale["values"].as_object().cloned().unwrap_or_default(),
-            "total",
-        )),
-    )
-    .await?;
+    let set =
+        json!({ "status": "billed", "payment": paid, "sale": sale_id, "closedAt": now_iso() });
+    let done = save(d, &o, values(set)).await?;
+    let total = sale["values"]["total"].as_f64().unwrap_or(0.0);
+    service::billed(d, &done.rec, minor(total)).await?;
     notify::guest(d, &done.rec, "billed").await?;
-    Ok(json!({ "order": done.json(), "sale": sale }))
+    Ok(done)
 }
 
 /// The guest's stars for an order they had: once, from 1 to 5.

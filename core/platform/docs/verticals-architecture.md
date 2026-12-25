@@ -67,6 +67,9 @@ The Customers portal signs customers in for the apps of an organization (Ecomm k
    remembers them (`engine/src/customer.rs`).
 4. The app sends the key as `x-customer-session`; `customer::signed_in()` answers who it is, without asking another portal.
 
+5. In the food app of many businesses (kind `food`, built for none) `POST …/hop` gives a guest a session at the next business on the
+   word of the one before, but only where they are new: what a business has of a customer takes a code of its own.
+
 The team, riders and employees sign in with their DashApp account instead.
 
 ## Screens the server sends
@@ -119,6 +122,9 @@ Server settings and store keys: [portals/mobile/README.md](../portals/mobile/REA
 4. At the door the rider gives proof, as the rules say: the customer's code (the usual), a photo, a signature or nothing.
 5. `fleet.jobs.updated` with `delivered` makes Dine book the cash and complete the order. If money is still due, it stays open.
 6. Settling with a rider makes `fleet.settlements.created`, and Finance a payout.
+
+From the food app of many businesses (`GET /api/public/dine-market`) the guest pays the restaurant as always. The order keeps
+DashApp's percent of that moment, and its `commission` once completed; Dine shows both sides a statement per month.
 
 ## Flow 3: a salon booking to bill and commission
 

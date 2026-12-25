@@ -49,9 +49,10 @@
     {
       "id": "maps",
       "name": "Maps",
-      "summary": "Maps, address search and directions.",
+      "summary": "Maps, address search and directions, and your shops on Google.",
       "slots": [
-        "maps"
+        "maps",
+        "business-profile"
       ]
     },
     {
@@ -234,6 +235,11 @@
       "id": "maps",
       "name": "Maps",
       "summary": "Map tiles, address search and directions."
+    },
+    {
+      "id": "business-profile",
+      "name": "Google Business Profile",
+      "summary": "Reviews of your shops on Google, and your answers to them."
     },
     {
       "id": "facebook",
@@ -2686,6 +2692,54 @@
         }
       ],
       "setup": []
+    },
+    {
+      "id": "google-business",
+      "name": "Google Business Profile",
+      "category": "maps",
+      "slot": "business-profile",
+      "color": "#4285F4",
+      "icon": "google",
+      "auth": "oauth",
+      "summary": "Read the Google reviews of your shops and answer them.",
+      "docs": "https://developers.google.com/my-business/content/review-data",
+      "oauth": {
+        "authorize": "https://accounts.google.com/o/oauth2/v2/auth",
+        "token": "https://oauth2.googleapis.com/token",
+        "scopes": [
+          "https://www.googleapis.com/auth/business.manage"
+        ],
+        "params": {
+          "access_type": "offline",
+          "prompt": "consent",
+          "include_granted_scopes": "true"
+        },
+        "pkce": false,
+        "tokenAuth": "post",
+        "scopeSeparator": " "
+      },
+      "fields": [
+        {
+          "key": "client_id",
+          "label": "OAuth client ID",
+          "secret": false,
+          "required": true,
+          "help": "Google Cloud Console → APIs & Services → Credentials → Create OAuth client ID (Web application)."
+        },
+        {
+          "key": "client_secret",
+          "label": "OAuth client secret",
+          "secret": true,
+          "required": true,
+          "help": "Shown with the client ID."
+        }
+      ],
+      "setup": [
+        "Ask Google for access to the Business Profile APIs for your Cloud project. Until Google says yes, every call is refused (the quota is 0).",
+        "Enable three APIs in that project: My Business Account Management, My Business Business Information and Google My Business.",
+        "Create a Web application OAuth client and add the redirect URI below.",
+        "Press Authorize and sign in as an owner or manager of the Business Profile."
+      ]
     },
     {
       "id": "facebook",

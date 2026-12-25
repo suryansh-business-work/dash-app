@@ -22,11 +22,11 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
-private fun ComposeUiTest.waitForText(text: String) =
+internal fun ComposeUiTest.waitForText(text: String) =
     waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
 
 @OptIn(ExperimentalTestApi::class)
-private fun ComposeUiTest.waitForTag(tag: String) =
+internal fun ComposeUiTest.waitForTag(tag: String) =
     waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
 
 private const val VERIFY = "POST /api/public/customers/fresh/verify"

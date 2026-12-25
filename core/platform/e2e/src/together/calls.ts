@@ -3,6 +3,7 @@
  * (isolation.ts). `{orders}` is an id of organization A, by the name of its module or of a key in fill.ts; `{our.orders}`
  * is organization B's own. isolation.ts fails when a router or the list of tools has something that is missing here.
  */
+import { A } from '../people.ts';
 import { HERE, today, tomorrow, type Values } from './portals.ts';
 import type { TENANTED } from './fill.ts';
 
@@ -13,6 +14,10 @@ export type Call = readonly [ask: string, body?: Values, status?: number];
 /** A list asked for with another organization's id as a filter: allowed, and empty. */
 const EMPTY = 200;
 const CONFLICT = 409;
+/** A picture that is no form at all is refused before anybody is looked up. */
+export const NO_FORM = 400;
+/** Asks a portal that does not run here and names nothing: only a stranger's try is checked. */
+export const ELSEWHERE = 0;
 const in3Days = Date.now() + 3 * 86_400_000;
 const later = new Date(in3Days).toISOString();
 /** Nothing else is booked then: the table is free for its own organization. */
@@ -40,9 +45,21 @@ export const TEAM: Record<Tenanted, readonly Call[]> = {
     ['GET segments/{segments}'],
     ['POST segments/{segments}/message', { subject: 'x', text: 'x' }],
     ['POST feedback/{feedback}/answer', { reply: 'x' }],
+    ['GET reviews/rules'], ['PUT reviews/rules', {}],
+    ['GET reviews/figures'], ['GET reviews/figures?place={places}', undefined, EMPTY],
+    ['POST reviews/written', { place: '{places}', stars: 1, day: today() }],
+    ['POST reviews/import', { place: '{places}', csv: 'name,stars,review,date' }],
+    ['POST reviews/sort', {}, ELSEWHERE],
+    ['POST reviews/one/{reviews}/draft', { text: 'x' }], ['POST reviews/one/{reviews}/suggest', {}],
+    ['POST reviews/one/{reviews}/reply', { text: 'x' }], ['POST reviews/one/{reviews}/close', {}],
+    ['GET review-links'], ['GET google/places', undefined, ELSEWHERE],
+    ['POST places/{places}/google', { location: 'x' }], ['POST places/{places}/read', {}],
+    ['POST complaints', { place: '{places}', text: 'x' }],
+    ['POST complaints/{complaints}', { status: 'working' }],
   ],
   dine: [
     ['GET settings'], ['PUT settings', {}],
+    ['GET market'], ['PUT market', { percent: 1 }, 403], ['GET market/statement'], ['GET market/totals', undefined, 403],
     ['GET orders'], ['GET orders?branch={branches}', undefined, EMPTY],
     ['POST orders', { kind: 'dine-in', table: '{tables}', lines: one('{our.dishes}') }],
     ['POST orders', { kind: 'takeaway', branch: '{branches}', lines: one('{our.dishes}') }],
@@ -109,6 +126,9 @@ export const TEAM: Record<Tenanted, readonly Call[]> = {
     ...['home', `day/${tomorrow()}`, 'clients', 'earnings'].map((s) => [`GET screens/${s}`] as const),
     ['GET screens/visit/{appointments}'], ['GET screens/client/{clients}'],
     ['GET app/clients?q=9876543210'],
+    ['POST app/walk-in', { client: '{clients}', branch: '{our.branches}', services: '{our.services}', staff: '' }],
+    ['POST app/walk-in', { client: '{our.clients}', branch: '{our.branches}', services: '{our.services}', staff: '{staff}' }],
+    ['POST app/visit/{appointments}/tip', { tip: '1', usePackages: false }],
   ],
   fleet: [
     ['GET settings'], ['PUT settings', {}],
@@ -136,10 +156,19 @@ export const PUBLIC: Record<Tenanted, readonly Call[]> = {
   customers: [
     ['GET '],
     ['POST /code', { phone: '9000000003' }], ['POST /verify', { phone: '9000000003', code: '123456', name: 'x' }, 422],
+    ['POST /hop', { from: A.slug }, 401], // with the key of another organization
     ['GET /me'], ['PUT /me', { city: 'x' }],
-    ...['profile', 'profile/edit', 'profile/feedback', 'profile/history'].map((s) => [`GET /me/screens/${s}`] as const),
+    ...['profile', 'profile/edit', 'profile/feedback', 'profile/history', 'profile/friends', 'profile/privacy', 'inbox'].map((s) => [`GET /me/screens/${s}`] as const),
     ['POST /me/rewards/{rewards}', {}],
     ['POST /me/feedback', { rating: 5 }],
+    ['GET /reviews/{link-code}'], ['POST /reviews/{link-code}/count', { what: 'scans' }], ['POST /reviews/{link-code}/private', { text: 'x' }],
+    ['GET /me/inbox'], ['GET /me/inbox/count'], ['POST /me/inbox/read', {}], ['POST /me/inbox/{inbox}/read', {}],
+    ['POST /me/friends', { code: '{friend-code}' }],
+    ['POST /me/contact/code', { contact: 'x@south.example' }], ['POST /me/contact', { contact: 'x@south.example', code: '000000' }, 422],
+    ['GET /me/photo', undefined, 404], ['DELETE /me/photo'], ['POST /me/new-photo', {}, NO_FORM],
+    ['GET /me/copy/my-data.json'],
+    ['POST /me/deletion/code', {}], ['POST /me/deletion', { code: '000000' }, 422], ['POST /me/deletion/withdraw', {}, CONFLICT],
+    ['POST /me/devices/{sign-ins}/end', {}], ['POST /me/devices/end-others', {}],
     ['POST /me/logout', {}], // last: it ends the session
   ],
   dine: [
@@ -167,6 +196,8 @@ export const PUBLIC: Record<Tenanted, readonly Call[]> = {
     [`GET /me/times?branch={branches}&day=${tomorrow()}&guests=2`],
     ['POST /me/reservations', { branch: '{branches}', startsAt: later, guests: 2 }],
     ['POST /reservations/{reservations}/cancel', {}],
+    ['GET /paid'], ['GET /me/find?q=North'], ['POST /me/pay/{orders}', {}],
+    ['POST /me/table', { code: '{code}' }], ['POST /me/table/{code}/call', { what: 'water' }], ['POST /me/table-photo', {}, NO_FORM],
   ],
   salon: [
     ...['home', 'book', 'visits'].map((s) => [`GET /me/screens/${s}`] as const),
@@ -206,6 +237,10 @@ export const TOOLS: Record<Tenanted, readonly Call[]> = {
     ['customers_message_segment', { id: '{segments}', with: { subject: 'x', text: 'x' } }],
     ['customers_take_feedback', { id: '{customers}', with: { rating: 1 } }],
     ['customers_answer_feedback', { id: '{feedback}', with: { reply: 'x' } }],
+    ['customers_review_figures', { place: '{places}' }, EMPTY], ['customers_review_figures', {}], ['customers_review_links', {}],
+    ['customers_write_review', { place: '{places}', stars: 1, day: today() }],
+    ['customers_draft_review_reply', { id: '{reviews}' }], ['customers_reply_to_review', { id: '{reviews}', text: 'x' }],
+    ['customers_change_complaint', { id: '{complaints}', with: { status: 'working' } }],
   ],
   dine: [
     ['dine_menu', {}],

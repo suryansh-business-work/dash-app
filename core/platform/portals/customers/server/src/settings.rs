@@ -20,10 +20,18 @@ pub struct Settings {
     pub earn_in: Vec<String>,
     /// Days after which points that were not used are lost (0: never).
     pub expire_days: u32,
+    /// Days before points are lost at which their owner is told (0: never).
+    pub remind_days: u32,
     /// Points for a customer who signs up in an app.
     pub welcome_points: u32,
     /// Points on a customer's birthday.
     pub birthday_points: u32,
+    /// Customers can send friends, and both get points after the friend's first order or visit.
+    pub referrals_on: bool,
+    /// Points for a customer whose friend came.
+    pub referral_points: u32,
+    /// Points for the friend.
+    pub friend_points: u32,
     /// Customers get messages about points, vouchers and answers to their feedback.
     pub notify_customers: bool,
     pub saved_at: String,
@@ -39,8 +47,12 @@ impl Default for Settings {
                 .map(str::to_owned)
                 .to_vec(),
             expire_days: 0,
+            remind_days: 7,
             welcome_points: 0,
             birthday_points: 0,
+            referrals_on: false,
+            referral_points: 50,
+            friend_points: 50,
             notify_customers: true,
             saved_at: String::new(),
             saved_by: String::new(),
@@ -64,10 +76,21 @@ impl Rules for Settings {
         for (field, n) in [
             ("welcomePoints", self.welcome_points),
             ("birthdayPoints", self.birthday_points),
+            ("referralPoints", self.referral_points),
+            ("friendPoints", self.friend_points),
         ] {
             if n > 100_000 {
                 return Err(invalid(field, "Use 0 to 100000."));
             }
+        }
+        if self.remind_days > 90 {
+            return Err(invalid("remindDays", "Use 0 to 90."));
+        }
+        if self.referrals_on && !self.loyalty_on {
+            return Err(invalid("referralsOn", "Turn on points first."));
+        }
+        if self.referrals_on && self.referral_points + self.friend_points == 0 {
+            return Err(invalid("referralPoints", "Give points to one of the two."));
         }
         Ok(())
     }

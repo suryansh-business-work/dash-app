@@ -10,7 +10,7 @@ import { expect, test } from '@playwright/test';
 import { A, B, people } from '../people.ts';
 import { definitionOf } from '../portals.ts';
 import { recordValues } from '../values.ts';
-import { ENGINE_TOOLS, PLAIN_TOOLS, PUBLIC, SHARED, SIGNED_IN, TEAM, TOOLS, recordTools, type Call } from './calls.ts';
+import { ELSEWHERE, ENGINE_TOOLS, NO_FORM, PLAIN_TOOLS, PUBLIC, SHARED, SIGNED_IN, TEAM, TOOLS, recordTools, type Call } from './calls.ts';
 import { fill, TENANTED, type Ids } from './fill.ts';
 import { PHONE, type Row, type Together, type Values } from './portals.ts';
 
@@ -39,10 +39,10 @@ const split = (ask: string): [string, string] => [ask.slice(0, ask.indexOf(' '))
 /** Every route in the routers of a portal, as `GET /o/{org}/dine/orders/{id}`. */
 function routesOf(id: Tenanted): string[] {
   const dir = join(import.meta.dirname, '../../../portals', id, 'server/src');
-  return readdirSync(dir).filter((file) => file.endsWith('.rs') && file !== 'tests.rs').flatMap((file) => {
+  return readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter((file) => file.endsWith('.rs') && !/(^|\/)tests(\/|\.rs)/.test(file)).flatMap((file) => {
     const code = readFileSync(join(dir, file), 'utf8');
     const under = (/let at = \|path: &str\| format!\("([^"]+)"\)/.exec(code)?.[1] ?? '').replaceAll('{{', '{').replaceAll('}}', '}');
-    return [...code.matchAll(/\.route\(\s*(&at\()?"([^"]*)"\)?,([^\n]*)/g)].flatMap(([, at, path, does]) => {
+    return [...code.matchAll(/\.route\(\s*(&at\()?"([^"]*)"\)?,\s*([^\n]*)/g)].flatMap(([, at, path, does]) => {
       const methods = does!.includes('rules_route') ? ['get', 'put'] : [...does!.matchAll(/\b(get|post|put|patch|delete)\(/g)].map((m) => m[1]!);
       return methods.map((method) => `${method.toUpperCase()} ${at ? under.replace('{path}', path!) : path}`);
     });
@@ -180,14 +180,15 @@ export function isolationTests(t: Together): void {
       const plain = (call: Call) => (names(call) ? REFUSED : [200]);
       for (const call of PUBLIC[id]) {
         if (SIGNED_IN.test(split(call[0])[1])) {
-          await refuse(id, call, (c) => app(id, c, session, A.slug), [401]);
-          await refuse(id, call, (c) => app(id, c, t.guest.session, B.slug), [401]);
+          const noKey = [call[2] === NO_FORM ? NO_FORM : 401];
+          await refuse(id, call, (c) => app(id, c, session, A.slug), noKey);
+          await refuse(id, call, (c) => app(id, c, t.guest.session, B.slug), noKey);
         }
         await refuse(id, call, (c) => app(id, c), call[2] ? [call[2]] : plain(call), (c) => app(id, c, t.guest.session, A.slug));
       }
       for (const call of teamCalls(id)) {
         const own = split(call[0])[1].startsWith(`/${id}/`) || call[0].startsWith('POST /m/');
-        await refuse(id, call, (c) => team(id, c), call[2] ? [call[2]] : plain(call), own ? (c) => team(id, c, c[0].includes('/ride/') ? people.member : owner, A.slug) : undefined);
+        if (call[2] !== ELSEWHERE) await refuse(id, call, (c) => team(id, c), call[2] ? [call[2]] : plain(call), own ? (c) => team(id, c, c[0].includes('/ride/') ? people.member : owner, A.slug) : undefined);
         await refuse(id, call, (c) => team(id, c, people.stranger, A.slug), [403]);
       }
       for (const call of toolCalls(id)) {
@@ -206,6 +207,12 @@ export function isolationTests(t: Together): void {
   test('those calls were good ones: the owner of the records gets another answer', async () => {
     test.setTimeout(300_000);
     expect(refusals.length).toBeGreaterThan(100);
-    for (const { what, said, asOwner } of refusals) expect.soft(await asOwner(), what).not.toEqual(said);
+    const again = async (some: typeof refusals) => {
+      await Promise.all(some.map(async ({ what, said, asOwner }) => expect.soft(await asOwner(), what).not.toEqual(said)));
+    };
+    // These wait long for portals that do not run here, so they wait together.
+    const slow = ({ what }: { what: string }) => /customers: .*(suggest|google|\/read|draft_review)/.test(what);
+    for (const one of refusals.filter((r) => !slow(r))) await again([one]);
+    await again(refusals.filter(slow));
   });
 }

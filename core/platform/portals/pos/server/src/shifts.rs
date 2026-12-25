@@ -2,6 +2,7 @@
 //! should hold is what it opened with, plus the cash of the bills, less the cash given back. A shift keeps what the
 //! opening checks found (`checks.rs`).
 
+use crate::activity;
 use crate::desk::{Desk, Values, bad, major, minor, now_iso, num, refuse, text};
 use crate::staff::{self, Approval};
 use mongodb::bson::doc;
@@ -51,7 +52,10 @@ pub async fn open(
         "title": title, "register": register, "staff": who.id, "status": "open", "openedAt": now_iso(), "openingCash": opening,
         "checks": checks,
     }));
-    d.make(MODULE, &v, None).await
+    let made = d.make(MODULE, &v, None).await?;
+    let said = format!("Opened {title} for {}", text(&who.values, "name"));
+    activity::note(d, "shifts", &said, &made.id).await;
+    Ok(made)
 }
 
 fn values_of(v: serde_json::Value) -> Values {
@@ -110,7 +114,15 @@ pub async fn close(
     ] {
         set.insert(k.to_owned(), v);
     }
-    d.change(MODULE, &shift, set).await
+    let closed = d.change(MODULE, &shift, set).await?;
+    let said = format!(
+        "Closed {} with {} counted, {} expected",
+        text(&closed.values, "title"),
+        d.money(minor(counted)),
+        d.money(want)
+    );
+    activity::note(d, "shifts", &said, id).await;
+    Ok(closed)
 }
 
 /// A shift with what its drawer should hold, for the pages.

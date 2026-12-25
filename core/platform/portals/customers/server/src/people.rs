@@ -9,7 +9,7 @@ use portal_engine::values::is_email;
 use serde_json::{Value, json};
 
 /// What the portal counts by itself; nobody edits it.
-pub const COUNTED: [&str; 8] = [
+pub const COUNTED: [&str; 10] = [
     "portals",
     "visits",
     "spent",
@@ -18,6 +18,8 @@ pub const COUNTED: [&str; 8] = [
     "firstSeen",
     "lastSeen",
     "phoneKey",
+    "emailKey",
+    "referralCode",
 ];
 
 /// The digits a phone is told by, or none when it is too short to be one.
@@ -105,7 +107,7 @@ pub async fn know(
 }
 
 /// The counts of someone who did nothing yet.
-fn fresh() -> Values {
+pub fn fresh() -> Values {
     vals(json!({ "marketing": true, "whatsapp": true, "visits": 0, "spent": 0, "points": 0 }))
 }
 
@@ -131,7 +133,7 @@ pub async fn guard(
     if key.is_none() && !v.s("phone").is_empty() {
         return Err(invalid("phone", "Enter a full phone number."));
     }
-    if key.is_none() && v.s("email").is_empty() {
+    if key.is_none() && v.s("email").is_empty() && v.s("kind") != "company" {
         return Err(invalid("phone", "Give a phone number or an email."));
     }
     if let Some(k) = &key
@@ -142,6 +144,14 @@ pub async fn guard(
             "phone",
             format!("This number belongs to {}.", other.s("name")),
         ));
+    }
+    // Only the person who has an email confirms it, together with the phone it stands beside.
+    let same = |c: &RecordView| {
+        c.s("emailKey") == v.s("email").trim().to_lowercase()
+            && key.as_deref() == Some(c.s("phoneKey"))
+    };
+    if !now.is_some_and(same) {
+        v.remove("emailKey");
     }
     v.insert("phoneKey".into(), json!(key));
     Ok(())
@@ -240,8 +250,10 @@ pub async fn merge(
             "points",
             "vouchers",
             "feedback",
+            "complaints",
             "sign-ins",
             "notices",
+            "referrals",
             "account-deletions",
         ] {
             for r in find(records, org, module, json!({ "customer": from })).await? {
@@ -277,10 +289,9 @@ pub async fn merge(
                 .filter(|t| !keep.list("tags").contains(t)),
         );
         v.insert("tags".into(), json!(tags));
-        // A customer who asked for no offers on either record gets none.
-        let offers = |c: &RecordView| c.values.get("marketing") != Some(&json!(false));
-        v.insert("marketing".into(), json!(offers(&keep) && offers(&gone)));
+        v.extend(crate::wishes::joined(&keep, &gone));
         v.insert("points".into(), json!(keep.f("points") + gone.f("points")));
+        crate::referrals::joined(records, org, into, from, who).await?;
         patch(records, org, "customers", into, &v, who).await
     })
     .await?;

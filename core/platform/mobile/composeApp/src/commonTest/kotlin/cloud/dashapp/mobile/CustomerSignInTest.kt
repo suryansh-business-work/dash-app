@@ -39,7 +39,7 @@ class CustomerSignInTest {
             s.requestCode("fresh laundry", "x")
             assertEquals("A business's code has only letters, digits and dashes.", (s.step.value as CustomerStep.Phone).problem)
             s.requestCode("Fresh", " ")
-            assertEquals(CustomerStep.Phone("fresh", "", "Enter your phone number."), s.step.value)
+            assertEquals(CustomerStep.Phone("fresh", "", "Enter your phone number or email."), s.step.value)
             assertTrue(auth.calls.isEmpty())
         }
 
@@ -83,7 +83,7 @@ class CustomerSignInTest {
             val auth = FakeAuth()
             auth.codes += sent
             auth.codes += CallResult.Done("")
-            auth.codes += problem("phone", "Enter your phone number.")
+            auth.codes += problem("phone", "Enter your phone number or email.")
             auth.verifies += problem("code", "This code is wrong or too old. Ask for a new one.")
             val s = CustomerSignIn(auth, MemoryStore(), "fresh")
             s.requestCode("", "a@b.c")
@@ -92,7 +92,7 @@ class CustomerSignInTest {
             s.resend()
             assertEquals(CustomerStep.Code("fresh", "a@b.c", problem = "We sent a new code."), s.step.value)
             s.resend()
-            assertEquals("Enter your phone number.", (s.step.value as CustomerStep.Code).problem)
+            assertEquals("Enter your phone number or email.", (s.step.value as CustomerStep.Code).problem)
             assertTrue(s.back())
             assertEquals(CustomerStep.Phone("fresh", "a@b.c"), s.step.value)
             s.resend() // not on the code step: ignored
@@ -116,13 +116,13 @@ class CustomerSignInTest {
             assertEquals(CustomerStep.Name("fresh", "9876543210", "111111"), s.step.value)
             s.verifyName("  ")
             assertEquals("Tell us your name.", (s.step.value as CustomerStep.Name).problem)
-            s.verifyName(" Meera ")
+            s.verifyName(" Meera ", " RAVI5 ")
             assertEquals(
-                CustomerStep.Code("fresh", "9876543210", "Meera", "Enter the new code we sent to finish."),
+                CustomerStep.Code("fresh", "9876543210", "Meera", "RAVI5", "Enter the new code we sent to finish."),
                 s.step.value,
             )
             s.verify("222222")
-            assertEquals("verify fresh 9876543210 222222 Meera", auth.calls.last())
+            assertEquals("verify fresh 9876543210 222222 Meera RAVI5", auth.calls.last())
             assertEquals(CustomerStep.SignedIn("fresh"), s.step.value)
             assertEquals(KEY, store[SecureStore.SESSION])
         }
@@ -141,7 +141,7 @@ class CustomerSignInTest {
             s.verifyName("Meera")
             assertEquals(CustomerStep.Name("fresh", "9876543210", "111111", "Tell us your name."), s.step.value)
             s.verifyName("Meera")
-            assertEquals(CustomerStep.Code("fresh", "9876543210", "Meera", "Too many codes. Try again in an hour."), s.step.value)
+            assertEquals(CustomerStep.Code("fresh", "9876543210", "Meera", "", "Too many codes. Try again in an hour."), s.step.value)
             s.back()
             auth.codes += sent
             auth.verifies += problem("name", "Tell us your name.")
@@ -157,7 +157,7 @@ class CustomerSignInTest {
         runTest {
             val auth = FakeAuth()
             repeat(2) { auth.codes += CallResult.Done("") }
-            auth.verifies += problem("phone", "This is no phone number.")
+            auth.verifies += problem("email", "This is no phone number.")
             auth.verifies += problem("name", "Tell us your name.")
             auth.verifies += problem("phone", "This is no phone number.")
             val s = CustomerSignIn(auth, MemoryStore(), "fresh")

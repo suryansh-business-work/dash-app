@@ -4,7 +4,10 @@
 //! a menu, the floor, orders from the counter or a table QR, a kitchen screen and a live desk. The definition
 //! (`../portal.json`) holds the records; bills, shifts, refunds, devices and orders change only through this crate.
 
+mod activity;
 mod after;
+mod asks;
+mod bill;
 mod checks;
 mod counter;
 mod coupons;
@@ -14,15 +17,18 @@ mod food_routes;
 mod food_tools;
 mod guard;
 mod guest;
+mod holds;
 mod kitchen;
 mod live;
 mod menu;
+mod moves;
 mod notify;
 mod offers;
 mod orders;
 mod pay;
 mod pricing;
 mod public;
+mod qr;
 mod report;
 mod routes;
 mod rules;
@@ -32,6 +38,8 @@ mod shifts;
 mod staff;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_counter;
 #[cfg(test)]
 mod tests_food;
 mod tools;
@@ -80,6 +88,13 @@ async fn indexes(records: &Records) -> Result<(), mongodb::error::Error> {
         ),
         ("orders", doc! { "orgId": 1, "detail.pay.request": 1 }),
         ("orders", doc! { "orgId": 1, "values.placedAt": -1 }),
+        ("orders", doc! { "orgId": 1, "values.rating": 1 }),
+        ("holds", doc! { "orgId": 1, "values.status": 1 }),
+        (
+            "refund-requests",
+            doc! { "orgId": 1, "values.sale": 1, "values.status": 1 },
+        ),
+        ("refund-requests", doc! { "orgId": 1, "detail.request": 1 }),
         (
             "tickets",
             doc! { "orgId": 1, "values.status": 1, "values.station": 1 },
@@ -104,7 +119,8 @@ async fn indexes(records: &Records) -> Result<(), mongodb::error::Error> {
             .create_index(index)
             .await?;
     }
-    Ok(())
+    activity::indexes(records).await?;
+    qr::indexes(records).await
 }
 
 impl Extension for Pos {
@@ -121,7 +137,9 @@ impl Extension for Pos {
     }
 
     fn bindings(&self) -> Vec<String> {
-        vec![pay::PAGES.to_owned(), pay::PAYMENTS.to_owned()]
+        [pay::PAGES, pay::PAYMENTS, pay::REFUNDS]
+            .map(str::to_owned)
+            .to_vec()
     }
 
     fn on_event<'a>(

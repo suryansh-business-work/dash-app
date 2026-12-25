@@ -18,6 +18,11 @@ app, or with the team; the kitchen works through tickets; tables are reserved; r
 - **Money** is counted by the server from the menu: size and extras, discount spread over the lines, tax on top or inside.
 - **Kitchen** (`kitchen.rs`): one ticket for each station of what is new. Dishes without a station need no cooking. What the
   kitchen has begun only owners and admins take off. A ticket that is ready writes what it used (`usage`), once.
+- **The DashApp food app** (`market.rs`): one app with the restaurants (`listed`) of many businesses. Guests pay the
+  restaurant itself; DashApp earns a commission in percent on orders of guests who signed in with that app
+  (`Customer.app` is `food-market`). An order keeps the percent it was made with. Once completed it has the `commission`: on what was
+  paid without tax, packing and delivery; less after money is given back, none when cancelled. One percent holds for every
+  business, 0 at first; only platform admins change it.
 - **Reservations** (`reserve.rs`): the smallest free table that seats everyone, for `tableMinutes`. Reminders every ten minutes.
 
 ## Team API (`/api/o/{org}/dine/…`, DashApp sign-in)
@@ -25,6 +30,8 @@ app, or with the team; the kitchen works through tickets; tables are reserved; r
 | Route | Who |
 | --- | --- |
 | `GET/PUT settings` | read: members; save: owners, admins |
+| `GET/PUT market` `{percent}` | read: members; save: DashApp platform admins |
+| `GET market/statement?month=2026-12` · `GET market/totals?month=` (every organization) | owners, admins; totals: platform admins |
 | `GET orders?branch=` · `POST orders` · `GET orders/{id}` · `POST quote` | members |
 | `POST orders/{id}/{accept, add, take-off, status, pay, move}` | members |
 | `POST orders/{id}/{discount, give-back}` | owners, admins |
@@ -37,7 +44,7 @@ app, or with the team; the kitchen works through tickets; tables are reserved; r
 
 | Route | What |
 | --- | --- |
-| `GET /api/public/dine-market?city=&q=` | Restaurants of every organization that chose to be listed in the food app |
+| `GET /api/public/dine-market?city=&q=&lat=&lng=` | Restaurants of every organization that chose to be listed in the food app, by name or cuisine: open ones first, then the nearest |
 | `GET /api/public/dine/{org}` · `/menu/{branch}?kind=` · `/photo/{id}` · `/free/{branch}` · `POST /quote` | Restaurants, menu, free times, what an order comes to |
 | `GET /table/{code}` · `POST /table/{code}/{orders, call}` · `/table/{code}/pay/{order}` | The page of a table's QR (`/t/{org}/{code}` in the web app) |
 | `GET/POST /orders` · `GET /orders/{id}` · `POST /orders/{id}/{pay, cancel, rate}` | A signed-in guest (header `x-customer-session`, signed in by the Customers portal) |

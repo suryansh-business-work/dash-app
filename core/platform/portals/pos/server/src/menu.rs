@@ -2,7 +2,8 @@
 //! the hours they are served. Choices are written one a line as `name | price added`; the shop's clock is the UTC
 //! offset in Settings, so "served from 07:30" means 07:30 where the shop is.
 
-use crate::desk::{Desk, Values, bad, flag, major, minor, num, text};
+use crate::activity;
+use crate::desk::{Desk, Values, bad, flag, major, minor, num, text, values};
 use crate::rules::Rules;
 use mongodb::bson::doc;
 use portal_engine::error::ApiResult;
@@ -114,8 +115,55 @@ pub fn shown(id: &str, v: &Values, minute: i64) -> Value {
         "id": id, "name": text(v, "name"), "description": text(v, "description"), "price": num(v, "price"),
         "category": text(v, "category"), "station": text(v, "station"), "onMenu": flag(v, "onMenu"),
         "photo": photo, "variants": listed(text(v, "variants")), "modifiers": listed(text(v, "modifiers")),
+        "diet": text(v, "diet"), "soldOut": flag(v, "soldOut"),
         "from": text(v, "availableFrom"), "to": text(v, "availableTo"), "now": served_at(from, to, minute),
     })
+}
+
+/// Marks an item sold out, or back in stock. Everybody at the counter does it, in the middle of service.
+pub async fn sold_out(d: &Desk<'_>, id: &str, out: bool) -> ApiResult<Value> {
+    let item = d.get("items", id).await?;
+    let set = values(json!({ "soldOut": out }));
+    let rec = d.change("items", &item, set).await?;
+    let name = text(&rec.values, "name").to_owned();
+    let said = if out { "sold out" } else { "back in stock" };
+    activity::note(d, "items", &format!("Marked {name} {said}"), id).await;
+    Ok(json!({ "id": rec.id, "version": rec.version, "values": rec.values }))
+}
+
+/// The stars guests gave, over all orders (under "") and for each item that was on them: `{average, count}`.
+pub async fn ratings(d: &Desk<'_>) -> ApiResult<Values> {
+    let rated = doc! { "orgId": d.org, "deletedAt": null, "values.rating": { "$gt": 0 } };
+    let sums = doc! { "average": { "$avg": "$values.rating" }, "count": { "$sum": 1 } };
+    let mut all = doc! { "_id": "" };
+    all.extend(sums.clone());
+    let mut each = doc! { "_id": "$items" };
+    each.extend(sums);
+    // An item counts once for an order, however many lines it is on.
+    let items = doc! { "$setUnion": ["$detail.lines.item", []] };
+    let steps = doc! { "$facet": {
+        "all": [{ "$group": all }],
+        "each": [{ "$set": { "items": items } }, { "$unwind": "$items" }, { "$group": each }],
+    } };
+    let orders = d.r.coll(crate::orders::MODULE);
+    let mut found = orders
+        .aggregate([doc! { "$match": rated }, steps])
+        .with_type::<Value>()
+        .await?;
+    let mut out = Values::new();
+    while found.advance().await? {
+        let x = found.deserialize_current()?;
+        for r in ["all", "each"]
+            .iter()
+            .filter_map(|k| x[*k].as_array())
+            .flatten()
+        {
+            let average = (r["average"].as_f64().unwrap_or(0.0) * 10.0).round() / 10.0;
+            let id = r["_id"].as_str().unwrap_or_default().to_owned();
+            out.insert(id, json!({ "average": average, "count": r["count"] }));
+        }
+    }
+    Ok(out)
 }
 
 /// The menu: items on sale by category, in the organization's order of categories. `guests` keeps only what is on the
@@ -125,9 +173,15 @@ pub async fn menu(d: &Desk<'_>, guests: bool) -> ApiResult<Value> {
     let minute = minute_now(&rules);
     let mut found = d.find("items", doc! { "values.active": true }).await?;
     found.sort_by(|a, b| text(&a.values, "name").cmp(text(&b.values, "name")));
+    let stars = ratings(d).await?;
+    let of = |id: &str| stars.get(id).cloned().unwrap_or_default();
     let items: Vec<Value> = found
         .iter()
-        .map(|i| shown(&i.id, &i.values, minute))
+        .map(|i| {
+            let mut one = shown(&i.id, &i.values, minute);
+            one["rating"] = of(&i.id);
+            one
+        })
         .filter(|i| !guests || (i["onMenu"] == true && i["now"] == true))
         .collect();
     let categories: Vec<Value> =
@@ -135,13 +189,14 @@ pub async fn menu(d: &Desk<'_>, guests: bool) -> ApiResult<Value> {
             .into_iter()
             .map(|(value, label)| json!({ "value": value, "label": label }))
             .collect();
-    Ok(json!({ "categories": categories, "items": items, "currency": d.currency() }))
+    Ok(
+        json!({ "categories": categories, "items": items, "rating": of(""), "currency": d.currency() }),
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::desk::values;
 
     #[test]
     fn reads_choices_and_hours() {

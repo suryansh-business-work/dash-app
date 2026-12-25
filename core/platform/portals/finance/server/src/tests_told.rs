@@ -342,3 +342,99 @@ async fn the_ai_reads_a_proof_and_only_advises() {
     assert!(e["error"].as_str().unwrap().contains("no file"));
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn goods_and_the_invoice_for_them_are_booked_once() {
+    let w = world().await;
+    let day = "2026-12-01";
+    let told = async |kind: &str, id: &str, values: Value, changed: &[&str]| {
+        w.on(
+            day,
+            &format!("inventory.{kind}.updated"),
+            id,
+            values,
+            changed,
+        )
+        .await;
+    };
+    let booked = async || {
+        let all =
+            w.h.records
+                .all(ORG, "expenses", &serde_json::Map::new())
+                .await
+                .unwrap();
+        let row = |e: &portal_engine::records::RecordView| {
+            let text = |k: &str| e.values[k].as_str().unwrap_or_default().to_owned();
+            (
+                text("description"),
+                e.values["amount"].as_f64().unwrap(),
+                text("notes"),
+                text("receipt"),
+            )
+        };
+        all.iter().map(row).collect::<Vec<_>>()
+    };
+    let came = |name: &str, more: Value| {
+        let mut v = json!({ "name": name, "status": "received", "received": 490, "receivedOn": day, "supplierName": "Farm" });
+        v.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        v
+    };
+    // Goods without an invoice; the invoice that comes later says what is to be paid for them.
+    let goods = came("PO1001", json!({ "booked": "order", "bill": "B-1" }));
+    told("purchase-orders", "o1", goods, &["status"]).await;
+    let first = ("PO1001".to_owned(), 490.0, "B-1".to_owned(), String::new());
+    assert_eq!(booked().await, std::slice::from_ref(&first));
+    let billed = came(
+        "PO1001",
+        json!({ "booked": "order", "billed": 500, "bill": "F-1" }),
+    );
+    told("purchase-orders", "o1", billed, &["billed"]).await;
+    let invoice = |status: &str, by: &str| json!({ "name": "Invoice F-2 for PO1002", "number": "F-2", "status": status, "booked": by, "worth": 700, "date": day, "supplierName": "Farm", "file": { "id": "0123456789abcdef0123456789abcdef" } });
+    told(
+        "supplier-invoices",
+        "i1",
+        invoice("approved", "order"),
+        &["status"],
+    )
+    .await;
+    let now = booked().await;
+    assert_eq!((now.len(), now[0].1, now[0].2.as_str()), (1, 500.0, "F-1"));
+    // One that Finance paid keeps its amount.
+    let paid = came(
+        "PO1001",
+        json!({ "booked": "order", "billed": 900, "paidOn": day }),
+    );
+    told("purchase-orders", "o1", paid, &["billed"]).await;
+    assert_eq!(booked().await[0].1, 500.0);
+    // The other way round: the invoice first, and then the goods, which are not booked again.
+    told(
+        "supplier-invoices",
+        "i2",
+        invoice("approved", "invoice"),
+        &["status"],
+    )
+    .await;
+    told(
+        "purchase-orders",
+        "o2",
+        came("PO1002", json!({ "booked": "invoices" })),
+        &["status"],
+    )
+    .await;
+    let now = booked().await;
+    assert_eq!(now.len(), 2, "{now:?}");
+    let last = now.iter().find(|e| e.1 == 700.0).unwrap();
+    assert_eq!(
+        (last.0.as_str(), last.2.as_str()),
+        ("Invoice F-2 for PO1002", "F-2")
+    );
+    assert!(
+        last.3
+            .ends_with("/api/o/acme/files/0123456789abcdef0123456789abcdef"),
+        "{}",
+        last.3
+    );
+    w.h.drop().await;
+}

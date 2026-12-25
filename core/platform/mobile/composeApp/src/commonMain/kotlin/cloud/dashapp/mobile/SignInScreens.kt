@@ -156,6 +156,8 @@ fun CustomerSignInScreen(
     brand: Brand,
     signIn: CustomerSignIn,
     appScope: CoroutineScope,
+    /** Back to the page of restaurants, in the app that has one. */
+    onOther: (() -> Unit)? = null,
 ) {
     val step by signIn.step.collectAsState()
     var busy by remember { mutableStateOf(false) }
@@ -183,9 +185,10 @@ fun CustomerSignInScreen(
                     onBack = { signIn.back() },
                 )
             is CustomerStep.Name ->
-                NameStep(s, busy, onName = { name -> go { signIn.verifyName(name) } }, onBack = { signIn.back() })
+                NameStep(s, busy, onName = { name, friend -> go { signIn.verifyName(name, friend) } }, onBack = { signIn.back() })
             is CustomerStep.SignedIn -> CircularProgressIndicator(Modifier.testTag("customer:opening"))
         }
+        onOther?.let { TextButton(onClick = it, enabled = !busy, modifier = Modifier.testTag("customer:other")) { Text("Other restaurants") } }
     }
 }
 
@@ -198,6 +201,7 @@ private fun PhoneStep(
 ) {
     var org by rememberSaveable(s.org) { mutableStateOf(s.org) }
     var phone by rememberSaveable(s.phone) { mutableStateOf(s.phone) }
+    var byEmail by rememberSaveable(s.phone) { mutableStateOf('@' in s.phone) }
     if (asksForOrg) {
         OutlinedTextField(
             value = org,
@@ -213,15 +217,28 @@ private fun PhoneStep(
     OutlinedTextField(
         value = phone,
         onValueChange = { phone = it },
-        label = { Text("Phone number") },
+        label = { Text(if (byEmail) "Email" else "Phone number") },
+        supportingText = if (byEmail) ({ Text("The one you confirmed in the app before.") }) else null,
         singleLine = true,
         enabled = !busy,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Done, autoCorrectEnabled = false),
+        keyboardOptions = KeyboardOptions(
+                keyboardType = if (byEmail) KeyboardType.Email else KeyboardType.Phone,
+                imeAction = ImeAction.Done,
+                autoCorrectEnabled = false,
+            ),
         keyboardActions = KeyboardActions(onDone = { onSend(org, phone) }),
         modifier = FIELD.testTag("customer:phone"),
     )
     Problem(s.problem, "customer:problem")
     PrimaryButton("Send me a code", busy, "customer:send") { onSend(org, phone) }
+    TextButton(
+        onClick = {
+            byEmail = !byEmail
+            phone = ""
+        },
+        enabled = !busy,
+        modifier = Modifier.testTag("customer:other-way"),
+    ) { Text(if (byEmail) "Use my phone number" else "Use my email") }
 }
 
 @Composable
@@ -247,17 +264,18 @@ private fun CodeStep(
     Problem(s.problem, "customer:problem")
     PrimaryButton("Sign in", busy, "customer:verify") { onVerify(code) }
     TextButton(onClick = onResend, enabled = !busy, modifier = Modifier.testTag("customer:resend")) { Text("Send a new code") }
-    TextButton(onClick = onBack, enabled = !busy, modifier = Modifier.testTag("customer:back")) { Text("Use another number") }
+    TextButton(onClick = onBack, enabled = !busy, modifier = Modifier.testTag("customer:back")) { Text("Use another number or email") }
 }
 
 @Composable
 private fun NameStep(
     s: CustomerStep.Name,
     busy: Boolean,
-    onName: (String) -> Unit,
+    onName: (name: String, friend: String) -> Unit,
     onBack: () -> Unit,
 ) {
     var name by rememberSaveable { mutableStateOf("") }
+    var friend by rememberSaveable { mutableStateOf("") }
     Text("Welcome! What is your name?", textAlign = TextAlign.Center, modifier = Modifier.testTag("customer:welcome"))
     OutlinedTextField(
         value = name,
@@ -265,13 +283,22 @@ private fun NameStep(
         label = { Text("Your name") },
         singleLine = true,
         enabled = !busy,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { onName(name) }),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
         modifier = FIELD.testTag("customer:name"),
     )
+    OutlinedTextField(
+        value = friend,
+        onValueChange = { friend = it },
+        label = { Text("A friend's code (optional)") },
+        singleLine = true,
+        enabled = !busy,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, autoCorrectEnabled = false),
+        keyboardActions = KeyboardActions(onDone = { onName(name, friend) }),
+        modifier = FIELD.testTag("customer:friend"),
+    )
     Problem(s.problem, "customer:problem")
-    PrimaryButton("Continue", busy, "customer:finish") { onName(name) }
-    TextButton(onClick = onBack, enabled = !busy, modifier = Modifier.testTag("customer:back")) { Text("Use another number") }
+    PrimaryButton("Continue", busy, "customer:finish") { onName(name, friend) }
+    TextButton(onClick = onBack, enabled = !busy, modifier = Modifier.testTag("customer:back")) { Text("Use another number or email") }
 }
 
 private const val CODE_LENGTH = 6

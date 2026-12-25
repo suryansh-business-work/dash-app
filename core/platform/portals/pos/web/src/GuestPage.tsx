@@ -1,9 +1,9 @@
 /**
- * Pages without sign-in (`/s/<token>`): a table's QR page, where guests see the menu, order, call the staff, pay online
- * and rate what they had; and the page an emailed offer links to, answered once with accept or decline.
+ * Pages without sign-in (`/s/<token>`): a table's QR page, where guests see the menu, order, use a coupon, call the
+ * staff, pay online, save the bill and rate what they had; and the page an emailed offer links to, answered once with accept or decline.
  */
 import {
-  ApiError, ColorModeProvider, errorMessage, Form, FormCheckboxes, FormNumber, FormSelect, FormSubmit, FormText, formatMoney, Loading, request, rules, StatusChip,
+  ApiError, ColorModeProvider, downloadBlob, errorMessage, Form, FormCheckboxes, FormNumber, FormSelect, FormSubmit, FormText, formatMoney, Loading, request, rules, StatusChip,
   useApi, useSchemaForm, useWatch, y, type InferType,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
@@ -11,18 +11,24 @@ import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
+import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
-import type { Choice, Menu, MenuItem } from './api.ts';
+import type { Choice, Menu, MenuItem, Stars } from './api.ts';
+import { DietMark } from './common.tsx';
 import { tone } from './food.ts';
 
 /** The token a path opens, or null for the portal itself. */
 export const publicToken = (pathname: string): string | null => /^\/s\/([A-Za-z0-9_-]+)\/?$/.exec(pathname)?.[1] ?? null;
 
-type GuestOrder = { id: string; number: string; status: string; total: number; payment: string; rating: number | null; lines: Array<{ name: string; qty: number; note: string }>; pay: { status: string; url: string } | null };
-export type TableView = { shop: string; table: { id: string; name: string }; ordering: boolean; payOnline: boolean; menu: Menu | null; calls: Choice[]; asked: string[]; orders: GuestOrder[]; currency: string };
+type GuestOrder = { id: string; number: string; status: string; total: number; payment: string; rating: number | null; coupon?: string; billed?: boolean; lines: Array<{ name: string; qty: number; note: string }>; pay: { status: string; url: string } | null };
+/** A coupon guests may use: percent off, from which bill on, and whether it goes on by itself. */
+type Offered = { code: string; description: string; percent: number; minBill: number; auto: boolean; perGuest: number };
+export type TableView = { shop: string; coupons?: Offered[]; table: { id: string; name: string }; ordering: boolean; payOnline: boolean; menu: Menu | null; calls: Choice[]; asked: string[]; orders: GuestOrder[]; currency: string };
 export type OfferView = { shop: string; title: string; kind: string; party: string; amount: number; counterAmount: number | null; terms: string; validUntil: string; status: string; currency: string };
 type Answer = { kind: string; org: { name: string }; page: TableView | OfferView };
+
+type Used = { code: string; percent: number; minBill: number };
 
 type CartLine = { item: string; name: string; qty: number; variant: string; modifiers: string[]; note: string; price: number };
 
@@ -73,20 +79,60 @@ function Pick({ item, currency, onAdd, onClose }: Readonly<{ item: MenuItem; cur
   );
 }
 
-function Checkout({ cart, send, done }: Readonly<{ cart: CartLine[]; send: (body: object) => Promise<unknown>; done: () => void }>) {
+/** The coupons of the table's page, and a box for a code: the server says whether it applies to this guest. */
+function Coupons({ token, coupons, code, setCode, phone, total, currency }: Readonly<{ token: string; coupons: Offered[]; code: Used | null; setCode: (c: Used | null) => void; phone: string; total: number; currency: string }>) {
+  const [typed, setTyped] = useState('');
+  const [problem, setProblem] = useState('');
+  const money = (n: number) => formatMoney(n, currency);
+  const apply = async (coupon: string) => {
+    setProblem('');
+    try {
+      setCode(await request<Used>(`/api/t/${encodeURIComponent(token)}`, { method: 'POST', body: { action: 'coupon', coupon, phone } }));
+    } catch (e) {
+      setProblem(errorMessage(e));
+    }
+  };
+  return (
+    <Stack spacing={1} aria-label="Coupons">
+      {coupons.map((c) => (
+        <Stack key={c.code} direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+          <Box sx={{ flex: 1 }}>
+            <strong>{`${c.code}: ${c.percent}% off`}</strong>
+            <Typography variant="body2" color="text.secondary">{[c.description, c.minBill > 0 && `from ${money(c.minBill)}`, c.perGuest > 0 && `${c.perGuest} for each phone number`, c.auto && 'goes on by itself'].filter(Boolean).join(' · ')}</Typography>
+          </Box>
+          <Button disabled={code?.code === c.code || total < c.minBill} onClick={() => void apply(c.code)}>Use it</Button>
+        </Stack>
+      ))}
+      {code
+        ? <Alert severity="success" onClose={() => setCode(null)}>{`${code.code} takes ${code.percent}% off${total < code.minBill ? ` once the order comes to ${money(code.minBill)}` : ''}. It shows on your bill.`}</Alert>
+        : (
+          <Stack direction="row" spacing={1}>
+            <TextField size="small" label="Coupon code" value={typed} onChange={(e) => setTyped(e.target.value)} />
+            <Button disabled={!typed.trim()} onClick={() => void apply(typed)}>Apply</Button>
+          </Stack>
+        )}
+      {problem && <Alert severity="warning">{problem}</Alert>}
+    </Stack>
+  );
+}
+
+function Checkout({ token, cart, view, total, send, done }: Readonly<{ token: string; cart: CartLine[]; view: TableView; total: number; send: (body: object) => Promise<unknown>; done: () => void }>) {
+  const [code, setCode] = useState<Used | null>(null);
   const form = useSchemaForm(guestSchema, {
     defaultValues: { name: '', phone: '', guests: '2', note: '' },
     onSubmit: async (v: InferType<typeof guestSchema>) => {
-      await send({ action: 'order', ...v, lines: cart.map(({ item, qty, variant, modifiers, note }) => ({ item, qty, variant, modifiers, note })) });
+      await send({ action: 'order', ...v, coupon: code?.code ?? '', lines: cart.map(({ item, qty, variant, modifiers, note }) => ({ item, qty, variant, modifiers, note })) });
       done();
     },
   });
+  const phone = String(useWatch({ control: form.control, name: 'phone' }));
   return (
     <Form form={form} label="Place the order">
       <FormText name="name" label="Your name" required />
       <FormText name="phone" label="WhatsApp number" hint="To hear when your order is ready" />
       <FormNumber name="guests" label="How many are you" required />
       <FormText name="note" label="Note for the kitchen" />
+      <Coupons token={token} coupons={view.coupons ?? []} code={code} setCode={setCode} phone={phone} total={total} currency={view.currency} />
       <Box><FormSubmit>Place the order</FormSubmit></Box>
     </Form>
   );
@@ -107,6 +153,9 @@ function Rate({ order, send }: Readonly<{ order: string; send: (body: object) =>
   );
 }
 
+/** What guests thought: the average of their stars and how many there are. */
+const Rated = ({ stars }: Readonly<{ stars: Stars }>) => <Typography variant="body2" color="text.secondary">{`★ ${stars.average.toFixed(1)} (${stars.count})`}</Typography>;
+
 function Table({ token, view, reload }: Readonly<{ token: string; view: TableView; reload: () => void }>) {
   const [cart, setCart] = useState<CartLine[]>([]);
   const [picking, setPicking] = useState<MenuItem | null>(null);
@@ -116,7 +165,7 @@ function Table({ token, view, reload }: Readonly<{ token: string; view: TableVie
   const send = async (body: object) => {
     setProblem('');
     try {
-      const answer = await request<{ url?: string; number?: string }>(`/api/t/${encodeURIComponent(token)}`, { method: 'POST', body });
+      const answer = await request<{ url?: string; number?: string; name?: string; pdf?: string }>(`/api/t/${encodeURIComponent(token)}`, { method: 'POST', body });
       reload();
       return answer;
     } catch (e) {
@@ -132,12 +181,17 @@ function Table({ token, view, reload }: Readonly<{ token: string; view: TableVie
     if (answer?.url) window.open(answer.url, '_self');
     else if (answer) setSaid('The payment page is being made. It opens here in a moment.');
   };
+  const save = async (order: string) => {
+    const bill = await send({ action: 'invoice', order }).catch(() => null);
+    if (bill?.pdf) downloadBlob(new Blob([Uint8Array.from(atob(bill.pdf), (c) => c.charCodeAt(0))], { type: 'application/pdf' }), bill.name!);
+  };
   const total = cart.reduce((s, l) => s + l.price * l.qty, 0);
   const menu = view.menu;
   return (
     <Stack spacing={2}>
       <Typography variant="h4" component="h1">{view.shop}</Typography>
       <Typography color="text.secondary">{`Table ${view.table.name}`}</Typography>
+      {menu?.rating && <Rated stars={menu.rating} />}
       {said && <Alert severity="success" onClose={() => setSaid('')}>{said}</Alert>}
       {problem && <Alert severity="error">{problem}</Alert>}
       <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1 }}>
@@ -149,6 +203,8 @@ function Table({ token, view, reload }: Readonly<{ token: string; view: TableVie
             <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}><strong>{o.number}</strong><StatusChip label={o.status} tone={tone(o.status)} /><span>{money(o.total)}</span></Stack>
             {o.lines.map((l, i) => <Typography key={`${l.name}-${i}`} variant="body2">{`${l.qty} × ${l.name}${l.note ? ` (${l.note})` : ''}`}</Typography>)}
             {view.payOnline && o.payment === 'due' && o.status !== 'cancelled' && o.status !== 'placed' && <Box><Button variant="contained" onClick={() => void pay(o.id)}>{o.pay?.url ? 'Pay online again' : 'Pay online'}</Button></Box>}
+            {o.coupon && <Typography variant="body2">{`Coupon ${o.coupon}`}</Typography>}
+            {o.billed && <Box><Button onClick={() => void save(o.id)}>Download the bill</Button></Box>}
             {o.payment === 'online' && <Typography color="success.main">Paid online. Thank you!</Typography>}
             {o.rating === null && ['ready', 'served', 'billed'].includes(o.status) && <Rate order={o.id} send={send} />}
             {o.rating !== null && <Typography>{`You rated it ${'★'.repeat(o.rating)}`}</Typography>}
@@ -162,9 +218,9 @@ function Table({ token, view, reload }: Readonly<{ token: string; view: TableVie
           <Typography variant="h6">{c.label}</Typography>
           {menu.items.filter((i) => i.category === c.value).map((i) => (
             <Stack key={i.id} direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-              <Box sx={{ flex: 1 }}><strong>{i.name}</strong>{i.description && <Typography variant="body2" color="text.secondary">{i.description}</Typography>}</Box>
+              <Box sx={{ flex: 1 }}><DietMark diet={i.diet} /> <strong>{i.name}</strong>{i.rating && <Rated stars={i.rating} />}{i.description && <Typography variant="body2" color="text.secondary">{i.description}</Typography>}</Box>
               <span>{money(i.price)}</span>
-              <Button onClick={() => setPicking(i)}>Add</Button>
+              {i.soldOut ? <StatusChip label="Sold out" tone="neutral" /> : <Button onClick={() => setPicking(i)}>Add</Button>}
             </Stack>
           ))}
         </Stack>
@@ -180,7 +236,7 @@ function Table({ token, view, reload }: Readonly<{ token: string; view: TableVie
               </Stack>
             ))}
             <strong>{`Total ${money(total)}`}</strong>
-            <Checkout cart={cart} send={send} done={() => { setCart([]); setSaid('Your order is sent. The staff will confirm it.'); }} />
+            <Checkout token={token} cart={cart} view={view} total={total} send={send} done={() => { setCart([]); setSaid('Your order is sent. The staff will confirm it.'); }} />
           </Stack>
         </Paper>
       )}

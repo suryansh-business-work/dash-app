@@ -1,15 +1,16 @@
 //! The "Profile" tab of every customer app of an organization (`GET /api/public/customers/{org}/me/screens/{route}`), as
-//! server-driven UI: `profile`, `profile/edit`, `profile/feedback`, `profile/history` and `profile/delete` (`leaving.rs`). Their buttons use the customers'
-//! API in `public.rs`. `inbox` and what is under it are in `inbox.rs`.
+//! server-driven UI: `profile`, `profile/edit`, `profile/feedback` and `profile/history`, and the ones of the modules that
+//! draw their own. Their buttons use the customers' API in `public.rs`.
+//! `inbox` and what is under it are in `inbox.rs`.
 
 use crate::kit::{Get, find};
 use crate::public::{Answer, LOOK, customer};
-use crate::{leaving, points, settings};
+use crate::{contact, devices, leaving, points, privacy, referrals, settings, wishes};
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use dashapp_sdui::ui::{
-    badge, banner, button, card, column, empty, key_values, kpi, row, section, submit, text,
+    badge, banner, button, card, column, empty, image, key_values, kpi, row, section, submit, text,
     text_field,
 };
 use dashapp_sdui::{Action, Node, Screen, signal, tone};
@@ -20,10 +21,10 @@ use portal_engine::money::money;
 use portal_engine::records::{RecordView, Records};
 use serde_json::{Value, json};
 
-struct Page<'a> {
-    records: &'a Records,
-    org: &'a str,
-    who: RecordView,
+pub struct Page<'a> {
+    pub records: &'a Records,
+    pub org: &'a str,
+    pub who: RecordView,
 }
 
 pub async fn screen(
@@ -49,6 +50,13 @@ pub async fn screen(
         "profile/delete" | "profile/delete/code" => {
             leaving::screen(p.records, &org, &p.who, &route).await?
         }
+        "profile/messages" => wishes::screen(&p),
+        "profile/devices" => devices::screen(&p, &h).await?,
+        "profile/phone" => contact::screen(&p, "phone"),
+        "profile/email" => contact::screen(&p, "email"),
+        "profile/photo" => contact::photo_screen(&p),
+        "profile/friends" => referrals::screen(&p).await?,
+        "profile/privacy" => privacy::screen(&p),
         _ => return Err(ApiError::not_found("No such screen.")),
     };
     sent(&shown)
@@ -61,22 +69,42 @@ fn sent(shown: &Screen) -> Answer {
         .map_err(|e| ApiError::internal(&e))
 }
 
-fn go(label: &str, route: &str) -> Node {
+pub fn go(label: &str, route: &str) -> Node {
     button(label, "secondary", vec![Action::navigate(route)])
 }
 
+/// Changes what customers may change of themselves (`PUT me`), on a screen with the form `me`.
+pub fn own_change(p: &Page<'_>, body: Value, then: Vec<Action>) -> Action {
+    Action::send("PUT", p.at(""), body, "me", then)
+}
+
+/// A choice that is on or off, and the button that turns it round.
+pub fn switch(p: &Page<'_>, label: &str, on: bool, turned: &Value) -> Node {
+    let (word, colour, act) = if on {
+        ("On", tone::SUCCESS, "Turn off")
+    } else {
+        ("Off", tone::NEUTRAL, "Turn on")
+    };
+    let then = vec![Action::toast("Saved", tone::SUCCESS), Action::Reload];
+    row([
+        text(label, "body"),
+        badge(word, colour),
+        button(act, "text", vec![own_change(p, turned.clone(), then)]).set("busy", "me.busy"),
+    ])
+}
+
 /// "Fri 25 Dec" of a day or a moment.
-fn day(at: &str) -> String {
+pub fn day(at: &str) -> String {
     at.get(..10).map(day_label).unwrap_or_default()
 }
 
 impl Page<'_> {
-    fn at(&self, path: &str) -> String {
+    pub fn at(&self, path: &str) -> String {
         format!("/api/public/customers/{}/me{path}", self.org)
     }
 
     /// Their rows of a module, newest first.
-    async fn own(&self, module: &str) -> ApiResult<Vec<RecordView>> {
+    pub async fn own(&self, module: &str) -> ApiResult<Vec<RecordView>> {
         let mine = json!({ "customer": self.who.id });
         let mut rows = find(self.records, self.org, module, mine).await?;
         rows.sort_by(|a, b| b.created_at.cmp(&a.created_at));
@@ -89,17 +117,26 @@ impl Page<'_> {
             .into_iter()
             .filter(|(_, key)| !c.s(key).is_empty())
             .map(|(label, key)| (label.to_owned(), c.s(key).to_owned()));
-        let mut parts = vec![
-            text(c.s("name"), "title"),
-            key_values(facts),
-            row([
-                go("Change my details", "profile/edit"),
-                go("My history", "profile/history"),
-                go("Give feedback", "profile/feedback"),
-            ])
-            .set("wrap", true),
+        let rules = settings::load(self.records, self.org).await?;
+        let mut links = vec![
+            go("Change my details", "profile/edit"),
+            go("My history", "profile/history"),
+            go("Give feedback", "profile/feedback"),
+            go("Messages", "profile/messages"),
+            go("My devices", "profile/devices"),
+            go("Privacy", "profile/privacy"),
         ];
-        if settings::load(self.records, self.org).await?.loyalty_on {
+        if referrals::open(&rules) {
+            links.insert(0, go("Send a friend", "profile/friends"));
+        }
+        let mut parts = vec![];
+        if let Some(url) = contact::photo_url(self) {
+            parts.push(image(url, "Your photo").set("ratio", 1));
+        }
+        parts.push(text(c.s("name"), "title"));
+        parts.push(key_values(facts));
+        parts.push(row(links).set("wrap", true));
+        if rules.loyalty_on {
             parts.push(kpi("Your points", c.f("points").to_string(), None));
         }
         let mut ready = self.own("vouchers").await?;
@@ -190,34 +227,19 @@ impl Page<'_> {
                 _ => input,
             });
         }
-        let saved = |body: Value| {
-            let then = vec![
-                Action::toast("Saved", tone::SUCCESS),
-                Action::navigate("profile"),
-            ];
-            Action::send("PUT", self.at(""), body, "me", then)
-        };
-        parts.push(submit(
-            "Save",
-            "me.busy",
-            None,
-            vec![saved(Value::Object(body))],
-        ));
-        let choices = [("marketing", "Offers"), ("whatsapp", "WhatsApp messages")];
-        let choices = choices.map(|(key, label)| {
-            let on = c.values.get(key) != Some(&json!(false));
-            let (word, colour, act) = if on {
-                ("On", tone::SUCCESS, "Stop")
-            } else {
-                ("Off", tone::NEUTRAL, "Allow")
-            };
-            row([
-                text(label, "body"),
-                badge(word, colour),
-                button(act, "text", vec![saved(json!({ (key): !on }))]).set("busy", "me.busy"),
-            ])
-        });
-        parts.push(section("What we may send you", choices));
+        let then = vec![
+            Action::toast("Saved", tone::SUCCESS),
+            Action::navigate("profile"),
+        ];
+        let save = own_change(self, Value::Object(body), then);
+        parts.push(submit("Save", "me.busy", None, vec![save]));
+        let more = [
+            go("Change my number", "profile/phone"),
+            go("Confirm my email", "profile/email"),
+            go("My photo", "profile/photo"),
+            go("What we may send you", "profile/messages"),
+        ];
+        parts.push(row(more).set("wrap", true));
         Screen::new("customer-edit", "My details", column(parts)).form("me", &state)
     }
 

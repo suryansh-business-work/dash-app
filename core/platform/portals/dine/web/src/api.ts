@@ -34,3 +34,9 @@ export type TablePage = GuestMenu & {
   table: { name: string; call: string }; payOnline: boolean; currency: string;
   orders: Array<{ id: string; number: string; status: string; items: string; total: number; due: number; page: { status: string; url: string } | null }>;
 };
+
+/** What DashApp gets of the orders of its food app; the same for every business. */
+export type MarketTerms = { percent: number; savedAt: string; savedBy: string };
+type MarketSum = { orders: number; sales: number; commission: number; currency: string };
+export type MarketStatement = MarketSum & { month: string; rows: Array<{ id: string; number: string; closedAt: string; sales: number; percent: number; commission: number }> };
+export type MarketTotals = { month: string; organizations: Array<MarketSum & { org: string; name: string }> };

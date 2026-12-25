@@ -342,6 +342,45 @@ pub async fn expire(records: &Records, org: &str, who: &Actor) -> ApiResult<()> 
     Ok(())
 }
 
+/// Every hour: tells customers of points that end within the days of the rules, once for each entry and all in one message.
+pub async fn remind(records: &Records, org: &str, s: &Settings, who: &Actor) -> ApiResult<()> {
+    if s.remind_days == 0 || !s.notify_customers {
+        return Ok(());
+    }
+    let today = records.today(org).await;
+    let soon = mongodb::bson::doc! {
+        "orgId": org, "deletedAt": null, "values.left": { "$gt": 0 }, "values.remindedAt": null,
+        "values.expiresOn": { "$gte": &today, "$lte": add_days(&today, i64::from(s.remind_days)) },
+    };
+    let points = records.db.collection::<mongodb::bson::Document>("points");
+    let mut rows = points
+        .find(soon)
+        .sort(mongodb::bson::doc! { "values.expiresOn": 1 })
+        .await?;
+    let mut all: std::collections::BTreeMap<String, Vec<RecordView>> = Default::default();
+    while rows.advance().await? {
+        let e = RecordView::from_doc(&rows.deserialize_current()?);
+        all.entry(e.s("customer").to_owned()).or_default().push(e);
+    }
+    for (customer, ending) in all {
+        let c = records.get(org, "customers", &customer).await?;
+        let Some(c) = c.filter(|c| c.deleted_at.is_none()) else {
+            continue;
+        };
+        let n: f64 = ending.iter().map(|e| e.f("left")).sum();
+        let until = portal_engine::calendar::day_label(ending[0].s("expiresOn"));
+        // Someone who cannot be reached now is told when they can be.
+        if !notify::ending(records, org, &c, n, &until).await? {
+            continue;
+        }
+        let told = vals(json!({ "remindedAt": stamp(now_ms()) }));
+        for e in ending {
+            patch(records, org, "points", &e.id, &told, who).await?;
+        }
+    }
+    Ok(())
+}
+
 /// For apps: a customer's rewards, with what they can afford.
 pub async fn offers(records: &Records, org: &str, points: f64) -> ApiResult<Vec<Value>> {
     let mut all = find(records, org, "rewards", json!({})).await?;

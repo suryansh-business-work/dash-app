@@ -59,6 +59,39 @@ pub async fn end_of(d: &Desk<'_>, order: &str) -> ApiResult<()> {
     Ok(())
 }
 
+/// The tickets of an order that moved to another table.
+pub async fn to_table(d: &Desk<'_>, order: &str, table: &str) -> ApiResult<()> {
+    let open = doc! { "values.order": order, "values.status": { "$ne": "done" } };
+    for t in d.find(MODULE, open).await? {
+        d.change(MODULE, &t, values(json!({ "table": table })))
+            .await?;
+    }
+    Ok(())
+}
+
+/// Writes on a ticket that a line is no longer wanted. A ticket with nothing left to make (`gone`) is done.
+pub async fn take_off(d: &Desk<'_>, line: &OrderLine, gone: bool) -> ApiResult<()> {
+    let Some(t) = d.maybe(MODULE, &line.ticket).await? else {
+        return Ok(());
+    };
+    let items = format!(
+        "{}\nNOT WANTED: {}",
+        text(&t.values, "items"),
+        line_text(line)
+    );
+    let mut set = values(json!({ "items": items }));
+    let open = text(&t.values, "status") != "done";
+    if gone && open {
+        set.insert("status".into(), json!("done"));
+        set.insert("doneAt".into(), json!(now_iso()));
+    }
+    let saved = d.change(MODULE, &t, set).await?;
+    if gone && open {
+        all_ready(d, text(&saved.values, "order")).await?;
+    }
+    Ok(())
+}
+
 fn minutes_since(at: &str) -> i64 {
     DateTime::parse_rfc3339_str(at).map_or(0, |t| (now_ms() - t.timestamp_millis()) / 60_000)
 }
@@ -100,8 +133,9 @@ pub async fn board(d: &Desk<'_>, station: &str) -> ApiResult<Value> {
             .into_iter()
             .map(|(value, label)| json!({ "value": value, "label": label }))
             .collect();
+    let paper = crate::rules::Rules::load(d).await?.paper;
     Ok(
-        json!({ "tickets": open.iter().map(shown).collect::<Vec<_>>(), "done": recent, "stations": stations }),
+        json!({ "tickets": open.iter().map(shown).collect::<Vec<_>>(), "done": recent, "stations": stations, "paper": paper }),
     )
 }
 
@@ -156,7 +190,8 @@ async fn all_ready(d: &Desk<'_>, order: &str) -> ApiResult<()> {
         )
         .await?;
     let o = orders::load(d, order).await?;
-    if waiting.is_empty() && o.status() == "preparing" {
+    let made = o.detail.lines.iter().any(|l| l.voided.is_none());
+    if made && waiting.is_empty() && o.status() == "preparing" {
         let rec = d
             .change(
                 orders::MODULE,

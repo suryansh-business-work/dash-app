@@ -15,6 +15,7 @@ import { useNavigate } from 'react-router-dom';
 import type { Floor, FloorTable } from './api.ts';
 import { Line, Lines, Loaded, money, named, Page, Picker, send, Side, useDesk } from './common.tsx';
 import { tone } from './food.ts';
+import { Stickers } from './Stickers.tsx';
 
 export const tableSchema = y.object({
   name: rules.text(60).required('Name the table.'),
@@ -144,13 +145,16 @@ export function FloorPage({ title }: Readonly<{ title: string }>) {
   const desk = useDesk();
   const [area, setArea] = useState('');
   const [adding, setAdding] = useState(false);
+  const [printing, setPrinting] = useState(false);
   const floor = useApi<Floor>(desk.url('floor'));
   usePolling(floor.reload, { intervalMs: 20_000 });
+  if (printing) return <Stickers onClose={() => setPrinting(false)} />;
   return (
     <Page title={title} description="Tap a table to see its orders, calls and QR. Owners and admins drag tables to where they stand.">
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
         <Picker label="Area" value={area} options={[{ value: '', label: 'All areas' }, ...(floor.data?.areas ?? [])]} onChange={setArea} />
         {desk.boss && <Button onClick={() => setAdding(true)}>New table</Button>}
+        <Button onClick={() => setPrinting(true)}>Print all QR codes</Button>
       </Stack>
       <Loaded state={floor}>
         {(f) => (

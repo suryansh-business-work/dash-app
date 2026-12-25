@@ -5,6 +5,7 @@
 use crate::feedback::{self, Said};
 use crate::kit::{Get, find, invalid, must, now_ms, patch, stamp, vals};
 use crate::people::{self, Seen};
+use crate::wishes::on;
 use crate::{notify, points, settings};
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
@@ -25,6 +26,8 @@ pub const CODES: &str = "_customers_codes";
 pub const LOOK: (&str, Limit) = ("customers.look", Limit::per_minute(120, 6000));
 pub const SEND: (&str, Limit) = ("customers.code", Limit::per_minute(5, 300));
 pub const WRITE: (&str, Limit) = ("customers.write", Limit::per_minute(30, 1200));
+/// A guest looking around opens a few businesses in a minute, no program a hundred.
+const HOP: (&str, Limit) = ("customers.hop", Limit::per_minute(10, 600));
 const SIGN_IN_MS: i64 = 90 * 86_400_000;
 
 pub type Answer = ApiResult<Json<Value>>;
@@ -36,12 +39,17 @@ pub fn router() -> Router<AppState> {
         .route(&at(""), get(business))
         .route(&at("/code"), post(send_code))
         .route(&at("/verify"), post(verify))
+        .route(&at("/hop"), post(hop))
         .route(&at("/me"), get(me).put(edit))
         .route(&at("/me/screens/{*route}"), get(crate::screens::screen))
         .route(&at("/me/rewards/{id}"), post(redeem))
         .route(&at("/me/feedback"), post(say))
         .route(&at("/me/logout"), post(logout))
         .merge(crate::leaving::router())
+        .merge(crate::devices::router())
+        .merge(crate::contact::router())
+        .merge(crate::referrals::router())
+        .merge(crate::privacy::router())
 }
 
 pub fn app() -> Actor {
@@ -59,13 +67,28 @@ async fn business(State(st): St, h: HeaderMap, Path(org): Path<String>) -> Answe
 
 #[derive(Deserialize)]
 struct Ask {
+    #[serde(default)]
     phone: String,
+    /// Instead of the phone, for a customer who confirmed one.
+    #[serde(default)]
+    email: String,
 }
 
 fn phone(raw: &str) -> ApiResult<String> {
     match contact(raw) {
         Ok(("phone", p)) => Ok(p),
         _ => Err(invalid("phone", "Enter your phone number.")),
+    }
+}
+
+/// Who signs in, `(phone or email, which one)`: by the email when there is one.
+fn who(phone_typed: &str, email: &str) -> ApiResult<(&'static str, String)> {
+    if email.trim().is_empty() {
+        return Ok(("phone", phone(phone_typed)?));
+    }
+    match contact(email) {
+        Ok(("email", e)) => Ok(("email", e)),
+        _ => Err(invalid("email", "Enter your email.")),
     }
 }
 
@@ -76,15 +99,19 @@ async fn send_code(
     Json(a): Json<Ask>,
 ) -> Answer {
     open(&st, &h, &org, SEND).await?;
-    let phone = phone(&a.phone)?;
-    let code = new_code(&st.records, CODES, &org, &phone).await?;
-    notify::code(&st.records, &org, &phone, &code).await?;
+    let (kind, to) = who(&a.phone, &a.email)?;
+    let code = new_code(&st.records, CODES, &org, &to).await?;
+    let channel = if kind == "phone" { "whatsapp" } else { kind };
+    notify::code(&st.records, &org, (channel, &to), &code).await?;
     Ok(Json(json!({ "sent": true })))
 }
 
 #[derive(Deserialize)]
 struct Verify {
+    #[serde(default)]
     phone: String,
+    #[serde(default)]
+    email: String,
     code: String,
     /// For a customer seen for the first time.
     #[serde(default)]
@@ -94,6 +121,9 @@ struct Verify {
     app: String,
     #[serde(default)]
     device: String,
+    /// The code of the friend who sent a new customer.
+    #[serde(default)]
+    referral: String,
 }
 
 fn short(text: &str) -> String {
@@ -108,10 +138,20 @@ async fn verify(
 ) -> Answer {
     open(&st, &h, &org, WRITE).await?;
     let records = &st.records;
-    let phone = phone(&v.phone)?;
-    let code = check_code(records, CODES, &org, &phone, &v.code).await?;
-    let key = people::phone_key(&phone).unwrap_or_default();
-    let known = people::by_key(records, &org, &key).await?;
+    let (kind, to) = who(&v.phone, &v.email)?;
+    let code = check_code(records, CODES, &org, &to, &v.code).await?;
+    let known = crate::contact::holder(records, &org, kind, &to).await?;
+    // An email is only a second way in: it was confirmed by someone who is here with their phone.
+    let phone = match &known {
+        _ if kind == "phone" => to,
+        Some(c) => c.s("phone").to_owned(),
+        None => {
+            return Err(invalid(
+                "email",
+                "Nobody confirmed this email here. Sign in with your phone, then confirm it under My email.",
+            ));
+        }
+    };
     if known.is_none() && v.name.trim().is_empty() {
         return Err(invalid("name", "Tell us your name."));
     }
@@ -121,33 +161,111 @@ async fn verify(
             "This code was used already. Ask for a new one.",
         ));
     }
+    let new = known.is_none();
+    if let Some(c) = &known {
+        end_hopped(records, &org, &c.id).await?;
+    }
+    let comer = Comer {
+        name: &v.name,
+        app: &v.app,
+        device: &v.device,
+        hopped: false,
+    };
+    let entered = enter(records, &org, known, phone, &comer).await?;
+    if new && !v.referral.trim().is_empty() {
+        let id = entered.0["customer"]["id"].as_str().unwrap_or_default();
+        let c = must(records, &org, "customers", id).await?;
+        // A code that is wrong does not keep anybody out; it can be given again on the page of friends.
+        if let Err(e) = crate::referrals::join(records, &org, &c, &v.referral).await {
+            tracing::info!(org, error = %e.message, "a friend's code was not taken");
+        }
+    }
+    Ok(entered)
+}
+
+/// Who comes in, and on what.
+struct Comer<'a> {
+    name: &'a str,
+    app: &'a str,
+    device: &'a str,
+    /// On the word of another business, without a code of this one.
+    hopped: bool,
+}
+
+/// Gives someone a session at `org`; who is not `known` there becomes its customer.
+async fn enter(
+    records: &Records,
+    org: &str,
+    known: Option<RecordView>,
+    phone: String,
+    by: &Comer<'_>,
+) -> Answer {
     let customer = if let Some(c) = known {
         c
     } else {
         let seen = Seen {
-            name: short(&v.name),
+            name: short(by.name),
             phone: phone.clone(),
             email: String::new(),
         };
-        let c = people::know(records, &org, &seen, &app()).await?;
-        welcome(
-            records,
-            &org,
-            c.ok_or_else(|| ApiError::not_found("No such customer."))?,
-        )
-        .await?
+        let c = people::know(records, org, &seen, &app()).await?;
+        let c = c.ok_or_else(|| ApiError::not_found("No such customer."))?;
+        welcome(records, org, c).await?
     };
     let session = new_key();
     let until = stamp(now_ms() + SIGN_IN_MS);
     let row = vals(json!({
-        "name": customer.s("name"), "customer": customer.id, "phone": phone, "app": short(&v.app), "device": short(&v.device),
-        "status": "active", "until": until, "keyHash": fingerprint(&session),
+        "name": customer.s("name"), "customer": customer.id, "phone": phone, "app": short(by.app), "device": short(by.device),
+        "status": "active", "hopped": by.hopped, "until": until, "keyHash": fingerprint(&session),
     }));
-    records.create(&org, "sign-ins", &row, None, &app()).await?;
-    remember(records, &org, &row).await?;
+    records.create(org, "sign-ins", &row, None, &app()).await?;
+    remember(records, org, &row).await?;
     Ok(Json(
         json!({ "session": session, "until": until, "customer": mine(&customer) }),
     ))
+}
+
+#[derive(Deserialize)]
+struct Hop {
+    /// The organization the session of the header is for.
+    from: String,
+    #[serde(default)]
+    app: String,
+    #[serde(default)]
+    device: String,
+}
+
+/// From one business to another in an app that has many: who is new here comes in without another code, as the phone was
+/// proven at `from`, and the session there goes on. That proof is only the word of `from`, whose team can read the codes
+/// it sends, so it never opens what this business has of a customer already: that takes a code of its own.
+async fn hop(State(st): St, h: HeaderMap, Path(org): Path<String>, Json(v): Json<Hop>) -> Answer {
+    open(&st, &h, &org, HOP).await?;
+    let there = customer(&st, &h, &v.from, LOOK).await?;
+    let phone = signed_in(&st, &h, &v.from).await?.phone;
+    let key = people::phone_key(&phone).unwrap_or_default();
+    let known = people::by_key(&st.records, &org, &key).await?;
+    if known.is_some() {
+        return Err(invalid(
+            "code",
+            "You are a customer here already. Enter the code we send you.",
+        ));
+    }
+    let comer = Comer {
+        name: there.s("name"),
+        app: &v.app,
+        device: &v.device,
+        hopped: true,
+    };
+    enter(&st.records, &org, None, phone, &comer).await
+}
+
+/// Whoever comes with a code of this business is the customer; a session on another's word ends.
+async fn end_hopped(records: &Records, org: &str, customer: &str) -> ApiResult<()> {
+    let on_a_word = json!({ "customer": customer, "status": "active", "hopped": true });
+    for s in find(records, org, "sign-ins", on_a_word).await? {
+        end(records, org, &s.id, &app()).await?;
+    }
+    Ok(())
 }
 
 /// A customer who signed up by themselves: the start of their timeline, and the welcome points.
@@ -184,8 +302,9 @@ async fn welcome(records: &Records, org: &str, c: RecordView) -> ApiResult<Recor
 fn mine(c: &RecordView) -> Value {
     json!({
         "id": c.id, "name": c.s("name"), "phone": c.s("phone"), "email": c.s("email"), "birthday": c.s("birthday"), "city": c.s("city"),
-        "address": c.s("address"), "points": c.f("points"), "marketing": c.values.get("marketing") != Some(&json!(false)),
-        "whatsapp": c.values.get("whatsapp") != Some(&json!(false)),
+        "address": c.s("address"), "points": c.f("points"), "marketing": on(&c.values, "marketing"),
+        "whatsapp": on(&c.values, "whatsapp"), "emails": on(&c.values, "emails"), "sms": on(&c.values, "sms"), "muted": c.list("muted"),
+        "tracking": on(&c.values, "tracking"), "emailConfirmed": !c.s("emailKey").is_empty(), "photo": c.values.get("photo"),
     })
 }
 
@@ -225,7 +344,7 @@ async fn me(State(st): St, h: HeaderMap, Path(org): Path<String>) -> Answer {
     })))
 }
 
-const OWN: [&str; 7] = [
+const OWN: [&str; 12] = [
     "name",
     "email",
     "birthday",
@@ -233,6 +352,11 @@ const OWN: [&str; 7] = [
     "address",
     "marketing",
     "whatsapp",
+    "emails",
+    "sms",
+    "muted",
+    "optOut",
+    "tracking",
 ];
 
 async fn edit(
@@ -242,9 +366,14 @@ async fn edit(
     Json(body): Json<Value>,
 ) -> Answer {
     let c = customer(&st, &h, &org, WRITE).await?;
-    let changes = vals(body);
+    let mut changes = vals(body);
     if let Some(k) = changes.keys().find(|k| !OWN.contains(&k.as_str())) {
         return Err(invalid(k, "This cannot be changed here."));
+    }
+    // Another email is not confirmed yet.
+    if changes.contains_key("email") && changes.s("email").trim().to_lowercase() != c.s("emailKey")
+    {
+        changes.insert("emailKey".into(), json!(null));
     }
     let after = patch(&st.records, &org, "customers", &c.id, &changes, &app()).await?;
     Ok(Json(mine(&after)))

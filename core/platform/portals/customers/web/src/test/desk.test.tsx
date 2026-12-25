@@ -73,19 +73,23 @@ describe('feedback', () => {
 });
 
 describe('the rules', () => {
-  const now = { loyaltyOn: false, spendPerPoint: 100, earnIn: ['pos'], expireDays: 0, welcomePoints: 0, birthdayPoints: 0, notifyCustomers: true, savedAt: '', savedBy: '' };
+  const now = { loyaltyOn: false, spendPerPoint: 100, earnIn: ['pos'], expireDays: 0, remindDays: 7, welcomePoints: 0, birthdayPoints: 0, referralsOn: false, referralPoints: 50, friendPoints: 50, notifyCustomers: true, savedAt: '', savedBy: '' };
 
   it('are changed by owners', async () => {
     expect(checkForm(settingsSchema, { ...now, spendPerPoint: '', expireDays: '9999' }).errors).toEqual({ spendPerPoint: 'Use 0.01 to 1000000.', expireDays: 'Use 0 to 3650.' });
+    expect(checkForm(settingsSchema, { ...now, referralsOn: true }).errors).toEqual({ referralsOn: 'Turn on points first.' });
+    expect(checkForm(settingsSchema, { ...now, loyaltyOn: true, referralsOn: true }).errors).toEqual({});
     const { api } = open(custom.settings!, 'settings', { [`GET ${API}/settings`]: now, [`PUT ${API}/settings`]: second('Try again.', now) });
     await click(/^Customers earn points/, 'switch');
     await click('Salon', 'checkbox');
+    await click('Customers can send friends for points', 'switch');
     type(/^Points on a birthday/, '50');
     for (const says of ['Try again.', 'Saved.']) {
       await click('Save');
       expect(await screen.findByText(says)).toBeInTheDocument();
     }
-    expect(api.to(`PUT ${API}/settings`)[1]!.body).toEqual({ loyaltyOn: true, spendPerPoint: 100, earnIn: ['pos', 'salon'], expireDays: 0, welcomePoints: 0, birthdayPoints: 50, notifyCustomers: true });
+    expect(api.to(`PUT ${API}/settings`)[1]!.body).toEqual({ loyaltyOn: true, spendPerPoint: 100, earnIn: ['pos', 'salon'], expireDays: 0, remindDays: 7, welcomePoints: 0, birthdayPoints: 50,
+      referralsOn: true, referralPoints: 50, friendPoints: 50, notifyCustomers: true });
   });
 
   it('are only read by members', async () => {

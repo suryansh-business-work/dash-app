@@ -7,7 +7,7 @@ import { CUSTOMER } from './common.tsx';
 
 type Work = 'notes' | 'points' | 'rewards' | 'feedback';
 
-const words = (most: number) => y.string().trim().max(most, `Use up to ${most} letters.`);
+export const words = (most: number) => y.string().trim().max(most, `Use up to ${most} letters.`);
 export const schemas = {
   notes: y.object({ text: words(2000).required('Write the note.') }),
   points: y.object({
@@ -22,7 +22,7 @@ export const joinSchema = y.object({ customer: y.string().required('Find the oth
 const START = { notes: { text: '' }, points: { points: '', reason: '' }, rewards: { reward: '' }, feedback: { rating: '5', comment: '', about: '' } };
 const NAMES = { notes: 'Write a note', points: 'Give or take points', rewards: 'Give a reward', feedback: 'Write down feedback' };
 const DONE = { notes: 'Note saved.', points: 'Points changed.', rewards: 'Voucher made. The customer gets its code.', feedback: 'Feedback saved.' };
-const RATINGS = ['5', '4', '3', '2', '1'].map((value) => ({ value, label: `${value} of 5` }));
+export const RATINGS = ['5', '4', '3', '2', '1'].map((value) => ({ value, label: `${value} of 5` }));
 
 type Props = Readonly<{ id: string; onDone: () => void; onClose: () => void }>;
 

@@ -1,12 +1,17 @@
 //! MCP tools for AI assistants: the same rules as the counter. A manager's PIN is asked for in the same way, so an
 //! assistant cannot discount, void or refund more than a person at the till could.
 
-use crate::after;
+use crate::activity;
+use crate::after::{self, Give, Take};
+use crate::asks;
 use crate::counter;
 use crate::desk::Desk;
 use crate::devices;
+use crate::holds::{self, Held};
 use crate::offers::{self, NewOffer};
+use crate::orders::BillOrder;
 use crate::pricing::CartIn;
+use crate::qr;
 use crate::report;
 use crate::rules::Rules;
 use crate::sales::{self, NewSale};
@@ -71,7 +76,7 @@ struct Close {
 }
 
 #[derive(Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields)]
 struct Undo {
     /// The bill's id.
     id: String,
@@ -79,14 +84,96 @@ struct Undo {
     cause: String,
     #[serde(default)]
     note: String,
-    /// Refund only: how much goes back.
-    #[serde(default)]
-    amount: f64,
-    /// Refund only: the payment type it goes back as.
-    #[serde(default)]
-    method: String,
     /// A manager's staff id and PIN.
     approval: Approval,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct GiveBack {
+    /// The bill's id.
+    id: String,
+    /// The items that go back (the line's place on the bill from 0, and how many): their price is worked out. Leave empty to give back `amount`.
+    #[serde(default)]
+    items: Vec<Take>,
+    #[serde(default)]
+    amount: f64,
+    /// The payment type it goes back as, or original: to the online payment, through the gateway.
+    method: String,
+    /// A reason of the organization's list: wrong-bill, defective, changed-mind, overcharged or other.
+    cause: String,
+    #[serde(default)]
+    note: String,
+    /// A manager's staff id and PIN; not needed to only ask for a refund.
+    #[serde(default)]
+    approval: Option<Approval>,
+}
+
+impl GiveBack {
+    fn give(self) -> (String, Give, Option<Approval>) {
+        let give = Give {
+            items: self.items,
+            amount: self.amount,
+            method: self.method,
+            reason: self.cause,
+            note: self.note,
+        };
+        (self.id, give, self.approval)
+    }
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Reply {
+    /// The refund request's id.
+    id: String,
+    /// Yes gives the money back now; no declines it.
+    approve: bool,
+    #[serde(default)]
+    note: String,
+    /// A manager's staff id and PIN.
+    approval: Approval,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct CodeOf {
+    /// A food order's id, to bill what is left of it; empty for the cart given here.
+    #[serde(default)]
+    order: String,
+    #[serde(flatten)]
+    bill: NewSale,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Code {
+    /// The code's id.
+    id: String,
+    /// Take the code back: its payment page is closed.
+    #[serde(default)]
+    end: bool,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct TakeUp {
+    /// The held bill's id.
+    id: String,
+    /// Only take it off the list.
+    #[serde(default)]
+    discard: bool,
+}
+
+#[derive(Deserialize, JsonSchema, Default)]
+#[serde(default, deny_unknown_fields)]
+struct Log {
+    /// sales, refunds, orders, items, shifts, staff, devices or settings; empty for all.
+    about: String,
+    /// The email of who did it; empty for everybody.
+    who: String,
+    /// The `next` of the page before; 0 for the newest.
+    before: i64,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -158,10 +245,51 @@ pub fn tools() -> Vec<McpTool> {
             after::void(&desk(&c), &a.id, &a.cause, &a.note, Some(&a.approval)).await
         })
         .confirmed(),
-        McpTool::write("pos_refund_sale", "Give money back for a bill, with a manager's PIN.", |c: ToolCall, a: Undo| async move {
-            after::refund(&desk(&c), &a.id, a.amount, &a.method, &a.cause, &a.note, Some(&a.approval)).await
+        McpTool::write("pos_refund_sale", "Give money back for a bill, with a manager's PIN: chosen items or an amount, as a payment type or to the original online payment.", |c: ToolCall, a: GiveBack| async move {
+            let (id, give, approval) = a.give();
+            after::refund(&desk(&c), &id, &give, approval.as_ref()).await
         })
         .confirmed(),
+        McpTool::write("pos_ask_refund", "Ask for a refund that a manager answers later. No money goes back yet.", |c: ToolCall, a: GiveBack| async move {
+            let (id, give, _) = a.give();
+            asks::ask(&desk(&c), &id, &give).await
+        }),
+        McpTool::write("pos_answer_refund", "Approve or decline a refund request, with a manager's PIN. A yes gives the money back now.", |c: ToolCall, a: Reply| async move {
+            asks::answer(&desk(&c), &a.id, a.approve, &a.note, Some(&a.approval)).await
+        })
+        .confirmed(),
+        McpTool::write("pos_show_qr", "Make a QR payment of exactly what a cart or a food order comes to. Answers an id; its state holds the page's address to show as a QR, and the bill makes itself once it is paid.", |c: ToolCall, a: CodeOf| async move {
+            let d = desk(&c);
+            if a.order.is_empty() {
+                return qr::for_cart(&d, &a.bill).await;
+            }
+            let bill = BillOrder {
+                register: a.bill.register,
+                discount: a.bill.cart.discount,
+                coupon: a.bill.cart.coupon,
+                approval: a.bill.approval,
+                customer: a.bill.customer,
+                ..BillOrder::default()
+            };
+            qr::for_order(&d, &a.order, &bill).await
+        })
+        .confirmed(),
+        McpTool::write("pos_qr_status", "How a QR payment stands (waiting, open with its address, paid with its bill, failed, ended or review), or take it back with end.", |c: ToolCall, a: Code| async move {
+            let d = desk(&c);
+            if a.end { qr::end(&d, &a.id).await } else { qr::state(&d, &a.id).await }
+        }),
+        McpTool::write("pos_hold_bill", "Put a cart aside to serve the next customer. It can be taken up at any register.", |c: ToolCall, a: Held| async move {
+            holds::hold(&desk(&c), &a).await
+        }),
+        McpTool::read("pos_held_bills", "The bills on hold, the oldest first.", |c: ToolCall, _: NoArgs| async move {
+            holds::list(&desk(&c)).await
+        }),
+        McpTool::write("pos_resume_bill", "Take a bill on hold up again: answers its cart, once. Or discard it.", |c: ToolCall, a: TakeUp| async move {
+            holds::take(&desk(&c), &a.id, a.discard).await
+        }),
+        McpTool::read("pos_activity", "Who did what across the counter: bills, refunds, orders, shifts, PINs, devices and settings (owners and admins).", |c: ToolCall, a: Log| async move {
+            activity::list(&desk(&c), &a.about, &a.who, a.before).await
+        }),
         McpTool::write("pos_open_shift", "Open a shift on a register with the cash in the drawer; the cashier's PIN is checked.", |c: ToolCall, a: Open| async move {
             let d = desk(&c);
             let s = shifts::open(&d, &a.register, &a.staff, &a.pin, a.opening_cash).await?;

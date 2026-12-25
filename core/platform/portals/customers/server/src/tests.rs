@@ -12,18 +12,20 @@ use portal_engine::testing::{Harness, member_event, org_event, sso};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
-pub const ORG: &str = "acme";
-pub const BOSS: &str = "owner@acme.test";
-const HAND: &str = "desk@acme.test";
+mod own;
 
-pub type Said = (StatusCode, Value);
+pub(crate) const ORG: &str = "acme";
+pub(crate) const BOSS: &str = "owner@acme.test";
+pub(crate) const HAND: &str = "desk@acme.test";
 
-pub fn ok(said: Said) -> Value {
+pub(crate) type Said = (StatusCode, Value);
+
+pub(crate) fn ok(said: Said) -> Value {
     assert!(said.0.is_success(), "{} {}", said.0, said.1);
     said.1
 }
 
-pub fn id(v: &Value) -> String {
+pub(crate) fn id(v: &Value) -> String {
     v["id"]
         .as_str()
         .unwrap_or_else(|| panic!("no id in {v}"))
@@ -31,7 +33,7 @@ pub fn id(v: &Value) -> String {
 }
 
 /// The problem with one field of a 422.
-fn field(said: &Said, name: &str) -> String {
+pub(crate) fn field(said: &Said, name: &str) -> String {
     assert_eq!(said.0, 422, "{}", said.1);
     said.1["fields"][name]
         .as_str()
@@ -40,16 +42,16 @@ fn field(said: &Said, name: &str) -> String {
 }
 
 /// `n` days from today (UTC, the zone of an organization that set none).
-fn day(n: i64) -> String {
+pub(crate) fn day(n: i64) -> String {
     add_days(&stamp(now_ms())[..10], n)
 }
 
-pub struct World {
-    pub h: Harness,
+pub(crate) struct World {
+    pub(crate) h: Harness,
 }
 
 impl World {
-    pub async fn new() -> Self {
+    pub(crate) async fn new() -> Self {
         let h = Harness::with_ext(DEFINITION, true, true, Some(Arc::new(Customers))).await;
         h.send(org_event(ORG, 1, "Acme")).await;
         h.send(org_event("other", 1, "Other")).await;
@@ -60,7 +62,7 @@ impl World {
         Self { h }
     }
 
-    pub async fn call(&self, who: &str, method: Method, path: &str, body: Value) -> Said {
+    pub(crate) async fn call(&self, who: &str, method: Method, path: &str, body: Value) -> Said {
         let body = (method != Method::GET).then_some(body);
         self.h
             .call(
@@ -72,17 +74,17 @@ impl World {
             .await
     }
 
-    pub async fn post(&self, who: &str, path: &str, body: Value) -> Said {
+    pub(crate) async fn post(&self, who: &str, path: &str, body: Value) -> Said {
         self.call(who, Method::POST, &format!("customers/{path}"), body)
             .await
     }
 
-    pub async fn get(&self, who: &str, path: &str) -> Said {
+    pub(crate) async fn get(&self, who: &str, path: &str) -> Said {
         self.call(who, Method::GET, &format!("customers/{path}"), json!({}))
             .await
     }
 
-    pub async fn save(&self, module: &str, v: Value) -> Said {
+    pub(crate) async fn save(&self, module: &str, v: Value) -> Said {
         self.call(
             BOSS,
             Method::POST,
@@ -92,7 +94,7 @@ impl World {
         .await
     }
 
-    pub async fn rules(&self, more: Value) {
+    pub(crate) async fn rules(&self, more: Value) {
         let mut rules = ok(self.get(BOSS, "settings").await);
         for (k, v) in more.as_object().unwrap() {
             rules[k] = v.clone();
@@ -103,7 +105,7 @@ impl World {
     }
 
     /// Records of a module, the oldest first.
-    pub async fn all(&self, module: &str) -> Vec<RecordView> {
+    pub(crate) async fn all(&self, module: &str) -> Vec<RecordView> {
         let mut rows = self
             .h
             .records
@@ -120,7 +122,7 @@ impl World {
         out
     }
 
-    pub async fn tell(&self, kind: &str, id: &str, v: Value) {
+    pub(crate) async fn tell(&self, kind: &str, id: &str, v: Value) {
         let data = json!({ "id": id, "title": "x", "values": v, "changed": [], "source": null });
         let from = kind.split('.').next().unwrap();
         self.h
@@ -128,12 +130,12 @@ impl World {
             .await;
     }
 
-    pub async fn sale(&self, id: &str, phone: &str, total: f64, status: &str) {
+    pub(crate) async fn sale(&self, id: &str, phone: &str, total: f64, status: &str) {
         let v = json!({ "number": id, "customerName": "Ida Moe", "customerPhone": phone, "total": total, "status": status, "soldAt": stamp(now_ms()) });
         self.tell("pos.sales.updated", id, v).await;
     }
 
-    pub async fn app(&self, method: Method, path: &str, body: Value, key: &str) -> Said {
+    pub(crate) async fn app(&self, method: Method, path: &str, body: Value, key: &str) -> Said {
         let body = (method != Method::GET).then_some(body);
         self.h
             .call_with(
@@ -147,13 +149,13 @@ impl World {
     }
 
     /// The newest code that was sent.
-    pub async fn code(&self) -> String {
+    pub(crate) async fn code(&self) -> String {
         let all = self.all("notices").await;
         let last = all.iter().rfind(|n| n.s("kind") == "code").expect("a code");
         last.s("body")[..6].to_owned()
     }
 
-    pub async fn sign_in(&self, phone: &str, name: &str) -> Value {
+    pub(crate) async fn sign_in(&self, phone: &str, name: &str) -> Value {
         ok(self
             .app(Method::POST, "/code", json!({ "phone": phone }), "")
             .await);
@@ -588,7 +590,7 @@ async fn customers_sign_in_with_their_phone() {
             "profile",
             &["Ida Moe", "Your points", "You need 10 more"][..],
         ),
-        ("profile/edit", &["1990-05-01", "WhatsApp messages"][..]),
+        ("profile/edit", &["1990-05-01", "What we may send you"][..]),
         ("profile/feedback", &["4 of 5", "Nice"][..]),
         ("profile/history", &["Joined in the app", "+20", "-15"][..]),
     ] {
@@ -677,6 +679,69 @@ async fn customers_sign_in_with_their_phone() {
             .0,
         429
     );
+    w.h.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn one_proven_phone_opens_the_next_business() {
+    let w = World::new().await;
+    let first = w.sign_in("+91 98765 43210", "Ida Moe").await;
+    let key = first["session"].as_str().unwrap();
+    let ask = async |org: &str, path: &str, method: Method, body: Option<Value>, key: &str| {
+        let path = format!("/api/public/customers/{org}{path}");
+        let phone = [(HEADER, key), ("x-real-ip", "203.0.113.7")];
+        w.h.call_with(method, &path, body, None, &phone).await
+    };
+    let hop = async |org: &str, from: &str, key: &str| {
+        let body = json!({ "from": from, "app": "food-market", "device": "Pixel" });
+        ask(org, "/hop", Method::POST, Some(body), key).await
+    };
+    let there = ok(hop("other", ORG, key).await);
+    let new = there["session"].as_str().unwrap();
+    assert_eq!(
+        (
+            there["customer"]["name"].as_str(),
+            there["customer"]["phone"].as_str()
+        ),
+        (Some("Ida Moe"), Some("+919876543210"))
+    );
+    assert_ne!(there["customer"]["id"], first["customer"]["id"]);
+    // Both go on, each only in its own business.
+    assert_eq!(ask("other", "/me", Method::GET, None, new).await.0, 200);
+    assert_eq!(ask(ORG, "/me", Method::GET, None, key).await.0, 200);
+    assert_eq!(ask(ORG, "/me", Method::GET, None, new).await.0, 401);
+    // What a business has of a customer is not opened on another's word.
+    assert_eq!(
+        field(&hop(ORG, "other", new).await, "code"),
+        "You are a customer here already. Enter the code we send you."
+    );
+    assert_eq!(w.all("customers").await.len(), 1);
+    // Whoever has a code of that business is the customer: the session without one ends.
+    let phone = json!({ "phone": "9876543210" });
+    ok(ask("other", "/code", Method::POST, Some(phone), "").await);
+    let any = serde_json::Map::new();
+    let sent = w.h.records.all("other", "notices", &any);
+    let sent = sent.await.unwrap();
+    let code = &sent
+        .iter()
+        .find(|n| n.s("kind") == "code")
+        .unwrap()
+        .s("body")[..6];
+    let proof = json!({ "phone": "9876543210", "code": code });
+    let proven = ok(ask("other", "/verify", Method::POST, Some(proof), "").await);
+    assert_eq!(proven["customer"]["id"], there["customer"]["id"]);
+    assert_eq!(ask("other", "/me", Method::GET, None, new).await.0, 401);
+    let new = proven["session"].as_str().unwrap();
+    // A key of another business, none, or one that ended opens nothing.
+    assert_eq!(hop("other", "other", key).await.0, 401);
+    assert_eq!(hop("other", ORG, "").await.0, 401);
+    assert_eq!(hop("nowhere", ORG, key).await.0, 404);
+    ok(w.app(Method::POST, "/me/logout", json!({}), key).await);
+    assert_eq!(hop("other", ORG, key).await.0, 401);
+    for _ in 0..10 {
+        hop("other", "other", new).await;
+    }
+    assert_eq!(hop("other", "other", new).await.0, 429);
     w.h.drop().await;
 }
 

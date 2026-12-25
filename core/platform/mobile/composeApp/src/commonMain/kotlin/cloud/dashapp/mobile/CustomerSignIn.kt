@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /** The customer API calls sign-in needs ([Api] in the app). */
 interface CustomerAuth {
+    /** [phone] may be the email a customer confirmed before. */
     suspend fun sendCode(
         org: String,
         phone: String,
@@ -17,6 +18,8 @@ interface CustomerAuth {
         phone: String,
         code: String,
         name: String,
+        /** The code of the friend who sent a new customer. */
+        referral: String,
     ): CallResult
 }
 
@@ -29,11 +32,12 @@ sealed interface CustomerStep {
         val problem: String? = null,
     ) : CustomerStep
 
-    /** A code was sent. [name] is kept for a new customer who already gave it. */
+    /** A code was sent. [name] and [referral] are kept for a new customer who already gave them. */
     data class Code(
         val org: String,
         val phone: String,
         val name: String = "",
+        val referral: String = "",
         val problem: String? = null,
     ) : CustomerStep
 
@@ -51,7 +55,8 @@ sealed interface CustomerStep {
 }
 
 /**
- * Customer sign-in without a DashApp account: phone → 6-digit code → session. A 422 on `name` means a new
+ * Customer sign-in without a DashApp account: phone → 6-digit code → session. Who confirmed an email may use it in place
+ * of the phone. A 422 on `name` means a new
  * customer: the app asks their name and verifies again. The session key is kept in the [SecureStore] and sent as
  * `x-customer-session`; a 401 later ([signedOut]) starts over.
  */
@@ -64,8 +69,24 @@ class CustomerSignIn(
     private val stepFlow = MutableStateFlow<CustomerStep>(CustomerStep.Phone(rememberedOrg()))
     val step: StateFlow<CustomerStep> = stepFlow.asStateFlow()
 
-    /** True when the build names no business: the customer types its code (the organization's slug). */
-    val asksForOrg: Boolean get() = defaultOrg.isEmpty()
+    /** The business that was chosen on a page before, when the build names none. */
+    private var chosen: String? = null
+
+    /** The number the last code went to. */
+    var phone: String? = null
+        private set
+
+    /** True when nothing says which business it is: the customer types its code (the organization's slug). */
+    val asksForOrg: Boolean get() = defaultOrg.isEmpty() && chosen == null
+
+    /** Starts at [org], or by asking for a business when it is null. */
+    fun at(
+        org: String?,
+        message: String? = null,
+    ) {
+        chosen = org
+        stepFlow.value = CustomerStep.Phone(org ?: rememberedOrg(), problem = message)
+    }
 
     private fun rememberedOrg(): String = defaultOrg.ifEmpty { store[SecureStore.ORG].orEmpty() }
 
@@ -94,19 +115,20 @@ class CustomerSignIn(
         org: String,
         phone: String,
     ) {
-        val slug = (if (asksForOrg) org else defaultOrg).trim().lowercase()
+        val slug = (if (asksForOrg) org else chosen ?: defaultOrg).trim().lowercase()
         val who = phone.trim()
         val problem =
             when {
                 slug.isEmpty() -> "Enter the code of the business."
                 !SLUG.matches(slug) -> "A business's code has only letters, digits and dashes."
-                who.isEmpty() -> "Enter your phone number."
+                who.isEmpty() -> "Enter your phone number or email."
                 else -> null
             }
         if (problem != null) {
             stepFlow.value = CustomerStep.Phone(slug, who, problem)
             return
         }
+        this.phone = who
         stepFlow.value =
             when (val r = call { auth.sendCode(slug, who) }) {
                 is CallResult.Done -> CustomerStep.Code(slug, who)
@@ -132,13 +154,13 @@ class CustomerSignIn(
             stepFlow.value = s.copy(problem = "Enter the code we sent.")
             return
         }
-        when (val r = call { auth.verify(s.org, s.phone, digits, s.name) }) {
+        when (val r = call { auth.verify(s.org, s.phone, digits, s.name, s.referral) }) {
             is CallResult.Done -> signIn(s.org, r.value)
             is CallResult.Problem ->
                 stepFlow.value =
                     when (r.field) {
                         "name" -> CustomerStep.Name(s.org, s.phone, digits)
-                        "phone" -> CustomerStep.Phone(s.org, s.phone, r.message)
+                        "phone", "email" -> CustomerStep.Phone(s.org, s.phone, r.message)
                         else -> s.copy(problem = r.message)
                     }
         }
@@ -148,24 +170,28 @@ class CustomerSignIn(
      * Signs a new customer up with [name]. When the server no longer takes the code (it may count it used once
      * checked), a new code is sent and the name is kept for it.
      */
-    suspend fun verifyName(name: String) {
+    suspend fun verifyName(
+        name: String,
+        referral: String = "",
+    ) {
         val s = stepFlow.value as? CustomerStep.Name ?: return
         val n = name.trim()
+        val friend = referral.trim()
         if (n.isEmpty()) {
             stepFlow.value = s.copy(problem = "Tell us your name.")
             return
         }
-        when (val r = call { auth.verify(s.org, s.phone, s.code, n) }) {
+        when (val r = call { auth.verify(s.org, s.phone, s.code, n, friend) }) {
             is CallResult.Done -> signIn(s.org, r.value)
             is CallResult.Problem ->
                 stepFlow.value =
                     when (r.field) {
                         "code" ->
                             when (val again = call { auth.sendCode(s.org, s.phone) }) {
-                                is CallResult.Done -> CustomerStep.Code(s.org, s.phone, n, "Enter the new code we sent to finish.")
-                                is CallResult.Problem -> CustomerStep.Code(s.org, s.phone, n, again.message)
+                                is CallResult.Done -> CustomerStep.Code(s.org, s.phone, n, friend, "Enter the new code we sent to finish.")
+                                is CallResult.Problem -> CustomerStep.Code(s.org, s.phone, n, friend, again.message)
                             }
-                        "phone" -> CustomerStep.Phone(s.org, s.phone, r.message)
+                        "phone", "email" -> CustomerStep.Phone(s.org, s.phone, r.message)
                         else -> s.copy(problem = r.message)
                     }
         }

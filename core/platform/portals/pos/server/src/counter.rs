@@ -19,6 +19,7 @@ pub async fn catalog(d: &Desk<'_>) -> ApiResult<Value> {
             json!({
                 "id": i.id, "name": text(v, "name"), "sku": text(v, "sku"), "price": num(v, "price"), "unit": text(v, "unit"),
                 "category": text(v, "category"), "tax": text(v, "tax"),
+                "diet": text(v, "diet"), "soldOut": flag(v, "soldOut"),
             })
         })
         .collect();
@@ -45,7 +46,7 @@ pub async fn quote(d: &Desk<'_>, cart: &CartIn, register: &str, trust: bool) -> 
         .await?
         .map(|r| text(&r.values, "outlet").to_owned())
         .unwrap_or_default();
-    let rule = coupons::rule(d, &cart.coupon, &outlet).await?;
+    let rule = coupons::rule(d, &cart.coupon, &outlet, None).await?;
     Ok(price(
         cart,
         &Catalogue::load(d).await?,
@@ -63,6 +64,6 @@ pub async fn coupon(d: &Desk<'_>, code: &str, register: &str) -> ApiResult<Value
         .await?
         .map(|r| text(&r.values, "outlet").to_owned())
         .unwrap_or_default();
-    let rule = coupons::rule(d, code, &outlet).await?;
-    Ok(rule.map_or(Value::Null, |c| json!({ "code": c.code, "percent": c.percent, "minBill": crate::desk::major(c.min_bill) })))
+    let rule = coupons::rule(d, code, &outlet, None).await?;
+    Ok(rule.map_or(Value::Null, |c| json!({ "code": c.code, "percent": c.percent, "minBill": crate::desk::major(c.min_bill), "perGuest": c.per_guest })))
 }

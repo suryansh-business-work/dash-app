@@ -16,7 +16,7 @@ type Owner = { who: Person; org: string; name: string; phone: string; session: s
 export async function fill(t: Together, { who, org, name, phone, session }: Owner): Promise<Record<(typeof TENANTED)[number], Ids>> {
   const ids = Object.fromEntries(TENANTED.map((id) => [id, new Map<string, string>()])) as Record<(typeof TENANTED)[number], Ids>;
   const api = (id: Id) => t.as(id, who, org);
-  const post = <T = Row>(id: Id, path: string, body: Values = {}) => api(id).must<T>('POST', `/${id}/${path}`, body);
+  const post = <T = Row>(id: Id, path: string, body: Values = {}, method = 'POST') => api(id).must<T>(method, `/${id}/${path}`, body);
   const make = async (id: (typeof TENANTED)[number], module: string, values: Values) => {
     const made = (await api(id).must<Row>('POST', `/m/${module}`, { values })).id;
     ids[id].set(module, made);
@@ -39,6 +39,23 @@ export async function fill(t: Together, { who, org, name, phone, session }: Owne
   await post('customers', `people/${customer.id}/points`, { points: 50, reason: `${name} gift` });
   ids.customers.set('voucher', String((await post('customers', `people/${customer.id}/rewards`, { reward })).values.code));
   await post('customers', `people/${customer.id}/feedback`, { rating: 5, comment: `${name} is good` });
+  // A friend who came with the customer's code, and wants to leave again.
+  await post('customers', 'settings', { loyaltyOn: true, referralsOn: true }, 'PUT');
+  await t.done('customers', 'GET', '/me/screens/profile/friends', undefined, session, org); // it makes the code
+  const code = (await api('customers').must<Row>('GET', `/m/customers/${customer.id}`)).values.referralCode;
+  const friendPhone = `${phone.slice(0, -1)}9`;
+  const friend = await t.signIn(friendPhone, `${name} friend`, who, org);
+  const asFriend = (path: string, body: Values) => t.done('customers', 'POST', path, body, friend, org);
+  await asFriend('/me/friends', { code });
+  ids.customers.set('friend-code', String(code));
+  await asFriend('/me/deletion/code', {});
+  await asFriend('/me/deletion', { code: await t.codeFor(friendPhone, who, org) });
+  ids.customers.set('inbox', (await t.done<{ items: { id: string }[] }>('customers', 'GET', '/me/inbox', undefined, session, org)).items[0]!.id);
+  // What guests say of a place: a review, a complaint, and the link of its QR code.
+  const spot = ids.customers.get('places')!;
+  await post('customers', 'reviews/written', { place: spot, author: `${name} guest`, stars: 5, text: `${name} was nice`, day: today() });
+  await post('customers', 'complaints', { place: spot, text: `${name} was slow` });
+  ids.customers.set('link-code', String((await api('customers').must<Row>('GET', `/m/review-links/${ids.customers.get('review-links')}`)).values.code));
 
   // Dine: an order at the table that the kitchen made and the guest paid a part of, a reservation, and two carts.
   const day = { opens: '00:00', closes: '23:59' };

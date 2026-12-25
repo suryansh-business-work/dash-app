@@ -1,7 +1,8 @@
 import { checkForm } from '@dashapp/platform-ui/testing';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { vi } from 'vitest';
-import { Sales, undoSchema } from '../Sales.tsx';
+import { Sales, refundSchema, voidSchema } from '../Sales.tsx';
+import { answerSchema } from '../RefundRequests.tsx';
 import { Settings, settingsSchema } from '../Settings.tsx';
 import { checksSchema, closeSchema, Shifts } from '../Shifts.tsx';
 import { personSchema, pinSchema, Staff } from '../Staff.tsx';
@@ -14,15 +15,22 @@ const A = `${API}/sales/sa1`;
 describe('what the pages check', () => {
   it('want a reason, an amount that is left and a manager', () => {
     const empty = { reason: '', note: '', amount: '', method: '', staff: '', pin: '' };
-    expect(checkForm(undoSchema(false, 100), empty).errors).toEqual({ reason: 'Choose why.', staff: 'Choose the manager.', pin: 'Enter the PIN.' });
-    expect(checkForm(undoSchema(true, 100), empty).errors).toMatchObject({ amount: 'Enter the amount', method: 'Choose how it goes back.' });
-    expect(checkForm(undoSchema(true, 100), { ...empty, amount: '101' }).errors).toMatchObject({ amount: 'This is more than is left to give back.' });
+    expect(checkForm(voidSchema, empty).errors).toEqual({ reason: 'Choose why.', staff: 'Choose the manager.', pin: 'Enter the PIN.' });
+    const give = { ...empty, what: 'amount', later: false, line0: '0' };
+    const back = refundSchema([{ ...sale().detail.lines[0]!, returned: 1 }], 100);
+    expect(checkForm(back, give).errors).toMatchObject({ amount: 'Enter the amount', method: 'Choose how it goes back.', pin: 'Enter the PIN.' });
+    expect(checkForm(back, { ...give, amount: '101' }).errors).toMatchObject({ amount: 'This is more than is left to give back.' });
+    const later = { ...give, what: 'items', method: 'cash', reason: 'other', later: true };
+    expect(checkForm(back, later).errors).toEqual({ line0: 'Choose what goes back.' });
+    expect(checkForm(back, { ...later, line0: '2' }).errors).toMatchObject({ line0: 'At most 1' });
+    expect(checkForm(back, { ...later, line0: '1' }).errors).toEqual({});
+    expect(checkForm(answerSchema, { note: '', staff: '', pin: '' }).errors).toEqual({ staff: 'Choose the manager.', pin: 'Enter the PIN.' });
     expect(checkForm(closeSchema, { closingCash: '' }).errors).toEqual({ closingCash: 'Count the cash in the drawer.' });
     expect(checkForm(pinSchema, { pin: 'abc' }).errors).toEqual({ pin: 'A PIN is 4 to 8 digits.' });
     expect(checkForm(pinSchema, { pin: '' }).errors).toEqual({ pin: 'Enter a PIN.' });
     expect(checkForm(personSchema, { name: '', email: 'x', role: '' }).errors).toEqual({ name: 'Enter the name.', email: 'Use an email address.', role: 'Choose a role.' });
     const base = { shopName: 'Cafe', address: '', phone: '', taxNumber: '', defaultTax: '', discountLimit: '10', requireShift: true, receiptFooter: '', orderLink: '',
-      tableService: true, qrOrdering: false, payOnline: false, tellGuests: false, utcOffset: '', cashFloat: '0', printer: '' };
+      tableService: true, qrOrdering: false, payOnline: false, tellGuests: false, utcOffset: '', cashFloat: '0', printer: '', counterQr: false, paper: '80', autoReceipt: false };
     expect(checkForm(settingsSchema, { ...base, utcOffset: '5:30', cashFloat: '-1' }).errors).toEqual({ utcOffset: 'Use an offset like +05:30 or -04:00.', cashFloat: 'Use 0 or more' });
     expect(checkForm(settingsSchema, { ...base, utcOffset: '-04:00' }).errors).toEqual({});
     expect(checkForm(settingsSchema, { ...base, shopName: '', discountLimit: '120', orderLink: 'ftp://x' }).errors).toEqual({
@@ -59,6 +67,7 @@ describe('bills', () => {
     expect(await screen.findByRole('button', { name: 'Void' })).toBeDisabled();
     expect(screen.getByText(/^Given back/)).toBeInTheDocument();
     click('Refund');
+    await pick(/^What goes back/, 'An amount');
     await pick(/^Why/, 'Defective');
     type(/^Amount/, '50');
     await pick(/^Approved by/, 'Mina');
@@ -66,6 +75,28 @@ describe('bills', () => {
     fireEvent.click((await dialog()).getByRole('button', { name: 'Give back' }));
     await waitFor(() => expect(api.to(`POST ${A}/refund`)).toHaveLength(1));
     expect(api.to(`POST ${A}/refund`)[0]!.body).toMatchObject({ amount: 50, method: 'cash', reason: 'defective' });
+  });
+
+  it('give chosen items back to the online payment, or ask a manager to answer later', async () => {
+    const online = sale({ refunding: 20 }, { onlineLeft: 440 });
+    const { api } = open(Sales, 'sales/sa1', { ...sales, [`GET ${A}`]: online, [`POST ${A}/refund`]: online, [`POST ${A}/refund/ask`]: {} });
+    expect(await screen.findByText(/^On its way back/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Bill PDF' })).toHaveAttribute('href', `${A}/bill.pdf`);
+    click('Refund');
+    type(/^Tea \(of 2\)/, '1');
+    await pick(/^Why/, 'Defective');
+    await pick(/^Approved by/, 'Mina');
+    type(/^Manager's PIN/, '2468');
+    fireEvent.click((await dialog()).getByRole('button', { name: 'Give back' }));
+    await waitFor(() => expect(api.to(`POST ${A}/refund`)).toHaveLength(1));
+    expect(api.to(`POST ${A}/refund`)[0]!.body).toEqual({ items: [{ line: 0, qty: 1 }], method: 'original', reason: 'defective', note: '', approval: { staff: 'st2', pin: '2468' } });
+    await press('Refund');
+    type(/^Tea \(of 2\)/, '2');
+    await pick(/^Why/, 'Other');
+    fireEvent.click((await dialog()).getByRole('switch', { name: /^Ask a manager/ }));
+    fireEvent.click((await dialog()).getByRole('button', { name: 'Ask a manager' }));
+    await waitFor(() => expect(api.to(`POST ${A}/refund/ask`)).toHaveLength(1));
+    expect(api.to(`POST ${A}/refund/ask`)[0]!.body).toEqual({ items: [{ line: 0, qty: 2 }], method: 'original', reason: 'other', note: '' });
   });
 
   it('that stand no more show no buttons, and notes of an offline sale', async () => {
@@ -155,6 +186,17 @@ describe('settings', () => {
     click('Save');
     await waitFor(() => expect(api.to(`PUT ${API}/settings`)).toHaveLength(1));
     expect(api.to(`PUT ${API}/settings`)[0]!.body).toMatchObject({ shopName: 'Corner Cafe 2', discountLimit: 10, version: 1, tableService: true, utcOffset: '+05:30', cashFloat: 100 });
+  });
+
+  it('print a test on the paper that is chosen', async () => {
+    const paper: string[] = [];
+    vi.spyOn(window, 'print').mockImplementation(() => { paper.push(document.body.textContent!); });
+    open(Settings, 'settings', { [`GET ${API}/settings`]: rules });
+    await pick(/^Width of the paper/, '58 mm');
+    click('Print a test');
+    await waitFor(() => expect(paper).toHaveLength(1));
+    expect(paper[0]).toContain('Printer test · 58 mm');
+    expect(screen.queryByText(/^Printer test/)).toBeNull();
   });
 
   it('cannot be saved by a member', async () => {

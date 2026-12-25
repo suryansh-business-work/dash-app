@@ -771,6 +771,11 @@
           "field": "received",
           "op": "ne",
           "value": 0
+        },
+        {
+          "field": "booked",
+          "op": "ne",
+          "value": "invoices"
         }
       ],
       "action": "create",
@@ -783,6 +788,62 @@
         "vendor": "$values.supplierName",
         "status": "approved",
         "notes": "$values.bill"
+      }
+    },
+    {
+      "on": "inventory.purchase-orders.updated",
+      "when": [
+        {
+          "field": "billed",
+          "op": "changed"
+        },
+        {
+          "field": "booked",
+          "op": "eq",
+          "value": "order"
+        },
+        {
+          "field": "paidOn",
+          "op": "eq",
+          "value": null
+        }
+      ],
+      "action": "update",
+      "module": "expenses",
+      "set": {
+        "amount": "$values.billed",
+        "notes": "$values.bill"
+      }
+    },
+    {
+      "on": "inventory.supplier-invoices.updated",
+      "when": [
+        {
+          "field": "status",
+          "op": "changed"
+        },
+        {
+          "field": "status",
+          "op": "eq",
+          "value": "approved"
+        },
+        {
+          "field": "booked",
+          "op": "eq",
+          "value": "invoice"
+        }
+      ],
+      "action": "create",
+      "module": "expenses",
+      "set": {
+        "description": "$title",
+        "amount": "$values.worth",
+        "category": "other",
+        "date": "$values.date",
+        "vendor": "$values.supplierName",
+        "status": "approved",
+        "receipt": "$file.file",
+        "notes": "$values.number"
       }
     },
     {
@@ -921,6 +982,11 @@
       "on": "dine.payments.created",
       "when": [
         {
+          "field": "gatewayPayment",
+          "op": "eq",
+          "value": null
+        },
+        {
           "field": "status",
           "op": "eq",
           "value": "received"
@@ -950,6 +1016,11 @@
       "on": "dine.payments.created",
       "when": [
         {
+          "field": "gatewayPayment",
+          "op": "eq",
+          "value": null
+        },
+        {
           "field": "status",
           "op": "eq",
           "value": "received"
@@ -977,6 +1048,11 @@
     {
       "on": "pos.sales.created",
       "when": [
+        {
+          "field": "gatewayPayment",
+          "op": "eq",
+          "value": null
+        },
         {
           "field": "status",
           "op": "eq",
@@ -1008,6 +1084,11 @@
       "on": "pos.sales.created",
       "when": [
         {
+          "field": "gatewayPayment",
+          "op": "eq",
+          "value": null
+        },
+        {
           "field": "status",
           "op": "eq",
           "value": "completed"
@@ -1038,6 +1119,87 @@
         "status": "success",
         "paidAt": "$values.soldAt",
         "notes": "Counter POS bill"
+      }
+    },
+    {
+      "on": "pos.refunds.created",
+      "when": [
+        {
+          "field": "kind",
+          "op": "eq",
+          "value": "void"
+        }
+      ],
+      "action": "create",
+      "module": "refunds",
+      "set": {
+        "reference": "$values.number",
+        "kind": "cancellation",
+        "amount": "$values.amount",
+        "mode": "manual",
+        "status": "refunded",
+        "reason": "$values.reason",
+        "initiatedBy": "$values.approvedBy",
+        "refundedAt": "$values.refundedAt"
+      }
+    },
+    {
+      "on": "pos.refunds.created",
+      "when": [
+        {
+          "field": "kind",
+          "op": "eq",
+          "value": "refund"
+        },
+        {
+          "field": "method",
+          "op": "eq",
+          "value": "cash"
+        }
+      ],
+      "action": "create",
+      "module": "refunds",
+      "set": {
+        "reference": "$values.number",
+        "kind": "order",
+        "amount": "$values.amount",
+        "mode": "cash",
+        "status": "refunded",
+        "reason": "$values.reason",
+        "initiatedBy": "$values.approvedBy",
+        "refundedAt": "$values.refundedAt"
+      }
+    },
+    {
+      "on": "pos.refunds.created",
+      "when": [
+        {
+          "field": "kind",
+          "op": "eq",
+          "value": "refund"
+        },
+        {
+          "field": "method",
+          "op": "ne",
+          "value": "cash"
+        },
+        {
+          "field": "method",
+          "op": "ne",
+          "value": "original"
+        }
+      ],
+      "action": "create",
+      "module": "refunds",
+      "set": {
+        "reference": "$values.number",
+        "kind": "order",
+        "amount": "$values.amount",
+        "mode": "manual",
+        "status": "refunded",
+        "reason": "$values.reason",
+        "initiatedBy": "$values.approvedBy",
+        "refundedAt": "$values.refundedAt"
       }
     }
   ]

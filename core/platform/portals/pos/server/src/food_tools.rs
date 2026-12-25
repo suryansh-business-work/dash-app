@@ -2,6 +2,7 @@
 //! live desk, the opening checks and sending an offer to answer. The same rules as the pages.
 
 use crate::desk::Desk;
+use crate::moves::{self, VoidLine};
 use crate::orders::{self, BillOrder, NewOrder, Part};
 use crate::pricing::LineIn;
 use crate::{checks, kitchen, live, menu, offers, service};
@@ -73,6 +74,33 @@ struct Bill {
     id: String,
     #[serde(flatten)]
     bill: BillOrder,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Move {
+    /// The order's id.
+    id: String,
+    /// The table (id) it moves to.
+    table: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct TakeOff {
+    /// The order's id.
+    id: String,
+    /// The line's id.
+    line: String,
+    #[serde(flatten)]
+    off: VoidLine,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Stock {
+    /// The item's id.
+    id: String,
+    sold_out: bool,
 }
 
 #[derive(Deserialize, JsonSchema, Default)]
@@ -157,6 +185,16 @@ pub fn tools() -> Vec<McpTool> {
         }),
         McpTool::write("pos_merge_orders", "Merge two orders: what is not billed of one moves onto the other.", |c: ToolCall, a: Merge| async move {
             Ok(orders::merge(&desk(&c), &a.id, &a.from).await?.json())
+        }),
+        McpTool::write("pos_move_order", "Move an open dine-in order, with its kitchen tickets, to another table.", |c: ToolCall, a: Move| async move {
+            Ok(moves::to_table(&desk(&c), &a.id, &a.table).await?.json())
+        }),
+        McpTool::write("pos_void_item", "Take an item (or some of it) that went to the kitchen off the order, with a manager's PIN. It stays on record.", |c: ToolCall, a: TakeOff| async move {
+            Ok(moves::void_line(&desk(&c), &a.id, &a.line, &a.off).await?.json())
+        })
+        .confirmed(),
+        McpTool::write("pos_sold_out", "Mark an item sold out, so nobody can order it, or back in stock.", |c: ToolCall, a: Stock| async move {
+            menu::sold_out(&desk(&c), &a.id, a.sold_out).await
         }),
         McpTool::write("pos_bill_order", "Bill what is left of an order at a register, with payments; a big discount needs a manager's PIN.", |c: ToolCall, mut a: Bill| async move {
             if a.bill.client_id.is_empty() {

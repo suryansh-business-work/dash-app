@@ -121,8 +121,9 @@ class FakeAuth : CustomerAuth {
         phone: String,
         code: String,
         name: String,
+        referral: String,
     ): CallResult {
-        calls += "verify $org $phone $code $name".trim()
+        calls += "verify $org $phone $code $name $referral".trim()
         if (fail) throw IllegalStateException("No connection")
         return verifies.removeFirst()
     }

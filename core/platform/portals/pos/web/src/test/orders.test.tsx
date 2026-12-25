@@ -90,7 +90,7 @@ describe('an order', () => {
   const routes = (o: Order) => ({
     [`GET ${O}`]: o, [`GET ${API}/menu`]: menu, [`POST ${O}/lines`]: o, [`POST ${O}/lines/l2`]: o, [`POST ${O}/note`]: o, [`POST ${O}/send`]: o, [`POST ${O}/status`]: o,
     [`POST ${O}/accept`]: o, [`POST ${O}/decline`]: o, [`POST ${O}/split`]: { order: o, other: { ...o, id: 'o9', values: { ...o.values, number: 'ORD-00009' } } },
-    [`POST ${O}/merge`]: o, [`GET ${API}/catalog`]: catalog(), [`POST ${O}/quote`]: { total: 300 }, [`POST ${O}/bill`]: { order: o, sale: { values: { number: 'BILL-00007' } } },
+    [`POST ${O}/merge`]: o, [`GET ${API}/catalog`]: catalog(), [`POST ${O}/quote`]: { total: 300, due: 300 }, [`POST ${O}/bill`]: { order: o, sale: { values: { number: 'BILL-00007' } } },
     [`GET ${M}/orders`]: list(record('o2', { number: 'ORD-00002', status: 'open', total: 1 }), record('o3', { number: 'ORD-00003', status: 'served', total: 90 }), record('o4', { number: 'ORD-00004', status: 'billed', total: 5 })),
   });
   const open2 = (o: Order, role: 'admin' | 'member' = 'admin') => open(Orders, 'orders/o2', routes(o), role);

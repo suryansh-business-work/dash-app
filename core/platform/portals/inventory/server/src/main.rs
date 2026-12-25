@@ -3,8 +3,11 @@
 //! through this crate's rules (see each module).
 
 mod buying;
+mod contacts;
 mod count;
 mod desk;
+mod invoices;
+mod public;
 mod settings;
 mod stock;
 #[cfg(test)]
@@ -36,12 +39,19 @@ const INDEXES: &[(&str, &str)] = &[
     ("moves", "values.record"),
     ("purchase-lines", "values.order"),
     ("purchase-orders", "values.status"),
+    ("purchase-orders", "values.supplier"),
+    ("supplier-contacts", "values.email"),
+    ("supplier-contacts", "values.supplier"),
+    ("supplier-invoices", "values.order"),
+    ("supplier-invoices", "values.supplier"),
     ("count-lines", "values.count"),
     ("items", "values.low"),
 ];
 
 /// What the kitchen of Dine used, as Dine says it.
 const USED: &str = "dine.usage.created";
+/// What Finance paid.
+const PAID: &str = "finance.expenses.updated";
 
 /// Rules on the generic screens and MCP: numbers that make sense, and what the portal keeps by itself.
 fn guard(d: &mut Draft) -> ApiResult<()> {
@@ -104,11 +114,14 @@ async fn used(records: &Records, org: &str, id: &str, v: &Values) -> ApiResult<(
 
 impl Extension for Inventory {
     fn init<'a>(&'a self, records: &'a Records) -> BoxFuture<'a, Result<(), String>> {
-        Box::pin(kit::indexes(records, INDEXES))
+        Box::pin(async move {
+            kit::indexes(records, INDEXES).await?;
+            contacts::indexes(records).await.map_err(|e| e.to_string())
+        })
     }
 
     fn bindings(&self) -> Vec<String> {
-        vec![USED.to_owned()]
+        vec![USED.to_owned(), PAID.to_owned()]
     }
 
     fn before_write<'a>(
@@ -125,18 +138,23 @@ impl Extension for Inventory {
         ev: &'a Envelope,
     ) -> BoxFuture<'a, Result<(), String>> {
         Box::pin(async move {
-            if ev.source != "dine" || ev.kind != USED {
-                return Ok(());
-            }
             let v = vals(ev.data["values"].clone());
-            let id = ev.data["id"].as_str().unwrap_or_default();
-            let done = used(records, &ev.org_id, id, &v).await;
+            let text = |key: &str| ev.data[key].as_str().unwrap_or_default();
+            let done = match (ev.source.as_str(), ev.kind.as_str()) {
+                ("dine", USED) => used(records, &ev.org_id, text("id"), &v).await,
+                ("finance", PAID) => invoices::paid(records, &ev.org_id, text("source"), &v).await,
+                _ => Ok(()),
+            };
             done.map_err(|e| e.message)
         })
     }
 
     fn routes(self: Arc<Self>) -> axum::Router<AppState> {
-        desk::router()
+        desk::router().merge(public::router())
+    }
+
+    fn uploads(self: Arc<Self>) -> axum::Router<AppState> {
+        public::uploads()
     }
 
     fn mcp_tools(self: Arc<Self>) -> Vec<McpTool> {
