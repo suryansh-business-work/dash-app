@@ -218,8 +218,8 @@ pub async fn answered(
     }
 }
 
-/// The answers to the organization's own questions, checked, as `[{ label, value }]`: the questions may change later.
-pub fn answers(questions: &[Question], given: &Map<String, Value>) -> ApiResult<Value> {
+/// The answers to the organization's own questions, checked, as `{ label, value }`: the questions may change later.
+pub fn answers(questions: &[Question], given: &Map<String, Value>) -> ApiResult<Vec<Value>> {
     let mut out = Vec::new();
     for q in questions {
         let key = format!("answers.{}", q.key);
@@ -252,7 +252,7 @@ pub fn answers(questions: &[Question], given: &Map<String, Value>) -> ApiResult<
         }
         out.push(json!({ "label": q.label, "value": said }));
     }
-    Ok(json!(serde_json::to_string(&out).unwrap_or_default()))
+    Ok(out)
 }
 
 /// Where each asked document stands: `missing`, or the state of the newest one sent.
@@ -300,11 +300,8 @@ mod tests {
         let good =
             json!({ "n": 4, "d": "2026-12-01", "u": "https://a.example", "s": "Red", "x": "y" });
         let kept = answers(&all, &given(good)).unwrap();
-        assert_eq!(
-            serde_json::from_str::<Value>(kept.as_str().unwrap()).unwrap()[0],
-            json!({ "label": "N", "value": "4" })
-        );
-        assert!(!kept.as_str().unwrap().contains("\"y\""));
+        assert_eq!(kept[0], json!({ "label": "N", "value": "4" }));
+        assert!(kept.iter().all(|a| a["value"] != "y"));
         for bad in [
             json!({}),
             json!({ "n": "four" }),

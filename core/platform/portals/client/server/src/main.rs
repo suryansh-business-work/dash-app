@@ -5,6 +5,7 @@
 //! server signals (`signals.rs`). People outside an organization apply to become its partner and, once approved, see their
 //! own side (`partners.rs`).
 
+mod ai;
 mod analytics;
 mod fmt;
 mod lists;
@@ -107,6 +108,7 @@ impl Extension for Client {
             .merge(partners::apply::router())
             .merge(partners::area::router())
             .merge(partners::gigs::router())
+            .merge(partners::banners::router())
     }
 
     fn public_routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {

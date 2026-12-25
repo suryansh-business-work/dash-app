@@ -12,6 +12,7 @@ use std::sync::Arc;
 mod partners;
 mod partners_gigs;
 mod partners_money;
+mod partners_more;
 
 const DEFINITION: &str = include_str!("../../portal.json");
 const ORG: &str = "acme";

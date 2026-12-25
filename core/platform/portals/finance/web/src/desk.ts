@@ -52,6 +52,12 @@ export const settlePayment = (org: string, id: string, body: { outcome: string; 
 
 /** One rental: the payment it was paid with, the refunds that give its money back, and what happened. */
 export type RentalDetail = { record: PortalRecord; payment: PortalRecord | null; refunds: PortalRecord[]; story: Step[]; releasesOn: string | null; terms: string | null };
+/** The rental desk: the things for rent with their pieces, what is out and what is late. */
+export type DeskThing = { record: PortalRecord; out: number; ahead: number; free: number; short: number };
+export type DeskRental = { record: PortalRecord; quantity: number; daysLate: number };
+export type RentalDesk = { day: string; things: DeskThing[]; out: DeskRental[]; overdue: DeskRental[] };
+export const rentalDeskPath = (org: string) => withQuery(to(org, 'rental-desk'), today());
+export const saveThing = (org: string, thing: object) => put<Saved>(to(org, 'rental-items'), thing);
 export const rentalPath = (org: string, id: string) => to(org, 'rentals', id);
 export const bookRental = (org: string, values: object) => post<PortalRecord>(to(org, 'new', 'rentals'), { values });
 export const refundRental = (org: string, id: string) => post<Saved>(to(org, 'rentals', id, 'refund'));

@@ -27,6 +27,10 @@ mod flags;
 mod holdings;
 mod incidents;
 mod installs;
+mod it;
+mod it_desk;
+#[cfg(test)]
+mod it_tests;
 #[cfg(test)]
 mod job_tests;
 mod jobs;
@@ -150,6 +154,7 @@ impl Extension for Tech {
             builds::ensure_indexes(db).await.map_err(said)?;
             dnsmanage::ensure_indexes(db).await.map_err(said)?;
             connect::LINE.ensure_indexes(db).await.map_err(said)?;
+            it_desk::ensure_indexes(db).await.map_err(said)?;
             speech::ensure_indexes(db).await.map_err(said)?;
             signins::ensure_indexes(db).await.map_err(said)
         })
@@ -205,6 +210,7 @@ impl Extension for Tech {
                 builds::about_release(records, ev).await;
             }
             connect::LINE.heard(records, ev).await?;
+            it_desk::heard(records, ev).await.map_err(|e| e.message)?;
             holdings::heard(records, ev).await.map_err(|e| e.message)?;
             leaving::heard(records, ev).await.map_err(|e| e.message)?;
             own_errors::heard(records, ev)
@@ -239,6 +245,7 @@ impl Extension for Tech {
                 }
                 reports::REPORTS => reports::before_write(draft),
                 envkeys::MODULE => envkeys::before_write(draft),
+                name if name.starts_with("it-") => it::before_write(records, draft).await,
                 _ => Ok(()),
             }
         })
@@ -272,6 +279,9 @@ impl Extension for Tech {
                 Duration::from_secs(60),
                 |records| async move { modes::tell(&records, false).await.map_err(|e| e.message) },
             ),
+            Schedule::every("tech.it", day, |records| async move {
+                it_desk::sweep(&records).await
+            }),
             Schedule::every("tech.limits", Duration::from_secs(60), move |records| {
                 let live = limits.clone();
                 async move { limits::sweep(&records, &live).await }
@@ -376,6 +386,7 @@ impl Extension for Tech {
             .merge(reports::router())
             .merge(meetings_api::router())
             .merge(speech::router())
+            .merge(it::router())
     }
 }
 

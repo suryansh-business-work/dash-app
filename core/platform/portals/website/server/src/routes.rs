@@ -31,7 +31,9 @@ pub fn router(_ext: Arc<Website>) -> Router<AppState> {
         .merge(crate::banners::routes())
         .merge(crate::consent::routes())
         .merge(crate::gigs::routes())
+        .merge(crate::partner_pages::routes())
         .merge(crate::captions::routes())
+        .merge(crate::replies::routes())
         .route(
             "/o/{org}/careers/settings",
             get(settings).put(save_settings),

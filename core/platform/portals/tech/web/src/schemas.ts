@@ -139,6 +139,7 @@ export const deletionSettingsSchema = y.object({
   pageIntro: text(400),
 });
 
+export const itSettingsSchema = y.object({ warnDays: days(1, 180), tell: people() });
 export const releaseSettingsSchema = y.object({
   /** Typed one to a line. */
   recipients: people().test('someone', 'Choose who gets the notes first.', (typed, { parent }) => typed.trim() !== '' || !parent.auto),

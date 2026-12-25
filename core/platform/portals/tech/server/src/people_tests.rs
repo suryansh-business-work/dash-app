@@ -89,7 +89,9 @@ async fn a_person_is_removed_from_every_place_before_the_request_closes() {
     assert_eq!(v["canManage"], false);
     assert_eq!(v["request"]["daysRemaining"], 30);
     let traces = v["traces"].as_array().unwrap();
-    assert_eq!(traces.len(), 6);
+    assert_eq!(traces.len(), 7);
+    let desk = json!({ "what": "notes of the IT desk", "count": 0 });
+    assert_eq!(traces[6], desk);
     let traces = &traces[..4];
     assert!(traces.iter().all(|t| t["count"] == 1), "{traces:?}");
     let shop = json!({ "name": "Shop", "done": false, "by": null, "at": null });

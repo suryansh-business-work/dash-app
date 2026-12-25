@@ -9,7 +9,7 @@ const NOTES = 'Called twice, asked for a written offer before Friday.\nSend it t
 /** Tried in order for a field with a `pattern`; `#` is the record's number. */
 const SHAPED = [
   'sample-#', 'SAMPLE_#', 'Sample #', '/sample-#', 'HDFC000123#', 'ABCDE123#F', '123456789#', '12345678901#', '2026-0#', 'EMP-000#', 'SMP#', 'INR', 'EMP', 'en', 'hi',
-  '#a1fb8c', '#4a1fb8', 'https://example.com/hooks/#', 'Sample text number # that is long enough', '42000#', '1#', '10:3#', 'example#.com', 'v1.#.0', '192.0.2.#', '2026', '22AAAAA0000A1Z#',
+  '#a1fb8c', '#4a1fb8', 'https://example.com/hooks/#', 'Sample text number # that is long enough', '42000#', '1#', '10:3#', 'example#.com', 'v1.#.0', '192.0.2.#', '2026', '22AAAAA0000A1Z#', 'CVE-2026-1000#',
 ];
 
 /** The end of something comes after its start. */

@@ -29,6 +29,8 @@ import { Settings } from './Settings.tsx';
 import { SignIns } from './SignIns.tsx';
 import { StatusPage } from './StatusPage.tsx';
 import { StoreStatus } from './Stores.tsx';
+import { ItDesk, ItPeople } from './ItDesk.tsx';
+import { AccessRequests, Applications, ChangeRequests, Devices, Licences, PurchaseRequests } from './ItLists.tsx';
 import { LiveTranscription } from './speech/Live.tsx';
 import { Transcription } from './speech/Transcription.tsx';
 
@@ -74,5 +76,13 @@ export const custom: CustomSections = {
   'api-keys': ApiKeys,
   transcription: Transcription,
   'live-transcription': LiveTranscription,
+  'it-desk': ItDesk,
+  'it-people': ItPeople,
+  'it-assets': Devices,
+  'it-licences': Licences,
+  'it-apps': Applications,
+  'it-access': AccessRequests,
+  'it-purchases': PurchaseRequests,
+  'it-changes': ChangeRequests,
   settings: Settings,
 };

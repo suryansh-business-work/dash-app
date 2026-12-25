@@ -1190,6 +1190,19 @@
           "type": "longtext"
         },
         {
+          "key": "agreement",
+          "label": "Signed agreements",
+          "type": "longtext",
+          "private": true,
+          "maxLength": 20000,
+          "help": "Who signed which wording and when, kept as JSON."
+        },
+        {
+          "key": "phoneConfirmedAt",
+          "label": "Phone confirmed at",
+          "type": "datetime"
+        },
+        {
           "key": "decidedOn",
           "label": "Decided on",
           "type": "date"
@@ -1337,6 +1350,14 @@
       "label": "Sales & marketing",
       "kind": "custom",
       "module": "deals"
+    },
+    {
+      "id": "ai",
+      "label": "AI connection",
+      "kind": "custom",
+      "paths": [
+        "client/ai"
+      ]
     },
     {
       "id": "projects-records",

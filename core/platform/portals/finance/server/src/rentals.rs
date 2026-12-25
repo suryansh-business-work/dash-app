@@ -133,29 +133,31 @@ pub struct NewRental {
     pub end_date: String,
     /// When the item is handed over, with the time zone; empty when only the day is known.
     pub pick_up_at: String,
-    pub rent_amount: f64,
-    pub deposit_amount: f64,
+    /// Left out for a thing of the desk: worked out from its price and the days.
+    pub rent_amount: Option<f64>,
+    /// Left out for a thing of the desk: its deposit.
+    pub deposit_amount: Option<f64>,
+    /// The id of the thing of the rental desk (`rental_desk`); its name becomes the item. Empty for something else.
+    pub thing: String,
+    /// How many pieces; one when left out.
+    pub quantity: Option<i64>,
     /// The id of the payment it was paid with, so the deposit can go back the same way.
     pub payment: String,
     pub notes: String,
 }
 
 pub async fn add(records: &Records, org: &str, by: &str, r: &NewRental) -> ApiResult<Value> {
+    // Something that is not on the desk has no price of its own.
+    let sum = |n: Option<f64>| n.or(r.thing.trim().is_empty().then_some(0.0));
     let sent = obj(json!({
         "item": opt_text(&r.item), "renter": opt_text(&r.renter), "renterEmail": opt_text(&r.renter_email),
         "owner": opt_text(&r.owner), "ownerEmail": opt_text(&r.owner_email), "startDate": opt_text(&r.start_date),
-        "endDate": opt_text(&r.end_date), "pickUpAt": opt_text(&r.pick_up_at), "rentAmount": r.rent_amount,
-        "depositAmount": r.deposit_amount, "payment": opt_text(&r.payment), "notes": opt_text(&r.notes),
+        "endDate": opt_text(&r.end_date), "pickUpAt": opt_text(&r.pick_up_at), "rentAmount": sum(r.rent_amount),
+        "depositAmount": sum(r.deposit_amount), "thing": opt_text(&r.thing), "quantity": r.quantity, "payment": opt_text(&r.payment), "notes": opt_text(&r.notes),
     }));
     let values = crate::routes::intake_values("rentals", sent, true).unwrap_or_default();
-    let values = rules::stamped(
-        "rentals",
-        book(records, org, (by, true), values).await?,
-        None,
-    );
-    let saved = records
-        .create(org, "rentals", &values, None, &Actor::person(by))
-        .await?;
+    let values = book(records, org, (by, true), values).await?;
+    let saved = crate::rental_desk::take(records, org, by, values).await?;
     Ok(json!({ "record": view(&saved) }))
 }
 

@@ -3,7 +3,7 @@
 
 use crate::clock::{same_email, split_list, text};
 use crate::routes::every;
-use crate::{mails, signins, store, subscribers};
+use crate::{it_desk, mails, signins, store, subscribers};
 use mongodb::bson::{Bson, DateTime, Document, doc};
 use portal_engine::error::ApiResult;
 use portal_engine::records::Records;
@@ -79,6 +79,8 @@ pub async fn count(records: &Records, org: &str, email: &str) -> ApiResult<Vec<(
     found.push(("status emails asked for".to_owned(), n));
     let n = mails::drop_person(records, org, email, false).await?;
     found.push(("notes of emails sent".to_owned(), n));
+    let n = it_desk::drop_person(records, org, email, false).await?;
+    found.push(("notes of the IT desk".to_owned(), n));
     Ok(found)
 }
 
@@ -105,6 +107,7 @@ pub async fn erase(
     flags(records, org, email, Some(by)).await?;
     subscribers::drop_person(records, org, email, true).await?;
     mails::drop_person(records, org, email, true).await?;
+    it_desk::drop_person(records, org, email, true).await?;
     store::revoke(&records.db, org, email).await?;
     Ok(found)
 }

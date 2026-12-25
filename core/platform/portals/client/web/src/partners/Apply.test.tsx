@@ -1,5 +1,5 @@
 import { jsonResponse, mockApi } from '@dashapp/platform-ui/testing';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Apply } from './Apply.tsx';
@@ -17,7 +17,7 @@ const sent: Case = {
   about: 'supplier', name: 'Gita Rao', company: '', answers: [{ label: 'Years', value: '4' }], files: [{ id: 'f1', name: 'a.pdf', mime: 'application/pdf', size: 3 }],
   thread: [{ from: 'team', by: '', text: 'How many people?', at: '2026-12-02T10:00:00Z' }, { from: 'them', by: 'gita@rao.test', text: 'Soon', at: '2026-12-02T11:00:00Z' }],
 };
-const mine = (one: Case | null, more = {}) => ({ email: 'gita@rao.test', case: one, blocked: one ? 'Your application is here already.' : null, signIn: false, draft: null, draftDays: 30, ...more });
+const mine = (one: Case | null, more = {}) => ({ email: 'gita@rao.test', case: one, blocked: one ? 'Your application is here already.' : null, signIn: false, draft: null, draftDays: 30, signed: [], phone: null, ...more });
 const at = '/api/apply/acme';
 const pdf = (name = 'a.pdf', bytes = 'abc') => new File([bytes], name, { type: 'application/pdf' });
 
@@ -180,6 +180,48 @@ describe('the application page', () => {
     api.set(`GET ${at}/mine`, mine({ ...sent, status: 'approved' }));
     render(<Apply org="acme" />);
     expect(await screen.findByText(/We will write to you about the next steps/)).toBeInTheDocument();
+  });
+
+  it('has every agreement read to its end and signed, and shows a new wording again', async () => {
+    keepKey('acme', 'k1');
+    const agreement = (title: string, hash: string, version = '') => ({ title, text: `The text of ${title}`, version, hash });
+    const small = { ...page, kinds: [], questions: [], agreements: [agreement('Terms', 'h1', '2'), agreement('Safety', 'h2')] };
+    const post = `POST ${at}/mine`;
+    const api = mockApi({ [`GET ${at}`]: small, [`GET ${at}/mine`]: mine(null), [post]: { status: 422, body: { error: 'Check the fields.', fields: { 'agreement.hashes': 'The agreement has changed.' } } } });
+    render(<Apply org="acme" />);
+    const form = await screen.findByRole('form', { name: 'Your application' });
+    const send = () => userEvent.click(within(form).getByRole('button', { name: 'Send my application' }));
+    await userEvent.type(within(form).getByLabelText(/Your name/), 'Gita');
+    await userEvent.click(within(form).getByLabelText('Keep my details'));
+    await send();
+    expect(await within(form).findByText('Read it to the end first.')).toBeInTheDocument();
+    expect(within(form).getByText('Type your full name to sign.')).toBeInTheDocument();
+    const terms = within(form).getByRole('region', { name: 'Terms' });
+    const height = (h: number) => Object.defineProperty(terms, 'scrollHeight', { configurable: true, value: h });
+    height(900);
+    fireEvent.scroll(terms);
+    expect(within(form).queryByText('Read to the end.')).toBeNull();
+    height(0);
+    fireEvent.scroll(terms);
+    expect(await within(form).findByText('Read to the end.')).toBeInTheDocument();
+    fireEvent.scroll(terms);
+    await userEvent.click(within(form).getByRole('button', { name: 'I have read it to the end' }));
+    expect(within(form).getByRole('region', { name: 'Safety' })).toHaveFocus();
+    await userEvent.type(within(form).getByLabelText(/as your signature/), 'Gita Rao');
+    api.set(`GET ${at}`, { ...small, agreements: [agreement('Terms', 'h3', '3')] });
+    await send();
+    expect(await within(form).findByText('Terms (3)')).toBeInTheDocument();
+    expect(within(form).getByText('The agreement has changed.')).toBeInTheDocument();
+    expect(api.to(post)[0]!.body).toMatchObject({ agreement: { name: 'Gita Rao', hashes: ['h1', 'h2'] } });
+    await userEvent.click(within(form).getByRole('button', { name: 'I have read it to the end' }));
+    api.set(post, { status: 429, body: { error: 'Wait a minute.' } });
+    await send();
+    expect(await screen.findByText('Wait a minute.')).toBeInTheDocument();
+    api.set(post, sent);
+    api.set(`GET ${at}/mine`, mine(sent, { signed: [{ ...agreement('Terms', 'h3', '3'), name: 'Gita Rao', at: sent.createdAt }] }));
+    await send();
+    expect(await screen.findByText('Read what you signed: Terms')).toBeInTheDocument();
+    expect(api.to(post)[1]!.body).toMatchObject({ agreement: { name: 'Gita Rao', hashes: ['h3'] } });
   });
 
   it('starts again when the key ended, and tries again after a failure', async () => {

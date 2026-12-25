@@ -686,3 +686,85 @@ async fn a_sign_up_in_the_shop_joins_the_newsletter_once() {
     );
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn a_visitor_hears_the_answer_and_the_date() {
+    let w = world().await;
+    let msg = json!({ "name": "Asha", "email": "asha@x.co", "subject": "A cake", "message": "For Sunday?" });
+    let (st, b) = w.visitor("203.0.113.40", "/contact", msg).await;
+    assert_eq!(st, CREATED, "{b}");
+    let list = w.list("submissions").await;
+    let id = list[0]["id"].as_str().unwrap().to_owned();
+    let path = format!("/submissions/{id}/reply");
+    let reply = |body: Value| w.call(&w.member, Method::POST, &path, Some(body));
+    let (st, b) = reply(json!({ "text": " " })).await;
+    assert_eq!(st, REFUSED);
+    assert!(b["fields"]["text"].is_string());
+
+    let first = json!({ "text": "Yes, gladly.\n\nWe bring it.", "date": "2099-01-04", "time": "10:30", "version": 1 });
+    let (st, b) = reply(first.clone()).await;
+    assert_eq!(st, OK, "{b}");
+    let v = &b["values"];
+    assert_eq!(v["status"], "in-progress");
+    assert_eq!(v["answerDate"], "2099-01-04");
+    assert_eq!(v["answeredBy"], crate::tests::MEMBER);
+    // A second click sends nothing.
+    assert_eq!(reply(first).await.0, StatusCode::CONFLICT);
+    let sent = w.mails("visitor-answer").await;
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["email"], "asha@x.co");
+    assert_eq!(sent[0]["subject"], "Re: A cake");
+    let text = sent[0]["message"].as_str().unwrap();
+    for part in ["Yes, gladly.", "4 Jan 2099", "10:30", "For Sunday?"] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+
+    // Another day, then only words: the date is gone and nothing is left to do.
+    let sure =
+        json!({ "submission": id, "date": "2099-01-05", "reason": "Moved", "confirm": true });
+    let mut meera = w.h.mcp_as(ORG, ADMIN, true).await;
+    let r = tool(&mut meera, "reply_to_submission", sure).await;
+    assert_eq!(r["values"]["answer"], Value::Null);
+    let (_, b) = reply(json!({ "text": "Done." })).await;
+    assert_eq!(b["values"]["status"], "resolved");
+    assert_eq!(b["values"]["answerDate"], Value::Null);
+    let sent = w.mails("visitor-answer").await;
+    assert_eq!(sent.len(), 3);
+    let moved = |m: &&Value| m["message"].as_str().unwrap().contains("has changed");
+    assert_eq!(sent.iter().filter(moved).count(), 1);
+
+    let spam = json!({ "values": { "status": "spam" } });
+    w.call(
+        &w.member,
+        Method::PUT,
+        &format!("/submissions/{id}"),
+        Some(spam),
+    )
+    .await;
+    assert_eq!(reply(json!({ "text": "Hi" })).await.0, REFUSED);
+    let (st, _) = w
+        .call(
+            &w.member,
+            Method::POST,
+            "/submissions/none/reply",
+            Some(json!({ "text": "Hi" })),
+        )
+        .await;
+    assert_eq!(st, MISSING);
+    let nobody = json!({ "name": "Lee", "email": "lee@x.co", "formType": "contact" });
+    let id = w.seed("submissions", nobody).await;
+    let day = json!({ "date": "2099-01-04" });
+    let (st, _) = w
+        .call(
+            &w.member,
+            Method::POST,
+            &format!("/submissions/{id}/reply"),
+            Some(day),
+        )
+        .await;
+    assert_eq!(st, OK);
+    let sent = w.mails("visitor-answer").await;
+    let last = sent.iter().find(|m| m["email"] == "lee@x.co").unwrap();
+    assert_eq!(last["subject"], "About your request");
+    w.h.drop().await;
+}

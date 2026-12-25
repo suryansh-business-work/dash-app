@@ -279,7 +279,7 @@ async fn settings_belong_to_owners_and_admins() {
         assert_eq!(s, StatusCode::FORBIDDEN, "{section}");
     }
     let (_, all) = w.call(&w.root, Method::GET, "/settings", None).await;
-    assert_eq!(all["settings"].as_object().unwrap().len(), 10);
+    assert_eq!(all["settings"].as_object().unwrap().len(), 11);
     let (s, _) = w
         .call(&w.owner, Method::PUT, "/settings/nope", Some(json!({})))
         .await;

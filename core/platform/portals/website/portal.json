@@ -530,7 +530,7 @@
         { "key": "subject", "label": "Subject", "type": "text", "required": true, "list": true, "search": true },
         { "key": "email", "label": "Sent to", "type": "email", "required": true, "list": true, "search": true },
         { "key": "name", "label": "Name", "type": "text", "search": true },
-        { "key": "kind", "label": "Why", "type": "select", "required": true, "list": true, "filter": true, "options": [{ "value": "applicant", "label": "Application received" }, { "value": "application-status", "label": "Application news" }, { "value": "hr-alert", "label": "Tell HR" }, { "value": "gig-alert", "label": "Gig news" }, { "value": "auto-reply", "label": "Answer to a visitor" }, { "value": "form-alert", "label": "New message" }, { "value": "welcome", "label": "Newsletter welcome" }] },
+        { "key": "kind", "label": "Why", "type": "select", "required": true, "list": true, "filter": true, "options": [{ "value": "applicant", "label": "Application received" }, { "value": "application-status", "label": "Application news" }, { "value": "hr-alert", "label": "Tell HR" }, { "value": "gig-alert", "label": "Gig news" }, { "value": "partner-page", "label": "Partner page" }, { "value": "auto-reply", "label": "Automatic reply" }, { "value": "visitor-answer", "label": "Answer to a visitor" }, { "value": "form-alert", "label": "New message" }, { "value": "welcome", "label": "Newsletter welcome" }] },
         { "key": "category", "label": "Type of email", "type": "select", "required": true, "defaultValue": "transactional", "options": [{ "value": "transactional", "label": "Transactional" }, { "value": "marketing", "label": "Marketing" }, { "value": "internal", "label": "Internal" }] },
         { "key": "message", "label": "Text", "type": "longtext", "maxLength": 100000, "private": true, "help": "Cleared once the email is sent: it can hold a personal link." },
         { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "queued", "list": true, "filter": true, "options": [{ "value": "queued", "label": "On its way" }, { "value": "sent", "label": "Sent" }, { "value": "failed", "label": "Not sent" }] },
@@ -558,7 +558,12 @@
         { "key": "pageUrl", "label": "Sent from", "type": "url" },
         { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "new", "list": true, "filter": true, "options": [{ "value": "new", "label": "New" }, { "value": "in-progress", "label": "In progress" }, { "value": "resolved", "label": "Resolved" }, { "value": "archived", "label": "Archived" }, { "value": "spam", "label": "Spam" }] },
         { "key": "assignee", "label": "Assigned to", "type": "email", "list": true, "search": true, "help": "The colleague who answers it." },
-        { "key": "note", "label": "Internal note", "type": "longtext", "help": "Only your team sees this." }
+        { "key": "note", "label": "Internal note", "type": "longtext", "help": "Only your team sees this." },
+        { "key": "answer", "label": "Answer", "type": "longtext", "help": "What the visitor was told by email." },
+        { "key": "answerDate", "label": "Date given", "type": "date", "list": true },
+        { "key": "answerTime", "label": "Time given", "type": "text" },
+        { "key": "answeredAt", "label": "Answered", "type": "datetime" },
+        { "key": "answeredBy", "label": "Answered by", "type": "email" }
       ]
     },
     {
@@ -631,6 +636,7 @@
     { "id": "entries", "label": "Collection entries", "kind": "custom", "module": "entries", "group": "Sites", "paths": [] },
     { "id": "error-pages", "label": "Error pages", "kind": "custom", "module": "pages", "group": "Sites", "paths": ["documents","previews","pages","live-blocks"] },
     { "id": "navigation", "label": "Navigation", "kind": "custom", "module": "nav-items", "group": "Sites", "paths": ["navigation"] },
+    { "id": "partner-pages", "label": "Partner pages", "kind": "custom", "module": "pages", "group": "Sites", "paths": ["partner-pages", "partner-page-setup", "documents"] },
     { "id": "blog", "label": "Blog", "kind": "custom", "module": "posts", "group": "Content", "paths": [] },
     { "id": "newsroom", "label": "Newsroom", "kind": "custom", "module": "press-releases", "group": "Content", "paths": [] },
     { "id": "solutions", "label": "Solutions", "kind": "custom", "module": "solutions", "group": "Content", "paths": [] },

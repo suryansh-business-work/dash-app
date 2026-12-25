@@ -8,7 +8,7 @@ use crate::schedule::{Schedule, parse_offset, parse_time_of_day};
 use portal_engine::values::FieldErrors;
 use serde_json::{Map, Value, json};
 
-pub const SECTIONS: [&str; 10] = [
+pub const SECTIONS: [&str; 11] = [
     "rate-limits",
     "authentication",
     "deletions",
@@ -19,6 +19,7 @@ pub const SECTIONS: [&str; 10] = [
     "status-page",
     "releases",
     "builds",
+    "it",
 ];
 /// The sections about what dashapp runs for everyone: only its platform team sees and changes them.
 pub const PLATFORM: [&str; 5] = [
@@ -137,6 +138,7 @@ pub fn defaults() -> Map<String, Value> {
         "releases".into(),
         json!({ "recipients": [], "auto": false }),
     );
+    m.insert("it".into(), json!({ "warnDays": 30, "tell": [] }));
     m.insert(
         "builds".into(),
         json!({ "enabled": false, "channelId": "", "channelName": "", "problemChannelId": "", "problemChannelName": "", "events": crate::builds::USUAL }),
@@ -425,6 +427,15 @@ pub fn check(section: &str, input: &Value) -> Result<Value, FieldErrors> {
                     .or_insert_with(|| "Choose who gets the notes first.".into());
             }
             json!({ "recipients": to, "auto": auto })
+        }
+        "it" => {
+            let days = "Use a whole number of days from 1 to 180.";
+            let tell = crate::clock::list(o, "tell");
+            let tell = crate::changelog::addresses(&tell).unwrap_or_else(|why| {
+                e.insert("tell".into(), why);
+                Vec::new()
+            });
+            json!({ "warnDays": whole(o, "warnDays", 1, 180, days, &mut e), "tell": tell })
         }
         "builds" => {
             let enabled = boolean(o, "enabled", &mut e);

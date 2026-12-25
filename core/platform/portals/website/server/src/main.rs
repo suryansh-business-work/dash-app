@@ -21,10 +21,12 @@ mod items;
 mod links;
 mod live;
 mod mail;
+mod partner_pages;
 mod preview;
 mod pricing;
 mod profiles;
 mod public;
+mod replies;
 mod routes;
 mod rules;
 mod seo;
@@ -43,6 +45,8 @@ mod tests_forms;
 mod tests_gigs;
 #[cfg(test)]
 mod tests_live;
+#[cfg(test)]
+mod tests_partner_pages;
 #[cfg(test)]
 mod tests_roles;
 #[cfg(test)]
@@ -68,6 +72,12 @@ use std::time::Duration;
 /// A portal started and asks for what it missed.
 const STARTED: &str = "platform.snapshot.requested";
 
+/// What the Client portal needs again when it starts: what partners may do here.
+async fn tell_client(records: &Records) -> ApiResult<()> {
+    gigs::setup::tell_all(records).await?;
+    partner_pages::setup::tell_all(records).await
+}
+
 pub struct Website;
 
 impl Extension for Website {
@@ -80,6 +90,7 @@ impl Extension for Website {
                 domains::ensure_indexes(&records.db).await?;
                 links::ensure_indexes(&records.db).await?;
                 gigs::ensure_indexes(&records.db).await?;
+                partner_pages::ensure_indexes(&records.db).await?;
                 captions::ensure_indexes(&records.db).await?;
                 banners::ensure_indexes(&records.db).await?;
                 consent::ensure_indexes(&records.db).await?;
@@ -97,6 +108,8 @@ impl Extension for Website {
                     profiles::EVENTS,
                     forms::SHOP_SIGNUP,
                     gigs::partner::REQUEST,
+                    partner_pages::ask::PAGE_EVENTS,
+                    partner_pages::EVENTS,
                     STARTED,
                     portal_engine::asks::HEARD,
                 ]
@@ -121,11 +134,13 @@ impl Extension for Website {
             let heard = match ev.kind.as_str() {
                 gigs::partner::REQUEST => gigs::partner::hear(records, ev).await,
                 forms::SHOP_SIGNUP => forms::shop_signup(records, ev).await,
-                STARTED if ev.source == "client" => gigs::setup::tell_all(records).await,
-                _ => Ok(()),
+                partner_pages::ask::REQUEST => partner_pages::ask::hear(records, ev).await,
+                STARTED if ev.source == "client" => tell_client(records).await,
+                _ => partner_pages::ask::changed(records, ev).await,
             };
             heard.map_err(|e| e.message)?;
             profiles::keep(records, ev).await?;
+            partner_pages::keep(records, ev).await?;
             links::keep(records, ev).await
         })
     }
@@ -162,7 +177,9 @@ impl Extension for Website {
         tools::all()
             .into_iter()
             .chain(gigs::tools())
+            .chain(partner_pages::tools())
             .chain(captions::tools())
+            .chain(replies::tools())
             .chain(banners::tools())
             .chain(consent::tools())
             .collect()

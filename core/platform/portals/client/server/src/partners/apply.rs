@@ -3,9 +3,10 @@
 
 use super::cases::{self, Ask, Reply, get, shown};
 use super::letters::{self, Letter};
+use super::phones;
 use super::uploads::{self, Piece};
-use super::{Form, codes, drafts, form_of, text};
-use crate::fmt::{day, day_of, today};
+use super::{Form, agreements, codes, drafts, form_of, text};
+use crate::fmt::{day, day_of, instant, today};
 use crate::store::{all, field_error, refuse};
 use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
@@ -37,6 +38,7 @@ pub fn router() -> Router<AppState> {
             "/apply/{org}/mine/draft",
             put(keep_draft).delete(drop_draft),
         )
+        .route("/apply/{org}/mine/phone", reads(phone).post(prove_phone))
         .route("/apply/{org}/mine/reply", post(reply))
         .route("/apply/{org}/mine/withdraw", post(withdraw))
 }
@@ -67,6 +69,7 @@ async fn page(
         out["kinds"] = json!(form.kinds);
         out["questions"] = json!(form.questions);
         out["filesHint"] = json!(form.files_hint);
+        out["agreements"] = json!(agreements::asked(&state.records, &org).await?);
     }
     Ok(Json(out))
 }
@@ -155,6 +158,8 @@ async fn mine(
     let approved = case
         .as_ref()
         .is_some_and(|c| get(c, "status") == "approved");
+    let kept = case.as_ref().map_or("", |c| get(c, "agreement"));
+    let signed = agreements::signed(&state.records, &org, kept).await?;
     let draft = if why.is_some() {
         Value::Null
     } else {
@@ -162,7 +167,8 @@ async fn mine(
     };
     Ok(Json(json!({
         "email": email, "case": case.as_ref().map(shown), "blocked": why, "signIn": approved && form.area,
-        "draft": draft, "draftDays": drafts::DAYS,
+        "draft": draft, "draftDays": drafts::DAYS, "signed": signed,
+        "phone": phones::shown(&state.records, &org, &email).await?,
     })))
 }
 
@@ -176,6 +182,7 @@ pub struct Application {
     pub answers: Map<String, Value>,
     pub files: Vec<String>,
     consent: bool,
+    agreement: agreements::Signing,
 }
 
 /// The form, the address the person proved, and their turn: nobody else applies or keeps a draft while it is held.
@@ -206,6 +213,31 @@ async fn keep_draft(
     Ok(Json(json!({ "days": drafts::DAYS })))
 }
 
+/// How the person's phone number stands.
+async fn phone(
+    State(state): State<AppState>,
+    Path(org): Path<String>,
+    headers: HeaderMap,
+) -> ApiResult<Json<Value>> {
+    enter(&state, &headers, &org, READS).await?;
+    let email = codes::holder(&state.records, &org, &headers).await?;
+    Ok(Json(phones::shown(&state.records, &org, &email).await?))
+}
+
+async fn prove_phone(
+    State(state): State<AppState>,
+    Path(org): Path<String>,
+    headers: HeaderMap,
+    Json(b): Json<phones::Input>,
+) -> ApiResult<Json<Value>> {
+    // Every code costs the organization money.
+    enter(&state, &headers, &org, Limit::per_minute(3, 30)).await?;
+    let email = codes::holder(&state.records, &org, &headers).await?;
+    let ip = client_ip(&headers);
+    let done = phones::ask(&state.records, &org, &email, &b.phone, ip.as_deref()).await?;
+    Ok(Json(done))
+}
+
 async fn drop_draft(
     State(state): State<AppState>,
     Path(org): Path<String>,
@@ -231,20 +263,37 @@ async fn apply(
     if !form.kinds.is_empty() && !form.kinds.iter().any(|k| k.value == b.kind) {
         return Err(field_error("kind", "Choose what you apply for."));
     }
-    let answers = cases::answers(&form.questions, &b.answers)?;
+    let mut answers = cases::answers(&form.questions, &b.answers)?;
     if !b.consent {
         return Err(field_error("consent", "Tick this to go on."));
     }
     let files = uploads::own(records, &org, &email, &b.files).await?;
+    let asked = agreements::asked(records, &org).await?;
+    let signed = agreements::sign(records, &org, &asked, &b.agreement).await?;
+    // The review shows the answers, so what was proven stands among them.
+    answers.extend(signed.iter().map(agreements::Signature::line));
+    let proven = phones::proven(records, &org, &email).await?;
+    let proven = proven.filter(|(number, _)| phones::whole(&phone).is_ok_and(|p| p == *number));
+    if let Some((number, at)) = &proven {
+        let value = format!("{number} on {}", instant(at));
+        answers.push(json!({ "label": "Phone confirmed by SMS", "value": value }));
+    }
+    let as_text = |v: Value| json!(v.to_string());
     let mut more = Map::from_iter([
         ("name".to_owned(), json!(name)),
-        ("answers".to_owned(), answers),
+        ("answers".to_owned(), as_text(json!(answers))),
         (
             "consentAt".to_owned(),
             json!(cases::Line::new("", "", "").at),
         ),
         ("consentText".to_owned(), json!(form.consent)),
     ]);
+    if !signed.is_empty() {
+        more.insert("agreement".into(), as_text(json!(signed)));
+    }
+    if let Some((_, at)) = proven {
+        more.insert("phoneConfirmedAt".into(), json!(at));
+    }
     for (key, value) in [("company", &company), ("phone", &phone)] {
         if !value.is_empty() {
             more.insert(key.into(), json!(value));

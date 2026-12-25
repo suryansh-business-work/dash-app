@@ -10,6 +10,7 @@ import Typography from '@mui/material/Typography';
 import { useMemo, useRef, useState } from 'react';
 import { dropAt, heldPath, put, siteApi, txt, type HeldFile, type HeldFiles, type Rec, type SubmissionLink } from '../api.ts';
 import { Choice, choices, day, Loaded, useAct, useParam, useSite } from '../common.tsx';
+import { Answer } from './Answer.tsx';
 
 export const SUBMISSION_STATUS: ReadonlyArray<readonly [string, string]> = [['new', 'New'], ['in-progress', 'In progress'], ['resolved', 'Resolved'], ['archived', 'Archived'], ['spam', 'Spam']];
 const ANSWER = y.object({ status: rules.textOrNull(), assignee: rules.textOrNull(), note: rules.textOrNull(10_000) });
@@ -94,6 +95,7 @@ function SubmissionDialog({ id, onClose, onChanged }: Readonly<{ id: string; onC
                 {files.map((f) => <Link key={f.id} href={fileUrl(org, f.id)} target="_blank" rel="noopener noreferrer">{f.name}</Link>)}
               </Stack>
             )}
+            <Answer submission={sub} onSent={onChanged} />
             <Became submission={sub.id} />
             <Held submission={sub.id} />
             <FormSelect name="status" label="Status" options={choices(SUBMISSION_STATUS)} />

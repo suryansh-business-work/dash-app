@@ -1,6 +1,6 @@
 /** The rules of the pages for people outside the organization: the limits and messages the server checks. */
 import { formatMoney, msg, rules, t, y } from '@dashapp/platform-ui';
-import type { OwnWallet, Question, SentFile } from './api.ts';
+import type { Agreement, OwnWallet, Question, SentFile } from './api.ts';
 
 const text = (max: number) => y.string().trim().default('').max(max, `At most ${max} characters`);
 const files = () => y.array(y.mixed<SentFile>().defined()).default([]);
@@ -29,13 +29,17 @@ function answer(q: Question) {
 }
 
 /** The application form of one organization: its own questions, and a kind when it offers any. */
-export const applicationSchema = (questions: Question[], kinds: boolean) => y.object({
+export const applicationSchema = (questions: Question[], kinds: boolean, agreements: Agreement[] = []) => y.object({
   kind: kinds ? y.string().required(msg('Choose what you apply for.')) : y.string().default(''),
   name: text(120).required(msg('Enter your name.')),
   company: text(160),
   phone: text(30),
   answers: y.object(Object.fromEntries(questions.map((q) => [q.key, answer(q)]))),
   files: files(),
+  agreement: agreements.length === 0 ? y.mixed<{ name: string; hashes: string[] }>() : y.object({
+    name: text(120).required(msg('Type your full name to sign.')),
+    hashes: y.array(y.string().defined()).default([]).test('read', msg('Read it to the end first.'), (read) => agreements.every((a) => read.includes(a.hash))),
+  }),
   consent: y.boolean().oneOf([true], msg('Tick this to go on.')).required(),
 });
 
@@ -74,6 +78,13 @@ export const gigSchema = (rolesOf: (kind: string) => string[]) => y.object({
 });
 const WHY = msg('Say why you need it, in a few words.');
 export const reasonSchema = y.object({ reason: text(500).required(WHY).min(3, WHY) });
+
+export const bannerSchema = y.object({
+  tagline: text(120),
+  colour: y.string().default('').matches(/^#[0-9a-f]{6}$/i, msg('Choose a colour, like #d10f49.')),
+  logo: y.mixed<{ file?: string }>().required(),
+  photo: y.mixed<{ file?: string }>().required(),
+});
 
 export const periodSchema = y.object({
   from: y.string().required(msg('Choose the first day.')),

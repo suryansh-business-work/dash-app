@@ -437,6 +437,24 @@
       ]
     },
     {
+      "id": "rental-items",
+      "name": "Things for rent",
+      "singular": "Thing for rent",
+      "description": "What can be rented, how many there are, and what a day costs.",
+      "titleField": "name", "writes": "extension",
+      "defaultSort": { "field": "name", "dir": "asc" },
+      "fields": [
+        { "key": "name", "label": "Name", "type": "text", "required": true, "list": true, "search": true },
+        { "key": "stock", "label": "How many there are", "type": "number", "required": true, "list": true, "help": "Counts those that are out too." },
+        { "key": "rentPerDay", "label": "Rent a day", "type": "currency", "currency": "INR", "list": true, "help": "For one piece." },
+        { "key": "deposit", "label": "Deposit", "type": "currency", "currency": "INR", "list": true, "help": "For one piece." },
+        { "key": "owner", "label": "Owner", "type": "text", "search": true, "help": "The supplier it belongs to; leave empty for the company's own." },
+        { "key": "ownerEmail", "label": "Owner's email", "type": "email" },
+        { "key": "notes", "label": "Notes", "type": "longtext" },
+        { "key": "active", "label": "For rent", "type": "boolean", "defaultValue": true, "list": true }
+      ]
+    },
+    {
       "id": "rentals",
       "name": "Rented items",
       "singular": "Rental",
@@ -445,7 +463,9 @@
       "boardField": "status",
       "defaultSort": { "field": "startDate", "dir": "desc" },
       "fields": [
+        { "key": "thing", "label": "Thing on the desk", "type": "ref", "module": "rental-items", "help": "Its name, price and stock come from the rental desk." },
         { "key": "item", "label": "Item", "type": "text", "required": true, "list": true, "search": true },
+        { "key": "quantity", "label": "Pieces", "type": "number", "list": true },
         { "key": "renter", "label": "Renter", "type": "text", "list": true, "search": true },
         { "key": "renterEmail", "label": "Renter email", "type": "email", "search": true },
         { "key": "owner", "label": "Item owner", "type": "text", "search": true, "help": "The supplier the item belongs to; leave empty for the company's own." },
@@ -596,6 +616,7 @@
     { "id": "send-money", "label": "Send money", "kind": "custom", "module": "transfers", "group": "Money out" },
     { "id": "payroll", "label": "Payroll", "kind": "custom", "module": "payroll", "group": "Money out" },
     { "id": "salaries", "label": "Salary payments", "kind": "custom", "module": "salaries", "group": "Money out" },
+    { "id": "rental-desk", "label": "Rental desk", "kind": "custom", "module": "rental-items", "group": "Money out" },
     { "id": "rentals", "label": "Rented items", "kind": "custom", "module": "rentals", "group": "Money out" },
     { "id": "ledger", "label": "Ledger", "kind": "custom", "module": "ledger", "group": "Expenses" },
     { "id": "expenses", "label": "Employee expenses", "kind": "custom", "module": "expenses", "group": "Expenses" },

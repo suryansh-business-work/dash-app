@@ -105,13 +105,18 @@ pub async fn wallet(records: &Records, me: &Partner) -> ApiResult<Value> {
     }))
 }
 
-/// The last twelve months: what the partner earned (payments made or put into a wallet) and what was paid out.
-fn trend(all: &[Item], today: NaiveDate) -> Value {
+/// The first days of the last twelve months, this one last.
+pub(super) fn months(today: NaiveDate) -> Vec<String> {
     let first = today.with_day(1).unwrap_or(today);
     let months = (0..12)
         .rev()
         .filter_map(|n| first.checked_sub_months(Months::new(n)));
-    let months: Vec<String> = months.map(|m| m.to_string()).collect();
+    months.map(|m| m.to_string()).collect()
+}
+
+/// The last twelve months: what the partner earned (payments made or put into a wallet) and what was paid out.
+fn trend(all: &[Item], today: NaiveDate) -> Value {
+    let months = months(today);
     let per_month = |counts: &dyn Fn(&Item) -> bool| -> Vec<f64> {
         let of = |m: &String| {
             sum(all

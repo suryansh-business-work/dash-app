@@ -1,7 +1,7 @@
 //! The Client API under `/api/o/{org}/client/…` (behind the engine's write guard), plus the app sign-in handoff.
 
 use crate::store::viewer;
-use crate::{Client, lists, razorpay, screens, signals, work};
+use crate::{Client, ai, lists, razorpay, screens, signals, work};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -20,6 +20,7 @@ const SSO_COOKIE: &str = "dashapp_sso";
 
 pub fn router(ext: Arc<Client>) -> Router<AppState> {
     Router::new()
+        .route("/o/{org}/client/ai", get(ai::page))
         .route("/o/{org}/client/nav", get(screens::nav))
         .route("/o/{org}/client/screens/{*route}", get(screens::screen))
         .route("/o/{org}/client/lists/{name}", get(lists::list))

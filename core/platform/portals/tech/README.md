@@ -20,6 +20,9 @@ Engineering issues, releases and incidents, plus the technical records an organi
 | `rate-limit-rules`, `blocked-clients` | Limits per surface, app, operation or path; callers a rule blocked. |
 | `login-verifications` | Sign-ins the organization's apps report, with shortened addresses, and the exceptions people ask for when a check fails. Written by the extension; members see their own. |
 | `deletion-requests` | Account deletions, each waiting the organization's retention days, closed once the person is gone from every place. |
+| `it-assets`, `it-licences`, `it-apps`, `it-holdings` | Devices, paid software with seats, tools outside DashApp, and who has or had which of them. |
+| `it-access`, `it-purchases`, `it-changes` | What people ask for: access, things to buy, changes to systems; moved only by their steps. |
+| `it-vulnerabilities`, `it-cloud`, `it-network` | Known weaknesses, rented servers and their cost, networks. |
 | `backups` | Database backups: when each ran, its size and where it is kept. |
 
 **The server itself is for dashapp's platform admins only.** Runtime health, package updates, environments, staging
@@ -27,6 +30,23 @@ hosts, port mapping, certificates, rate limits (with systems and blocked clients
 its database describe the one server every organization shares, so an organization's owners and admins do not see those sections and get 403 from
 their routes and records. Of the settings they see and change only their own (deletions, sign-ins, release notes and the status page). Portal health, portal modes and the errors inside
 the portals themselves are for platform admins too.
+
+## IT register
+
+`server/src/it.rs` (who has what, requests) and `it_desk.rs` (the desk, one person, emails). The ordinary forms cannot name
+the holder of a device, change the seats used or decide a request; `before_write` keeps those values, and these steps do it:
+
+- `it/give` and `it/holdings/{id}/end` hand a device (one holder), a seat (no more than bought) or access over and take it back.
+  Each time is a record in `it-holdings` and stays there.
+- A request goes `requested`, then `approved` or `rejected` (owners and admins, never their own while somebody else could decide),
+  then `done` for access, `ordered` and `received` for a purchase, `done`, `failed` or `rolled-back` for a change. A standard
+  change is approved at once. A finished access request gives, changes or ends the access. What was decided is not edited or deleted.
+- Access with a last day ends by itself after it. DashApp cannot take it away in the other application: its owner gets an email.
+- Who starts and leaves comes from HR (`hr.employees.*`, kept in `tech_it_people`): new people miss the applications marked
+  "Every new person gets it", and leavers show what they still have. People HR saved before this portal listened appear once
+  HR saves them again. Suspending the account itself is done in Admin.
+- Once a day (`tech.it`) one email per person says what ends soon (warranties, licences with their unused seats, cloud resources, domains,
+  certificates, access, weaknesses to fix): when it comes within the days of Settings, a week before and on the day.
 
 ## Status page and monitors
 
@@ -331,6 +351,10 @@ body (10 a minute per visitor) and answers the id the report names in `screensho
 | `GET reports/summary`, `GET/PUT reports/{id}`, `POST reports/{id}/incident`, `POST reports/{id}/issue` | Figures of the problem reports; one with its history and like reports; moving it along; an incident or an issue from it. |
 | `GET/POST keys`, `DELETE keys/{id}` | API keys (owners and admins make and revoke them). |
 | `GET portals` | Platform admins: every portal's `/health` with its database, events and cache. |
+| `GET it/desk`, `GET it/person?email=`, `GET it/people` | The IT desk; everything of one person; the people to choose from. |
+| `POST it/give`, `POST it/holdings/{id}/end`, `GET it/items/{module}/{id}` | Hands something over, takes it back, and one item with everybody who had it. |
+| `POST it/requests/{module}/{id}` | `{to, note, version}`: the next step of a request. |
+| `POST it/joiners`, `POST it/leavers` | Owners and admins: `{email}`: approved requests for all a new person misses; ends all seats and access of a leaver. |
 | `GET expiry` | What the last look-up found, and days left and level for domains (30/90 days) and certificates (14/30 days); warns when auto-renew is off. |
 | `GET dns/staging?domain=`, `POST dns/staging/sync`, `POST dns/staging/sync-all` | Production/staging host pairs; makes one host's, or every host's, staging records equal production's. |
 | `POST certificates/check` | Opens the listed hosts now; with `find`, also the hosts of DNS records nobody listed. |
@@ -338,7 +362,7 @@ body (10 a minute per visitor) and answers the id the report names in `screensho
 | `POST rate-limits/rules`, `PUT/DELETE rate-limits/rules/{id}`, `POST rate-limits/rules/{id}/switch` | The rule editor's checks; deleting a rule; on or off. |
 | `GET rate-limits/stats` | The last 24 hours: requests and refusals per hour, per rule, and the busiest callers. |
 | `POST rate-limits/test`, `POST rate-limits/simulate`, `GET rate-limits/systems`, `POST blocked/{id}/lift`, `POST blocked/lift-all` | Which rules count a request; a rule played against request times (fixed window, sliding window, token bucket, cool-off); systems with their requests; lifting a block, or all. |
-| `GET settings`, `PUT settings/{rate-limits,authentication,deletions,sign-ins,backups,installers,note-taker,status-page,releases}` | Organization settings (owners and admins change them). `backups`, `installers` and `note-taker` are one for the whole server, for platform admins, with a history of what changed. |
+| `GET settings`, `PUT settings/{rate-limits,authentication,deletions,sign-ins,backups,installers,note-taker,status-page,releases,it}` | Organization settings (owners and admins change them). `backups`, `installers` and `note-taker` are one for the whole server, for platform admins, with a history of what changed. |
 | `GET/POST deletions`, `GET deletions/{id}`, `POST deletions/{id}/{complete,reject,cancel}`, `PUT deletions/{id}/schedule`, `POST deletions/{id}/places` | Requests scheduled by the retention days, with days remaining; one with its places, traces and history; closing, moving and ticking (owners and admins; anyone records and cancels). |
 | `GET/POST/DELETE deletions/page` | The address of the page where customers ask themselves; owners and admins put it online and take it offline. |
 | `GET sign-ins`, `GET sign-ins/{id}`, `GET sign-ins/seen` | Owners and admins: the sign-in log with search and figures, one sign-in with its whole address, and who looked. |
