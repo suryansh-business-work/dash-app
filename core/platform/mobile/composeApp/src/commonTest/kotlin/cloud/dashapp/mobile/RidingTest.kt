@@ -7,7 +7,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 private const val ARRIVE = "/api/o/fresh/fleet/ride/stops/s1/arrive"
@@ -53,7 +52,7 @@ class RidingTest {
             assertEquals(0, outbox.size)
             val other = AppModel(FakePlatform(Kind.Employee, store, portal.engine))
             assertNull(other.riding)
-            assertSame(other.api, other.client)
+            assertFalse(other.client is Outbox)
         }
 
     @Test

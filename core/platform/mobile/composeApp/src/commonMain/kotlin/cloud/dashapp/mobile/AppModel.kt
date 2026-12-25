@@ -66,12 +66,14 @@ class AppModel(
 
     val api = Api(platform.engine, brand, store, onUnauthorized = ::expired, endpoints = endpoints, language = platform.language, camera = platform::photo)
 
-    private val outbox = Outbox(api, store)
-
     private val crashes = Crashes(platform.crashes).also { kept -> platform.onCrash { kept.crashed(it, route) } }
 
+    private val watched = crashes.watching(api)
+
+    private val outbox = Outbox(watched, store)
+
     /** What screens talk to: a rider's app keeps the steps of a stop when there is no connection. */
-    val client: SduiClient = crashes.watching(if (kind == Kind.Rider) outbox else api)
+    val client: SduiClient = if (kind == Kind.Rider) outbox else watched
 
     /** What a rider's app does by itself; nothing in the other apps. */
     val riding: Riding? = if (kind == Kind.Rider) Riding(platform, api, outbox) else null

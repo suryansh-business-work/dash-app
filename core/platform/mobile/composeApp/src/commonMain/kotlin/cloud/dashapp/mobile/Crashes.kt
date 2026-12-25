@@ -193,6 +193,9 @@ internal object Clean {
     private val WORD = Regex("[a-z][a-z-]{0,23}")
 
     private const val MESSAGE = 200
+
+    /** Places kept of the error and of each of its causes, so that a long way in does not push the causes out. */
+    private const val PLACES = 12
     private const val LINES = 40
     private const val LINE = 200
     private const val PARTS = 8
@@ -205,15 +208,20 @@ internal object Clean {
             .take(MESSAGE)
     }
 
-    /** The places in the code [e] went through, and the kinds of its causes; no messages. */
-    fun stack(e: Throwable): String =
-        e
+    /** The first places in the code [e] and its causes went through, and the kinds of the causes; no messages. */
+    fun stack(e: Throwable): String {
+        var places = 0
+        return e
             .stackTraceToString()
             .lineSequence()
             .map { it.trim() }
-            .mapNotNull { line -> CAUSE.matchAt(line, 0)?.value ?: line.takeIf { PLACE.matches(it) || MORE.matches(it) } }
-            .take(LINES)
+            .mapNotNull { line ->
+                val cause = CAUSE.matchAt(line, 0)?.value
+                if (cause != null) places = 0
+                cause ?: line.takeIf { (PLACE.matches(it) || MORE.matches(it)) && places++ < PLACES }
+            }.take(LINES)
             .joinToString("\n") { it.take(LINE) }
+    }
 
     /** The words of a route; ids and what was looked for go. */
     fun route(route: String): String =

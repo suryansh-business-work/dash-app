@@ -266,13 +266,15 @@ class AppUiTest {
             val store = MemoryStore(mapOf(SecureStore.SESSION to KEY, SecureStore.ORG to "fresh"))
             setContent { App(FakePlatform(Kind.Shop, store, portal.engine, org = "fresh")) }
             waitForText("Hello Meera")
-            waitForTag("bell:count")
+            // The button merges what is in it, so the number is looked for in the unmerged tree.
+            val numbers = { onAllNodesWithTag("bell:count", useUnmergedTree = true).fetchSemanticsNodes().size }
+            waitUntil(timeoutMillis = 5_000) { numbers() == 1 }
             onNodeWithTag("bell").assertContentDescriptionEquals("Messages, 3 new").performClick()
             waitForText("Mark all as read")
             assertEquals(KEY, portal.last(count).headers["x-customer-session"])
             portal.on(count, """{"unread":0}""")
             onNodeWithText("Mark all as read").performClick()
-            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("bell:count").fetchSemanticsNodes().isEmpty() }
+            waitUntil(timeoutMillis = 5_000) { numbers() == 0 }
 
             onNodeWithTag("account").performClick()
             onNodeWithTag("help").performClick()
