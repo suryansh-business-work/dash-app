@@ -233,10 +233,17 @@ export function checkPortal(portal, app) {
   }
 }
 
+// Events that are no record of a module, because their text is kept nowhere, with the values they carry.
+const text = (key) => ({ key, type: 'text' });
+const choice = (key, ...values) => ({ key, type: 'select', options: values.map((value) => ({ value })) });
+const SENT = {
+  'ai.meeting-deliveries': { fields: [...['recipient', 'subject', 'body', 'template', 'templateLanguage'].map(text), choice('channel', 'email', 'whatsapp'), choice('status', 'queued')] },
+};
+
 function sourceModule(portals, on) {
   const [pid, mid, action] = String(on).split('.');
   const portal = portals.get(pid);
-  return { module: portal?.modules.find((m) => m.id === mid), action, pid, mid };
+  return { module: portal?.modules.find((m) => m.id === mid) ?? SENT[`${pid}.${mid}`], action, pid, mid };
 }
 
 export function checkReactions(portals) {
