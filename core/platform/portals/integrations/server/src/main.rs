@@ -105,6 +105,7 @@ mod payments_tools;
 mod pickup;
 #[cfg(test)]
 mod pickup_tests;
+mod paypal;
 mod play_store;
 mod portals_map;
 #[cfg(test)]

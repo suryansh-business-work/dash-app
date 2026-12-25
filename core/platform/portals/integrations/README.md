@@ -220,7 +220,7 @@ courier and are not kept here. Shiprocket counts in rupees: `currency` says so, 
 
 ## Payments
 
-Gateways (Razorpay, Stripe) and bank payouts (RazorpayX) sit behind one trait (`gateway.rs`); a new one is one more adapter.
+Gateways (Razorpay, Stripe, PayPal) and bank payouts (RazorpayX) sit behind one trait (`gateway.rs`); a new one is one more adapter.
 Amounts are whole numbers of the currency's smallest unit, and a fee includes its tax.
 
 **Ask**: `<portal>.payment-requests.created` with `status: "queued"`, a `kind`, your own `requestId` and a `reference` you get back:
@@ -236,7 +236,7 @@ Amounts are whole numbers of the currency's smallest unit, and a fee includes it
 
 The answers carry the `source` of the request. Finance may ask for all of it. Another portal (Ecomm does) may open checkouts and refund only what was paid on a page of its own; everything else of it is refused.
 
-A checkout is a page at the gateway (a Payment Link of Razorpay, a Checkout Session of Stripe), so no card ever reaches DashApp. It opens on the default
+A checkout is a page at the gateway (a Payment Link of Razorpay, a Checkout Session of Stripe, an order of PayPal), so no card ever reaches DashApp. It opens on the default
 gateway connection the portal may use. Asked again with the same `requestId`, the gateway is asked how it stands now and the answer told again; a second page is never made.
 
 - **Once.** One `requestId` is sent one time. It is kept as a claim, which is turned from "new" to "sent" before the gateway is
@@ -258,7 +258,11 @@ gateway connection the portal may use. Asked again with the same `requestId`, th
 `settlementId`, `payments` (`{ providerPaymentId, amount, fee, tax }`), `refunds`, `total`, `currency`, `bankReference`, `settledAt`. More than
 1000 payments come in several events (`part` of `parts`).
 
-Stripe pays nobody else out, so payouts need RazorpayX, which sends rupees to Indian accounts and UPI ids only. A key that starts
+PayPal (`paypal.rs`) posts nothing here: an open page is asked about every minute and when the payer comes back. The payer agrees at
+PayPal and the money moves when the order is captured here, so a closed page takes nothing. A payment PayPal holds for a review is
+told once it is through. Refunds made in PayPal itself and what it pays to the bank are not read.
+
+Stripe and PayPal pay nobody else out, so payouts need RazorpayX, which sends rupees to Indian accounts and UPI ids only. A key that starts
 with `rzp_test_` or `sk_test_` moves no real money; the test of the connection says which it is.
 
 ## Incoming email

@@ -151,7 +151,8 @@ fn can(id: &str) -> Vec<&'static str> {
         ("messages", whatsapp),
         (
             "reports",
-            crate::receipts::supported(id) || crate::gateway::of(id).is_some(),
+            crate::receipts::supported(id)
+                || crate::gateway::of(id).is_some_and(crate::gateway::Gateway::posts),
         ),
         ("templates", whatsapp),
         ("balance", crate::carrier::has_balance(id)),

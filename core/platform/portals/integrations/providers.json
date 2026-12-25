@@ -4768,6 +4768,51 @@
       ]
     },
     {
+      "id": "paypal",
+      "name": "PayPal",
+      "category": "payments",
+      "color": "#003087",
+      "icon": null,
+      "monogram": "PP",
+      "auth": "key",
+      "summary": "PayPal and cards from customers abroad. Payouts to others need another provider.",
+      "docs": "https://developer.paypal.com/api/rest/",
+      "fields": [
+        {
+          "key": "client_id",
+          "label": "Client ID",
+          "secret": false,
+          "required": true,
+          "help": "PayPal Developer → Apps & Credentials → your app. It belongs to the mode chosen below."
+        },
+        {
+          "key": "client_secret",
+          "label": "Client secret",
+          "secret": true,
+          "required": true
+        },
+        {
+          "key": "mode",
+          "label": "Mode",
+          "secret": false,
+          "required": false,
+          "help": "Test uses PayPal's sandbox: no real money moves.",
+          "type": "select",
+          "options": [
+            "live",
+            "test"
+          ],
+          "default": "live"
+        }
+      ],
+      "setup": [
+        "Open PayPal Developer → Apps & Credentials, choose Live, and make an app for a business account.",
+        "Copy its client ID and secret into this connection and test it.",
+        "No webhook is needed: PayPal is asked every minute while somebody pays. A refund made in PayPal itself is not seen here.",
+        "Which currencies you can take depends on the country of the PayPal account."
+      ]
+    },
+    {
       "id": "razorpayx",
       "name": "RazorpayX",
       "category": "payments",

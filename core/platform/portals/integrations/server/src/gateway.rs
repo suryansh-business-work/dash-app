@@ -1,10 +1,11 @@
 //! Payment gateways and bank payouts behind one trait: what they post, pages people pay on, refunds, payouts, checks of a
 //! bank account, what one payment is now, and what they settled. `payments.rs` decides what is asked and keeps what came of it; a
-//! provider's own API is in its adapter (`razorpay.rs`, `stripe.rs`).
+//! provider's own API is in its adapter (`razorpay.rs`, `stripe.rs`, `paypal.rs`).
 //!
 //! Amounts are whole numbers of the currency's smallest unit, as the gateways count them.
 
 use crate::http::{Ctx, Req, json_or_error};
+use crate::paypal::PayPal;
 use crate::razorpay::{Razorpay, RazorpayX};
 use crate::store::Conn;
 use crate::stripe::Stripe;
@@ -302,6 +303,11 @@ pub trait Gateway: Send + Sync {
     /// Reads a post whose signature was right.
     fn posted(&self, v: &Value) -> Posted;
 
+    /// Does it post news here, signed? One that does not is only asked.
+    fn posts(&self) -> bool {
+        true
+    }
+
     /// A harmless call that proves the keys work.
     fn test<'a>(&'a self, at: At<'a>) -> Answer<'a, String>;
 
@@ -361,6 +367,7 @@ pub fn of(provider: &str) -> Option<&'static dyn Gateway> {
         "razorpay" => Some(&Razorpay),
         "razorpayx" => Some(&RazorpayX),
         "stripe" => Some(&Stripe),
+        "paypal" => Some(&PayPal),
         _ => None,
     }
 }
