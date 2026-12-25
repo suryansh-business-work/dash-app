@@ -211,7 +211,7 @@ pub async fn waiting(records: &Records, org: &str, who: &str) -> ApiResult<Value
             records.get(org, "handovers", &c.handover).await?
         };
         let note = handover.map(|h| text(&h.values, "note").to_owned());
-        let said = Some(&c.last_text).filter(|_| c.last_by == "contact");
+        let said = (c.last_by == "contact").then_some(&c.last_text);
         items.push(json!({
             "id": c.id, "name": c.name, "phone": c.phone, "why": c.waiting_why, "since": iso(c.waiting_since),
             "note": note.filter(|n| !n.is_empty()).or_else(|| said.cloned()).unwrap_or_default(), "new": c.waiting_since > seen,
