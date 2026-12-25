@@ -41,6 +41,8 @@ win:
     - from: node_modules/get-windows/license
       to: native/get-windows-license.txt
 nsis:
+  # One installer for each processor, named after it: the downloads page and the updates choose by that name.
+  buildUniversalInstaller: false
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
