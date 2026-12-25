@@ -288,6 +288,6 @@ export type WaMessage = {
 };
 export type WaTemplate = { name: string; language: string; status: string; category: string; body: string; variables: number };
 export type WaThread = { numbers: WaNumber[]; messages: WaMessage[]; doNotContact: boolean; templates: WaTemplate[] };
-export type WaSend = { to: string; mode: 'text' | 'template'; text: string; template: string; language: string; variables: string[]; mediaUrl: string };
+export type WaSend = { to: string; mode: 'text' | 'template'; text: string; template: string; language: string; variables: string[]; mediaUrl: string; file: string };
 export const whatsappPath = (org: string, lead: string) => `${crmPath(org)}/leads/${enc(lead)}/whatsapp`;
 export const sendWhatsapp = (org: string, lead: string, body: WaSend) => request<{ ok: boolean; message: string }>(whatsappPath(org, lead), { method: 'POST', body });

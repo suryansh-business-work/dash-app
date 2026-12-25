@@ -1410,6 +1410,7 @@
           "type": "longtext",
           "help": "Variables such as {{ first_name }} are filled per lead."
         },
+        { "key": "file", "label": "File", "type": "file", "maxSizeMb": 7, "help": "A picture or document that goes with a WhatsApp message." },
         {
           "key": "audienceType",
           "label": "Lead type",

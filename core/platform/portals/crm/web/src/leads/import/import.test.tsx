@@ -51,6 +51,19 @@ describe('Import page', () => {
     expect(within(screen.getByRole('table', { name: 'Row errors' })).getByText('Phone: Enter a valid phone number.')).toBeInTheDocument();
   });
 
+  it('changes the records that are here', async () => {
+    const api = mockApi({ ...base, 'POST /api/o/acme/sheets/inspect': sheet, [`POST ${CRM}/leads/import`]: { inserted: 0, updated: 2, failed: 0, errors: [], ids: [] } });
+    renderPage(<ImportPage title="Import" />, { session: member, definition });
+    await userEvent.upload(await screen.findByLabelText('Lead file'), new File(['x'], 'leads.xlsx'));
+    const table = await screen.findByRole('table', { name: 'Column matches' });
+    await pick('Field for Business Name', 'Skip this column', table);
+    await pick('What to do', 'Change the ones that are here');
+    expect(screen.getByText('Found by phone, email or website. Empty cells change nothing.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Import 2 rows' }));
+    expect(await screen.findByText('Imported 0 leads. 2 changed. 0 rows failed.')).toBeInTheDocument();
+    expect(api.to(`POST ${CRM}/leads/import`)[0]!.body).toMatchObject({ mode: 'update' });
+  });
+
   it('takes in companies, contacts and deals the same way', async () => {
     const api = mockApi({
       ...base, [`GET ${CRM}/import/deals`]: { fields: fields.slice(0, 2), maxRows: 2000 }, 'POST /api/o/acme/sheets/inspect': sheet,

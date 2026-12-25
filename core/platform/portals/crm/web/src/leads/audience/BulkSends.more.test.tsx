@@ -42,6 +42,31 @@ describe('Bulk sends list', () => {
     expect(within(table).getAllByText('—')).toHaveLength(2);
   });
 
+  it('sends a file with a WhatsApp message', async () => {
+    const file = { id: 'f1', name: 'menu.pdf', mime: 'application/pdf', size: 1 };
+    class Upload {
+      status = 201;
+      responseText = JSON.stringify(file);
+      upload = {};
+      onload: (() => void) | null = null;
+      open() {}
+      setRequestHeader() {}
+      abort() {}
+      send() { setTimeout(() => this.onload?.(), 0); }
+    }
+    vi.stubGlobal('XMLHttpRequest', Upload);
+    const api = mockApi({ [`GET ${M}/broadcasts`]: { items: [], total: 0 }, [`POST ${M}/broadcasts`]: draft });
+    renderPage(<BulkSends lists={lists} />, { session: member, definition });
+    await userEvent.click(await screen.findByRole('button', { name: 'New bulk send' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: 'Menu' } });
+    fireEvent.change(within(dialog).getByLabelText('Message'), { target: { value: 'Our menu' } });
+    fireEvent.change(dialog.querySelector<HTMLInputElement>('input[type=file]')!, { target: { files: [new File(['x'], 'menu.pdf', { type: 'application/pdf' })] } });
+    expect(await within(dialog).findByText('menu.pdf')).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save draft' }));
+    await waitFor(() => expect(api.to(`POST ${M}/broadcasts`)[0]?.body).toMatchObject({ values: { channel: 'whatsapp', file } }));
+  });
+
   it('shows a failed list', async () => {
     mockApi({ [`GET ${M}/broadcasts`]: fail('Sends are down') });
     renderPage(<BulkSends lists={lists} />, { session: member, definition });
@@ -140,7 +165,7 @@ describe('Bulk send detail', () => {
     const api = mockApi({
       [`GET ${M}/broadcasts`]: { items: [draft], total: 1 },
       [`GET ${CRM}/broadcasts/b1/detail`]: detail('paused', ['resume'], {
-        broadcast: { ...draft, values: { ...draft.values, status: 'paused', pausedReason: 'Too many opt-outs.' } }, allPaused: true,
+        broadcast: { ...draft, values: { ...draft.values, status: 'paused', pausedReason: 'Too many opt-outs.', file: { id: 'f1', name: 'menu.pdf', mime: 'application/pdf', size: 1 } } }, allPaused: true,
       }),
       [`GET ${CRM}/broadcasts/b1/recipients`]: { items: [], total: 0, page: 1, pageSize: 25 },
       [`POST ${CRM}/broadcasts/b1/status`]: { broadcast: draft, result: {} },

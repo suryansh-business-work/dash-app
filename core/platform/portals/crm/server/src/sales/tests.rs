@@ -521,3 +521,55 @@ async fn the_forecast_weighs_scores_and_says_what_stands_out() {
     );
     c.h.drop().await;
 }
+
+#[tokio::test]
+async fn a_file_changes_the_records_that_are_here_when_asked() {
+    let c = Crew::new(false, false).await;
+    let send = async |module: &str, mode: &str, rows: Value| {
+        let body = json!({ "rows": rows, "mode": mode });
+        let path = if module == "leads" {
+            "/leads/import".to_owned()
+        } else {
+            format!("/import/{module}")
+        };
+        let r = c.ok(&c.member, Method::POST, &path, Some(body)).await;
+        [
+            r["inserted"].as_i64(),
+            r["updated"].as_i64(),
+            r["failed"].as_i64(),
+        ]
+        .map(Option::unwrap_or_default)
+    };
+    let blue = json!([{ "name": "Blue", "website": "https://www.blue.in/about", "city": "Pune" }]);
+    assert_eq!(send("companies", "update", blue.clone()).await, [0, 0, 1]);
+    assert_eq!(send("companies", "both", blue).await, [1, 0, 0]);
+    let moved =
+        json!([{ "website": "blue.in", "city": "Delhi" }, { "name": "blue", "industry": "Food" }]);
+    assert_eq!(send("companies", "update", moved).await, [0, 2, 0]);
+    let all = c.raw_ok(&c.owner, Method::GET, "/m/companies", None).await;
+    let v = &all["items"][0]["values"];
+    assert_eq!(
+        (&v["name"], &v["city"], &v["industry"]),
+        (&json!("blue"), &json!("Delhi"), &json!("Food"))
+    );
+
+    let asha = json!([{ "name": "Asha", "email": "asha@blue.in", "company": "Blue" }]);
+    assert_eq!(send("contacts", "both", asha).await, [1, 0, 0]);
+    let owner = json!([{ "email": "Asha@blue.in", "jobTitle": "Owner" }, { "name": "No address" }]);
+    assert_eq!(send("contacts", "update", owner).await, [0, 1, 1]);
+    let deal = json!([{ "name": "Lunch", "company": "Blue", "value": "5" }]);
+    assert_eq!(send("deals", "both", deal.clone()).await, [1, 0, 0]);
+    assert_eq!(send("deals", "both", deal.clone()).await, [0, 1, 0]);
+    assert_eq!(send("deals", "create", deal.clone()).await, [1, 0, 0]);
+    assert_eq!(send("deals", "both", deal).await, [0, 0, 1], "two match");
+
+    let lead = json!([{ "name": "Cafe", "phone": "+91 98765 43210", "city": "Pune" }]);
+    assert_eq!(send("leads", "update", lead.clone()).await, [0, 0, 1]);
+    assert_eq!(send("leads", "both", lead).await, [1, 0, 0]);
+    let city = json!([{ "phone": "98765 43210", "city": "Agra" }]);
+    assert_eq!(send("leads", "update", city).await, [0, 1, 0]);
+    let all = c.raw_ok(&c.owner, Method::GET, "/m/leads", None).await;
+    let v = &all["items"][0]["values"];
+    assert_eq!((&v["name"], &v["city"]), (&json!("Cafe"), &json!("Agra")));
+    c.h.drop().await;
+}

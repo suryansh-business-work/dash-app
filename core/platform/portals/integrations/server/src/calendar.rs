@@ -10,7 +10,6 @@ use crate::oauth::{access_token, value_str};
 use crate::ops::text;
 use crate::store::{self, Conn};
 use crate::{adapters, dispatch};
-use futures::TryStreamExt;
 use mongodb::bson::{Document, doc};
 use portal_engine::records::Records;
 use serde_json::{Value, json};
@@ -23,14 +22,8 @@ const PAGES: usize = 4;
 
 /// The calendar connections this portal may read, with whose account each is and who connected it.
 pub async fn accounts(records: &Records, org: &str, portal: &str) -> Result<Value, String> {
-    let all: Vec<Document> = store::coll(&records.db)
-        .find(doc! { "org": org, "slot": "calendar" })
-        .sort(doc! { "createdAt": 1, "_id": 1 })
-        .await
-        .map_err(|e| e.to_string())?
-        .try_collect()
-        .await
-        .map_err(|e| e.to_string())?;
+    let all: Vec<Document> =
+        store::oldest_first(&records.db, doc! { "org": org, "slot": "calendar" }).await?;
     let shown: Vec<Value> = all
         .iter()
         .map(|d| {

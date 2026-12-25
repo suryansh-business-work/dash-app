@@ -604,6 +604,18 @@ pub async fn save_secrets(db: &Database, vault: &Vault, conn: &Conn) -> mongodb:
     Ok(())
 }
 
+/// The connections that fit `by`, the oldest first.
+pub async fn oldest_first(db: &Database, by: Document) -> Result<Vec<Document>, String> {
+    let found = async {
+        let all = coll(db);
+        let sorted = all.find(by).sort(doc! { "createdAt": 1, "_id": 1 });
+        sorted.await?.try_collect().await
+    };
+    found
+        .await
+        .map_err(|e: mongodb::error::Error| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

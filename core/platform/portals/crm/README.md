@@ -41,10 +41,19 @@ Leads, deals and contacts through the sales pipeline (crm.dashapp.cloud).
 - **Pages** (`GET crm/{companies|contacts|deals}/:id/page`): the record, what is linked, and one timeline: activities,
   emails and calls, deals, notes, reminders, meetings and campaigns of their leads, website forms, and support tickets and
   website chats, of which the CRM keeps a line from Support's events (`crm_touches`, by email address).
+- **One message** (`leads/messages.rs`): `POST crm/leads/:id/sms` and `POST crm/contacts/:id/sms` (`{ to, text }`, at most
+  480 characters, one of their numbers) send one SMS and keep it in the history. `POST crm/leads/:id/draft`
+  (`{ channel, goal?, answers? }`) lets AI write a WhatsApp message, an SMS or an answer to an email from what the CRM
+  knows and what was said. A WhatsApp message and a WhatsApp bulk send take an uploaded `file`, read by the provider from
+  `/api/crm-mail-files/{key}/{name}` for a year.
+- **Booked by somebody new** (`leads/visits.rs`): an appointment in Bookings with an address no lead or contact has makes
+  a contact, with the booking on its timeline.
 - **Convert** (`GET/POST crm/leads/:id/convert`): a lead becomes a contact, a company and a deal and is won. What is
   already there (same address, same company name, or made from this lead before) is linked, not made again.
 - **Import** (`GET/POST crm/import/{module}`, `GET …/template`): rows of a file; a company a row names is made when it is
-  missing. Wrong rows are told by number, the others go in.
+  missing. Wrong rows are told by number, the others go in. `mode` `update` or `both` changes the
+  record that is there (a contact by email, a company by website or name, a deal by name and company, a lead by phone,
+  email or website); empty cells change nothing.
 - **What is due** (`leads/due.rs`): an email for each reminder and activity at its time, one email a morning (08:30 to
   12:00, the organization's clock) with that day's follow-ups and to-dos, and the bell (`GET/PUT crm/due`).
 

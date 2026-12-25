@@ -247,7 +247,10 @@ describe('an email conversation', () => {
     const cc = screen.getByLabelText('Copy to (optional)');
     expect(cc).toHaveValue('boss@blue.in');
     await userEvent.type(cc, ', nobody');
-    await userEvent.type(screen.getByLabelText('Message'), 'Done');
+    api.set(`POST ${CRM}/leads/l1/draft`, { message: 'Done' });
+    await userEvent.click(screen.getByRole('button', { name: 'Write with AI' }));
+    await waitFor(() => expect(screen.getByLabelText('Message')).toHaveValue('Done'));
+    expect(api.to(`POST ${CRM}/leads/l1/draft`)[0]?.body).toEqual({ channel: 'email', goal: '', answers: 'k1' });
     await userEvent.click(screen.getByRole('button', { name: 'Send the answer' }));
     expect(await screen.findByText('Enter email addresses separated by commas')).toBeInTheDocument();
     await userEvent.clear(cc);

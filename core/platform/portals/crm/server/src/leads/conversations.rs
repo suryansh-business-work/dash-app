@@ -23,6 +23,8 @@ use std::collections::HashSet;
 /// What opens a file of one email: the hash of its key, and the file.
 const FILES: &str = "crm_mail_files";
 const FILE_DAYS: i64 = 7;
+/// A picture in a chat stays to be seen there.
+const CHAT_FILE_DAYS: i64 = 365;
 const FILES_MAX: usize = 10;
 const BYTES_MAX: u64 = 7 * 1024 * 1024;
 const COPIES_MAX: usize = 20;
@@ -102,29 +104,61 @@ pub async fn attached(
     Ok(out)
 }
 
+/// A new address of a file, for `days`.
+async fn address(records: &Records, org: &str, id: &str, days: i64) -> ApiResult<String> {
+    let until = DateTime::from_millis(DateTime::now().timestamp_millis() + days * 86_400_000);
+    let key = format!(
+        "{}{}",
+        uuid::Uuid::new_v4().simple(),
+        uuid::Uuid::new_v4().simple()
+    );
+    store::coll(&records.db, FILES)
+        .insert_one(doc! { "_id": token_hash(&key), "org": org, "file": id, "until": until })
+        .await?;
+    Ok(format!("{}/api/crm-mail-files/{key}", portal_url("crm")))
+}
+
 /// An address for each file, one per line, that only this email has and that stops working after a week.
 pub async fn addresses(records: &Records, org: &str, ids: &[String]) -> ApiResult<String> {
-    let until = DateTime::from_millis(DateTime::now().timestamp_millis() + FILE_DAYS * 86_400_000);
     let mut out = Vec::new();
     for id in ids {
-        let key = format!(
-            "{}{}",
-            uuid::Uuid::new_v4().simple(),
-            uuid::Uuid::new_v4().simple()
-        );
-        store::coll(&records.db, FILES)
-            .insert_one(doc! { "_id": token_hash(&key), "org": org, "file": id, "until": until })
-            .await?;
-        out.push(format!("{}/api/crm-mail-files/{key}", portal_url("crm")));
+        out.push(address(records, org, id, FILE_DAYS).await?);
     }
     Ok(out.join("\n"))
 }
 
+/// The address WhatsApp reads an uploaded file from: it ends with the file's name, which tells what it is.
+pub async fn chat_file(records: &Records, org: &str, id: &str, by: &str) -> ApiResult<String> {
+    let found = attached(records, org, &[id.to_owned()], by).await?;
+    let name: String = found[0]
+        .name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '-') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let at = address(records, org, id, CHAT_FILE_DAYS).await?;
+    Ok(format!("{at}/{name}"))
+}
+
 /// `GET /api/crm-mail-files/{key}`: the file of one email, for the mail service.
-pub async fn open_file(
-    State(state): State<AppState>,
-    Path(key): Path<String>,
+pub async fn open_file(state: State<AppState>, Path(key): Path<String>) -> ApiResult<Response> {
+    file_of(state, key).await
+}
+
+/// `GET /api/crm-mail-files/{key}/{name}`: the file of a WhatsApp message.
+pub async fn open_named(
+    state: State<AppState>,
+    Path((key, _)): Path<(String, String)>,
 ) -> ApiResult<Response> {
+    file_of(state, key).await
+}
+
+async fn file_of(State(state): State<AppState>, key: String) -> ApiResult<Response> {
     let gone = || ApiError::not_found("This file is no longer here.");
     let db = &state.records.db;
     let find = doc! { "_id": token_hash(&key), "until": { "$gt": DateTime::now() } };
@@ -212,6 +246,24 @@ async fn email(records: &Records, org: &str, id: &str) -> ApiResult<Document> {
         return Err(ApiError::bad_request("This is not an email."));
     }
     Ok(d)
+}
+
+/// The conversation as text, oldest first, for the AI.
+pub async fn talk(records: &Records, org: &str, lead: &str, id: &str) -> ApiResult<String> {
+    let log = email(records, org, id).await?;
+    if s(&log, "lead") != lead {
+        return Err(ApiError::not_found("This email is not one of this lead."));
+    }
+    let all = thread(records, org, &log).await?;
+    let lines = all.iter().map(|d| {
+        let who = if s(d, "direction") == "INBOUND" {
+            "Lead"
+        } else {
+            "Team"
+        };
+        format!("{who}: {}", portal_engine::mail::plain_text(&s(d, "body")))
+    });
+    Ok(lines.collect::<Vec<_>>().join("\n\n"))
 }
 
 pub async fn answer(records: &Records, org: &str, lead: &str, id: &str) -> ApiResult<Answer> {

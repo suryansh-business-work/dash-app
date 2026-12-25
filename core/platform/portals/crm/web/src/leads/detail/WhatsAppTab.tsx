@@ -5,7 +5,7 @@
  * cannot be written to.
  */
 import {
-  Card, Empty, errorMessage, Form, formatDateTime, FormSelect, FormSubmit, FormText, Loading, notifySuccess, Problem, StatusChip, useApi, useOrgStream, usePortal, useSchemaForm, type Tone,
+  Card, Empty, errorMessage, Form, FormFile, formatDateTime, FormSelect, FormSubmit, FormText, Loading, notifySuccess, Problem, StatusChip, useApi, useOrgStream, usePortal, useSchemaForm, type FileValue, type Tone,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -14,12 +14,27 @@ import Link from '@mui/material/Link';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { whatsappSchema } from '../../schemas.ts';
+import { AiWrite } from '../../shared/AiWrite.tsx';
 import { sendWhatsapp, whatsappPath, type WaMessage, type WaNumber, type WaThread } from './api.ts';
 
 const STATUS: Record<string, { label: string; tone: Tone }> = {
   queued: { label: 'Queued', tone: 'neutral' }, sent: { label: 'Sent', tone: 'info' }, delivered: { label: 'Delivered', tone: 'good' },
   read: { label: 'Read', tone: 'good' }, failed: { label: 'Failed', tone: 'bad' }, skipped: { label: 'Skipped', tone: 'warn' }, draft: { label: 'Draft', tone: 'neutral' },
 };
+
+/** A picture, a voice message or a video is seen here; anything else opens. The address of a file ends with its name. */
+function Media({ url, type }: Readonly<{ url: string; type: string }>) {
+  const name = url.replace(/[?#].*$/, '');
+  const is = (kind: string, ends: RegExp) => type.startsWith(kind) || ends.test(name);
+  if (is('audio', /\.(mp3|ogg|oga|m4a|aac|amr|wav)$/i)) return <Box component="audio" controls src={url} aria-label="Voice message" sx={{ display: 'block', maxWidth: '100%', my: 0.5 }} />;
+  if (is('video', /\.(mp4|webm|3gp|mov)$/i)) return <Box component="video" controls src={url} aria-label="Video" sx={{ display: 'block', maxWidth: '100%', maxHeight: 280, borderRadius: 1, my: 0.5 }} />;
+  const picture = is('image', /\.(png|jpe?g|webp|gif)$/i);
+  return (
+    <Link href={url} target="_blank" rel="noreferrer" color="inherit" variant="body2">
+      {picture ? <Box component="img" src={url} alt="Open the picture" loading="lazy" sx={{ display: 'block', maxWidth: '100%', maxHeight: 280, borderRadius: 1, my: 0.5 }} /> : 'Open the file'}
+    </Link>
+  );
+}
 
 function Bubble({ m }: Readonly<{ m: WaMessage }>) {
   const mine = m.direction === 'OUT';
@@ -28,7 +43,7 @@ function Bubble({ m }: Readonly<{ m: WaMessage }>) {
     <Box sx={{ alignSelf: mine ? 'flex-end' : 'flex-start', maxWidth: { xs: '92%', md: '70%' }, bgcolor: mine ? 'primary.main' : 'action.hover', color: mine ? 'primary.contrastText' : 'text.primary', borderRadius: 2, px: 1.5, py: 1 }}>
       {m.template && <Typography variant="caption" sx={{ display: 'block', opacity: 0.85 }}>Template {m.template}</Typography>}
       {m.text && <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{m.text}</Typography>}
-      {m.mediaUrl && <Link href={m.mediaUrl} target="_blank" rel="noreferrer" color="inherit" variant="body2">Open the file</Link>}
+      {m.mediaUrl && <Media url={m.mediaUrl} type={m.mediaType ?? ''} />}
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mt: 0.5 }}>
         <Typography variant="caption" sx={{ opacity: 0.85 }}>{mine ? `${m.by || 'Team'} · ` : ''}{formatDateTime(m.at)}</Typography>
         {state && <StatusChip label={state.label} tone={state.tone} />}
@@ -51,13 +66,13 @@ function Composer({ lead, data, onSent }: Readonly<{ lead: string; data: WaThrea
   const { org } = usePortal();
   const first = data.numbers[0];
   const form = useSchemaForm(whatsappSchema, {
-    defaultValues: { to: first?.number ?? '', mode: first?.windowOpen ? 'text' : 'template', text: '', template: '', variables: '', mediaUrl: '' },
+    defaultValues: { to: first?.number ?? '', mode: first?.windowOpen ? 'text' : 'template', text: '', template: '', variables: '', mediaUrl: '', file: [] as FileValue[] },
     onSubmit: async (typed) => {
       const known = data.templates.find((t) => t.name === typed.template);
       const variables = typed.variables.split('\n').map((v) => v.trim()).filter(Boolean);
-      await sendWhatsapp(org.slug, lead, { to: typed.to, mode: typed.mode as 'text' | 'template', text: typed.text, template: typed.template, language: known?.language ?? '', variables, mediaUrl: typed.mediaUrl });
+      await sendWhatsapp(org.slug, lead, { to: typed.to, mode: typed.mode as 'text' | 'template', text: typed.text, template: typed.template, language: known?.language ?? '', variables, mediaUrl: typed.mediaUrl, file: typed.file[0]?.id ?? '' });
       notifySuccess('The message is on its way.');
-      form.reset({ ...form.getValues(), text: '', variables: '' });
+      form.reset({ ...form.getValues(), text: '', variables: '', mediaUrl: '', file: [] });
       onSent();
     },
   });
@@ -75,7 +90,12 @@ function Composer({ lead, data, onSent }: Readonly<{ lead: string; data: WaThrea
           <FormSelect name="mode" label="Send" options={[{ value: 'text', label: 'Text' }, { value: 'template', label: 'Approved template' }]} />
         </Box>
         {mode === 'text'
-          ? <FormText name="text" label="Message" multiline minRows={3} disabled={blocked} hint={chosen?.windowOpen ? undefined : 'The 24-hour window is closed: use a template.'} />
+          ? (
+            <>
+              <AiWrite lead={lead} channel="whatsapp" talking={data.messages.length > 0} disabled={blocked} onText={(text) => form.setValue('text', text.slice(0, 1000), { shouldValidate: true })} />
+              <FormText name="text" label="Message" multiline minRows={3} disabled={blocked} hint={chosen?.windowOpen ? undefined : 'The 24-hour window is closed: use a template.'} />
+            </>
+          )
           : (
             <>
               {approved.length > 0
@@ -85,7 +105,8 @@ function Composer({ lead, data, onSent }: Readonly<{ lead: string; data: WaThrea
               <FormText name="variables" label="Values" multiline minRows={2} disabled={blocked} hint={asked ? `${asked.variables} value${asked.variables === 1 ? '' : 's'}, one per line, in order.` : 'One value per line, in the order of the placeholders.'} />
             </>
           )}
-        <FormText name="mediaUrl" label="File link (optional)" hint="A picture, video or document: a full https:// link." disabled={blocked} />
+        {!blocked && <FormFile name="file" label="File" maxSizeMb={7} hint="A picture or document that goes with the message." />}
+        <FormText name="mediaUrl" label="Or a link to a file (optional)" hint="A picture, video or document: a full https:// link." disabled={blocked || form.watch('file').length > 0} />
         <Box><FormSubmit disabled={blocked}>Send on WhatsApp</FormSubmit></Box>
       </Form>
     </Stack>

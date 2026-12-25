@@ -11,6 +11,7 @@ import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { answerSchema } from '../../schemas.ts';
+import { AiWrite } from '../../shared/AiWrite.tsx';
 import { conversationPath, idsOf, sendEmail, type CommLog, type Conversation } from './api.ts';
 
 function Email({ log }: Readonly<{ log: CommLog }>) {
@@ -44,6 +45,7 @@ function Answer({ log, talk, onSent }: Readonly<{ log: CommLog; talk: Conversati
     <Form form={form} label="Answer" spacing={1.5}>
       <Typography variant="subtitle2">Answer to {talk.to}</Typography>
       <FormText name="cc" label="Copy to (optional)" />
+      <AiWrite lead={log.lead} channel="email" answers={log.id} talking onText={(text) => form.setValue('text', text, { shouldValidate: true })} />
       <FormText name="text" label="Message" multiline minRows={4} />
       <FormFile name="files" label="Files" multiple maxSizeMb={7} />
       <div><FormSubmit color="primary" busyLabel="Sending…">Send the answer</FormSubmit></div>

@@ -49,6 +49,9 @@ pub mod meetings;
 mod meetings_api;
 #[cfg(test)]
 mod meetings_tests;
+mod messages;
+#[cfg(test)]
+mod messages_tests;
 pub mod model;
 pub mod nearby;
 #[cfg(test)]
@@ -116,6 +119,7 @@ pub fn router() -> Router<AppState> {
         .merge(detail_routes::router())
         .merge(tab_routes::router())
         .merge(whatsapp::router())
+        .merge(messages::router())
         .merge(survey_routes::router())
         .merge(reports::router())
         .merge(activity::router())
@@ -141,6 +145,7 @@ pub fn jobs() -> Vec<JobKind> {
 pub fn ai_prompts() -> Vec<PromptDef> {
     let mut list = settings::prompts();
     list.extend(comms::prompts());
+    list.extend(messages::prompts());
     list.extend(social::prompts());
     list.extend(ai::prompts());
     list.extend(reports::prompts());

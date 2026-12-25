@@ -719,6 +719,29 @@ async fn the_lead_page_lists_the_meetings_booked_with_its_address() {
         "confirmed",
     )
     .await;
+    // Ravi was not known and is a contact now, once; Asha is a lead already.
+    w.booked(
+        ORG,
+        "created",
+        "b6",
+        "Ravi@red.in",
+        "2999-01-02T10:00:00Z",
+        "pending",
+    )
+    .await;
+    let path = "/m/contacts";
+    let made = w.ok(Method::GET, path, None).await;
+    assert_eq!(made["total"], 1, "{made}");
+    let ravi = made["items"][0]["id"].as_str().unwrap();
+    let page = w
+        .ok(Method::GET, &format!("/crm/contacts/{ravi}/page"), None)
+        .await;
+    let line = &page["timeline"][0];
+    assert_eq!(
+        (&line["kind"], &line["title"]),
+        (&json!("meeting"), &json!("Booking B-b6 Intro call"))
+    );
+
     // A result is written to its booking: a note longer than the page needs is cut, other organizations are not touched.
     let result = json!({ "booking": "b2", "result": "approved", "note": "n".repeat(400), "decidedBy": "boss@acme.com" });
     let data = json!({ "id": "o1", "values": result });

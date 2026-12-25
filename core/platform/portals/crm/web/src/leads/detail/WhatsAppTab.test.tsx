@@ -1,5 +1,5 @@
 import { mockApi, renderPage } from '@dashapp/platform-ui/testing';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CRM, definition, member } from '../../fixtures.ts';
@@ -33,6 +33,18 @@ const pick = async (label: string, option: string) => {
   await userEvent.click(await screen.findByLabelText(label));
   await userEvent.click(await screen.findByRole('option', { name: option }));
 };
+
+/** An upload that works at once. */
+class Upload {
+  status = 201;
+  responseText = JSON.stringify({ id: 'f1', name: 'hall.png', mime: 'image/png', size: 1 });
+  upload = {};
+  onload: (() => void) | null = null;
+  open() {}
+  setRequestHeader() {}
+  abort() {}
+  send() { setTimeout(() => this.onload?.(), 0); }
+}
 
 describe('WhatsApp tab', () => {
   it('shows the chat with who wrote, what the team sent and how far it got', async () => {
@@ -75,8 +87,40 @@ describe('WhatsApp tab', () => {
     await userEvent.type(screen.getByLabelText('Message'), 'Yes, tomorrow');
     await userEvent.click(screen.getByRole('button', { name: 'Send on WhatsApp' }));
     await waitFor(() => expect(api.to(`POST ${path}`)).toHaveLength(1));
-    expect(api.to(`POST ${path}`)[0]?.body).toEqual({ to: '+91 98765 43210', mode: 'text', text: 'Yes, tomorrow', template: '', language: '', variables: [], mediaUrl: '' });
+    expect(api.to(`POST ${path}`)[0]?.body).toEqual({ to: '+91 98765 43210', mode: 'text', text: 'Yes, tomorrow', template: '', language: '', variables: [], mediaUrl: '', file: '' });
     await waitFor(() => expect(screen.getByLabelText('Message')).toHaveValue(''));
+  });
+
+  it('shows pictures, voice and video in the chat', async () => {
+    mockApi({ [`GET ${path}`]: thread({ messages: [
+      message({ mediaUrl: 'https://f/voice', mediaType: 'audio/ogg' }), message({ id: 'm2', mediaUrl: 'https://f/tour.mp4?x=1' }), message({ id: 'm3', mediaUrl: 'https://f/k/hall.png' }),
+    ] }) });
+    show();
+    expect(await screen.findByRole('img', { name: 'Open the picture' })).toHaveAttribute('src', 'https://f/k/hall.png');
+    expect(screen.getByLabelText('Voice message')).toHaveAttribute('src', 'https://f/voice');
+    expect(screen.getByLabelText('Video')).toBeInTheDocument();
+  });
+
+  it('sends an uploaded file with a message AI wrote', async () => {
+    vi.stubGlobal('XMLHttpRequest', Upload);
+    const api = mockApi({
+      [`GET ${path}`]: thread({ numbers: [number({ windowOpen: true, closesAt: null })], messages: [message({})] }),
+      [`POST ${path}`]: { ok: true, message: 'queued' },
+      [`POST ${CRM}/leads/l1/draft`]: { status: 500, body: { error: 'The AI is busy' } },
+    });
+    const { container } = show();
+    await userEvent.type(await screen.findByLabelText('What should it say?'), 'Yes');
+    await userEvent.click(screen.getByRole('button', { name: 'Write with AI' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Write with AI' })).toBeEnabled());
+    expect(screen.getByLabelText('Message')).toHaveValue('');
+    api.set(`POST ${CRM}/leads/l1/draft`, { message: 'Yes, it is free.' });
+    await userEvent.click(screen.getByRole('button', { name: 'Write with AI' }));
+    await waitFor(() => expect(screen.getByLabelText('Message')).toHaveValue('Yes, it is free.'));
+    expect(api.to(`POST ${CRM}/leads/l1/draft`).at(-1)?.body).toEqual({ channel: 'whatsapp', goal: 'Yes', answers: '' });
+    fireEvent.change(container.querySelector<HTMLInputElement>('input[type=file]')!, { target: { files: [new File(['x'], 'hall.png', { type: 'image/png' })] } });
+    expect(await screen.findByText('hall.png')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Send on WhatsApp' }));
+    await waitFor(() => expect(api.to(`POST ${path}`)[0]?.body).toMatchObject({ text: 'Yes, it is free.', file: 'f1', mediaUrl: '' }));
   });
 
   it('sends an approved template with its values when the window is closed', async () => {
@@ -90,10 +134,10 @@ describe('WhatsApp tab', () => {
     expect(screen.getByText('Hi {{1}}, booked for {{2}}.')).toBeInTheDocument();
     expect(screen.getByText('2 values, one per line, in order.')).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText('Values'), 'Asha{enter}8 pm');
-    await userEvent.type(screen.getByLabelText('File link (optional)'), 'https://f.example/menu.pdf');
+    await userEvent.type(screen.getByLabelText('Or a link to a file (optional)'), 'https://f.example/menu.pdf');
     await userEvent.click(screen.getByRole('button', { name: 'Send on WhatsApp' }));
     await waitFor(() => expect(api.to(`POST ${path}`)).toHaveLength(1));
-    expect(api.to(`POST ${path}`)[0]?.body).toEqual({ to: '+91 98765 43210', mode: 'template', text: '', template: 'booking', language: 'en', variables: ['Asha', '8 pm'], mediaUrl: 'https://f.example/menu.pdf' });
+    expect(api.to(`POST ${path}`)[0]?.body).toEqual({ to: '+91 98765 43210', mode: 'template', text: '', template: 'booking', language: 'en', variables: ['Asha', '8 pm'], mediaUrl: 'https://f.example/menu.pdf', file: '' });
   });
 
   it('takes a typed template name while none is known, and one value reads singular', async () => {

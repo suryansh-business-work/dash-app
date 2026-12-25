@@ -6,7 +6,7 @@
  * quiet hours, the random gap, auto-pause and "Pause all".
  */
 import {
-  Form, formatDateTime, FormDialog, FormNumber, FormSelect, FormSubmit, FormSwitch, FormText, listQuery, moduleApi, notifyError, notifySuccess, type PortalRecord, request,
+  type FileValue, Form, FormFile, formatDateTime, FormDialog, FormNumber, FormSelect, FormSubmit, FormSwitch, FormText, listQuery, moduleApi, notifyError, notifySuccess, type PortalRecord, request,
   ScrollBox, SectionHeader, Stat, StatusChip, useApi, usePortal, useSchemaForm, withQuery,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
@@ -45,9 +45,9 @@ export function NewSend({ lists, initialList = '', onClose, onDone }: Readonly<{
   const { org } = usePortal();
   const types = useLeadTypes();
   const form = useSchemaForm(sendSchema, {
-    defaultValues: { name: '', channel: 'whatsapp', subject: '', message: '', audienceList: initialList, audienceType: 'any' },
-    onSubmit: async (v) => {
-      const values = { ...v, subject: v.subject || null, audienceList: v.audienceList || null, status: 'draft' };
+    defaultValues: { name: '', channel: 'whatsapp', subject: '', message: '', audienceList: initialList, audienceType: 'any', file: [] as FileValue[] },
+    onSubmit: async ({ file, ...v }) => {
+      const values = { ...v, ...(v.channel === 'whatsapp' && file[0] ? { file: file[0] } : {}), subject: v.subject || null, audienceList: v.audienceList || null, status: 'draft' };
       await request(moduleApi(org.slug, 'broadcasts'), { method: 'POST', body: { values } });
       onDone();
     },
@@ -81,6 +81,7 @@ export function NewSend({ lists, initialList = '', onClose, onDone }: Readonly<{
       </Stack>
       {channel === 'email' && <FormText name="subject" label="Subject" />}
       <FormText name="message" label="Message" multiline minRows={4} hint="Use {{ first_name }} to greet each lead by name." />
+      {channel === 'whatsapp' && <FormFile name="file" label="File" maxSizeMb={7} hint="A picture or document; the message is its caption." />}
     </FormDialog>
   );
 }
@@ -129,6 +130,8 @@ function Recipients({ id }: Readonly<{ id: string }>) {
   );
 }
 
+const isFile = (v: unknown): v is FileValue => typeof v === 'object' && v !== null && 'name' in v;
+
 function SendDetail({ id, onClose, onChanged }: Readonly<{ id: string; onClose: () => void; onChanged: () => void }>) {
   const { org } = usePortal();
   const d = useApi<BroadcastDetail>(detailPath(org.slug, id));
@@ -174,6 +177,7 @@ function SendDetail({ id, onClose, onChanged }: Readonly<{ id: string; onClose: 
               <Stat label="Opted out" value={b.counters.optedOut} />
               <Stat label="Days left" value={b.daysLeft} hint={b.perDay ? `At ${b.perDay} a day.` : 'No daily cap.'} />
             </Box>
+            {isFile(b.broadcast.values.file) && <Typography variant="body2">Goes with it: {b.broadcast.values.file.name}</Typography>}
             {b.state === 'draft' && check && (
               <Stack spacing={1} aria-label="Check">
                 <Typography>{check.eligible} of {check.matched} matching leads get this message{check.days ? `, over about ${check.days} days at ${check.perDay} a day` : ''}.</Typography>

@@ -9,7 +9,7 @@ use crate::mailbox::{self, GMAIL, GRAPH, Mail};
 use crate::oauth::{access_token, value_str};
 use crate::ops::text;
 use crate::store::{self, Conn};
-use futures::{StreamExt, TryStreamExt};
+use futures::StreamExt;
 use mongodb::bson::{Document, doc};
 use portal_engine::records::Records;
 use reqwest::Method;
@@ -31,14 +31,11 @@ const AT_ONCE: usize = 5;
 
 /// The mailboxes a portal may read, who connected each, and why one cannot be read now.
 pub async fn accounts(records: &Records, org: &str, portal: &str) -> Result<Value, String> {
-    let all: Vec<Document> = store::coll(&records.db)
-        .find(doc! { "org": org, "provider": { "$in": ["gmail", "microsoft365"] } })
-        .sort(doc! { "createdAt": 1, "_id": 1 })
-        .await
-        .map_err(|e| e.to_string())?
-        .try_collect()
-        .await
-        .map_err(|e| e.to_string())?;
+    let all: Vec<Document> = store::oldest_first(
+        &records.db,
+        doc! { "org": org, "provider": { "$in": ["gmail", "microsoft365"] } },
+    )
+    .await?;
     let shown: Vec<Value> = all
         .iter()
         .map(|d| {

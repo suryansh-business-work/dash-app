@@ -17,6 +17,7 @@ import Stack from '@mui/material/Stack';
 import { useState, type ComponentType } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { str } from '../api.ts';
+import { SmsButton } from '../shared/Sms.tsx';
 import { FindEmailsButton } from '../shared/FindEmails.tsx';
 import { salesPagePath, type SalesModule, type SalesPageAnswer } from './api.ts';
 import { Timeline } from './Timeline.tsx';
@@ -172,6 +173,7 @@ function RecordView({ module: id, recordId }: Readonly<{ module: SalesModule; re
                     <Button component="a" href={`mailto:${email}`} disabled={!email} color="inherit" variant="outlined" startIcon={<EmailOutlined />}>Email</Button>
                   </>
                 )}
+                {id === 'contacts' && <SmsButton module="contacts" id={recordId} name={name} numbers={phone ? [phone] : []} onSent={page.reload} />}
                 {id === 'companies' && str(v.website) && <FindEmailsButton module="companies" id={recordId} onKept={page.reload} />}
                 <Button color="inherit" variant="outlined" startIcon={<Add />} aria-haspopup="menu" onClick={(e) => setAdding(e.currentTarget)}>Add</Button>
                 <ActionButton label="Edit" icon={<EditOutlined />} variant="contained" onClick={() => setForm({ module, record: r })} />

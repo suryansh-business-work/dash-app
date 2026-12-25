@@ -48,6 +48,10 @@ pub fn router() -> Router<AppState> {
             get(crate::leads::conversations::open_file),
         )
         .route(
+            "/crm-mail-files/{key}/{name}",
+            get(crate::leads::conversations::open_named),
+        )
+        .route(
             "/o/{org}/crm/comms/{log}/transcript",
             post(transcript).put(save_transcript),
         )

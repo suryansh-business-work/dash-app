@@ -127,6 +127,7 @@ export const listSchema = y.object({
   filter: y.mixed<FilterTree>().required(),
 });
 
+const oneFile = () => y.array(y.mixed<FileValue>().required()).default([]);
 export const sendSchema = y.object({
   name: y.string().trim().required('Give the send a name.').max(120, 'Keep the name under 120 characters.'),
   channel: y.string().required(),
@@ -134,6 +135,7 @@ export const sendSchema = y.object({
   message: y.string().trim().required('Write a message first.'),
   audienceList: y.string().default(''),
   audienceType: y.string().required(),
+  file: oneFile(),
 });
 
 const count = () => y.number().integer().min(0).default(0);
@@ -321,7 +323,9 @@ export const whatsappSchema = y.object({
   template: plain().when('mode', ([mode], s) => (mode === 'template' ? s.required('Pick a template.') : s)),
   variables: y.string().max(6000, 'Use shorter values.').default(''),
   mediaUrl: rules.url(),
+  file: oneFile(),
 });
+export const smsSchema = y.object({ to: y.string().required(), text: plain().required('Write the message').max(480, 'Keep the message under 480 characters.') });
 
 export const transcriptSchema = y.object({ transcript: plain().required('The transcript is empty.') });
 export const recordingSchema = y.object({ url: plain().required('Enter the link of the recording.').matches(/^https:\/\/\S+$/i, { message: 'Enter a full link starting with https://', excludeEmptyString: true }) });

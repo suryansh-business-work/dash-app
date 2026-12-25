@@ -8,7 +8,7 @@
 use super::{ACTIVITIES, COMPANIES, CONTACTS, DEALS};
 use crate::leads::comms::{self, iso, s};
 use crate::leads::inbound::{leads_with, matching};
-use crate::leads::{campaigns, meetings, notes, reminders, service, social};
+use crate::leads::{campaigns, meetings, notes, reminders, service, social, visits};
 use crate::rules::{email_key, text};
 use crate::store;
 use axum::extract::{Path, State};
@@ -394,6 +394,18 @@ async fn of_people(records: &Records, org: &str, k: &Known, out: &mut Vec<Line>)
             title: first([s(&d, "subject"), "Website form".into()]),
             detail: s(&d, "message"),
             status: s(&d, "status"),
+            by: first([s(&d, "name"), s(&d, "email")]),
+            link: String::new(),
+        });
+    }
+    for d in read(records, visits::COPIES, mine.clone(), "startsAt").await? {
+        out.push(Line {
+            kind: "meeting",
+            id: s(&d, "_id"),
+            at: s(&d, "startsAt"),
+            title: format!("Booking {} {}", s(&d, "number"), s(&d, "what")),
+            detail: s(&d, "resultNote"),
+            status: first([s(&d, "result"), s(&d, "status")]),
             by: first([s(&d, "name"), s(&d, "email")]),
             link: String::new(),
         });
