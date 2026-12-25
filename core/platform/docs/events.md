@@ -629,7 +629,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `employee.pay-structures.*` | Salary structure |  |
 | `employee.bank-changes.*` | Bank account | HR |
 | `employee.targets.*` | Targets | HR |
-| `employee.expense-claims.*` | Expense claims | Finance |
+| `employee.expense-claims.*` | Expense claims | Finance, Employee |
 | `employee.requests.*` | Requests | HR, Employee |
 | `employee.holidays.*` | Holidays |  |
 | `employee.leave-types.*` | Leave types |  |
@@ -680,6 +680,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `ai.meeting-notes.created` | AI | Meeting notes | own code |
 | `ai.meeting-requests.answered` | AI | Meeting requests | own code |
 | `communications.announcements.created`, `.updated`, `.deleted` | Communications | Announcements | own code |
+| `hr.announcements.created`, `.updated`, `.deleted` | HR | Announcements | own code |
 | `hr.people-details.updated` | HR | People details | own code |
 | `hr.exits.updated` | HR | Exits | own code |
 | `legal.policies.created`, `.updated`, `.deleted`, `.snapshot` | Legal | Policies | own code |
@@ -690,6 +691,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `tracker.daily-totals.created`, `.updated`, `.deleted` | Time Tracker | Daily totals | own code |
 | `tracker.pay-rates.updated` | Time Tracker | Pay rates | own code |
 | `employee.requests.created`, `.updated` | Employee | Requests | own code |
+| `employee.expense-claims.created` | Employee | Expense claims | own code |
 
 ## Finance
 
@@ -821,6 +823,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `hr.payroll-lines.*` | Salary lines | Finance, Employee |
 | `hr.bank-requests.*` | Bank changes | Employee |
 | `hr.settings.*` | Settings | Employee |
+| `hr.announcements.*` | Announcements | Employee |
 | `hr.approval-requests.asked` | Approval requests | Admin |
 | `hr.approval-requests.closed` | Approval requests | Admin |
 | `hr.checklists.*` | Checklists | Employee |
@@ -856,6 +859,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `legal.contracts.*` | Legal | Contracts, … | own code |
 | `legal.policies.*` | Legal | Policies, … | own code |
 | `legal.signature-requests.*` | Legal | Signature requests, … | own code |
+| `legal.paper-groups.*` | Legal | Groups of papers, … | own code |
 | `employee.policy-acceptances.created` | Employee | Policy acceptances | own code |
 | `admin.member-profiles.*` | Admin | Member profiles | own code |
 | `employee.requests.*` | Employee | Requests | own code |
@@ -1016,12 +1020,19 @@ And each portal hears these through the engine, but not those it sends itself:
 | `legal.compliance.*` | Compliance |  |
 | `legal.obligations.*` | Obligations |  |
 | `legal.templates.*` | Templates |  |
+| `legal.paper-groups.*` | Groups of papers | HR |
 | `legal.signature-requests.*` | Signature requests | HR, Employee |
 | `legal.legal-requests.*` | Requests to legal |  |
 | `legal.legal-settings.*` | Legal settings |  |
 | `legal.reports.*` | Reported content |  |
 | `legal.content-checks.*` | Content checks |  |
 | `legal.blocked-accounts.*` | Blocked accounts |  |
+| `legal.risks.*` | Risks |  |
+| `legal.audits.*` | Audits |  |
+| `legal.findings.*` | Findings |  |
+| `legal.objectives.*` | Objectives |  |
+| `legal.management-reviews.*` | Management reviews |  |
+| `legal.review-actions.*` | Review actions |  |
 | `legal.*.snapshot` | … | Admin, HR, Employee, Client, Time Tracker |
 | `legal.paper-signatures.refused` | Paper signatures | Employee |
 | `legal.papers-to-sign.snapshot` | Papers to sign | Employee |

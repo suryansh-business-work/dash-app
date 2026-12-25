@@ -112,19 +112,21 @@ function ToAnswer({ token, page, onStale }: Readonly<{ token: string; page: Aske
   const [done, setDone] = useState<Done | null>(null);
   const waiting = page.status === 'sent' || page.status === 'opened';
   const over = done ?? (waiting ? null : page);
-  const closed = over && closedLine(page, over);
+  const toRead = page.status === 'to-read';
+  const closed = over && !toRead && closedLine(page, over);
   return (
     <Stack spacing={3}>
       {closed && <Alert severity={closed.tone}>{closed.text}</Alert>}
       {!closed && (
         <Alert severity="info" icon={false}>
-          {page.from} asks you to {page.paper.kind === 'policies' ? 'read and accept' : 'read and sign'} this {WHAT[page.paper.kind]} by {formatDate(page.expiresAt.slice(0, 10))}.
+          {toRead ? `${page.from} gives you this ${WHAT[page.paper.kind]} to read. There is nothing to sign.`
+            : `${page.from} asks you to ${page.paper.kind === 'policies' ? 'read and accept' : 'read and sign'} this ${WHAT[page.paper.kind]} by ${formatDate(page.expiresAt.slice(0, 10))}.`}
           {page.message && <Box sx={{ mt: 1, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{page.message}</Box>}
         </Alert>
       )}
       <PaperText paper={page.paper}><Downloads token={token} paper={page.paper} /></PaperText>
       <Signatures paper={page.paper} />
-      {!closed && <AnswerForm token={token} page={page} onDone={setDone} onStale={onStale} />}
+      {!closed && !toRead && <AnswerForm token={token} page={page} onDone={setDone} onStale={onStale} />}
     </Stack>
   );
 }

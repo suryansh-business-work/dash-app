@@ -1,12 +1,12 @@
 //! The person's salary structure as HR set it, and the days money comes: pay days for the calendar.
 
 use crate::rules::{WorkRules, text};
-use crate::store::{Me, exited, today, view, views};
+use crate::store::{Me, every, exited, today, view, views};
 use axum::response::Response;
 use portal_engine::error::ApiResult;
 use portal_engine::extension::{Draft, Via};
 use portal_engine::files;
-use portal_engine::payslip::Payslip;
+use portal_engine::payslip::{self, Payslip};
 use portal_engine::records::RecordView;
 use portal_engine::tenancy::org_name;
 use serde_json::{Value, json};
@@ -50,8 +50,16 @@ pub async fn structure(me: &Me<'_>) -> ApiResult<Value> {
 pub async fn slip_pdf(me: &Me<'_>, id: &str) -> ApiResult<Response> {
     let slip = me.own_record("payslips", id, "Payslip not found").await?;
     let profile = me.profile().await?;
+    let rules = every(me.records, me.org, "work-rules").await?;
+    let set = |key| {
+        let found = rules.first().and_then(|r| text(&r.values, key));
+        found.unwrap_or_default()
+    };
     let paper = Payslip {
         organization: &org_name(&me.records.db, me.org).await?,
+        logo: payslip::logo(&me.records.db, me.org).await?,
+        address: &set("payslipAddress"),
+        contact: &set("payslipContact"),
         currency: &me.records.currency(me.org),
         salary: &slip.values,
         person: profile.as_ref().map(|p| &p.values),

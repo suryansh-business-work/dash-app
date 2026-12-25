@@ -60,7 +60,7 @@ export const LEVELS: Array<{ value: Level; label: string; hint: string }> = [
   { value: 'none', label: 'No access', hint: 'The portal stays closed' },
   { value: 'view', label: 'View', hint: 'Read records and dashboards' },
   { value: 'edit', label: 'Edit', hint: 'Add and change records' },
-  { value: 'manage', label: 'Manage', hint: 'Everything, including deleting and settings' },
+  { value: 'manage', label: 'Manage', hint: 'Everything, including deleting and settings. In HR and Legal: runs the whole portal like an owner or admin, and is a plain member everywhere else.' },
 ];
 export type Matrix = Record<string, Level>;
 

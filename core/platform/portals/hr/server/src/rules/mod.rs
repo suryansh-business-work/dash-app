@@ -10,6 +10,7 @@ pub mod org;
 pub mod pay_types;
 pub mod payroll;
 pub mod place;
+pub mod starter;
 pub mod tax;
 
 /// Rupees (as sent and stored) to whole paise, without float drift: 1234.56 is 123 456 paise.

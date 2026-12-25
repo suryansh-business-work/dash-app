@@ -13,6 +13,8 @@ import { AnswerNote, CONFIRM_MS, onItsWay, PaperReader, paperWaits, Wording } fr
 import { acceptSchema } from './peopleSchemas.ts';
 
 const day = (v: string | null) => v && formatDate(v);
+/** Given only to read, until it is taken back. */
+const TO_READ = 'to-read';
 const PAPERS: Record<string, string> = { policy: 'Policy', document: 'Document', contract: 'Contract' };
 /** "acceptable-use" as "Acceptable use": the category's own name is Legal's. */
 const words = (v: string | null) => v && `${v.slice(0, 1).toUpperCase()}${v.slice(1).replaceAll('-', ' ')}`;
@@ -80,6 +82,7 @@ function PolicyCard({ policy: p, onOpen }: Readonly<{ policy: Policy; onOpen: ()
 /** One whose wording Legal keeps in a file, or may not be signed by name, opens with the link in Legal's email only. */
 function PaperCard({ paper: p, onOpen }: Readonly<{ paper: Paper; onOpen: () => void }>) {
   const waits = paperWaits(p);
+  const toRead = p.status === TO_READ;
   const sign = waits && !onItsWay(p);
   return (
     <Card title={p.title} action={<Status value={p.status} />}>
@@ -88,6 +91,7 @@ function PaperCard({ paper: p, onOpen }: Readonly<{ paper: Paper; onOpen: () => 
         <Said label="Message">{p.message}</Said>
         <AnswerNote paper={p} />
         {p.here && <div><Button size="small" color="inherit" variant={sign ? 'contained' : 'outlined'} onClick={onOpen}>{sign ? 'Read and sign' : 'Read'}</Button></div>}
+        {toRead && !p.here && <Typography variant="body2" color="text.secondary">Read it with your personal link in the email from Legal.</Typography>}
         {waits && !p.here && <Typography variant="body2" color="text.secondary">Sign it with your personal link in the email from Legal.</Typography>}
       </Stack>
     </Card>
@@ -106,6 +110,9 @@ export function Policies({ title }: Readonly<{ title: string }>) {
       <Loaded state={state}>
         {({ policies, papers }) => {
           const waiting = policies.filter((p) => p.waits).length;
+          const toRead = papers.filter((p) => p.status === TO_READ);
+          const toSign = papers.filter((p) => p.status !== TO_READ);
+          const card = (p: Paper) => <PaperCard key={p.id} paper={p} onOpen={() => setPaper(p.id)} />;
           return (
             <Stack spacing={2}>
               {waiting > 0 && <Alert severity="warning">{`${waiting} ${waiting === 1 ? 'policy waits' : 'policies wait'} for you. Read it, then accept it with your name.`}</Alert>}
@@ -113,8 +120,10 @@ export function Policies({ title }: Readonly<{ title: string }>) {
               {policies.length === 0 && <Empty>No policies yet.</Empty>}
               {policies.map((p) => <PolicyCard key={p.id} policy={p} onOpen={() => setOpen(p.id)} />)}
               <Typography variant="h2" component="h2">Papers to sign</Typography>
-              {papers.length === 0 && <Empty>Nothing to sign.</Empty>}
-              {papers.map((p) => <PaperCard key={p.id} paper={p} onOpen={() => setPaper(p.id)} />)}
+              {toSign.length === 0 && <Empty>Nothing to sign.</Empty>}
+              {toSign.map(card)}
+              {toRead.length > 0 && <Typography variant="h2" component="h2">Papers to read</Typography>}
+              {toRead.map(card)}
             </Stack>
           );
         }}

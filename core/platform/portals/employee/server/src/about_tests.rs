@@ -38,7 +38,7 @@ impl World {
     }
 
     /// Changes a record as a reaction (from HR) would.
-    async fn set(&self, module: &str, r: &RecordView, set: Value) {
+    pub async fn set(&self, module: &str, r: &RecordView, set: Value) {
         let mut values = r.values.clone();
         values.extend(set.as_object().unwrap().clone());
         let by = Actor::person("hr@events");

@@ -5,7 +5,9 @@ use crate::Employee;
 use crate::routes::{Answer, viewer, who};
 use crate::rules::TeamDecision;
 use crate::store::view;
-use crate::{attendance, checklists, growth, news, notices, papers, people, requests, team};
+use crate::{
+    attendance, checklists, expenses, growth, news, notices, papers, people, requests, team,
+};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Redirect, Response};
@@ -36,6 +38,11 @@ pub fn router() -> Router<AppState> {
         .route("/o/{org}/me/team/goals/{id}/note", post(goal_note))
         .route("/o/{org}/me/team/reviews/{id}", post(review))
         .route("/o/{org}/me/team/requests/{id}/decision", post(decide))
+        .route(
+            "/o/{org}/me/team/expenses/{id}/decision",
+            post(decide_claim),
+        )
+        .route("/o/{org}/me/team/expenses/{id}/bill", get(claim_bill))
         .route("/o/{org}/me/delegations", get(hand_overs).post(hand_over))
         .route("/o/{org}/me/delegations/{id}/end", post(end))
 }
@@ -232,6 +239,26 @@ async fn decide(
     let email = viewer(&s, &headers, &org).await?;
     let r = requests::decide(&who(&s, &org, &email), &id, &input).await?;
     Ok(Json(json!({ "request": view(&r) })))
+}
+
+async fn decide_claim(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path((org, id)): Ids,
+    Json(input): Json<TeamDecision>,
+) -> Answer {
+    let email = viewer(&s, &headers, &org).await?;
+    let c = expenses::decide(&who(&s, &org, &email), &id, &input).await?;
+    Ok(Json(json!({ "claim": view(&c) })))
+}
+
+async fn claim_bill(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path((org, id)): Ids,
+) -> ApiResult<Response> {
+    let email = viewer(&s, &headers, &org).await?;
+    expenses::bill(&who(&s, &org, &email), &id).await
 }
 
 async fn hand_overs(

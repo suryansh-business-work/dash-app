@@ -166,6 +166,7 @@ export function ContractView({ contract, onClose, onChanged }: Readonly<{ contra
       <DialogActions sx={{ flexWrap: 'wrap', gap: 1 }}>
         <Button color="inherit" disabled={archived} onClick={() => setDialog('archive')} sx={{ mr: 'auto' }}>Archive</Button>
         <Button color="inherit" component="a" href={api.pdf(org.slug, 'contracts', c.id)}>PDF</Button>
+        <Button color="inherit" component="a" href={api.word(org.slug, 'contracts', c.id)}>Word</Button>
         <Button color="inherit" onClick={() => printWording(c)}>Print</Button>
         <Button color="error" onClick={() => setDialog('delete')}>Delete</Button>
         <Button color="inherit" disabled={signed} onClick={() => setDialog('edit')}>Edit</Button>

@@ -522,6 +522,21 @@ async fn papers_of_legal_are_handed_out_and_followed() {
     }
     let one = json!([{ "id": "p1", "kind": "policy", "title": "Code of conduct" }]);
     assert_eq!(w.get("/legal").await["papers"], one);
+    // Groups of Legal come with the papers that are still in use.
+    for (id, name, papers) in [
+        ("g1", "Joining papers", json!(["c1", "p1"])),
+        ("g2", "Old papers", json!(["c1"])),
+        ("g3", "Gone", json!(["p1"])),
+    ] {
+        let data = json!({ "id": id, "title": name, "values": { "papers": papers } });
+        w.hear_in(ORG, "legal.paper-groups.created", data).await;
+    }
+    let gone = json!({ "id": "g3", "title": "Gone", "values": {} });
+    w.hear_in(ORG, "legal.paper-groups.deleted", gone).await;
+    assert_eq!(
+        w.get("/legal").await["groups"],
+        json!([{ "id": "g1", "name": "Joining papers", "papers": ["p1"] }])
+    );
 
     let cases = vec![
         (json!({ "papers": ["p1"] }), "employees"),
@@ -572,6 +587,47 @@ async fn papers_of_legal_are_handed_out_and_followed() {
     assert_eq!(gone.filter(|a| a["status"] == "cancelled").count(), 1);
     let his = w.get(&format!("/employees/{ravi}/legal")).await;
     assert_eq!(his["asked"][0]["status"], "asked");
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn a_paper_is_given_only_to_read_and_taken_back() {
+    let w = world_with(true).await;
+    let asha = w.hire("Asha Rao", ASHA, false).await;
+    for (kind, id) in [("policies", "p1"), ("contracts", "c1")] {
+        let paper = json!({ "id": id, "title": id, "values": {} });
+        w.hear(&format!("legal.{kind}.created"), paper).await;
+    }
+    let give = |papers: Value| json!({ "employees": [asha], "papers": papers, "readOnly": true });
+    w.wrong("/legal", vec![(give(json!(["p1", "c1"])), "papers")])
+        .await;
+    let (s, v) = w.post("/legal", give(json!(["c1"]))).await;
+    assert_eq!((s, &v["asked"]), (MADE, &json!(1)));
+    let sent = w.event("hr.legal-assignments.created").await;
+    assert_eq!(sent["values"]["readOnly"], true);
+    let id = sent["id"].as_str().unwrap().to_owned();
+    let data = json!({ "id": "s1", "title": "c1", "source": format!("hr.legal-assignments:{id}"), "values": {
+        "kind": "contract", "contract": "c1", "signerEmail": ASHA, "status": "to-read" } });
+    w.hear("legal.signature-requests.created", data).await;
+    let hers = async || w.get(&format!("/employees/{asha}/legal")).await["asked"].clone();
+    let v = hers().await;
+    assert_eq!(
+        (&v[0]["status"], &v[0]["readOnly"]),
+        (&json!("to-read"), &json!(true))
+    );
+    assert_eq!(w.post("/legal", give(json!(["c1"]))).await.1["waiting"], 1);
+    // Asking for a signature is another matter.
+    let sign = json!({ "employees": [asha], "papers": ["c1"] });
+    assert_eq!(w.post("/legal", sign).await.1["asked"], 1);
+    let back = format!("/legal/{id}/withdraw");
+    assert_eq!(w.post(&back, json!({})).await.0, OK);
+    let v = hers().await;
+    let v = v
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["id"] == id.as_str());
+    assert_eq!(v.unwrap()["status"], "cancelled");
     w.h.drop().await;
 }
 

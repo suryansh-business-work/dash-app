@@ -215,6 +215,7 @@ export function DocumentDetail({ document, onClose, onChanged }: Readonly<{ docu
           sx={{ mr: 'auto', ml: 1 }}
         />
         <Button color="inherit" component="a" href={api.pdf(org.slug, 'documents', doc.id)}>PDF</Button>
+        <Button color="inherit" component="a" href={api.word(org.slug, 'documents', doc.id)}>Word</Button>
         <Button color="inherit" onClick={() => printWording(doc)}>Print</Button>
         <Button color="inherit" onClick={() => void navigator.clipboard?.writeText(plainTextOf(toHtml(str(doc.values.content))))}>Copy text</Button>
         <Button color="inherit" onClick={() => void act(() => api.cloneDocument(org.slug, doc.id))}>Clone</Button>

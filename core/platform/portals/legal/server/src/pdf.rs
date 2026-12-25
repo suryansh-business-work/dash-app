@@ -106,7 +106,7 @@ mod tests {
         s.banner = "Draft, not signed".into();
         s.proof = "Fingerprint abc".into();
         s.signatures = vec![Signed {
-            image: Some((b"JPEGDATA".to_vec(), 520, 160)),
+            image: Some((b"\xFF\xD8\xFFJPEGDATA".to_vec(), 520, 160)),
             lines: vec!["Asha Rao".into(), "Signed 2026-01-02".into()],
         }];
         let pdf = render(&s).unwrap();

@@ -46,7 +46,9 @@ export type TeamOverview = {
   trainings: PortalRecord[];
   reviews: PortalRecord[];
   standsInFor: string[];
-  waiting: { leave: PortalRecord[]; requests: PortalRecord[]; reviews: PortalRecord[]; steps: TeamStep[] };
+  waiting: { leave: PortalRecord[]; requests: PortalRecord[]; expenses: PortalRecord[]; reviews: PortalRecord[]; steps: TeamStep[] };
+  /** Where the off-computer time of the team is answered; null without the Time Tracker. */
+  timeApprovals: string | null;
 };
 export type HandOver = PortalRecord & { state: 'planned' | 'running' | 'over' };
 export type HandOvers = { items: HandOver[]; colleagues: Person[]; standsInFor: string[]; reports: number; today: string };
@@ -83,6 +85,9 @@ export const markToday = (org: string, body: { status: string; note: string }) =
 export const tickStep = (org: string, id: string, key: string, done: boolean) => post<ChecklistPage>(`${checklistsPath(org)}/${at(id)}/steps/${at(key)}`, { done });
 export const withdrawRequest = (org: string, id: string) => post(`${mePath(org)}/requests/${at(id)}/withdraw`);
 export const decideRequest = (org: string, id: string, body: Answer) => post(`${teamPath(org)}/requests/${at(id)}/decision`, body);
+export const decideExpense = (org: string, id: string, body: Answer) => post(`${teamPath(org)}/expenses/${at(id)}/decision`, body);
+/** The uploaded bill of a claim, for the manager who answers it. */
+export const teamBillPath = (org: string, id: string) => `${teamPath(org)}/expenses/${at(id)}/bill`;
 export const noteGoal = (org: string, id: string, note: string) => post(`${teamPath(org)}/goals/${at(id)}/note`, { note });
 export const finishReview = (org: string, id: string, body: object) => post(`${teamPath(org)}/reviews/${at(id)}`, body);
 export const handOver = (org: string, body: { toEmail: string; startDate: string; endDate: string; note: string }) => post(handOversPath(org), body);

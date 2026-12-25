@@ -278,3 +278,62 @@ async fn a_role_from_admin_lets_a_member_only_read() {
         .await;
     assert_eq!(s, StatusCode::CREATED, "{me}");
 }
+
+#[tokio::test]
+async fn a_role_from_admin_makes_a_member_run_a_portal_that_has_managers() {
+    for runs in [true, false] {
+        let mut def: Value = serde_json::from_str(LINKED).unwrap();
+        def["roleManagers"] = json!(runs);
+        let h = Harness::new(&def.to_string(), true, true).await;
+        h.send(org_event("acme", 1, "Acme")).await;
+        for (email, role, portals) in [
+            ("asha@acme.com", "owner", vec!["hr"]),
+            ("ravi@acme.com", "member", vec!["hr"]),
+            ("nia@acme.com", "member", vec![]),
+        ] {
+            h.send(member_event("acme", email, role, &portals, 1)).await;
+        }
+        let ravi = sso("ravi@acme.com", false);
+        let role = async |who: &str| {
+            let (_, v) = h.call(Method::GET, "/api/session", None, Some(who)).await;
+            v["orgs"][0]["role"].clone()
+        };
+        let told = |at: &str, managers: Value| {
+            let data =
+                json!({ "title": "Roles", "values": { "readers": {}, "managers": managers } });
+            let mut ev = Envelope::new("admin.role-readers.snapshot", "admin", "acme", "", 0, data);
+            at.clone_into(&mut ev.occurred_at);
+            ev
+        };
+        assert_eq!(role(&ravi).await, "member");
+        let all = json!({ "hr": ["Ravi@acme.com", "asha@acme.com", "nia@acme.com"], "crm": ["x@acme.com"] });
+        h.send(told("2026-12-02T10:00:00.000Z", all)).await;
+        let expected = if runs { "manager" } else { "member" };
+        assert_eq!(role(&ravi).await, expected);
+        assert_eq!(role(&sso("asha@acme.com", false)).await, "owner");
+        let nia = role(&sso("nia@acme.com", false)).await;
+        assert_eq!(nia, Value::Null, "the portal still has to be theirs");
+        let get = async |path: &str| {
+            let path = format!("/api/o/acme/{path}");
+            h.call(Method::GET, &path, None, Some(&ravi)).await.0
+        };
+        assert_eq!(get("lists").await, if runs { OK } else { NO });
+        assert_eq!(
+            get("access").await,
+            NO,
+            "who may do what is not theirs to say"
+        );
+        for (who, yes) in [
+            ("ravi@acme.com", runs),
+            ("asha@acme.com", true),
+            ("x@x.co", false),
+        ] {
+            let answer = crate::tenancy::runs(&h.records.db, "acme", who).await;
+            assert_eq!(answer.unwrap(), yes, "{who}");
+        }
+        // The role goes, and so does what it gave.
+        h.send(told("2026-12-03T10:00:00.000Z", json!({}))).await;
+        assert_eq!(role(&ravi).await, "member");
+        h.drop().await;
+    }
+}

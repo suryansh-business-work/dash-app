@@ -12,6 +12,8 @@ export type Wording = {
   content: string;
   contentHash: string;
   editedBy: string;
+  /** Who published it, where that is known. */
+  approvedBy?: string;
   createdAt: string;
   isCurrent: boolean;
 };
@@ -25,6 +27,8 @@ export type AcceptanceDetail = {
   policy: PortalRecord | null;
   acceptedVersion: Wording | null;
   isCurrent: boolean;
+  /** The wording since then differs by small corrections only, so nothing is asked again. */
+  stillCounts: boolean;
   policyHistory: Wording[];
   personAcceptances: PortalRecord[];
   outstanding: PortalRecord[];
@@ -32,6 +36,28 @@ export type AcceptanceDetail = {
   sameWordingCount: number;
   sameWording: PortalRecord[];
 };
+export type Band = 'low' | 'medium' | 'high' | 'critical';
+/** One square of a heat map: how many open risks stand there. */
+export type HeatCell = { likelihood: number; impact: number; count: number; band: Band };
+/** What is past its day: how many, and the first of them. */
+export type LateList = { count: number; items: Array<{ id: string; title: string; number: string; due: string; owner: string }> };
+export type RiskOverviewData = {
+  findings: LateList;
+  risks: LateList;
+  actions: LateList;
+  before: HeatCell[];
+  after: HeatCell[];
+  /** `standard` is blank for audits without one. */
+  audits: Array<{ standard: string; label: string; done: number; planned: number }>;
+  lastReview: { id: string; title: string; heldOn: string; decisions: string; nextOn: string } | null;
+};
+/** A paper that can be signed or accepted. */
+export type GroupPaper = { id: string; module: Signable; kind: 'document' | 'contract' | 'policy'; title: string };
+export type PaperGroup = { id: string; version: number; name: string; description: string | null; papers: GroupPaper[] };
+/** The groups, and every paper that one can hold. */
+export type PaperGroups = { groups: PaperGroup[]; papers: GroupPaper[] };
+/** What handing a group over sent, and what it left out and why. */
+export type HandedOver = { asked: string[]; left: Array<{ title: string; why: string }> };
 export type Officer = { officer: PortalRecord | null };
 
 export type SignMethod = 'draw' | 'type' | 'upload';
@@ -122,6 +148,12 @@ export const api = {
   decideReport: (org: string, report: string, body: unknown) => post<{ report: PortalRecord; closed: number }>(`${legalPath(org)}/reports/${id(report)}/verdict`, body),
   mailAboutReport: (org: string, report: string, body: unknown) => post<PortalRecord>(`${legalPath(org)}/reports/${id(report)}/mail`, body),
   types: (org: string) => `${legalPath(org)}/types`,
+  riskOverview: (org: string) => `${legalPath(org)}/risk-overview`,
+  groups: (org: string) => `${legalPath(org)}/paper-groups`,
+  saveGroup: (org: string, group: PaperGroup | null, body: object) =>
+    (group ? put<PortalRecord>(`${legalPath(org)}/paper-groups/${id(group.id)}`, { ...body, version: group.version }) : post<PortalRecord>(`${legalPath(org)}/paper-groups`, body)),
+  deleteGroup: (org: string, group: string) => request<null>(`${legalPath(org)}/paper-groups/${id(group)}`, { method: 'DELETE' }),
+  handGroup: (org: string, group: string, body: { person: Person; message: string }) => post<HandedOver>(`${legalPath(org)}/paper-groups/${id(group)}/hand`, body),
   keys: (org: string) => `${legalPath(org)}/api-keys`,
   makeKey: (org: string, body: unknown) => post<ApiKey & { key: string }>(`${legalPath(org)}/api-keys`, body),
   revokeKey: (org: string, key: string) => request<unknown>(`${legalPath(org)}/api-keys/${id(key)}`, { method: 'DELETE' }),
@@ -132,6 +164,7 @@ export const api = {
   cancel: (org: string, signature: string) => post<PortalRecord>(`${legalPath(org)}/signature-requests/${id(signature)}/cancel`),
   share: (org: string, module: Signable, record: string, body: unknown) => post<{ sent: number }>(`${legalPath(org)}/${module}/${id(record)}/share`, body),
   pdf: (org: string, module: Signable, record: string) => `${legalPath(org)}/${module}/${id(record)}/pdf`,
+  word: (org: string, module: Signable, record: string) => `${legalPath(org)}/${module}/${id(record)}/word`,
   attach: (org: string, module: Signable, record: PortalRecord, file: string | null) =>
     put<PortalRecord>(`${legalPath(org)}/${module}/${id(record.id)}/attachment`, { attachment: file ? { id: file } : null, version: record.version }),
   saveTemplate: (org: string, template: PortalRecord | null, body: object) =>

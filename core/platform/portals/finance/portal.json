@@ -80,6 +80,9 @@
         { "key": "submittedBy", "label": "Submitted by", "type": "text", "list": true, "search": true },
         { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "submitted", "list": true, "filter": true, "options": [{ "value": "submitted", "label": "Submitted" }, { "value": "approved", "label": "Approved" }, { "value": "rejected", "label": "Rejected" }, { "value": "paid", "label": "Paid" }] },
         { "key": "receipt", "label": "Receipt", "type": "url" },
+        { "key": "managerDecision", "label": "Manager's answer", "type": "select", "filter": true, "help": "What the employee's manager thinks; Finance has the last word.", "options": [{ "value": "approved", "label": "Approved" }, { "value": "declined", "label": "Declined" }] },
+        { "key": "managerNote", "label": "Manager's note", "type": "longtext" },
+        { "key": "managerBy", "label": "Manager", "type": "text" },
         { "key": "reviewNote", "label": "Finance note", "type": "longtext", "help": "Why a claim was rejected, or anything the employee should know about the approval." },
         { "key": "reviewedBy", "label": "Decided by", "type": "text" },
         { "key": "reviewedAt", "label": "Decided at", "type": "datetime" },
@@ -632,6 +635,9 @@
         "status": "submitted",
         "submittedBy": "$values.employee",
         "receipt": "$values.receipt",
+        "managerDecision": "$values.managerDecision",
+        "managerNote": "$values.managerNote",
+        "managerBy": "$values.managerBy",
         "notes": "$values.notes"
       }
     },
@@ -648,6 +654,9 @@
         "status": "submitted",
         "submittedBy": "$values.employee",
         "receipt": "$values.receipt",
+        "managerDecision": "$values.managerDecision",
+        "managerNote": "$values.managerNote",
+        "managerBy": "$values.managerBy",
         "notes": "$values.notes"
       }
     },

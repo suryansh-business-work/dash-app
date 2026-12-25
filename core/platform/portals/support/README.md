@@ -8,7 +8,7 @@ page, once it is turned on in Settings; with live chat, My tickets and urgent he
 
 - `portal.json`: 20 modules, KPIs, charts, sections and reactions.
 - `server/`: the engine plus an `Extension`. `src/routes.rs` has the routes, `src/rules.rs` the logic and its unit
-  tests, `table.rs` the server side tables, `transcripts.rs` and `docx.rs` the transcripts, `customers.rs` the
+  tests, `table.rs` the server side tables, `transcripts.rs` the transcripts (their Word file is the engine's `docx.rs`), `customers.rs` the
   customer history, `rating.rs`, `my_tickets.rs` and `help.rs` the public pages, `visitor_chat.rs` and `visitor_live.rs` the customer's side of
   live chat, `sos.rs` urgent alerts, `payments.rs` the payment a ticket is about, `mail_rules.rs` word rules and incoming
   addresses, `mail_in.rs` what an arriving email does, `dashboard.rs` the dashboard, `rich.rs` the formatted text of replies, `uploads.rs` the files of

@@ -7,7 +7,7 @@ use crate::store::{self, b, employee_by_email, n, opt, push_json, s};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::extension::{Draft, Via, WriteKind};
 use portal_engine::records::Records;
-use portal_engine::tenancy::{members, not_your_own};
+use portal_engine::tenancy::{members, not_your_own, runs};
 use serde_json::{Map, Value, json};
 
 /// Modules whose records are about one person (`employee`, the work email).
@@ -77,13 +77,13 @@ fn check_target(draft: &Draft, c: &mut Check) {
 
 /// Members see their own records here, but only HR writes them; what they may change is on the Employee portal.
 async fn hr_only(records: &Records, draft: &Draft) -> ApiResult<()> {
-    let plain = members(&records.db, &draft.org)
+    let of_the_organization = members(&records.db, &draft.org)
         .await?
         .iter()
-        .any(|m| m.role == "member" && m.email.eq_ignore_ascii_case(&draft.actor));
-    if plain {
+        .any(|m| m.email.eq_ignore_ascii_case(&draft.actor));
+    if of_the_organization && !runs(&records.db, &draft.org, &draft.actor).await? {
         return Err(ApiError::forbidden(
-            "Only HR (the organization's owners and admins) can change this. Use the Employee portal for your part.",
+            "Only HR (the organization's owners, admins and HR managers) can change this. Use the Employee portal for your part.",
         ));
     }
     Ok(())

@@ -6,11 +6,13 @@
 
 mod apikeys;
 mod apps;
+mod compliance;
 mod content_check;
 mod copies;
 mod from_employee;
 mod from_hr;
 mod from_support;
+mod groups;
 mod html;
 mod intake;
 mod mail;
@@ -25,11 +27,13 @@ mod snapshots;
 mod tests;
 mod tools;
 mod types;
+mod word;
 mod work;
 
 use axum::Router;
+use portal_engine::error::ApiResult;
 use portal_engine::events::Envelope;
-use portal_engine::extension::{BoxFuture, Extension};
+use portal_engine::extension::{BoxFuture, Draft, Extension};
 use portal_engine::http::AppState;
 use portal_engine::links::PublicPage;
 use portal_engine::mail::MailOutbox;
@@ -46,6 +50,14 @@ pub struct Legal;
 const ACCOUNT_DELETED: &str = "tech.deletion-requests.updated";
 
 impl Extension for Legal {
+    fn before_write<'a>(
+        &'a self,
+        records: &'a Records,
+        draft: &'a mut Draft,
+    ) -> BoxFuture<'a, ApiResult<()>> {
+        Box::pin(compliance::before_write(records, draft))
+    }
+
     fn on_event<'a>(
         &'a self,
         records: &'a Records,

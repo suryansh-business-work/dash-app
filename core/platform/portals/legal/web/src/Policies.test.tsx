@@ -15,7 +15,7 @@ const form = (session = owner, onSaved = vi.fn()) => {
 };
 const history = {
   items: [
-    { id: 'p1', versionNo: 2, title: 'Privacy Policy', slug: 'privacy-policy', content: 'We keep little.', contentHash: 'b'.repeat(64), editedBy: 'nisha@acme.com', createdAt: '2026-11-02T10:00:00Z', isCurrent: true },
+    { id: 'p1', versionNo: 2, title: 'Privacy Policy', slug: 'privacy-policy', content: 'We keep little.', contentHash: 'b'.repeat(64), editedBy: 'nisha@acme.com', approvedBy: 'chief@acme.com', createdAt: '2026-11-02T10:00:00Z', isCurrent: true },
     { id: 'v1', versionNo: 1, title: 'Privacy Policy', slug: 'privacy-policy', content: 'We keep a lot.', contentHash: 'a'.repeat(64), editedBy: 'boss@acme.com', createdAt: '2026-10-01T10:00:00Z', isCurrent: false },
   ],
 };
@@ -43,6 +43,18 @@ describe('Policies', () => {
     expect(api.to(`POST ${LEGAL}/policies`)[0]?.body).toMatchObject({
       title: 'Cookie Policy', slug: 'cookie-policy', category: 'other', status: 'draft', requiresAcceptance: true, sortOrder: 0, policyType: 'Cookie notice', content: '<p>We use cookies.</p>', notify: false,
     });
+  });
+
+  it('says who will see a policy and saves the choice', async () => {
+    const api = mockApi({ [`PUT ${LEGAL}/policies/p1`]: { policy: privacy, notified: 0 } });
+    const onSaved = form();
+    expect(screen.getByText('It is on the public pages and in your apps once it is published.')).toBeInTheDocument();
+    await userEvent.click(screen.getByText('Everyone'));
+    await userEvent.click(await screen.findByText('HR only', { selector: 'li' }));
+    expect(screen.getByText('Nobody sees it outside this portal, except who is asked to accept it.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(api.to(`PUT ${LEGAL}/policies/p1`)[0]?.body).toMatchObject({ audience: 'hr' });
   });
 
   it('shows the server’s slug clash under the slug', async () => {
@@ -75,6 +87,37 @@ describe('Policies', () => {
     expect(api.to(`PUT ${LEGAL}/policies/p1`)[0]?.body).toMatchObject({ content: '<p>We keep even less now.</p>', notify: true, notifySummary: 'Shorter retention', version: 3 });
   });
 
+  it('lets an owner say that a new wording is only a small correction', async () => {
+    const api = mockApi({
+      [`GET ${LEGAL}/policies/p1/reach`]: { count: 2, alreadyNotified: false, lastNotifiedAt: null, lastNotifiedCount: null },
+      [`PUT ${LEGAL}/policies/p1`]: { policy: privacy, notified: 0 },
+    });
+    const onSaved = form();
+    fireEvent.change(screen.getByLabelText('Content'), { target: { value: 'We keep little' } });
+    expect(screen.getByText(/Whoever accepted the wording before is not asked again/)).toBeInTheDocument();
+    await userEvent.click(screen.getByLabelText('People must accept it'));
+    expect(screen.getByText(/The wording stays approved as it was/)).toBeInTheDocument();
+    await userEvent.click(await screen.findByLabelText('Tell everyone who accepted this policy about the change'));
+    await userEvent.click(screen.getByLabelText('Only a small correction'));
+    expect(screen.queryByLabelText('Tell everyone who accepted this policy about the change')).not.toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Owner's email"), 'asha@acme.com');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(api.to(`PUT ${LEGAL}/policies/p1`)[0]?.body).toMatchObject({ smallFix: true, notify: false, ownerEmail: 'asha@acme.com', classification: '' });
+  });
+
+  it('says who approved the wording, and does not call an unchanged one a correction', async () => {
+    const approved = record({ ...privacy.values, approvedBy: 'boss@acme.com', approvedAt: '2026-11-02T10:00:00Z', classification: 'internal' }, { id: 'p1', version: 3 });
+    const api = mockApi({ [`PUT ${LEGAL}/policies/p1`]: { policy: approved, notified: 0 } });
+    const onSaved = vi.fn();
+    renderPage(<PolicyForm policy={approved} consent={false} onClose={() => {}} onSaved={onSaved} />, { definition, session: owner });
+    expect(screen.getByText(/Approved by boss@acme.com on/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Only a small correction')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(api.to(`PUT ${LEGAL}/policies/p1`)[0]?.body).toMatchObject({ smallFix: false, classification: 'internal' });
+  });
+
   it('does not offer the notice to a member', async () => {
     mockApi({});
     form(member);
@@ -90,6 +133,7 @@ describe('Policies', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Version history (2)' }));
     const dialog = screen.getAllByRole('dialog').at(-1)!;
     expect(await within(dialog).findByText(/Version 2 \(current\)/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/approved by chief@acme.com/)).toBeInTheDocument();
     expect(within(dialog).getByText('We keep a lot.')).toBeInTheDocument();
     expect(within(dialog).getByText(/boss@acme.com/)).toBeInTheDocument();
   });
@@ -212,6 +256,7 @@ describe('Policies, more', () => {
     const api = mockApi({ [`GET ${LEGAL}/policies/p1/signing`]: unasked, [`POST ${LEGAL}/policies/p1/ask`]: { asked: 1, skipped: 0, record: privacy }, [`DELETE ${LEGAL}/delete/policies/p1`]: { status: 204 } });
     const onSaved = form();
     expect(screen.getByRole('link', { name: 'PDF' })).toHaveAttribute('href', `${LEGAL}/policies/p1/pdf`);
+    expect(screen.getByRole('link', { name: 'Word' })).toHaveAttribute('href', `${LEGAL}/policies/p1/word`);
     await userEvent.click(screen.getByRole('button', { name: 'Asked to accept' }));
     expect(await screen.findByText('Nobody was asked by email yet.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Ask people' }));

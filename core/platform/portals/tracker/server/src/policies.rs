@@ -77,7 +77,9 @@ pub async fn heard(records: &Records, ev: &Envelope) -> ApiResult<()> {
         return Ok(());
     }
     let v = &ev.data["values"];
-    let published = !ev.kind.ends_with(".deleted") && v["status"] == "published";
+    // One for HR only is not for the people whose time is recorded.
+    let published =
+        !ev.kind.ends_with(".deleted") && v["status"] == "published" && v["audience"] != "hr";
     let (key, at) = (format!("{org}|{id}"), moment(&ev.occurred_at));
     let mut row = doc! { "_id": &key, "org": org, "id": &id, "title": said(&ev.data["title"]), "published": published, "at": at };
     if published {

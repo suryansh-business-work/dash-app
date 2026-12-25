@@ -2,7 +2,7 @@ import { useTheme } from '@mui/material/styles';
 import { act, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ColorModeProvider, COOKIE, useColorMode } from './colorMode.tsx';
-import { canManage, sectionPath, usePortal } from './context.ts';
+import { canManage, isAdmin, sectionPath, usePortal } from './context.ts';
 import { mockApi, record, renderPage, sampleSessionValue, sessionAs } from './testing.tsx';
 import { jsonResponse, session } from './test/fixtures.ts';
 
@@ -35,6 +35,8 @@ describe('portal context', () => {
     const org = session.orgs[0]!;
     expect(canManage(session, { ...org, role: 'owner' })).toBe(true);
     expect(canManage(session, { ...org, role: 'member' })).toBe(false);
+    expect(canManage(session, { ...org, role: 'manager' })).toBe(true);
+    expect(isAdmin(session, { ...org, role: 'manager' })).toBe(false);
     expect(canManage({ ...session, user: { ...session.user, admin: true } }, { ...org, role: 'member' })).toBe(true);
     expect(sectionPath('a b', 'deals')).toBe('/o/a%20b/deals');
     expect(sectionPath('acme', 'overview')).toBe('/o/acme');

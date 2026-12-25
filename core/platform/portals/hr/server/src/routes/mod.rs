@@ -1,5 +1,5 @@
 //! The HR desk's API (under /api, behind the engine's write guard). Every route is for the organization's HR
-//! people: owners and admins; members get 403 (their own record lives on the Employee portal).
+//! people: owners, admins and HR managers (members whose role from Admin gives Manage here); other members get 403 (their own record lives on the Employee portal).
 
 pub mod analytics;
 pub mod care;
@@ -13,8 +13,8 @@ pub mod people;
 pub mod shares;
 
 use crate::{
-    Hr, access, attendance, checklists, details, exits, legal_asks, letters, mails, notify, papers,
-    pay_rules, reports, setup, verify,
+    Hr, access, announcements, attendance, checklists, details, exits, legal_asks, letters, mails,
+    notify, papers, pay_rules, reports, setup, verify,
 };
 use axum::Router;
 use axum::http::HeaderMap;
@@ -113,6 +113,7 @@ pub fn router(ext: Arc<Hr>) -> Router<AppState> {
         )
         .route("/o/{org}/hr/pay-rules", get(pay_rules::list))
         .route("/o/{org}/hr/pay-rules/try", post(pay_rules::try_rules))
+        .route("/o/{org}/hr/pay-rules/starter", post(pay_rules::fill))
         .route("/o/{org}/hr/pay-rules/{part}", post(pay_rules::add))
         .route(
             "/o/{org}/hr/pay-rules/{part}/{id}",
@@ -125,6 +126,14 @@ pub fn router(ext: Arc<Hr>) -> Router<AppState> {
         .route("/o/{org}/hr/exits", get(exits::list).post(exits::start))
         .route("/o/{org}/hr/exits/{id}", put(exits::change))
         .route("/o/{org}/hr/exits/{id}/stage", post(exits::step))
+        .route(
+            "/o/{org}/hr/announcements",
+            get(announcements::list).post(announcements::add),
+        )
+        .route(
+            "/o/{org}/hr/announcements/{id}",
+            put(announcements::change).delete(announcements::remove),
+        )
         .route("/o/{org}/hr/notices", get(notify::list).post(notify::send))
         .route("/o/{org}/hr/reporting", get(directory::reporting))
         .route("/o/{org}/hr/org/teams", get(org::teams))
@@ -247,12 +256,12 @@ pub async fn not_own(
     portal_engine::tenancy::not_your_own(&state.records.db, org, &actor.email, employee, what).await
 }
 
-/// The signed-in HR person (owner or admin of the organization), as the actor of what they change.
+/// The signed-in HR person (an owner, an admin or an HR manager by a role), as the actor of what they change.
 pub async fn desk_user(state: &AppState, headers: &HeaderMap, org: &str) -> ApiResult<Actor> {
     let (user, access) = state.org(headers, org).await?;
     if limited(&user, &access) {
         return Err(ApiError::forbidden(
-            "Only HR (the organization's owners and admins) can use the HR desk.",
+            "Only HR (the organization's owners, admins and HR managers) can use the HR desk.",
         ));
     }
     Ok(Actor::person(&user.email))

@@ -146,6 +146,7 @@ function ClaimTable({ claims, onEdit, onWithdraw }: Readonly<{ claims: PortalRec
                 <TableCell>{str(v.receipt) ? <Link href={str(v.receipt)} target="_blank" rel="noreferrer" aria-label={`Open the receipt of ${str(v.description)}`}>Open</Link> : 'Not attached'}</TableCell>
                 <TableCell>
                   <Status value={v.status} rejected="Rejected" />
+                  {str(v.managerDecision) && <Typography variant="caption" color="text.secondary" component="div">{`${str(v.managerBy)} ${str(v.managerDecision)} it${str(v.managerNote) ? `: ${str(v.managerNote)}` : ''}`}</Typography>}
                   {str(v.reviewNote) && <Typography variant="caption" color="text.secondary" component="div">Finance: {str(v.reviewNote)}</Typography>}
                   {paid && <Typography variant="caption" color="text.secondary" component="div">{paid}</Typography>}
                 </TableCell>

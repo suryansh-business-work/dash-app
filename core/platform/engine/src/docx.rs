@@ -1,17 +1,14 @@
-//! A small Word file (.docx) with nothing but paragraphs: a transcript. A .docx is a ZIP of XML parts; the parts here
-//! are stored without compression, so no library is needed for either.
+//! A small Word file (.docx) with nothing but headings, paragraphs and list items: a transcript, a contract to go on
+//! working on. A .docx is a ZIP of XML parts; the parts here are stored without compression, so no library is needed
+//! for either. Unlike the PDF writer it takes the letters of every script.
+
+use crate::pdf::{Block, Kind};
 
 const TYPES: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>"#;
 const RELS: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>"#;
 
 /// The type Word files are served with.
 pub const MIME: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-
-/// One paragraph: a bold start ("Ticket", "Asha") and the rest.
-pub struct Para {
-    pub bold: String,
-    pub text: String,
-}
 
 /// Text as XML, without the control characters XML 1.0 forbids.
 fn xml(s: &str) -> String {
@@ -42,20 +39,28 @@ fn run(text: &str, bold: bool) -> String {
     )
 }
 
-fn document(title: &str, paras: &[Para]) -> String {
+/// One block as a paragraph: a heading is bold, an item starts with its marker and hangs behind it.
+fn paragraph(block: &Block) -> String {
+    let mut out = String::from("<w:p>");
+    if let Kind::Item(marker) = &block.kind {
+        out.push_str("<w:pPr><w:tabs><w:tab w:val=\"left\" w:pos=\"720\"/></w:tabs><w:ind w:left=\"720\" w:hanging=\"360\"/></w:pPr>");
+        out.push_str(&run(marker, false));
+        out.push_str("<w:r><w:tab/></w:r>");
+    }
+    let heading = block.kind == Kind::Heading;
+    for r in block.runs.iter().filter(|r| !r.text.is_empty()) {
+        out.push_str(&run(&r.text, r.bold || heading));
+    }
+    out + "</w:p>"
+}
+
+fn document(title: &str, blocks: &[Block]) -> String {
     let mut body = format!(
         "<w:p><w:r><w:rPr><w:b/><w:sz w:val=\"32\"/></w:rPr><w:t>{}</w:t></w:r></w:p>",
         xml(title)
     );
-    for p in paras {
-        body.push_str("<w:p>");
-        if !p.bold.is_empty() {
-            body.push_str(&run(&p.bold, true));
-        }
-        if !p.text.is_empty() {
-            body.push_str(&run(&p.text, false));
-        }
-        body.push_str("</w:p>");
+    for block in blocks {
+        body.push_str(&paragraph(block));
     }
     format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>{body}</w:body></w:document>"
@@ -120,18 +125,19 @@ fn zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
     out
 }
 
-/// The file: `title`, then one paragraph each.
-pub fn word_file(title: &str, paras: &[Para]) -> Vec<u8> {
+/// The file: `title`, then one paragraph for each block.
+pub fn word_file(title: &str, blocks: &[Block]) -> Vec<u8> {
     zip(&[
         ("[Content_Types].xml", TYPES.as_bytes()),
         ("_rels/.rels", RELS.as_bytes()),
-        ("word/document.xml", document(title, paras).as_bytes()),
+        ("word/document.xml", document(title, blocks).as_bytes()),
     ])
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pdf::Run;
 
     #[test]
     fn the_checksum_is_crc_32() {
@@ -141,17 +147,26 @@ mod tests {
 
     #[test]
     fn a_word_file_is_a_zip_with_escaped_text() {
+        let block = |kind, runs: &[(&str, bool)]| Block {
+            kind,
+            runs: runs
+                .iter()
+                .map(|(text, bold)| Run {
+                    text: (*text).into(),
+                    bold: *bold,
+                })
+                .collect(),
+        };
         let file = word_file(
             "Ticket <1>",
             &[
-                Para {
-                    bold: "Asha".into(),
-                    text: "Two\nlines & \u{1}more".into(),
-                },
-                Para {
-                    bold: String::new(),
-                    text: "\"plain\"".into(),
-                },
+                block(
+                    Kind::Text,
+                    &[("Asha", true), ("Two\nlines & \u{1}more", false)],
+                ),
+                block(Kind::Text, &[("\"plain\"", false), ("", true)]),
+                block(Kind::Heading, &[("Rent", false)]),
+                block(Kind::Item("1.".into()), &[("किराया", false)]),
             ],
         );
         assert!(file.starts_with(b"PK\x03\x04"));
@@ -160,6 +175,9 @@ mod tests {
         assert!(text.contains("<w:br/>"), "a new line stays a new line");
         assert!(text.contains("lines &amp; more"));
         assert!(text.contains("&quot;plain&quot;"));
+        assert!(text.contains("<w:b/></w:rPr><w:t xml:space=\"preserve\">Rent<"));
+        assert!(text.contains(">1.</w:t></w:r><w:r><w:tab/></w:r>"));
+        assert!(text.contains("किराया"), "every script is written");
         // The end record names the three parts and where their directory starts.
         let end = &file[file.len() - 22..];
         assert_eq!(&end[..4], b"PK\x05\x06");

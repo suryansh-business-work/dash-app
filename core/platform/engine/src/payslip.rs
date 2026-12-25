@@ -5,13 +5,20 @@
 use crate::calendar::{day_name, month_name};
 use crate::error::ApiResult;
 use crate::money::money;
-use crate::pdf::{self, Column, Pdf, Printed, Row};
+use crate::pdf::{self, Column, Image, Pdf, Printed, Row};
+use crate::tenancy;
+use mongodb::Database;
 use serde_json::{Map, Value};
 
 type Values = Map<String, Value>;
 
 pub struct Payslip<'a> {
     pub organization: &'a str,
+    /// Its logo above its name; `None` without one that a paper can show.
+    pub logo: Option<Image>,
+    /// Its address and who to ask in HR, as HR's settings have them; empty for none.
+    pub address: &'a str,
+    pub contact: &'a str,
     pub currency: &'a str,
     /// The salary of the month: HR's payroll line, or the released payslip of the Employee portal.
     pub salary: &'a Values,
@@ -65,6 +72,11 @@ impl Payslip<'_> {
     fn facts(&self) -> Vec<(&'static str, String)> {
         let s = self.salary;
         let of = |key| self.person.map(|p| text(p, key)).unwrap_or_default();
+        // The Employee portal keeps only the last characters of these numbers.
+        let number_of = |whole, masked| match of(whole) {
+            "" => of(masked).replace('•', "*"),
+            n => n.to_owned(),
+        };
         let department = Some(text(s, "department")).filter(|d| !d.is_empty());
         let unpaid = match number(s, "lopDays") {
             0.0 => String::new(),
@@ -93,6 +105,8 @@ impl Payslip<'_> {
             ),
             ("Bank account on record", bank.trim().replace('•', "*")),
             ("Date of joining", day_name(of("joinDate"))),
+            ("Tax ID", number_of("pan", "panMasked")),
+            ("Social security number", number_of("uan", "uanMasked")),
         ];
         all.into_iter().filter(|(_, v)| !v.is_empty()).collect()
     }
@@ -101,7 +115,16 @@ impl Payslip<'_> {
         let s = self.salary;
         let month = month_name(text(s, "month"));
         let mut p = Pdf::new();
+        if let Some(logo) = &self.logo {
+            p.image(logo);
+        }
         p.line(self.organization, true, 16.0)?;
+        for line in self.address.lines().chain([self.contact]) {
+            if !line.trim().is_empty() {
+                p.line(line.trim(), false, 9.5)?;
+            }
+        }
+        p.down(4.0);
         p.line(&format!("Payslip for {month}"), false, 12.0)?;
         p.rule();
         let column = |title, share, right| Column {
@@ -163,6 +186,12 @@ impl Payslip<'_> {
     }
 }
 
+/// The organization's logo as a paper shows it.
+pub async fn logo(db: &Database, org: &str) -> ApiResult<Option<Image>> {
+    let found = tenancy::logo(db, org).await?;
+    Ok(found.and_then(|(_, bytes)| pdf::picture(&bytes)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -193,6 +222,9 @@ mod tests {
     fn slip<'a>(salary: &'a Values, person: Option<&'a Values>, banner: &'a str) -> Payslip<'a> {
         Payslip {
             organization: "Acme",
+            logo: None,
+            address: "",
+            contact: "",
             currency: "INR",
             salary,
             person,
@@ -228,6 +260,29 @@ mod tests {
             assert!(text.contains(word), "{word}: {text}");
         }
         assert!(!text.contains("on hold"));
+    }
+
+    #[test]
+    fn prints_the_company_and_the_numbers_of_the_person() {
+        let s = salary();
+        let whole = values(&json!({ "pan": "ABCDE1234F", "uan": "100200300400" }));
+        let mut paper = slip(&s, Some(&whole), "");
+        paper.logo = Some((vec![0xFF, 0xD8, 0xFF], 20, 10));
+        paper.address = "12 Park Road\n\nPune 411001";
+        paper.contact = "hr@acme.com";
+        let bytes = paper.pdf().unwrap().1;
+        assert!(bytes.windows(6).any(|w| w == b"/I1 Do"), "the logo");
+        let text = read(&bytes);
+        for part in [
+            "Acme 12 Park Road Pune 411001 hr@acme.com Payslip for",
+            "Tax ID ABCDE1234F",
+            "100200300400",
+        ] {
+            assert!(text.contains(part), "{part}: {text}");
+        }
+        let masked = values(&json!({ "panMasked": "•••• 234F" }));
+        let text = read(&slip(&s, Some(&masked), "").pdf().unwrap().1);
+        assert!(text.contains("Tax ID **** 234F"), "{text}");
     }
 
     #[test]

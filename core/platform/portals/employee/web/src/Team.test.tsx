@@ -12,6 +12,8 @@ const person = (over: Partial<Member>): Member => ({ name: 'Ravi Kumar', email: 
 const leave = record({ employee: 'ravi@acme.com', leaveType: 'casual', startDate: '2026-12-21', endDate: '2026-12-22', summary: 'A wedding', status: 'pending' }, { id: 'l1' });
 const asked = record({ employee: 'RAVI@acme.com', title: 'A second screen', type: 'it', neededBy: '2026-12-30', details: 'For the desk', status: 'open' }, { id: 'q1' });
 const review = record({ employee: 'ravi@acme.com', title: 'Year 2026', status: 'manager-review', selfAssessment: 'I sold a lot' }, { id: 'r1' });
+const claim = record({ employee: 'ravi@acme.com', description: 'Train to Pune', amount: 800, category: 'travel', date: '2026-12-05', merchant: 'Railways', bill: { id: 'f1', name: 'bill.pdf', mime: 'application/pdf', size: 10 }, status: 'submitted' }, { id: 'e1' });
+const taxi = record({ employee: 'tom@acme.com', description: 'Taxi', amount: 90, category: 'travel', date: '2026-12-06', status: 'submitted' }, { id: 'e2' });
 const goal = record({ employee: 'ravi@acme.com', title: 'Ten deals', status: 'active', progress: 30 }, { id: 'g1' });
 const team = (over: Partial<TeamOverview> = {}): TeamOverview => ({
   today: '2026-12-10',
@@ -23,10 +25,11 @@ const team = (over: Partial<TeamOverview> = {}): TeamOverview => ({
   ],
   reviews: [review],
   standsInFor: ['meera@acme.com'],
-  waiting: { leave: [leave], requests: [asked, record({ employee: 'tom@acme.com', title: 'A letter', type: 'letter', status: 'open' }, { id: 'q2' })], reviews: [review], steps: [{ checklist: 'c1', title: 'First week', employeeName: 'Ravi Kumar', key: 's1', label: 'Say hello', due: '2026-12-12', late: false }] },
+  timeApprovals: 'https://tracker.test/o/acme/approvals',
+  waiting: { leave: [leave], requests: [asked, record({ employee: 'tom@acme.com', title: 'A letter', type: 'letter', status: 'open' }, { id: 'q2' })], expenses: [claim, taxi], reviews: [review], steps: [{ checklist: 'c1', title: 'First week', employeeName: 'Ravi Kumar', key: 's1', label: 'Say hello', due: '2026-12-12', late: false }] },
   ...over,
 });
-const quiet = { leave: [], requests: [], reviews: [], steps: [] };
+const quiet = { leave: [], requests: [], expenses: [], reviews: [], steps: [] };
 const page = (path = '/o/acme/team') => renderPage(<TeamPage title="My team" />, { definition, session: member, path });
 const dialog = () => within(screen.getByRole('dialog'));
 const closed = () => waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
@@ -51,6 +54,25 @@ describe('My team', () => {
     await closed();
     expect(api.to(`POST ${TEAM}/requests/q1/decision`)[0]!.body).toEqual({ decision: 'approved', note: '' });
     expect(api.to(`GET ${TEAM}/overview`)).toHaveLength(3);
+  });
+
+  it('answers an expense claim and shows one kind alone', async () => {
+    const api = mockApi({ [`GET ${TEAM}/overview`]: team(), [`POST ${TEAM}/expenses/e1/decision`]: {} });
+    page();
+    expect(await screen.findByRole('link', { name: 'Open the receipt of Train to Pune' })).toHaveAttribute('href', `${TEAM}/expenses/e1/bill`);
+    expect(screen.getByText(/^Taxi · .*no receipt$/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open its approvals' })).toHaveAttribute('href', 'https://tracker.test/o/acme/approvals');
+    await userEvent.click(screen.getByRole('button', { name: 'Expenses (2)' }));
+    expect(screen.queryByText('A second screen')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Approve: Train to Pune, Ravi Kumar' }));
+    expect(dialog().getByText(/Finance sees your answer and has the last word/)).toBeInTheDocument();
+    api.set(`GET ${TEAM}/overview`, team({ timeApprovals: null, waiting: { ...quiet, requests: [asked] } }));
+    await userEvent.click(dialog().getByRole('button', { name: 'Approve expense claim' }));
+    await closed();
+    expect(api.to(`POST ${TEAM}/expenses/e1/decision`)[0]!.body).toEqual({ decision: 'approved', note: '' });
+    expect(await screen.findByRole('button', { name: 'Approve: A second screen' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'All (1)' }));
+    expect(screen.getByText('A second screen')).toBeInTheDocument();
   });
 
   it('finishes a review and a step', async () => {

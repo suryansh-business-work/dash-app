@@ -61,6 +61,7 @@ core/platform/
   "store": "audit" | "stats",        // optional: logs keeps every event (audit), analytics counts them (stats)
   "reactions": [Reaction, …],        // optional: records this portal creates or updates from other portals' events
   "tours": [Tour, …]                 // optional: guided tours through this portal (Guided tours)
+  "roleManagers": true               // optional: a member whose role gives Manage here runs this portal (Read-only members and pages)
 }
 ```
 
@@ -275,7 +276,7 @@ type Session = {
   user: { email: string; name: string; admin: boolean };
   tours: string[];                       // the guided tours they took or put away
   portal: { id: string; name: string };
-  orgs: Array<{ slug: string; name: string; logo: string | null; role: 'owner' | 'admin' | 'member'; portals: string[];
+  orgs: Array<{ slug: string; name: string; logo: string | null; role: 'owner' | 'admin' | 'manager' | 'member'; portals: string[];
     limits: { readOnly: boolean; pages: string[] | null } | null;  // null: no limits (always so for owners and admins)
     setup: { lists: { [listId: string]: Option[] }; currency: string } | null;  // null: everything as defined
     i18n: { default: string; languages: Language[]; locale: string; chosen: string | null; version: string; dateFormat: string | null; timeFormat: string | null } | null }>;  // null: English
@@ -638,6 +639,11 @@ this portal. Owners, admins and platform admins are never limited. The server de
 - A change is told as `<portal>.member-access.updated`, and takes effect with the next request.
 - A role from the Admin portal whose level here is View does the same as "only read" (`admin.role-readers.snapshot`; the
   strongest of a member's roles counts). The page shows it, and only the role can lift it.
+
+In a portal whose `portal.json` says `"roleManagers": true` (HR and Legal), a member whose strongest role there is Manage runs
+it: the session and `OrgAccess` say `manager` for that portal, `limited` is false and the page's `canManage` is true. They stay
+a plain member in every other portal, still need the portal itself, cannot decide on something of their own while an owner or
+admin can, and do not say who may do what (`isAdmin` in the page). `tenancy::runs` answers whether an address runs the portal.
 
 ### HTTP contracts
 
@@ -1114,7 +1120,7 @@ automations) hears of it with the texts replaced by "(hidden)".
 | `<portal>.board-links.created`, `.deleted` | a portal where someone shared a dashboard, or ended a link | `{ id, title, board, expiresAt }`, never the address |
 | `platform.snapshot.requested` | a portal at start | `{ portal }`: the super-admin republishes every organization and member, Admin the organizations' currencies |
 | `admin.app-settings.snapshot` | Admin, as that answer | `{ id, title, values: { currency } }`; not counted or logged as activity |
-| `admin.role-readers.snapshot` | Admin, after a role or who holds it changed and to every portal that starts | `{ readers: { crm: [email] } }`: the members who only read in a portal by their roles ("Read-only members and pages") |
+| `admin.role-readers.snapshot` | Admin, after a role or who holds it changed and to every portal that starts | `{ readers: { crm: [email] }, managers: { hr: [email] } }`: the members who only read in a portal by their roles, and those whose roles give Manage there ("Read-only members and pages") |
 | `admin.brand.snapshot` | Admin, after a save of Branding and to every portal that starts | `{ org, at, …texts and colours, tokens, pictures }`; the engine keeps it ("An organization's brand") |
 | `admin.pricing.snapshot` | Admin, after a change of plans or benefits and when Website starts | `{ org, at, plans, benefits }`, the public price list of one organization; without an organization on the event itself |
 | `localization.languages.snapshot`, `localization.texts-<portal>.snapshot`, `localization.people.snapshot` | Localization, after a change and when a portal starts | an organization's languages; a portal's approved texts in one language; who chose which language |

@@ -695,6 +695,9 @@ async fn form(p: &Place<'_>, o: &Options) -> ApiResult<String> {
                     "",
                 ),
                 field("portfolioUrl", "Link to your work", "url", false, "url"),
+                field("experience", "Your experience in years", "text", false, ""),
+                field("noticePeriod", "Your notice period", "text", false, ""),
+                field("expectedPay", "The pay you expect", "text", false, ""),
                 field(
                     "coverNote",
                     "Why you, in a few words",

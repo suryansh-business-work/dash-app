@@ -31,7 +31,7 @@ const SECTION_KINDS = ['overview', 'module', 'members', 'events', 'activity', 'l
 const NUMERIC = ['number', 'currency'];
 const CHOICE = ['select', 'multiselect'];
 // The engine's def::MAX_MODULES and def::MAX_FIELDS.
-const MAX_MODULES = 20;
+const MAX_MODULES = 32;
 const MAX_FIELDS = 40;
 
 function checkValue(where, field, value) {
@@ -219,7 +219,7 @@ export function checkPortal(portal, app) {
   if (sections.some((s) => s.kind === 'events') !== (portal.store === 'audit')) fail(where, 'an events section goes with store "audit"');
   if (sections.some((s) => s.kind === 'activity') !== (portal.store === 'stats')) fail(where, 'an activity section goes with store "stats"');
   if (sections.some((s) => s.kind === 'members') && portal.id !== 'admin') fail(where, 'only the admin portal has a members section');
-  for (const k of Object.keys(portal)) if (!['id', 'name', 'description', 'modules', 'optionLists', 'kpis', 'widgets', 'sections', 'subscribe', 'store', 'reactions', 'tours'].includes(k)) fail(where, `unknown property ${k}`);
+  for (const k of Object.keys(portal)) if (!['id', 'name', 'description', 'modules', 'optionLists', 'kpis', 'widgets', 'sections', 'subscribe', 'store', 'reactions', 'tours', 'roleManagers'].includes(k)) fail(where, `unknown property ${k}`);
   for (const [i, tour] of (portal.tours ?? []).entries()) {
     const tw = `${where} tour ${tour.id ?? i + 1}`;
     if (!SLUG.test(tour.id ?? '') || tour.id === 'start' || portal.tours.findIndex((o) => o.id === tour.id) !== i) fail(tw, 'needs a kebab id of its own (not "start")');

@@ -81,6 +81,7 @@ function ClaimDrawer({ claim, onClose }: Readonly<{ claim: PortalRecord; onClose
       <KeyValues items={[
         ['Amount', formatMoney(num(v.amount))], ['Spent on', formatDate(str(v.date))], ['Category', str(v.category)], ['Vendor', str(v.vendor)],
         ['Receipt', str(v.receipt) && <Link href={str(v.receipt)} target="_blank" rel="noreferrer">Open the receipt</Link>], ['Sent', formatDateTime(claim.createdAt)],
+        ['Manager’s answer', str(v.managerDecision) && `${str(v.managerBy)} ${str(v.managerDecision)} it${str(v.managerNote) ? `: ${str(v.managerNote)}` : ''}`],
         ['Reviewed by', str(v.reviewedBy)], ['Reviewed', str(v.reviewedAt) && formatDateTime(str(v.reviewedAt))], ['Note to the employee', str(v.reviewNote)],
         ['Notes', str(v.notes)],
       ]} />

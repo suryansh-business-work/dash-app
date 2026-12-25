@@ -98,7 +98,7 @@ impl AppState {
     }
 }
 
-/// A plain organization member (not an owner, admin or platform admin): limited to their own records of owned modules.
+/// A plain organization member (not an owner, admin, platform admin or manager of this portal by a role): limited to their own records of owned modules.
 pub fn limited(user: &User, access: &OrgAccess) -> bool {
     !user.admin && access.role == "member"
 }

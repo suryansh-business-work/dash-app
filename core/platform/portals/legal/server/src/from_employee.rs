@@ -113,7 +113,7 @@ async fn accept(
             .await?;
         routes::receipt(records, org, &email, &who, &[&policy], &at).await?;
     }
-    if !read.is_current {
+    if !rules::good_hashes(&policy.values).contains(&hash) {
         return Ok(());
     }
     for r in having(records, org, REQUESTS, "policy", &policy.id).await? {

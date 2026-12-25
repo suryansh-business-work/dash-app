@@ -233,6 +233,10 @@ async fn keep_application(
             .await?
             .json()
     };
+    // Where HR opens the uploaded file: it stays here, for those who may open this portal.
+    let file_link = resume["id"]
+        .as_str()
+        .map(|id| format!("{}/api/o/{org}/files/{id}", portal_url("website")));
     let mut values = Map::new();
     values.insert("name".into(), json!(a.name));
     values.insert("email".into(), json!(a.email));
@@ -241,6 +245,10 @@ async fn keep_application(
     values.insert("role".into(), json!(text(&j.values, "title")));
     values.insert("resumeUrl".into(), json!(a.resume_url));
     values.insert("resume".into(), resume);
+    values.insert("resumeFileUrl".into(), json!(file_link));
+    values.insert("experience".into(), json!(a.experience));
+    values.insert("noticePeriod".into(), json!(a.notice_period));
+    values.insert("expectedPay".into(), json!(a.expected_pay));
     values.insert("portfolioUrl".into(), json!(a.portfolio_url));
     values.insert("coverNote".into(), json!(a.cover_note));
     values.insert("status".into(), json!("new"));

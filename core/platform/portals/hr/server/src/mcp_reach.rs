@@ -99,6 +99,9 @@ struct AssignArgs {
     paper_ids: Vec<String>,
     #[serde(default)]
     message: String,
+    /// Documents and contracts only: they get them to read, nobody signs.
+    #[serde(default)]
+    read_only: bool,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -299,12 +302,13 @@ fn papers() -> Vec<McpTool> {
         ),
         McpTool::write(
             "request_signatures",
-            "Asks Legal to have employees sign papers. Someone who was asked and has not answered is not asked again.",
+            "Asks Legal to have employees sign papers, or with read_only only to give them to read. Someone who was asked and has not answered is not asked again.",
             |call: ToolCall, a: AssignArgs| async move {
                 let input = AssignInput {
                     employees: a.employee_ids,
                     papers: a.paper_ids,
                     message: a.message,
+                    read_only: a.read_only,
                 };
                 assign(&call.state.records, &call.org, &call.actor, &input).await
             },
@@ -312,7 +316,7 @@ fn papers() -> Vec<McpTool> {
         .confirmed(),
         McpTool::write(
             "withdraw_signature_request",
-            "Takes back a request to sign that HR made and the person has not answered. Their link stops working.",
+            "Takes back a request to sign that HR made and the person has not answered, or a paper they got only to read. Their link stops working.",
             |call: ToolCall, a: RequestArgs| async move {
                 let st = &call.state.records;
                 legal_asks::take_back(st, &call.org, &call.actor, &a.request_id).await?;

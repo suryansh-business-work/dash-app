@@ -34,6 +34,8 @@ pub const EVENTS: [&str; 10] = [
 ];
 /// Forms for customers and partners: shown here only to whom Legal or HR asked.
 const CONSENT: &str = "consent";
+/// Policies Legal keeps for HR: the same.
+const HR_ONLY: &str = "hr";
 const GONE: &str = "Policy not found";
 pub const LEFT: &str = "Your employment has ended, so you cannot sign";
 
@@ -50,10 +52,26 @@ pub struct Policy {
     effective_date: Option<String>,
     content: String,
     content_hash: String,
+    /// Earlier wordings that only small corrections replaced, oldest first: accepting one of them still counts.
+    #[serde(default)]
+    still: Vec<String>,
     /// Legal says it must be accepted.
     must: bool,
     published: bool,
     order: f64,
+    /// Who Legal says can see it; blank is everyone.
+    #[serde(default)]
+    audience: String,
+}
+
+impl Policy {
+    fn only_if_asked(&self) -> bool {
+        self.category == CONSENT || self.audience == HR_ONLY
+    }
+
+    fn accepted_by(&self, a: &Accepted) -> bool {
+        a.content_hash == self.content_hash || self.still.contains(&a.content_hash)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -79,6 +97,11 @@ pub struct Paper {
 impl Paper {
     pub fn waits(&self) -> bool {
         matches!(self.status.as_str(), "sent" | "opened")
+    }
+
+    /// Given only to read: there is nothing to answer.
+    fn to_read(&self) -> bool {
+        self.status == "to-read"
     }
 }
 
@@ -161,13 +184,14 @@ pub async fn on_event(records: &Records, ev: &Envelope) -> ApiResult<()> {
             org_id: org,
         };
         papers(records).replace_one(one, &p).upsert(true).await?;
-        if !p.waits() && p.status != "signed" {
+        if !p.waits() && !p.to_read() && p.status != "signed" {
             signing::closed(records, &p.org_id, id).await?;
         }
-        if p.waits() && !before {
+        if (p.waits() || p.to_read()) && !before {
             let to = [p.signer.clone()];
             let key = format!("paper:{}", p.id);
-            tell(records, &p.org_id, &key, &to, &p.title, ev.hops + 1).await?;
+            let title = (p.title.as_str(), p.to_read());
+            tell(records, &p.org_id, &key, &to, title, ev.hops + 1).await?;
         }
     } else {
         let p = Policy {
@@ -179,13 +203,19 @@ pub async fn on_event(records: &Records, ev: &Envelope) -> ApiResult<()> {
             effective_date: text(v, "effectiveDate"),
             content: text(v, "content").unwrap_or_default(),
             content_hash: text(v, "contentHash").unwrap_or_default(),
+            still: text(v, "stillAccepted")
+                .unwrap_or_default()
+                .lines()
+                .map(str::to_owned)
+                .collect(),
             must: v.get("requiresAcceptance") != Some(&Value::Bool(false)),
             published: text(v, "status").as_deref() == Some("published"),
             order: v.get("sortOrder").and_then(Value::as_f64).unwrap_or(0.0),
+            audience: text(v, "audience").unwrap_or_default(),
             org_id: org,
         };
         policies(records).replace_one(one, &p).upsert(true).await?;
-        let all = p.published && p.must && !before;
+        let all = p.published && p.must && !p.only_if_asked() && !before;
         if all
             && for_everyone(records, &p.org_id)
                 .await?
@@ -194,8 +224,18 @@ pub async fn on_event(records: &Records, ev: &Envelope) -> ApiResult<()> {
             let profiles = store::every(records, &p.org_id, "profiles").await?;
             let here = profiles.iter().filter(|r| !store::exited(r));
             let to: Vec<String> = here.filter_map(|r| text(&r.values, "email")).collect();
-            let key = format!("policy:{}:{}", p.id, p.content_hash);
-            tell(records, &p.org_id, &key, &to, &p.title, ev.hops + 1).await?;
+            // A small correction is no news to who was told of the wording before it.
+            let wording = p.still.first().unwrap_or(&p.content_hash);
+            let key = format!("policy:{}:{wording}", p.id);
+            tell(
+                records,
+                &p.org_id,
+                &key,
+                &to,
+                (&p.title, false),
+                ev.hops + 1,
+            )
+            .await?;
         }
     }
     Ok(())
@@ -206,7 +246,7 @@ async fn tell(
     org: &str,
     key: &str,
     to: &[String],
-    title: &str,
+    (title, to_read): (&str, bool),
     hops: u32,
 ) -> ApiResult<()> {
     let mut here = Vec::new();
@@ -216,10 +256,21 @@ async fn tell(
             here.push(email.clone());
         }
     }
+    let (subject, text) = if to_read {
+        (
+            format!("To read: {title}"),
+            format!("You got \"{title}\" to read. There is nothing to sign."),
+        )
+    } else {
+        (
+            format!("To read and sign: {title}"),
+            format!("\"{title}\" waits for you to read and sign it."),
+        )
+    };
     let n = Notice {
         kind: "paper",
-        subject: format!("To read and sign: {title}"),
-        text: format!("\"{title}\" waits for you to read and sign it."),
+        subject,
+        text,
         link: notices::link("employee", org, "policies"),
     };
     notices::tell(records, org, key, &here, &n, hops).await
@@ -322,17 +373,15 @@ async fn policies_of(me: &Me<'_>, asked: &[Paper]) -> ApiResult<Vec<Mine>> {
     let everyone = for_everyone(me.records, me.org).await?;
     let mine = out.into_iter().filter_map(|policy| {
         let of = || signed.iter().filter(|a| a.policy == policy.id);
-        let now = of()
-            .find(|a| a.content_hash == policy.content_hash)
-            .cloned();
+        let now = of().find(|a| policy.accepted_by(a)).cloned();
         let request = asked
             .iter()
             .find(|r| r.kind == "policy" && r.paper == policy.id && r.waits())
             .cloned();
-        if policy.category == CONSENT && request.is_none() && of().next().is_none() {
+        if policy.only_if_asked() && request.is_none() && of().next().is_none() {
             return None;
         }
-        let must = policy.must && everyone.contains(&policy.category);
+        let must = policy.must && !policy.only_if_asked() && everyone.contains(&policy.category);
         Some(Mine {
             changed: now.is_none() && of().next().is_some(),
             waits: now.is_none() && (must || request.is_some()),

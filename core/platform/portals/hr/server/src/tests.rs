@@ -425,6 +425,30 @@ async fn a_payroll_run_is_held_approved_returned_and_released() {
 
 /// The payslips of Asha (released) and Ravi (on hold) as PDF files, for HR only.
 async fn payslips_as_pdf(w: &World, asha: &str, ravi: &str) {
+    let on_paper = |address: &str| json!({ "values": { "payslipAddress": address, "payslipContact": "hr@acme.com" } });
+    let (s, v) = w
+        .call(&w.hr, Method::PUT, "/settings", Some(on_paper("पुणे")))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    assert!(v["fields"]["payslipAddress"].is_string(), "{v}");
+    let (s, v) = w
+        .call(
+            &w.hr,
+            Method::PUT,
+            "/settings",
+            Some(on_paper(&"a".repeat(401))),
+        )
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    let (s, v) = w
+        .call(
+            &w.hr,
+            Method::PUT,
+            "/settings",
+            Some(on_paper("12 Park Road\nPune")),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
     for line in [asha, ravi] {
         let path = format!("/api/o/{ORG}/hr/payroll/lines/{line}/payslip");
         let res =
@@ -436,6 +460,10 @@ async fn payslips_as_pdf(w: &World, asha: &str, ravi: &str) {
         assert!(named.contains("payslip-2024-03-EMP-000"), "{named}");
         let bytes = to_bytes(res.into_body(), 1 << 20).await.unwrap();
         assert!(bytes.starts_with(b"%PDF-"));
+        for said in ["(Park)", "(Pune)", "(hr@acme.com)"] {
+            let found = bytes.windows(said.len()).any(|w| w == said.as_bytes());
+            assert!(found, "{said}");
+        }
         let (s, _) = w
             .call(
                 &w.member,

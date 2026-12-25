@@ -444,6 +444,10 @@
         { "key": "resume", "label": "Resume file", "type": "file", "accept": ["application/pdf", "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"], "maxSizeMb": 10 },
         { "key": "portfolioUrl", "label": "Portfolio", "type": "url" },
         { "key": "coverNote", "label": "Cover note", "type": "longtext", "search": true },
+        { "key": "experience", "label": "Experience", "type": "text" },
+        { "key": "noticePeriod", "label": "Notice period", "type": "text" },
+        { "key": "expectedPay", "label": "Expected pay", "type": "text", "private": true },
+        { "key": "resumeFileUrl", "label": "Uploaded resume link", "type": "url", "help": "Where the uploaded file opens, for HR's candidate." },
         { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "new", "list": true, "filter": true, "options": [{ "value": "new", "label": "New" }, { "value": "shortlisted", "label": "Shortlisted" }, { "value": "rejected", "label": "Rejected" }, { "value": "hired", "label": "Hired" }] }
       ]
     },

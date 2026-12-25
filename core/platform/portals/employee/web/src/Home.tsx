@@ -103,7 +103,7 @@ function Waiting({ h, go }: Readonly<{ h: Answer; go: (section: string) => strin
       )}
       {others > 0 && (
         <Alert severity="info" action={<Button color="inherit" size="small" href={go('team')}>My team</Button>}>
-          {`${others} ${others === 1 ? 'request, review or step' : 'requests, reviews or steps'} of your team ${others === 1 ? 'waits' : 'wait'} for you.`}
+          {`${others} ${others === 1 ? 'request, claim, review or step' : 'requests, claims, reviews or steps'} of your team ${others === 1 ? 'waits' : 'wait'} for you.`}
         </Alert>
       )}
       {due.length > 0 && (

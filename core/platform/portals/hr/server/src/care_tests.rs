@@ -398,3 +398,40 @@ async fn the_desk_shows_days_to_celebrate_and_open_people_work() {
     assert_eq!(o["work"]["trainingsLate"], 1);
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn what_an_applicant_wrote_on_the_website_is_on_the_candidate() {
+    let w = world().await;
+    let values = json!({ "name": "Asha", "email": "asha@x.co", "role": "Tester", "resumeUrl": "", "coverNote": "I like tests",
+        "resumeFileUrl": "https://website.test/api/o/acme/files/f1", "portfolioUrl": "https://asha.test",
+        "experience": "4 years", "noticePeriod": "One month", "expectedPay": "12 lakh a year" });
+    let data =
+        json!({ "id": "a1", "title": "Asha", "source": null, "changed": [], "values": values });
+    w.h.send(Envelope::new(
+        "website.applications.created",
+        "website",
+        ORG,
+        "asha@x.co",
+        0,
+        data,
+    ))
+    .await;
+    let all =
+        w.h.records
+            .all(ORG, "candidates", &Map::new())
+            .await
+            .unwrap();
+    let got = &all[0].values;
+    for key in [
+        "coverNote",
+        "resumeFileUrl",
+        "portfolioUrl",
+        "experience",
+        "noticePeriod",
+        "expectedPay",
+    ] {
+        assert_eq!(got[key], values[key], "{key}");
+    }
+    assert_eq!(got["stage"], "applied");
+    w.h.drop().await;
+}
