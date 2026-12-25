@@ -223,6 +223,22 @@ pub async fn due_now(records: &Records, name: &str) -> Result<(), mongodb::error
     Ok(())
 }
 
+/// Tech asks a portal to run one of its jobs now, because a platform admin pressed the button.
+pub const RUN: &str = "tech.job-runs.created";
+
+/// Only the portal it names listens, and only to Tech; a name that is no job of it changes nothing.
+pub(crate) async fn on_event(
+    records: &Records,
+    ev: &crate::events::Envelope,
+) -> Result<(), String> {
+    let asked = &ev.data["values"];
+    if ev.kind != RUN || ev.source != "tech" || asked["portal"] != records.def.id.as_str() {
+        return Ok(());
+    }
+    let job = asked["job"].as_str().unwrap_or_default();
+    due_now(records, job).await.map_err(|e| e.to_string())
+}
+
 /// The runner of `serve`: every second, starts each due schedule whose lease it gets.
 pub async fn run(records: Records) {
     if records.hooks.schedules.is_empty() {

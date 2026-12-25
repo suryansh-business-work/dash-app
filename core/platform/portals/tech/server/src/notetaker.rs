@@ -30,7 +30,7 @@ const TOLD: &str = "tech.notetaker.snapshot";
 pub const EVERY: Duration = Duration::from_secs(60);
 const KEPT: &str = "tech_note_taker";
 /// The portals whose meetings it joins.
-const PORTALS: [&str; 4] = ["ai", "crm", "employee", "tech"];
+const PORTALS: [&str; 5] = ["ai", "bookings", "crm", "employee", "tech"];
 const LANGUAGES: [&str; 5] = ["", "auto", "mixed", "hi", "en"];
 /// Once paused, the server must be this many points under the limit before meetings are joined again.
 const ROOM: f64 = 5.0;
@@ -358,7 +358,7 @@ mod tests {
             (&Value::Null, &json!(false), &json!(""))
         );
         assert_eq!(r["server"]["memory"], 75.0);
-        assert_eq!(r["portals"][1]["id"], "crm");
+        assert_eq!(r["portals"][1]["id"], "bookings");
 
         // The memory is 75% full: a limit of 70 pauses, and a limit of 90 ends it.
         let save = async |memory: i64| {

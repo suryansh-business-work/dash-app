@@ -13,7 +13,7 @@ import { useState } from 'react';
 import { databasePath, serverPath, trafficPath, type DatabaseInfo, type Measured, type Reading, type Room, type ServerInfo, type Traffic } from './api.ts';
 import { byteText, Empty, Loaded, Rows, Stats } from './common.tsx';
 
-const SPANS: Array<[number, string]> = [[1, 'Last day'], [7, 'Last 7 days'], [30, 'Last 30 days']];
+export const SPANS: Array<[number, string]> = [[1, 'Last day'], [7, 'Last 7 days'], [30, 'Last 30 days']];
 const LEVELS = [['cpu', 'Processor'], ['memory', 'Memory'], ['disk', 'Disk']] as const;
 
 const roomText = (r: Room) => `${byteText(r.used)} of ${byteText(r.total)}`;
@@ -46,7 +46,7 @@ export function Server({ title }: Readonly<{ title: string }>) {
   );
 }
 
-const when = (at: string) => at.slice(5, 16).replace('T', ' ');
+export const when = (at: string) => at.slice(5, 16).replace('T', ' ');
 
 function Answers({ traffic }: Readonly<{ traffic: Traffic }>) {
   const { total, points, portals } = traffic;

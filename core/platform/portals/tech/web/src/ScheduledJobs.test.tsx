@@ -1,6 +1,7 @@
 import { formatDateTime } from '@dashapp/platform-ui';
 import { mockApi, renderPage, sessionAs } from '@dashapp/platform-ui/testing';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { ScheduledJob, ScheduledJobs as Report } from './api.ts';
 import { options, pick, TECH } from './fixtures.ts';
@@ -47,6 +48,27 @@ describe('Scheduled jobs', () => {
     expect(row('tech.readings').getByText('Working')).toBeInTheDocument();
     expect(screen.getByText(/Another portal tells only of a run that failed/)).toBeInTheDocument();
     expect(api.to(`GET ${JOBS}`).map((c) => c.query.get('days'))).toEqual(['7']);
+  });
+
+  it('runs one at once after a question, and says when it cannot', async () => {
+    const [stalled, , running] = report.jobs;
+    const api = mockApi({ [`GET ${JOBS}`]: { ...report, jobs: [stalled, { ...running, about: 'Checks every monitor.' }, job({ id: 'tech:x', job: 'x', about: 'Does x.' })] }, [`POST ${JOBS}`]: { asked: true } });
+    renderPage(<ScheduledJobs org="acme" />, root);
+    expect(await screen.findByRole('button', { name: 'Run tech.monitors now' })).toBeDisabled();
+    expect(screen.getByText('Tech · Checks every monitor.')).toBeInTheDocument();
+    for (const answer of ['Cancel', 'Run now']) {
+      await userEvent.click(screen.getByRole('button', { name: 'Run x now' }));
+      const dialog = await screen.findByRole('dialog');
+      expect(within(dialog).getByText(/Does x\./)).toBeInTheDocument();
+      await userEvent.click(within(dialog).getByRole('button', { name: answer }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    }
+    expect(await screen.findByText('It starts within a minute.')).toBeInTheDocument();
+    expect(api.to(`POST ${JOBS}`).map((c) => c.body)).toEqual([{ id: 'tech:x' }]);
+    api.set(`POST ${JOBS}`, { status: 409, body: { error: 'It is running now.' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Run tech.upkeep now' }));
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Run now' }));
+    expect(await screen.findByText('It is running now.')).toBeInTheDocument();
   });
 
   it('counts the days of failures, and says when all is well', async () => {

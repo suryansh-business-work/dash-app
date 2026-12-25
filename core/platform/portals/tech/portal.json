@@ -364,6 +364,10 @@
               "label": "Released"
             },
             {
+              "value": "failed",
+              "label": "Failed"
+            },
+            {
               "value": "rolled-back",
               "label": "Rolled back"
             }
@@ -400,6 +404,49 @@
           "type": "text",
           "list": true,
           "search": true
+        },
+        {
+          "key": "startedAt",
+          "label": "Deploy started",
+          "type": "datetime"
+        },
+        {
+          "key": "finishedAt",
+          "label": "Deploy ended",
+          "type": "datetime"
+        },
+        {
+          "key": "smokeTest",
+          "label": "Smoke test",
+          "type": "select",
+          "filter": true,
+          "help": "Whether the short check right after the deploy worked.",
+          "options": [
+            {
+              "value": "passed",
+              "label": "Passed"
+            },
+            {
+              "value": "failed",
+              "label": "Failed"
+            },
+            {
+              "value": "skipped",
+              "label": "Not run"
+            }
+          ]
+        },
+        {
+          "key": "services",
+          "label": "Services",
+          "type": "tags",
+          "help": "What was deployed, such as api or website."
+        },
+        {
+          "key": "runUrl",
+          "label": "Deploy run",
+          "type": "url",
+          "help": "The page of the build server about this deploy."
         },
         {
           "key": "notes",
@@ -516,6 +563,64 @@
           "search": true
         },
         {
+          "key": "category",
+          "label": "Kind",
+          "type": "select",
+          "list": true,
+          "filter": true,
+          "options": [
+            {
+              "value": "software",
+              "label": "Fault in our software"
+            },
+            {
+              "value": "deploy",
+              "label": "A release or a change"
+            },
+            {
+              "value": "infrastructure",
+              "label": "Server or network"
+            },
+            {
+              "value": "capacity",
+              "label": "Too much load"
+            },
+            {
+              "value": "provider",
+              "label": "A provider we use"
+            },
+            {
+              "value": "security",
+              "label": "Security"
+            },
+            {
+              "value": "data",
+              "label": "Data"
+            },
+            {
+              "value": "human",
+              "label": "A mistake by a person"
+            },
+            {
+              "value": "other",
+              "label": "Something else"
+            }
+          ]
+        },
+        {
+          "key": "systems",
+          "label": "Affected systems",
+          "type": "tags",
+          "help": "What was hit inside, such as database or payments. Visitors do not see it."
+        },
+        {
+          "key": "rootCause",
+          "label": "Root cause",
+          "type": "longtext",
+          "search": true,
+          "help": "Why it happened, once you know. Visitors do not see it."
+        },
+        {
           "key": "postmortemUrl",
           "label": "Post-mortem",
           "type": "url"
@@ -534,6 +639,69 @@
           "list": true,
           "filter": true,
           "help": "Visitors of the status page see the title, the customer impact and the updates."
+        }
+      ]
+    },
+    {
+      "id": "incident-actions",
+      "name": "Follow-ups",
+      "singular": "Follow-up",
+      "description": "What is still to be done after an incident, so that it does not happen again.",
+      "titleField": "title",
+      "boardField": "status",
+      "defaultSort": {
+        "field": "dueDate",
+        "dir": "asc"
+      },
+      "fields": [
+        {
+          "key": "title",
+          "label": "What to do",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "incident",
+          "label": "Incident",
+          "type": "ref",
+          "module": "incidents",
+          "required": true,
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "owner",
+          "label": "Owner",
+          "type": "email",
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "dueDate",
+          "label": "Due",
+          "type": "date",
+          "list": true
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "required": true,
+          "defaultValue": "open",
+          "list": true,
+          "filter": true,
+          "options": [
+            {
+              "value": "open",
+              "label": "Open"
+            },
+            {
+              "value": "done",
+              "label": "Done"
+            }
+          ]
         }
       ]
     },
@@ -2089,6 +2257,14 @@
           "search": true
         },
         {
+          "key": "number",
+          "label": "Number",
+          "type": "text",
+          "list": true,
+          "search": true,
+          "help": "Set by itself. Whoever has it can ask on the status page how the report stands."
+        },
+        {
           "key": "status",
           "label": "Status",
           "type": "select",
@@ -2181,7 +2357,8 @@
         {
           "key": "resolution",
           "label": "Resolution",
-          "type": "longtext"
+          "type": "longtext",
+          "help": "The person who reported it reads this too."
         },
         {
           "key": "incident",
@@ -4635,6 +4812,13 @@
       "module": "incidents",
       "group": "Status",
       "waiting": "active-incidents"
+    },
+    {
+      "id": "incident-actions",
+      "label": "Incident follow-ups",
+      "kind": "module",
+      "module": "incident-actions",
+      "group": "Status"
     },
     {
       "id": "maintenance",

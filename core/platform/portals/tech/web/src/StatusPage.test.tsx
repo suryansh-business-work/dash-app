@@ -153,6 +153,31 @@ describe('The public page', () => {
     expect(api.to(`POST ${PATH}`)[1]?.body).toEqual({ summary: 'Cannot pay', details: '', email: '', service: 'Shop', website: '', screenshots: ['f1'] });
   });
 
+  it('gives a report a number, and shows by it how the report stands', async () => {
+    const api = mockApi({ [`GET ${PATH}`]: { kind: 'status', org, page: { ...quietBoard, acceptReports: true } }, [`POST ${PATH}`]: { saved: true, number: 'PR-ABCD-EFGH-JKLM' } });
+    window.history.replaceState(null, '', '/s/abc?report=PR-ABCD');
+    render(<PublicPage token="abc" />);
+    await userEvent.type(await screen.findByLabelText(/What went wrong/), 'Cannot pay');
+    await userEvent.click(screen.getByRole('button', { name: 'Send report' }));
+    expect(await screen.findByText('PR-ABCD-EFGH-JKLM')).toBeInTheDocument();
+    const field = screen.getByLabelText('Number of your report');
+    expect(field).toHaveValue('PR-ABCD');
+    const show = () => userEvent.click(screen.getByRole('button', { name: 'Show how it stands' }));
+    await show();
+    expect(await screen.findByText('It looks like PR-ABCD-EFGH-JKLM.')).toBeInTheDocument();
+    await userEvent.clear(field);
+    await userEvent.type(field, 'pr-abcd-efgh-jklm');
+    const found = { number: 'PR-ABCD-EFGH-JKLM', summary: 'Cannot pay', status: 'investigating', said: null, reportedAt: '2026-12-19T10:00:00Z', changedAt: '2026-12-19T11:00:00Z' };
+    api.set(`POST ${PATH}`, found);
+    await show();
+    expect(await screen.findByText(/We are looking into it/)).toBeInTheDocument();
+    api.set(`POST ${PATH}`, { ...found, status: 'resolved', said: 'The card reader is back.' });
+    await show();
+    expect(await screen.findByText(/It is solved. The card reader is back/)).toBeInTheDocument();
+    expect(api.to(`POST ${PATH}`)[1]?.body).toEqual({ step: 'look-up', number: 'PR-ABCD-EFGH-JKLM' });
+    window.history.replaceState(null, '', '/');
+  });
+
   it('says when a report did not go out', async () => {
     mockApi({ [`GET ${PATH}`]: { org: { ...org, logo: null }, page: { ...quietBoard, acceptReports: true } } });
     render(<PublicPage token="abc" />);

@@ -97,7 +97,7 @@ function Report({ detail: { report: r, similar, history }, open, reload, gone }:
             <FormSelect name="status" label="State">{REPORT_STATES.map((s) => <MenuItem key={s} value={s}><Status value={s} /></MenuItem>)}</FormSelect>
             <FormSelect name="severity" label="Severity">{SEVERITIES.map((s) => <MenuItem key={s} value={s}><Status value={s === 'critical' ? 'urgent' : s} /></MenuItem>)}</FormSelect>
           </Stack>
-          <FormText name="resolution" label="What helped, or why nothing is done" multiline minRows={2} />
+          <FormText name="resolution" label="What helped, or why nothing is done" hint="The person who reported it reads this too." multiline minRows={2} />
           <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1 }}>
             <FormSubmit disabled={busy} />
             {make('incident', 'Make an incident')}
@@ -109,7 +109,7 @@ function Report({ detail: { report: r, similar, history }, open, reload, gone }:
       <PanelSection title="Details">
         <KeyValues
           items={[
-            ['Service', str(v.service)], ['Page or screen', str(v.page)], ['Reported by', str(v.reportedBy)], ['Reported', formatDateTime(r.createdAt)],
+            ['Number', str(v.number)], ['Service', str(v.service)], ['Page or screen', str(v.page)], ['Reported by', str(v.reportedBy)], ['Reported', formatDateTime(r.createdAt)],
             ['Incident', r.refs?.incident?.title], ['Issue', r.refs?.issue?.title], ['Closed', str(v.closedAt) && formatDateTime(str(v.closedAt))],
           ]}
         />

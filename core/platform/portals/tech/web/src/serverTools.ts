@@ -29,6 +29,9 @@ export type Container = {
   exitCode: number | null; outOfMemory: boolean; restarts: number; guarded: boolean; own: boolean;
   usage: { cpu: number | null; memory: number | null; memoryText: string } | null;
 };
+type Used = { cpu: number; cpuPeak: number; memory: number; memoryPeak: number };
+/** What each service used in the last days, the busiest first, and the line of the chosen one. */
+export type Usage = { days: number; chosen: string | null; services: Array<Used & { name: string }>; points: Array<Used & { at: string }> };
 export type Command = { id: string; label: string; about: string; changes: boolean; line: string };
 export type Output = { id: string; line: string; ok: boolean; output: string; ms: number };
 export type AppVersion = {
@@ -45,6 +48,8 @@ export type Activity = { lines: AuditLine[]; jobs: Job[] };
 const base = (org: string) => `/api/o/${encodeURIComponent(org)}/tech/server-tools`;
 /** The address of one tool; the overview without a name. */
 export const toolPath = (org: string, tool = '') => (tool ? `${base(org)}/${tool}` : base(org));
+export const usagePath = (org: string, days: number, service: string) =>
+  `/api/o/${encodeURIComponent(org)}/tech/container-usage?days=${days}${service ? `&service=${encodeURIComponent(service)}` : ''}`;
 export const backupFile = (org: string, id: string) => `${base(org)}-file/${id}`;
 export const appFile = (org: string, app: string, version: string, name: string) => [`${base(org)}-app`, app, version, encodeURIComponent(name)].join('/');
 /** Asks for something to be done. Everything that changes something says why. */

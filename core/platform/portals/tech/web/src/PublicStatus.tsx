@@ -13,7 +13,7 @@ import { useState } from 'react';
 import type { PageIncident, PublicStatus } from './api.ts';
 import { percent, RobotTrap, Status, UptimeBars, useAct } from './common.tsx';
 import { PictureField, type Sent } from './pictures.tsx';
-import { reportSchema, subscribeSchema } from './schemas.ts';
+import { lookUpSchema, reportSchema, subscribeSchema } from './schemas.ts';
 
 const OVERALL: Record<string, { tone: 'success' | 'warning' | 'error' | 'info'; text: string }> = {
   operational: { tone: 'success', text: 'Everything works.' },
@@ -94,27 +94,61 @@ export function StatusBoard({ page }: Readonly<{ page: PublicStatus }>) {
 
 /** "Something is wrong?": what a visitor saw. */
 function ReportForm({ token, path, services }: Readonly<{ token: string; path: string; services: string[] }>) {
-  const [sent, setSent] = useState(false);
+  const [sent, setSent] = useState<{ number?: string } | null>(null);
   const [pictures, setPictures] = useState<Sent[]>([]);
   const form = useSchemaForm(reportSchema, {
     defaultValues: { summary: '', details: '', email: '', service: '', website: '' },
     onSubmit: async (report) => {
-      await request(path, { method: 'POST', body: { ...report, screenshots: pictures.map((p) => p.id) } });
-      setSent(true);
+      setSent(await request<{ number?: string }>(path, { method: 'POST', body: { ...report, screenshots: pictures.map((p) => p.id) } }));
     },
   });
   return (
     <Card title="Something is wrong?">
-      {sent ? <Alert severity="success">Thank you. The team has your report.</Alert> : (
+      {sent ? (
+        <Alert severity="success">
+          Thank you. The team has your report.
+          {sent.number && <> Its number is <strong>{sent.number}</strong>: note it down, it shows you below how the report stands.</>}
+        </Alert>
+      ) : (
         <Form form={form}>
           <FormText name="summary" label="What went wrong" required />
           {services.length > 0 && <FormSelect name="service" label="Where" none="I am not sure" options={services.map((s) => ({ value: s, label: s }))} />}
           <FormText name="details" label="What were you doing?" multiline minRows={3} />
           <PictureField token={token} sent={pictures} onChange={setPictures} />
-          <FormText name="email" label="Your email (optional)" type="email" autoComplete="email" />
+          <FormText name="email" label="Your email (optional)" hint="We write to it when your report moves on." type="email" autoComplete="email" />
           <RobotTrap form={form} />
           <FormSubmit busyLabel="Sending…" sx={{ alignSelf: 'flex-start' }}>Send report</FormSubmit>
         </Form>
+      )}
+    </Card>
+  );
+}
+
+type Found = { number: string; summary: string; status: string; said: string | null; reportedAt: string; changedAt: string };
+const STANDS: Record<string, string> = { open: 'We have it, and look into it soon.', investigating: 'We are looking into it.', resolved: 'It is solved.', dismissed: 'We closed it.' };
+
+/** How a report stands, for whoever has its number. The link in our emails brings the number along. */
+function LookUpForm({ path }: Readonly<{ path: string }>) {
+  const [found, setFound] = useState<Found | null>(null);
+  const form = useSchemaForm(lookUpSchema, {
+    defaultValues: { number: new URLSearchParams(window.location.search).get('report') ?? '' },
+    onSubmit: async (asked) => {
+      setFound(null);
+      setFound(await request<Found>(path, { method: 'POST', body: { step: 'look-up', ...asked } }));
+    },
+  });
+  return (
+    <Card title="Follow your report">
+      <Form form={form}>
+        <FormText name="number" label="Number of your report" hint="It was shown when you sent it, and is in our emails about it." />
+        <FormSubmit busyLabel="Looking…" sx={{ alignSelf: 'flex-start' }}>Show how it stands</FormSubmit>
+      </Form>
+      {found && (
+        <Alert severity={found.status === 'resolved' ? 'success' : 'info'} sx={{ mt: 2 }}>
+          <Typography variant="subtitle2" component="h3">{found.summary}</Typography>
+          {STANDS[found.status]}{found.said && ` ${found.said}`}
+          <Typography variant="caption" component="div">Reported {when(found.reportedAt)}, last changed {when(found.changedAt)}</Typography>
+        </Alert>
       )}
     </Card>
   );
@@ -133,10 +167,10 @@ function SubscribeForm({ path }: Readonly<{ path: string }>) {
     },
   });
   return (
-    <Card title="Hear about incidents by email">
+    <Card title="Hear about incidents and planned work by email">
       {sent ? <Alert severity="success">Look in your inbox: the emails start once you confirm the address there.</Alert> : (
         <Form form={form}>
-          <Typography variant="body2">An email when something breaks, when there is news, and when it works again. Every one has a link to stop them.</Typography>
+          <Typography variant="body2">An email when something breaks, when there is news, when it works again, and before planned work. Every one has a link to stop them.</Typography>
           <FormText name="email" label="Your email address" type="email" autoComplete="email" required />
           <RobotTrap form={form} />
           <FormSubmit busyLabel="Sending…" sx={{ alignSelf: 'flex-start' }}>Send me emails</FormSubmit>
@@ -147,8 +181,8 @@ function SubscribeForm({ path }: Readonly<{ path: string }>) {
 }
 
 const MAIL: Record<string, { text: string; to: boolean; button: string }> = {
-  waiting: { text: 'gets an email about every incident once you confirm it.', to: true, button: 'Yes, send me emails' },
-  confirmed: { text: 'gets an email about every incident.', to: false, button: 'Stop the emails' },
+  waiting: { text: 'gets an email about every incident and planned work once you confirm it.', to: true, button: 'Yes, send me emails' },
+  confirmed: { text: 'gets an email about every incident and planned work.', to: false, button: 'Stop the emails' },
   gone: { text: 'gets no emails any more.', to: true, button: 'Send them again' },
 };
 
@@ -174,6 +208,7 @@ export function StatusVisitor({ token, path, page }: Readonly<{ token: string; p
       <StatusBoard page={page} />
       {page.acceptSubscribers && <SubscribeForm path={path} />}
       {page.acceptReports && <ReportForm token={token} path={path} services={page.services.map((s) => s.name)} />}
+      {page.acceptReports && <LookUpForm path={path} />}
     </>
   );
 }

@@ -2,7 +2,7 @@
 
 use crate::clock::{HOUR_MS, format, now_ms};
 use crate::jobs;
-use crate::status_tests::{GET, online};
+use crate::status_tests::{GET, POST, online};
 use crate::tests::{ORG, World};
 use axum::http::StatusCode;
 use mongodb::bson::{Bson, DateTime, Document, doc};
@@ -200,5 +200,35 @@ async fn only_the_platform_team_sees_the_jobs() {
             .await
             .is_err()
     );
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn the_platform_team_runs_a_job_at_once() {
+    let (w, _) = online().await;
+    let run = |id: &str| Some(json!({ "id": id }));
+    let path = "/runtime/jobs";
+    assert_eq!(
+        w.status(&w.owner, POST, path, run("tech:tech.it")).await,
+        CLOSED
+    );
+    w.h.run_schedules().await;
+    assert!(!w.h.run_schedules().await.contains(&"tech.it".to_owned()));
+    let v = w.jobs().await;
+    assert!(job(&v, "tech:tech.it")["about"].is_string());
+    w.ok(&w.root, POST, path, run("tech:tech.it")).await;
+    assert!(w.h.run_schedules().await.contains(&"tech.it".to_owned()));
+    // One that runs, one that nobody knows, and one of another portal that failed before.
+    let until = DateTime::from_millis(now_ms() + 60_000);
+    w.row("tech.it", doc! { "leaseUntil": until }).await;
+    let busy = w.status(&w.root, POST, path, run("tech:tech.it")).await;
+    assert_eq!(busy, StatusCode::CONFLICT);
+    for gone in ["tech:tech.nothing", "crm:crm.digest", "odd"] {
+        let s = w.status(&w.root, POST, path, run(gone)).await;
+        assert_eq!(s, StatusCode::NOT_FOUND, "{gone}");
+    }
+    w.h.send(failed_run("crm", "crm.digest", "no mail")).await;
+    w.ok(&w.root, POST, path, run("crm:crm.digest")).await;
+    assert_eq!(w.told(portal_engine::schedule::RUN).await, 2);
     w.h.drop().await;
 }

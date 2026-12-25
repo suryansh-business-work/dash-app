@@ -43,6 +43,7 @@ pub fn router(net: Net) -> Router<AppState> {
             put(reword).delete(unsay),
         )
         .route(&format!("{t}/errors/summary"), get(error_summary))
+        .route(&format!("{t}/errors/fix-prompt"), get(fix_prompt))
         .route(&format!("{t}/errors/{{id}}"), get(error).put(triage))
         .route(&format!("{t}/errors/{{id}}/issue"), post(issue))
         .route(&format!("{t}/errors/{{id}}/bug"), post(bug))
@@ -165,6 +166,23 @@ async fn unsay(
 async fn error_summary(State(s): State<AppState>, h: HeaderMap, Path(org): Place) -> Answer {
     member(&s, &h, &org).await?;
     Ok(Json(errors::summary(&s.records, &org).await?))
+}
+
+#[derive(serde::Deserialize)]
+struct Which {
+    id: Option<String>,
+}
+
+async fn fix_prompt(
+    State(s): State<AppState>,
+    h: HeaderMap,
+    Path(org): Place,
+    axum::extract::Query(q): axum::extract::Query<Which>,
+) -> Answer {
+    member(&s, &h, &org).await?;
+    Ok(Json(
+        errors::fix_prompt(&s.records, &org, q.id.as_deref()).await?,
+    ))
 }
 
 async fn error(State(s): State<AppState>, h: HeaderMap, Path((org, id)): Thing) -> Answer {

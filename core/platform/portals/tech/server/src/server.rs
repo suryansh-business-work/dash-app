@@ -392,12 +392,14 @@ fn points(rows: &[Document], span: i64) -> Vec<Value> {
 }
 
 #[derive(Deserialize)]
-struct Days {
-    days: Option<i64>,
+pub struct Days {
+    pub days: Option<i64>,
+    /// The service a chart of the containers shows.
+    pub service: Option<String>,
 }
 
 /// The window a page asks for, and how long a point of it lasts.
-fn window(days: Option<i64>) -> (i64, i64) {
+pub fn window(days: Option<i64>) -> (i64, i64) {
     match days {
         Some(1) => (1, 2 * EVERY_MS),
         Some(30) => (30, 4 * HOUR_MS),

@@ -1401,6 +1401,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `tech.error-groups.*` | Errors |  |
 | `tech.releases.*` | Releases | Tech |
 | `tech.incidents.*` | Incidents | Communications |
+| `tech.incident-actions.*` | Follow-ups |  |
 | `tech.monitors.*` | Monitors |  |
 | `tech.maintenance.*` | Maintenance |  |
 | `tech.feature-flags.*` | Feature flags |  |
@@ -1412,7 +1413,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `tech.deletion-requests.*` | Account deletions | Communications, Legal, Customers |
 | `tech.env-keys.*` | Environment keys |  |
 | `tech.backups.*` | Backups |  |
-| `tech.status-reports.*` | Status reports |  |
+| `tech.status-reports.*` | Status reports | Tech |
 | `tech.runtime-errors.*` | Runtime errors |  |
 | `tech.login-verifications.*` | Login verifications | Communications |
 | `tech.package-updates.*` | Package updates |  |
@@ -1429,6 +1430,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `tech.it-network.*` | Network |  |
 | `tech.bug-requests.created` | Bug requests | Tests |
 | `tech.dns-changes.created` | DNS changes |  |
+| `tech.job-runs.created` | Job runs |  |
 | `tech.mails.created` | Mails | Communications |
 | `tech.meeting-requests.created` | Meeting requests | AI |
 | `tech.monitor-changes.created` | Monitor changes |  |
@@ -1462,6 +1464,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `*.screen-errors.created` | Every portal | A page broke | own code |
 | `*.server-errors.created` | Every portal | The server failed at something | own code |
 | `ai.notetaker-health.snapshot` | AI | Notetaker health | own code |
+| `tech.status-reports.updated` | Tech | Status reports | own code |
 | `*.definition.snapshot` | Every portal | The definition of the portal | own code |
 | `integrations.ai-answers.created` | Integrations | AI answers | own code |
 

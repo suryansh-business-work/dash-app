@@ -632,6 +632,17 @@ async fn schedules_run_once_per_tick() {
         .unwrap();
     assert!(h.run_schedules().await.contains(&"crm.tick".to_string()));
     assert_eq!(ticks.count_documents(doc! {}).await.unwrap(), 2);
+    // Tech asks for a run: only the portal it names, and only Tech.
+    let asks = |from: &str, portal: &str| {
+        let data = json!({ "id": "x", "title": "", "values": { "portal": portal, "job": "crm.tick" }, "changed": [], "source": null });
+        crate::events::Envelope::new(crate::schedule::RUN, from, "acme", "root@x", 0, data)
+    };
+    for quiet in [asks("hr", "crm"), asks("tech", "hr")] {
+        h.send(quiet).await;
+    }
+    assert!(!h.run_schedules().await.contains(&"crm.tick".to_string()));
+    h.send(asks("tech", "crm")).await;
+    assert!(h.run_schedules().await.contains(&"crm.tick".to_string()));
     let row = h
         .records
         .db
@@ -640,7 +651,7 @@ async fn schedules_run_once_per_tick() {
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(row.get_i64("runs").unwrap(), 2);
+    assert_eq!(row.get_i64("runs").unwrap(), 3);
     assert!(
         row.get_datetime("nextAt").unwrap().timestamp_millis()
             > mongodb::bson::DateTime::now().timestamp_millis() + 3_000_000

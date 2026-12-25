@@ -1,9 +1,9 @@
-//! People who get an email when an incident on the status page starts, changes or ends. Everyone asks for it
+//! People who get an email when an incident on the status page starts, changes or ends, and about planned work. Everyone asks for it
 //! themselves on that page and confirms their address by the link sent to it; the same link, which is in every email,
 //! stops them. The page answers every address the same way, so nobody learns who gets these emails.
 
 use crate::clock::{DAY_MS, MINUTE_MS, flag, format, now_ms, parse, text};
-use crate::incidents::{self, INCIDENTS};
+use crate::incidents::{self, INCIDENTS, MAINTENANCE};
 use crate::mails::{self, Letter};
 use crate::monitors::{kept_for, whole};
 use crate::routes::{every, field_error, manager};
@@ -16,6 +16,7 @@ use futures::TryStreamExt;
 use mongodb::bson::{DateTime, Document, doc};
 use mongodb::options::IndexOptions;
 use mongodb::{Collection, Database, IndexModel};
+use portal_engine::clock::Clock;
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::http::AppState;
 use portal_engine::links::{NewLink, PageCtx, PublicPage};
@@ -123,7 +124,7 @@ pub async fn ask(records: &Records, org: &str, body: &Value) -> ApiResult<Value>
         about: "status-page".into(),
         subject: "Confirm that you want our status emails".into(),
         lines: vec![
-            "Somebody asked for an email to this address when one of our services has a problem."
+            "Somebody asked for an email to this address when one of our services has a problem or planned work."
                 .into(),
             "Confirm it on the next page. If it was not you, do nothing: you will hear no more."
                 .into(),
@@ -180,7 +181,7 @@ async fn choose(records: &Records, org: &str, id: &str, body: &Value) -> ApiResu
 
 // ---- Telling them ----
 
-/// Every minute: what happened to the incidents on the status pages since people were last told.
+/// Every minute: what happened to the incidents and the planned work on the status pages since people were last told.
 pub async fn sweep(records: &Records) -> Result<(), String> {
     let confirmed = doc! { "confirmedAt": { "$exists": true } };
     let told = async {
@@ -210,14 +211,21 @@ fn stands(i: &RecordView, newest: Option<&Value>) -> (String, i64) {
 }
 
 /// Whether this is news, which it is once. An incident that is over already when it is first seen is not.
-async fn is_news(records: &Records, org: &str, id: &str, status: &str, at: i64) -> ApiResult<bool> {
+async fn is_news(
+    records: &Records,
+    org: &str,
+    id: &str,
+    status: &str,
+    at: i64,
+    over: bool,
+) -> ApiResult<bool> {
     let told: Collection<Document> = records.db.collection(TOLD);
     let key = format!("{org}:{id}");
     let now = doc! { "orgId": org, "status": status, "update": at, "at": DateTime::now() };
     let Some(d) = told.find_one(doc! { "_id": &key }).await? else {
         let mut row = now;
         row.insert("_id", key);
-        return Ok(told.insert_one(row).await.is_ok() && status != "resolved");
+        return Ok(told.insert_one(row).await.is_ok() && !over);
     };
     let before = (d.get_str("status").unwrap_or_default(), whole(&d, "update"));
     if before.0 == status && before.1 >= at {
@@ -228,10 +236,97 @@ async fn is_news(records: &Records, org: &str, id: &str, status: &str, at: i64) 
     Ok(moved.modified_count > 0)
 }
 
+/// Whether nobody was told of `what` before; from now on somebody was.
+pub async fn first_time(records: &Records, org: &str, what: &str) -> ApiResult<bool> {
+    let told: Collection<Document> = records.db.collection(TOLD);
+    let key = format!("{org}:{what}");
+    if told.find_one(doc! { "_id": &key }).await?.is_some() {
+        return Ok(false);
+    }
+    let row = doc! { "_id": key, "orgId": org, "at": DateTime::now() };
+    Ok(told.insert_one(row).await.is_ok())
+}
+
+/// Everybody who confirmed, each with the address that stops their emails.
+async fn confirmed(records: &Records, org: &str) -> ApiResult<Vec<(String, Option<String>)>> {
+    let to: Vec<Document> = people(records)
+        .find(doc! { "orgId": org, "confirmedAt": { "$exists": true } })
+        .await?
+        .try_collect()
+        .await?;
+    let word = |d: &Document, k: &str| d.get_str(k).unwrap_or_default().to_owned();
+    Ok(to
+        .iter()
+        .map(|d| (word(d, "email"), Some(word(d, "url"))))
+        .collect())
+}
+
+/// Planned work on the page: when it is planned, moved, started, over or called off.
+async fn tell_of_work(records: &Records, org: &str, page: Option<&str>) -> ApiResult<()> {
+    let mut all = every(records, org, MAINTENANCE).await?;
+    let lately = now_ms() - DAY_MS;
+    let at = |w: &RecordView, key: &str| text(&w.values, key).unwrap_or_default();
+    all.retain(|w| {
+        flag(&w.values, "public") && parse(&at(w, "endsAt")).is_some_and(|ends| ends > lately)
+    });
+    let clock = Clock::of(records, org).await?;
+    let times = all
+        .iter()
+        .flat_map(|w| [at(w, "startsAt"), at(w, "endsAt")])
+        .collect::<Vec<_>>();
+    let times = clock.read(times.iter().map(String::as_str)).await?;
+    for w in &all {
+        let status = incidents::maintenance_status(w, now_ms());
+        let (from, to) = (at(w, "startsAt"), at(w, "endsAt"));
+        let over = ["completed", "cancelled"].contains(&status.as_str());
+        let stands = format!("{status} {from} {to}");
+        if !is_news(records, org, &w.id, &stands, 0, over).await? {
+            continue;
+        }
+        let title = at(w, "title");
+        let when = format!("From {} to {}.", times.label(&from), times.label(&to));
+        let (subject, line) = match status.as_str() {
+            "in-progress" => (format!("Planned work has begun: {title}"), when),
+            "completed" => (
+                format!("Planned work is done: {title}"),
+                "Everything is open again.".to_owned(),
+            ),
+            "cancelled" => (
+                format!("Planned work is called off: {title}"),
+                "It does not take place.".to_owned(),
+            ),
+            _ => (format!("Planned work: {title}"), when),
+        };
+        let services = crate::clock::list(&w.values, "services").join(", ");
+        let mut lines = vec![line];
+        if !services.is_empty() && !over {
+            lines.push(format!("Services: {services}."));
+        }
+        let letter = Letter {
+            kind: "status-maintenance",
+            about: format!("maintenance:{}", w.id),
+            subject,
+            lines,
+            text: if over {
+                String::new()
+            } else {
+                at(w, "details")
+            },
+            button: page.map(|u| ("Open the status page", u.to_owned())),
+        };
+        let to = confirmed(records, org).await?;
+        letter
+            .send(records, org, &to, crate::monitors::SYSTEM)
+            .await?;
+    }
+    Ok(())
+}
+
 async fn tell(records: &Records, org: &str) -> ApiResult<()> {
     let Some(link) = status::PAGE.link(records, org).await? else {
         return Ok(());
     };
+    tell_of_work(records, org, link["url"].as_str()).await?;
     let mut open = every(records, org, INCIDENTS).await?;
     let lately = now_ms() - DAY_MS;
     open.retain(|i| {
@@ -244,7 +339,7 @@ async fn tell(records: &Records, org: &str) -> ApiResult<()> {
     for i in &open {
         let newest = lines.get(&i.id).and_then(|l| l.first());
         let (status, at) = stands(i, newest);
-        if !is_news(records, org, &i.id, &status, at).await? {
+        if !is_news(records, org, &i.id, &status, at, status == "resolved").await? {
             continue;
         }
         let word = |key: &str| text(&i.values, key).unwrap_or_default();
@@ -265,18 +360,7 @@ async fn tell(records: &Records, org: &str) -> ApiResult<()> {
                 .as_str()
                 .map(|u| ("Open the status page", u.to_owned())),
         };
-        let to: Vec<Document> = people(records)
-            .find(doc! { "orgId": org, "confirmedAt": { "$exists": true } })
-            .await?
-            .try_collect()
-            .await?;
-        let to: Vec<(String, Option<String>)> = to
-            .iter()
-            .map(|d| {
-                let word = |k: &str| d.get_str(k).unwrap_or_default().to_owned();
-                (word("email"), Some(word("url")))
-            })
-            .collect();
+        let to = confirmed(records, org).await?;
         letter
             .send(records, org, &to, crate::monitors::SYSTEM)
             .await?;
@@ -354,13 +438,18 @@ async fn remove_one(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// The emails an incident sent.
+/// The emails an incident sent; planned work is asked for as `maintenance:<id>`.
 async fn sent(
     State(s): State<AppState>,
     h: HeaderMap,
     Path((org, id)): Path<(String, String)>,
 ) -> Answer {
     manager(&s, &h, &org).await?;
-    let items = mails::about(&s.records, &org, &format!("incident:{id}")).await?;
+    let about = if id.starts_with("maintenance:") {
+        id
+    } else {
+        format!("incident:{id}")
+    };
+    let items = mails::about(&s.records, &org, &about).await?;
     Ok(Json(json!({ "items": items })))
 }

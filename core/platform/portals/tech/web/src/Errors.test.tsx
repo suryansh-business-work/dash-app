@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { ApiKeys } from './ApiKeys.tsx';
 import { Errors } from './Errors.tsx';
-import { clipboard, emptyPage, M, options, TECH } from './fixtures.ts';
+import { clipboard, emptyPage, M, noMeetings, options, TECH } from './fixtures.ts';
 import { Releases } from './Releases.tsx';
 
 const day = [{ day: '2026-12-18', count: 4 }, { day: '2026-12-19', count: 9 }];
@@ -72,7 +72,55 @@ describe('Errors', () => {
   });
 });
 
+describe('Fix prompts', () => {
+  it('copies the words for one error, and for all open ones', async () => {
+    const write = clipboard();
+    const error = record({ title: 'It broke', status: 'open', count: 1, message: 'x' }, { id: 'e1' });
+    const PROMPT = `GET ${TECH}/errors/fix-prompt`;
+    const api = mockApi({
+      [`GET ${TECH}/errors/summary`]: { open: 1, newToday: 0, cameBack: 0, today: 0, usual: 0, days: day }, [`GET ${M}/error-groups`]: { ...emptyPage, items: [error], total: 1 },
+      [`GET ${TECH}/errors/e1`]: { error, days: day }, [PROMPT]: { text: 'Fix it.', errors: 1, open: 1 },
+    });
+    renderPage(<Errors title="Errors" />, options());
+    await userEvent.click(await screen.findByRole('button', { name: 'Copy fix prompt for open errors' }));
+    expect(await screen.findByText('Copied. Paste it to your coding assistant.')).toBeInTheDocument();
+    await userEvent.click(screen.getByText('It broke'));
+    const drawer = await screen.findByRole('dialog', { name: 'It broke' });
+    await userEvent.click(await within(drawer).findByRole('button', { name: 'Copy fix prompt' }));
+    await waitFor(() => expect(write).toHaveBeenCalledTimes(2));
+    expect(write).toHaveBeenCalledWith('Fix it.');
+    expect(api.to(PROMPT).map((c) => c.query.get('id'))).toEqual([null, 'e1']);
+  });
+});
+
 describe('Releases', () => {
+  it('shows how the deploy went', async () => {
+    const row = { id: 'r1', release: '1.4.0', name: null, environment: 'production', status: 'failed', releaseDate: '2026-12-15', before: 0, after: 0, worse: false, began: [] };
+    const deployed = { ...row, id: 'r2', release: '1.5.0', status: 'released', startedAt: '2026-12-15T10:00:00Z', smokeTest: 'passed', services: ['api', 'website'], runUrl: 'https://ci.example.com/7' };
+    mockApi({
+      [`GET ${TECH}/releases/compare`]: { days: 3, items: [row, deployed, { ...row, id: 'r3', release: '1.6.0', services: ['worker'] }] }, [`GET ${M}/releases`]: emptyPage, [`GET ${TECH}/meetings`]: noMeetings,
+      ...Object.fromEntries(['r1', 'r2', 'r3'].map((id) => [`GET ${TECH}/releases/${id}/notes`, { release: record({}), recipients: [], mails: [], canManage: false }])),
+    });
+    renderPage(<Releases title="Releases" />, options());
+    const open = async (release: string) => {
+      await userEvent.click(await screen.findByRole('button', { name: `Notes of ${release}, Production` }));
+      return within(await screen.findByRole('dialog'));
+    };
+    const close = async (drawer: Awaited<ReturnType<typeof open>>) => {
+      await userEvent.click(drawer.getByRole('button', { name: 'Close' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    };
+    const plain = await open('1.4.0');
+    expect(plain.queryByText('Deploy')).not.toBeInTheDocument();
+    await close(plain);
+    const told = await open('1.5.0');
+    expect(told.getByText('api, website')).toBeInTheDocument();
+    expect(told.getByText('Passed')).toBeInTheDocument();
+    expect(told.getByRole('link', { name: 'Open on the build server' })).toHaveAttribute('href', 'https://ci.example.com/7');
+    await close(told);
+    expect((await open('1.6.0')).getByText('worker')).toBeInTheDocument();
+  });
+
   it('compares the errors before and after each release', async () => {
     const row = { id: 'r1', release: '1.4.0', name: 'Winter', environment: 'production', status: 'released', releaseDate: '2026-12-15', before: 4, after: 40, worse: true, began: [{ id: 'e1', title: 'TypeError', status: 'open' }] };
     mockApi({ [`GET ${TECH}/releases/compare`]: { days: 3, items: [row, { ...row, id: 'r2', release: '1.3.0', name: null, worse: false, began: [] }] }, [`GET ${M}/releases`]: emptyPage });

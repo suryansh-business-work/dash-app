@@ -11,6 +11,8 @@ import { ServerActivity } from './ServerActivity.tsx';
 import { ServerBackups } from './ServerBackups.tsx';
 import type { AppVersion, Backup, Container, Installers, Job, KeptApp, Ready } from './serverTools.ts';
 
+vi.mock('react-chartjs-2', () => ({ Line: () => null, Bar: () => null, Doughnut: () => null, PolarArea: () => null }));
+
 const T = `${TECH}/server-tools`;
 const GB = 1024 ** 3;
 const DAY = Date.UTC(2026, 11, 20, 3);
@@ -159,13 +161,16 @@ const box: Container = {
 };
 const down: Container = { ...box, id: 'c2', service: 'portal-hr', running: false, exitCode: 137, outOfMemory: true, usage: null, finishedAt: '2026-12-20T04:00:00Z' };
 
+const USAGE = `GET ${TECH}/container-usage`;
+const idle = { days: 7, chosen: null, services: [], points: [] };
+
 describe('Containers', () => {
   it('shows each one, and starts, stops and restarts them with a reason', async () => {
     const containers = [
       box, down, { ...down, id: 'c3', service: 'portal-pos', outOfMemory: false, exitCode: 1 }, { ...down, id: 'c4', service: 'portal-dine', exitCode: 0 },
       { ...box, id: 'c5', service: 'rabbitmq', guarded: true, health: 'starting', usage: { cpu: null, memory: null, memoryText: '' } }, { ...box, id: 'c6', service: 'worker-server-tools', own: true, health: 'unhealthy', restarts: 4 },
     ];
-    const api = mockApi({ [`GET ${T}`]: now, [`GET ${T}/containers`]: { containers }, [`POST ${T}/containers/portal-crm/stop`]: {}, [`POST ${T}/containers/portal-hr/start`]: refused('It did not start.') });
+    const api = mockApi({ [`GET ${T}`]: now, [`GET ${T}/containers`]: { containers }, [USAGE]: idle, [`POST ${T}/containers/portal-crm/stop`]: {}, [`POST ${T}/containers/portal-hr/start`]: refused('It did not start.') });
     renderPage(<Containers title="Containers" />, options());
     expect(await screen.findByText('Stopped: out of memory')).toBeInTheDocument();
     for (const label of ['Up', 'Stopped with code 1', 'Stopped', 'Starting', 'Up, does not answer']) expect(screen.getAllByText(label).length).toBeGreaterThan(0);
@@ -186,9 +191,22 @@ describe('Containers', () => {
     expect(await screen.findByText('It is closed for a few seconds.')).toBeInTheDocument();
   });
 
+  it('shows what each service used over the days, one of them as a line', async () => {
+    const used = { cpu: 6, cpuPeak: 9, memory: 10, memoryPeak: 12 };
+    const services = [{ ...used, name: 'portal-crm' }, { ...used, name: 'mongo', memory: 50 }];
+    const api = mockApi({ [`GET ${T}`]: now, [`GET ${T}/containers`]: { containers: [] }, [USAGE]: idle });
+    renderPage(<Containers title="Containers" />, options());
+    expect(await screen.findByText(/first one comes within five minutes/)).toBeInTheDocument();
+    api.set(USAGE, { days: 30, chosen: 'portal-crm', services, points: [{ ...used, at: '2026-12-20T03:00:00Z' }] });
+    await pick(document.body, 'Window', 'Last 30 days');
+    expect(await screen.findByText('portal-crm, usual use in an hour')).toBeInTheDocument();
+    await press(screen.getByRole('table', { name: 'Use by service' }), 'mongo');
+    await waitFor(() => expect(api.to(USAGE).at(-1)?.query.toString()).toBe('days=30&service=mongo'));
+  });
+
   it('opens the last lines of a log', async () => {
     const logs = `GET ${T}/containers/portal-crm/logs`;
-    const api = mockApi({ [`GET ${T}`]: now, [`GET ${T}/containers`]: { containers: [box] }, [logs]: { lines: ['one', 'two'] } });
+    const api = mockApi({ [`GET ${T}`]: now, [`GET ${T}/containers`]: { containers: [box] }, [USAGE]: idle, [logs]: { lines: ['one', 'two'] } });
     renderPage(<Containers title="Containers" />, options());
     await screen.findByText('crm:1');
     await press(document.body, 'Log');

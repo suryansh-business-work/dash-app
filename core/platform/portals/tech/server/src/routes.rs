@@ -59,7 +59,10 @@ pub fn router(live: Live) -> Router<AppState> {
         .route(&format!("{t}/runtime"), get(runtime_health))
         .route(&format!("{t}/runtime/failures"), get(route_failures))
         .route(&format!("{t}/runtime/own"), get(own_errors))
-        .route(&format!("{t}/runtime/jobs"), get(scheduled_jobs))
+        .route(
+            &format!("{t}/runtime/jobs"),
+            get(scheduled_jobs).post(run_job),
+        )
         .route(&format!("{t}/packages"), get(package_report))
         .route(&format!("{t}/packages/check"), post(check_package))
         .route(&format!("{t}/environments"), get(environments))
@@ -1075,6 +1078,24 @@ async fn scheduled_jobs(
     platform(&state, &headers, &org).await?;
     let days = q.get("days").and_then(|d| d.parse().ok()).unwrap_or(7);
     Ok(Json(crate::jobs::overview(&state.records, days).await?))
+}
+
+#[derive(Deserialize)]
+struct JobQuery {
+    id: String,
+}
+
+/// Runs one of them at once.
+async fn run_job(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(org): Path<String>,
+    Json(q): Json<JobQuery>,
+) -> ApiResult<Json<Value>> {
+    let user = platform(&state, &headers, &org).await?;
+    Ok(Json(
+        crate::jobs::run_now(&state.records, &org, &q.id, &user.email).await?,
+    ))
 }
 
 async fn runtime_health(

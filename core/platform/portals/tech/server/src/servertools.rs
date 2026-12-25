@@ -26,7 +26,7 @@ use std::time::Duration;
 
 pub const EVERY: Duration = Duration::from_secs(300);
 /// Who the schedules act as, in the audit log of the tools.
-const CLOCK: &str = "schedule@tech.dashapp.cloud";
+pub const CLOCK: &str = "schedule@tech.dashapp.cloud";
 /// Restarting a service and checking a sent file take their time.
 const PATIENCE: Duration = Duration::from_secs(150);
 
@@ -110,7 +110,12 @@ impl ServerTools {
         Err(ApiError::new(status, why))
     }
 
-    async fn get(&self, path: &str, who: &str) -> ApiResult<Value> {
+    /// Whether this server has them.
+    pub fn there(&self) -> bool {
+        self.0.is_some()
+    }
+
+    pub async fn get(&self, path: &str, who: &str) -> ApiResult<Value> {
         read(self.send(Method::GET, path, who, Bytes::new()).await?).await
     }
 

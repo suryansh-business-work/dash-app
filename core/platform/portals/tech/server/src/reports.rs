@@ -3,9 +3,11 @@
 
 use crate::clock::{DAY_MS, format, now_ms, text};
 use crate::incidents::{self, INCIDENTS};
+use crate::mails::Letter;
 use crate::routes::{every, field_error, refuse};
-use crate::status::{VISITOR, accepts_reports};
+use crate::status::{PAGE, VISITOR, accepts_reports};
 use crate::store::SETTINGS;
+use crate::subscribers::first_time;
 use crate::{desk::Answer, routes::member, trail};
 use axum::body::Bytes;
 use axum::extract::{Path, State};
@@ -14,11 +16,13 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use mongodb::bson::{Document, doc};
 use portal_engine::error::{ApiError, ApiResult};
+use portal_engine::events::Envelope;
 use portal_engine::extension::{Draft, WriteKind};
 use portal_engine::files;
 use portal_engine::http::AppState;
 use portal_engine::ratelimit::{Limit, client_ip};
 use portal_engine::records::{Actor, RecordView, Records};
+use portal_engine::values::is_email;
 use portal_engine::writes::{live, save};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -54,8 +58,23 @@ fn settle(status: &str, values: &mut Map<String, Value>) -> ApiResult<()> {
     Ok(())
 }
 
+/// The number of a report: whoever holds it reads how the report stands, so it cannot be guessed.
+pub fn number() -> String {
+    const SIGNS: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let random = portal_engine::seal::token(24);
+    let signs: String = random
+        .bytes()
+        .take(12)
+        .map(|b| char::from(SIGNS[usize::from(b) % SIGNS.len()]))
+        .collect();
+    format!("PR-{}-{}-{}", &signs[..4], &signs[4..8], &signs[8..])
+}
+
 /// The same rule for a report saved with the plain form or by an assistant.
 pub fn before_write(draft: &mut Draft) -> ApiResult<()> {
+    if draft.kind == WriteKind::Create {
+        draft.values.insert("number".into(), json!(number()));
+    }
     if matches!(draft.kind, WriteKind::Create | WriteKind::Update) {
         let status = draft.text("status").to_owned();
         settle(&status, &mut draft.values)?;
@@ -160,6 +179,84 @@ pub async fn advance(
     };
     trail::note(records, org, &thing(id), &what, by).await?;
     detail(records, org, id).await
+}
+
+// ---- What the person who reported it hears ----
+
+/// A report as its reporter reads it, by its number: nothing about who works on it.
+pub async fn look_up(records: &Records, org: &str, typed: &str) -> ApiResult<Value> {
+    accepts_reports(records, org).await?;
+    let typed = typed.trim().to_uppercase();
+    let mut which = Map::new();
+    which.insert("number".into(), json!(typed));
+    let found = if typed.len() == number().len() {
+        records.all(org, REPORTS, &which).await?.into_iter().next()
+    } else {
+        None
+    };
+    let r = found.filter(|r| r.deleted_at.is_none()).ok_or_else(|| {
+        field_error(
+            "number",
+            "There is no report with this number. It looks like PR-ABCD-EFGH-JKLM.",
+        )
+    })?;
+    let status = text(&r.values, "status").unwrap_or_default();
+    let said = text(&r.values, "resolution").filter(|_| closed(&status));
+    Ok(
+        json!({ "number": typed, "summary": r.values.get("summary"), "status": status, "said": said,
+        "reportedAt": r.created_at, "changedAt": r.updated_at }),
+    )
+}
+
+/// Somebody moved a report along: the person who reported it gets an email, once for every step.
+pub const HEARD: &str = "tech.status-reports.updated";
+
+pub async fn heard(records: &Records, ev: &Envelope) -> ApiResult<()> {
+    let moved = ev.data["changed"].as_array();
+    if ev.kind != HEARD
+        || ev.source != "tech"
+        || !moved.is_some_and(|c| c.iter().any(|k| k == "status"))
+    {
+        return Ok(());
+    }
+    let word = |key: &str| ev.data["values"][key].as_str().unwrap_or_default();
+    let (number, email) = (word("number"), word("reportedBy"));
+    // Nobody hears about what they did themselves.
+    if number.is_empty() || !is_email(email) || email.eq_ignore_ascii_case(&ev.actor) {
+        return Ok(());
+    }
+    let stands = match word("status") {
+        "open" => "It is open again.",
+        "investigating" => "We are looking into it.",
+        "resolved" => "It is solved.",
+        _ => "We closed it.",
+    };
+    if !first_time(records, &ev.org_id, &format!("mail:{}", ev.id)).await? {
+        return Ok(());
+    }
+    let page = PAGE.link(records, &ev.org_id).await?;
+    let letter = Letter {
+        kind: "status-report",
+        about: thing(ev.data["id"].as_str().unwrap_or_default()),
+        subject: format!("Your report {number}: {stands}"),
+        lines: vec![
+            format!("You told us: {}", word("summary")),
+            stands.to_owned(),
+        ],
+        text: if closed(word("status")) {
+            word("resolution").to_owned()
+        } else {
+            String::new()
+        },
+        button: page
+            .as_ref()
+            .and_then(|l| l["url"].as_str())
+            .map(|u| ("See how it stands", format!("{u}?report={number}"))),
+    };
+    let to = [(email.to_owned(), None)];
+    letter
+        .send(records, &ev.org_id, &to, crate::monitors::SYSTEM)
+        .await
 }
 
 /// What a report says, for the incident or the issue made from it.

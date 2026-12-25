@@ -93,7 +93,7 @@ function RulesForm({ rules, portals, onSaved }: Readonly<{ rules: NoteTakerRules
   const { org } = usePortal();
   const { off, offPortals, names, ...numbers } = rules;
   const form = useSchemaForm(noteTakerSchema, {
-    defaultValues: { ...numbers, on: !off, joins: portals.map((p) => p.id).filter((p) => !offPortals.includes(p)), names: { ai: '', crm: '', employee: '', tech: '', ...names } },
+    defaultValues: { ...numbers, on: !off, joins: portals.map((p) => p.id).filter((p) => !offPortals.includes(p)), names: { ai: '', bookings: '', crm: '', employee: '', tech: '', ...names } },
     onSubmit: async ({ on, joins, ...typed }) => {
       await saveSettings(org.slug, 'note-taker', { ...typed, off: !on, offPortals: portals.map((p) => p.id).filter((p) => !joins.includes(p)) });
       notifySuccess('Saved. The AI portal hears it at once.');

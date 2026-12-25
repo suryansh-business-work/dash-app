@@ -12,7 +12,7 @@
 //!
 //! A key reads `dtk_<id>_<secret>`: the id finds its row, the secret proves it. It is shown once; only a hash stays.
 
-use crate::clock::{now_ms, text, today};
+use crate::clock::{format, now_ms, text, today};
 use crate::flags::{self, Flag, Subject};
 use crate::monitors::whole;
 use crate::routes::{every, field_error, write};
@@ -241,6 +241,28 @@ struct Shipped {
     commits: Vec<String>,
     #[serde(default)]
     release_date: Option<String>,
+    /// What was deployed, such as `api` or `website`.
+    #[serde(default)]
+    services: Vec<String>,
+    /// `passed`, `failed` or `skipped`.
+    #[serde(default)]
+    smoke_test: Option<String>,
+    #[serde(default)]
+    started_at: Option<String>,
+    #[serde(default)]
+    finished_at: Option<String>,
+    /// The page of the build server about this deploy.
+    #[serde(default)]
+    run_url: Option<String>,
+}
+
+/// Build servers say `started` and `healthy` for what is called in progress and released here.
+fn stands(said: Option<&str>) -> &str {
+    match said {
+        None | Some("healthy") => "released",
+        Some("started") => "in-progress",
+        Some(other) => other,
+    }
 }
 
 /// A deploy says what it shipped: the release of that version and environment is made, or brought up to date.
@@ -264,17 +286,34 @@ async fn report_release(
     let mut values = old.as_ref().map(|r| r.values.clone()).unwrap_or_default();
     values.insert("release".into(), json!(release));
     values.insert("environment".into(), json!(environment));
-    values.insert(
-        "status".into(),
-        json!(s.status.as_deref().unwrap_or("released")),
-    );
+    let status = stands(s.status.as_deref());
+    values.insert("status".into(), json!(status));
+    if status == "in-progress" {
+        // A new try: what the last one ended with is no longer true.
+        for gone in ["finishedAt", "smokeTest"] {
+            values.remove(gone);
+        }
+        values.insert("startedAt".into(), json!(format(now_ms())));
+    } else if values.contains_key("startedAt") {
+        values.insert("finishedAt".into(), json!(format(now_ms())));
+    }
+    if !s.services.is_empty() {
+        values.insert("services".into(), json!(s.services));
+    }
     values.insert(
         "releaseDate".into(),
         json!(s.release_date.clone().unwrap_or_else(today)),
     );
     let drafted = crate::changelog::by_rules(&s.commits.join("\n"));
     let notes = s.notes.clone().or(Some(drafted).filter(|n| !n.is_empty()));
-    for (field, value) in [("name", &s.name), ("notes", &notes)] {
+    for (field, value) in [
+        ("name", &s.name),
+        ("notes", &notes),
+        ("smokeTest", &s.smoke_test),
+        ("startedAt", &s.started_at),
+        ("finishedAt", &s.finished_at),
+        ("runUrl", &s.run_url),
+    ] {
         if let Some(v) = value {
             values.insert(field.into(), json!(v.trim()));
         }

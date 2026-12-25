@@ -78,6 +78,7 @@ describe('Incidents', () => {
     [`GET ${UPDATES}`]: { incident: broken, updates: [update] },
     [`GET ${TECH}/incidents/i2/updates`]: { incident: quiet, updates: [] },
     [`GET ${TECH}/meetings`]: noMeetings,
+    [`GET ${M}/incident-actions`]: emptyPage,
     [`GET ${TECH}/status/mails/i1`]: { items: [{ id: 'm1', to: 'ana@example.com', subject: 'Shop is down', status: 'failed', error: 'The address does not exist.', by: 'olga@acme.com', at }] },
     [`GET ${TECH}/status/mails/i2`]: { items: [] },
   };
@@ -100,6 +101,40 @@ describe('Incidents', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(calls.to(`POST ${UPDATES}`)[0]?.body).toEqual({ status: 'identified', message: 'A disk is full.' });
     expect(calls.to(`GET ${UPDATES}`)).toHaveLength(2);
+  });
+
+  it('says why it happened, and keeps what is left to do', async () => {
+    const DO = `${M}/incident-actions`;
+    const why = record({ ...broken.values, category: 'capacity', systems: ['database'], rootCause: 'The disk was full.' }, { id: 'i1' });
+    const todo = (id: string, title: string, more: object) => record({ title, incident: 'i1', status: 'open', ...more }, { id });
+    const items = [todo('a1', 'More disk', { dueDate: '2020-01-01', owner: 'ravi@acme.com' }), todo('a2', 'An alarm', {}), todo('a3', 'Tell the team', { status: 'done' })];
+    const calls = mockApi({
+      ...routes, [`GET ${M}/incidents`]: { ...emptyPage, items: [why], total: 1 },
+      [`GET ${DO}`]: (call: { query: URLSearchParams }) => (call.query.get('f.incident') === 'i1' ? { ...emptyPage, items, total: 3 } : emptyPage), [`PUT ${DO}/a1`]: {}, [`PUT ${DO}/a3`]: {}, [`POST ${DO}`]: {},
+    });
+    open();
+    expect(await screen.findByText('The disk was full.')).toBeInTheDocument();
+    expect(screen.getAllByText('Too much load').length).toBeGreaterThan(0);
+    const table = await screen.findByRole('table', { name: 'Follow-ups of this incident' });
+    expect(within(table).getByText('Late')).toBeInTheDocument();
+    for (const name of ['Done: More disk', 'Open again: Tell the team']) {
+      await waitFor(() => expect(screen.getByRole('button', { name })).toBeEnabled());
+      await userEvent.click(screen.getByRole('button', { name }));
+    }
+    await waitFor(() => expect(calls.to(`PUT ${DO}/a3`)).toHaveLength(1));
+    expect(calls.to(`PUT ${DO}/a1`)[0]?.body).toMatchObject({ values: { title: 'More disk', status: 'done' }, version: 1 });
+    await userEvent.click(screen.getByRole('button', { name: 'Add a follow-up' }));
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    for (const owner of ['', 'ana@acme.com']) {
+      await userEvent.click(screen.getByRole('button', { name: 'Add a follow-up' }));
+      const dialog = within(await screen.findByRole('dialog'));
+      await userEvent.type(dialog.getByLabelText(/What to do/), 'Test it');
+      if (owner) await userEvent.type(dialog.getByLabelText('Who does it'), owner);
+      await userEvent.click(dialog.getByRole('button', { name: 'Add' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    }
+    expect(calls.to(`POST ${DO}`).map((c) => (c.body as { values: object }).values)).toEqual([null, 'ana@acme.com'].map((owner) => ({ title: 'Test it', owner, dueDate: null, incident: 'i1', status: 'open' })));
   });
 
   it('corrects and deletes an update', async () => {

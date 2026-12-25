@@ -192,6 +192,7 @@ const TONES: Record<string, { label: string; tone: Tone }> = {
   nothing: { label: 'Same', tone: 'neutral' },
   passed: { label: 'Passed', tone: 'good' },
   failed: { label: 'Failed', tone: 'bad' },
+  skipped: { label: 'Not run', tone: 'neutral' },
   dismissed: { label: 'Dismissed', tone: 'neutral' },
   low: { label: 'Low', tone: 'neutral' },
   medium: { label: 'Medium', tone: 'info' },
