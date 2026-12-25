@@ -143,18 +143,36 @@ jobs:
     needs: [version, build]
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    environment:
+    environment: &production
       name: production
       url: https://tracker.dashapp.cloud/downloads
-    env:
+    outputs:
+      reached: ${{ steps.reach.outputs.reached }}
+    env: &publish-env
       VERSION: ${{ needs.version.outputs.version }}
-    steps:
+    steps: &publish-steps
+      # Some runners get no connection to the server at all. Then another one uploads, as in dashapp-deploy.yml.
+      - id: reach
+        name: Can this runner reach the server
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          LAST: ${{ github.job == 'publish-again' }}
+        run: |
+          for try in 1 2 3 4; do
+            if timeout 15 bash -c '</dev/tcp/$DEPLOY_HOST/22' 2>/dev/null; then echo "reached=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+            sleep 10
+          done
+          echo "reached=false" >> "$GITHUB_OUTPUT"
+          [ "$LAST" != true ] || { echo "::error::No connection to the server from two runners. Run the workflow again."; exit 1; }
+          echo "::warning::No connection to the server from this runner. Another one uploads."
       - uses: actions/download-artifact@v4
+        if: steps.reach.outputs.reached == 'true'
         with:
           pattern: time-tracker-${{ needs.version.outputs.version }}-*
           merge-multiple: true
           path: ${{ runner.temp }}/installers
       - name: Pack what the server takes
+        if: steps.reach.outputs.reached == 'true'
         working-directory: ${{ runner.temp }}/installers
         env:
           SHA: ${{ github.sha }}
@@ -167,6 +185,7 @@ jobs:
           tar -cf "$RUNNER_TEMP/installers.tar" "${files[@]}" notes.txt
           ls -l "$RUNNER_TEMP/installers.tar"
       - name: Upload over the restricted key
+        if: steps.reach.outputs.reached == 'true'
         # Nothing is checked out here, so the workflow's own directory is not there.
         working-directory: ${{ runner.temp }}
         env:
@@ -174,11 +193,6 @@ jobs:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
         run: |
-          for try in 1 2 3 4; do
-            timeout 15 bash -c '</dev/tcp/$DEPLOY_HOST/22' 2>/dev/null && break
-            [ "$try" -lt 4 ] || { echo "::error::No connection to the server from this runner. Run the workflow again."; exit 1; }
-            sleep 10
-          done
           install -m 700 -d ~/.ssh
           printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
@@ -187,3 +201,13 @@ jobs:
             "root@$DEPLOY_HOST" "publish-installers $VERSION" < "$RUNNER_TEMP/installers.tar"
           rm -f ~/.ssh/deploy_key
           echo "https://tracker.dashapp.cloud/downloads shows $VERSION." >> "$GITHUB_STEP_SUMMARY"
+
+  publish-again:
+    name: Put the installers on the downloads page from another runner
+    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.publish.outputs.reached == 'false' }}
+    needs: [version, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: *production
+    env: *publish-env
+    steps: *publish-steps
