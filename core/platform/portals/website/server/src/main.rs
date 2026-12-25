@@ -108,7 +108,6 @@ impl Extension for Website {
                     profiles::EVENTS,
                     forms::SHOP_SIGNUP,
                     gigs::partner::REQUEST,
-                    partner_pages::ask::REQUEST,
                     partner_pages::ask::PAGE_EVENTS,
                     partner_pages::EVENTS,
                     STARTED,

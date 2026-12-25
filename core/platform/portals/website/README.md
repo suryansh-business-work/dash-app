@@ -149,7 +149,7 @@ site (the only active one, unless one is chosen), below which path (`/partners`)
 finds whose page it is. Email, phone, notes and commission of Admin are never on a page nor in the list. A partner shows here
 from their next change in Admin, because Admin does not tell all of them again.
 
-**Partners make their own.** Off at first. The partner signs in to the Client portal, which shows the form and keeps what was typed.
+**Partners make their own.** Not open yet: the Client portal has no form for it, so `fn bindings` leaves the request out and the settings do not offer it. The rest is ready: The partner signs in to the Client portal, which shows the form and keeps what was typed.
 Both sides only send events, as for gigs:
 
 | Event | From | `data.values` |

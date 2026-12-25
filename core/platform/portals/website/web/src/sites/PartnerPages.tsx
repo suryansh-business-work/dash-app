@@ -1,4 +1,4 @@
-/** Public pages for partners: one click makes one from what Admin knows; partners ask for theirs in the Client portal. */
+/** Public pages for partners: one click makes one from what Admin knows. */
 import { Empty, FormDialog, FormSelect, FormText, notifySuccess, rules, ScrollBox, SectionHeader, sectionPath, StatusChip, type Tone, useApi, usePortal, useSchemaForm, y } from '@dashapp/platform-ui';
 import Button from '@mui/material/Button';
 import Link from '@mui/material/Link';
@@ -23,7 +23,6 @@ export type PartnerSetupAnswer = { setup: Setup & { version: number }; sites: { 
 
 const STATUS: Record<PartnerPage['status'], readonly [string, Tone]> = { draft: ['Draft', 'neutral'], published: ['Public', 'good'], hidden: ['Taken down', 'warn'] };
 const START = [['draft', 'As a draft, to look at first'], ['published', 'Public at once']] as const;
-const ASKS = [['off', 'No'], ['review', 'Yes, after someone looked at it'], ['publish', 'Yes, at once']] as const;
 const SETUP = y.object({
   site: y.string().default(''), start: y.string().required(), partnerAsks: y.string().required(), alertEmail: rules.email(),
   path: rules.text(80).required('Enter a path').matches(/^\/[a-z0-9]+(?:[-/][a-z0-9]+)*$/, 'A path looks like /partners: lowercase, no trailing slash'),
@@ -119,7 +118,6 @@ function Settings({ onClose, onSaved }: Readonly<{ onClose: () => void; onSaved:
       <FormSelect name="site" label="Site" none="The only site there is" options={(data?.sites ?? []).map((s) => ({ value: s.id, label: s.name }))} />
       <FormText name="path" label="Pages stand below" hint="Like /partners. Pages that are there already stay where they are." required />
       <FormSelect name="start" label="A page your team makes starts" options={choices(START)} />
-      <FormSelect name="partnerAsks" label="May partners make their own page?" options={choices(ASKS)} hint="Partners do it in the Client portal" />
       <FormText name="alertEmail" label="Tell this address about pages that wait" hint="Leave it empty for no emails" />
     </FormDialog>
   );

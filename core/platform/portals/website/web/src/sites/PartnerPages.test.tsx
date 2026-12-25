@@ -64,15 +64,13 @@ describe('Partner pages', () => {
     const dialog = await screen.findByRole('dialog');
     const path = within(dialog).getByRole('textbox', { name: /Pages stand below/ });
     await vi.waitFor(() => expect(path).toHaveValue('/partners'));
-    await userEvent.click(within(dialog).getByRole('combobox', { name: 'May partners make their own page?' }));
-    await userEvent.click(screen.getByRole('option', { name: 'Yes, at once' }));
     fireEvent.change(path, { target: { value: '/' } });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
     expect(await within(dialog).findByText(/A path looks like/)).toBeInTheDocument();
     fireEvent.change(path, { target: { value: '/friends' } });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
     await vi.waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(api.to(`PUT ${SETUP}`)[0]!.body).toEqual({ values: { site: '', path: '/friends', start: 'draft', partnerAsks: 'publish', alertEmail: '' }, version: 3 });
+    expect(api.to(`PUT ${SETUP}`)[0]!.body).toEqual({ values: { site: '', path: '/friends', start: 'draft', partnerAsks: 'off', alertEmail: '' }, version: 3 });
   });
 
   it('says why the settings do not load', async () => {

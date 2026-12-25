@@ -87,7 +87,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `admin.membership-subscribers.*` | Membership subscribers | CRM |
 | `admin.badges.*` | Badges |  |
 | `admin.badge-awards.*` | Badges given |  |
-| `admin.partners.*` | Partners | Admin, Finance |
+| `admin.partners.*` | Partners | Admin, Website, Finance |
 | `admin.email-validations.*` | Email validations |  |
 | `admin.app-settings.snapshot` | App settings |  |
 | `admin.brand.snapshot` | Brand |  |
@@ -250,14 +250,14 @@ And each portal hears these through the engine, but not those it sends itself:
 | Sends | What | Heard by |
 | --- | --- | --- |
 | `bookings.services.*` | Services |  |
-| `bookings.resources.*` | Team and rooms | Salon |
+| `bookings.resources.*` | Team and rooms | Client, Salon |
 | `bookings.places.*` | Places |  |
 | `bookings.holidays.*` | Holidays |  |
 | `bookings.policies.*` | Cancellation rules |  |
 | `bookings.price-rules.*` | Price rules |  |
-| `bookings.events.*` | Events |  |
+| `bookings.events.*` | Events | Client |
 | `bookings.series.*` | Repeating events |  |
-| `bookings.bookings.*` | Bookings | Admin, CRM, Marketing, Communications, Support, Salon, Customers |
+| `bookings.bookings.*` | Bookings | Admin, CRM, Marketing, Communications, Support, Client, Salon, Customers |
 | `bookings.outcomes.*` | Results | CRM, Support |
 | `bookings.waitlist.*` | Waiting list |  |
 | `bookings.interests.*` | Interested people |  |
@@ -300,6 +300,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `client.partner-cases.*` | Partner requests | Admin |
 | `client.gig-requests.created` | Gig requests | Website |
 | `client.mails.created` | Mails | Communications |
+| `client.otp-requests.created` | OTP requests | Communications |
 | `client.withdrawal-requests.created` | Withdrawal requests | Finance |
 
 | Hears | From | What | Then |
@@ -320,6 +321,10 @@ And each portal hears these through the engine, but not those it sends itself:
 | `legal.policies.*` | Legal | Policies, … | own code |
 | `support.faqs.*` | Support | FAQs | own code |
 | `support.settings.*` | Support | Settings | own code |
+| `bookings.bookings.*` | Bookings | Bookings | own code |
+| `bookings.resources.*` | Bookings | Team and rooms | own code |
+| `bookings.events.*` | Bookings | Events | own code |
+| `communications.otp-logs.*` | Communications | OTP logs | own code |
 
 ## Communications
 
@@ -333,7 +338,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `communications.mailboxes.*` | Mail automation |  |
 | `communications.slack-channels.*` | Slack channels |  |
 | `communications.slack-messages.*` | Slack messages | Analytics, Logs, Integrations, Finance, Support |
-| `communications.otp-logs.*` | OTP logs | Admin, Integrations, Ecomm |
+| `communications.otp-logs.*` | OTP logs | Admin, Integrations, Client, Ecomm |
 | `communications.calls.*` | Calls |  |
 | `communications.call-events.*` | Call events |  |
 | `communications.call-numbers.*` | Call numbers |  |
@@ -723,6 +728,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `finance.transfers.*` | Send money | Finance |
 | `finance.payroll.*` | Payroll | Finance, HR |
 | `finance.salaries.*` | Salaries | Finance, HR |
+| `finance.rental-items.*` | Things for rent | Finance |
 | `finance.rentals.*` | Rented items | Finance |
 | `finance.settings.*` | Finance settings | Finance |
 | `finance.alert-rules.*` | Alert settings | Finance |
@@ -757,6 +763,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `finance.payroll.*` | Finance | Payroll | own code |
 | `finance.salaries.*` | Finance | Salaries | own code |
 | `finance.rentals.*` | Finance | Rented items | own code |
+| `finance.rental-items.*` | Finance | Things for rent | own code |
 | `finance.ledger.*` | Finance | Ledger | own code |
 | `finance.expenses.*` | Finance | Employee expenses | own code |
 | `finance.expense-options.*` | Finance | Expense settings | own code |
@@ -1476,7 +1483,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | Sends | What | Heard by |
 | --- | --- | --- |
 | `website.sites.*` | Sites |  |
-| `website.pages.*` | Pages |  |
+| `website.pages.*` | Pages | Website |
 | `website.fragments.*` | Components |  |
 | `website.entries.*` | Collection entries |  |
 | `website.posts.*` | Blog |  |
@@ -1497,6 +1504,8 @@ And each portal hears these through the engine, but not those it sends itself:
 | `website.subscribers.*` | Newsletter subscribers | Marketing |
 | `website.gig-posts.snapshot` | Gig posts | Client |
 | `website.gig-setup.snapshot` | Gig setup | Client |
+| `website.partner-page-setup.snapshot` | Partner page setup |  |
+| `website.partner-pages.snapshot` | Partner pages |  |
 
 | Hears | From | What | Then |
 | --- | --- | --- | --- |
@@ -1507,6 +1516,8 @@ And each portal hears these through the engine, but not those it sends itself:
 | `marketing.channels.*` | Marketing | Social accounts | own code |
 | `ecomm.newsletter-signups.created` | Ecomm | Newsletter signups | own code |
 | `client.gig-requests.created` | Client | Gig requests | own code |
+| `website.pages.*` | Website | Pages | own code |
+| `admin.partners.*` | Admin | Partners | own code |
 | `platform.snapshot.requested` | Every portal | A portal started and asks for what it missed | own code |
 | `integrations.connection-answers.created` | Integrations | Connection answers | own code |
 
