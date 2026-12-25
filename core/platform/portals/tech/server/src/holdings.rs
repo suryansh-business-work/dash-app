@@ -1,6 +1,6 @@
 //! Where else a person is: which records of the other portals hold an email address, worked out from what those portals
 //! tell of their records (`<portal>.<module>.created/updated/deleted/restored`). The index (`tech_holdings`) keeps no
-//! address, only a hash of it with the organization, and which portal, list and record it was seen in.
+//! address and no phone number, only a hash of it with the organization, and which portal, list and record it was seen in.
 //!
 //! It knows what was said since Tech began to listen, so the answer carries that day, and it can only point: no
 //! portal lets another one erase its records. Whoever handles the request opens the record there.
@@ -51,6 +51,38 @@ pub fn bindings() -> impl Iterator<Item = String> {
     VERBS.iter().map(|verb| format!("*.*.{verb}"))
 }
 
+/// The end of the names of fields that hold a phone number: `phone`, `customerPhone`, `mobile`.
+const PHONES: [&str; 3] = ["phone", "mobile", "whatsapp"];
+
+/// How a person is told from others here: a phone by its last ten digits, however it is typed, an address as it is.
+fn mark(who: &str) -> String {
+    let digits: String = who.chars().filter(char::is_ascii_digit).collect();
+    if who.contains('@') || digits.len() < 7 {
+        return who.to_owned();
+    }
+    format!("tel:{}", &digits[digits.len().saturating_sub(10)..])
+}
+
+/// Every phone number in the fields of a record that are named so.
+fn phones(v: &Value, found: &mut BTreeSet<String>) {
+    match v {
+        Value::Array(all) => all.iter().for_each(|v| phones(v, found)),
+        Value::Object(all) => {
+            for (key, v) in all {
+                let named = PHONES.iter().any(|p| key.to_lowercase().ends_with(p));
+                let tel = v.as_str().map(mark).filter(|m| m.starts_with("tel:"));
+                match tel.filter(|_| named) {
+                    Some(tel) => {
+                        found.insert(tel);
+                    }
+                    None => phones(v, found),
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 /// Every address in a record's values, in small letters.
 fn addresses(v: &Value, found: &mut BTreeSet<String>) {
     match v {
@@ -71,9 +103,14 @@ pub async fn heard(records: &Records, ev: &Envelope) -> ApiResult<()> {
     else {
         return Ok(());
     };
-    // What Tech itself keeps is counted by `traces`.
+    // What Tech itself keeps is counted by `traces`, and a customer's wish to go is the request itself.
     let id = ev.data["id"].as_str().unwrap_or_default();
-    if portal == "tech" || !VERBS.contains(&verb) || id.is_empty() || ev.org_id.is_empty() {
+    if portal == "tech"
+        || ev.kind.starts_with(crate::leaving::ASKED)
+        || !VERBS.contains(&verb)
+        || id.is_empty()
+        || ev.org_id.is_empty()
+    {
         return Ok(());
     }
     let org = &ev.org_id;
@@ -96,12 +133,9 @@ pub async fn heard(records: &Records, ev: &Envelope) -> ApiResult<()> {
     }
     let mut found = BTreeSet::new();
     addresses(&ev.data["values"], &mut found);
-    for email in found.iter().take(MOST) {
-        let who = hidden(org, email);
-        let row = doc! { "orgId": org, "who": &who, "record": &record, "portal": portal, "module": module, "deleted": false, "at": at };
-        let key = doc! { "_id": format!("{who}:{record}") };
-        let set = doc! { "$set": row };
-        table.update_one(key, set).upsert(true).await?;
+    phones(&ev.data["values"], &mut found);
+    for who in found.iter().take(MOST) {
+        seen(records, org, who, [portal, module, id], at).await?;
     }
     let mut before = this;
     before.insert("at", doc! { "$lt": at });
@@ -109,10 +143,53 @@ pub async fn heard(records: &Records, ev: &Envelope) -> ApiResult<()> {
     Ok(())
 }
 
-/// The lists of other portals with records of this address, and since when Tech listens.
+/// Remembers that a record (its portal, list and id) holds a person.
+async fn seen(
+    records: &Records,
+    org: &str,
+    who: &str,
+    [portal, module, id]: [&str; 3],
+    at: DateTime,
+) -> ApiResult<()> {
+    let who = hidden(org, who);
+    let record = format!("{portal}.{module}.{id}");
+    let row = doc! { "orgId": org, "who": &who, "record": &record, "portal": portal, "module": module, "deleted": false, "at": at };
+    let key = doc! { "_id": format!("{who}:{record}") };
+    let set = doc! { "$set": row };
+    table(records).update_one(key, set).upsert(true).await?;
+    Ok(())
+}
+
+/// Remembers the record of a customer who asked in an app, also when nothing about it was said since Tech listens.
+pub async fn customer(
+    records: &Records,
+    org: &str,
+    phone: &str,
+    id: &str,
+    at: DateTime,
+) -> ApiResult<()> {
+    let key = format!("{}:customers.customers.{id}", hidden(org, &mark(phone)));
+    if table(records)
+        .find_one(doc! { "_id": key })
+        .await?
+        .is_some()
+    {
+        return Ok(());
+    }
+    seen(
+        records,
+        org,
+        &mark(phone),
+        ["customers", "customers", id],
+        at,
+    )
+    .await
+}
+
+/// The lists of other portals with records of this address or phone, and since when Tech listens.
 pub async fn of(records: &Records, org: &str, email: &str) -> ApiResult<Value> {
     let table = table(records);
-    let which = doc! { "orgId": org, "who": hidden(org, email) };
+    let which = doc! { "orgId": org, "who": hidden(org, &mark(email)) };
     let rows: Vec<Document> = table.find(which).await?.try_collect().await?;
     let mut lists: BTreeMap<(String, String), (u64, u64)> = BTreeMap::new();
     for d in &rows {
@@ -167,5 +244,15 @@ mod tests {
         addresses(&values, &mut found);
         let all: Vec<&str> = found.iter().map(String::as_str).collect();
         assert_eq!(all, ["ana@example.com", "bob@x.test", "c@x.test"]);
+    }
+
+    #[test]
+    fn phones_are_found_in_their_fields_only() {
+        let mut found = BTreeSet::new();
+        let values = json!({ "customerPhone": "+91 98765-43210", "lines": [{ "phone": "098765 43210" }, { "mobile": "12" }], "number": "9000000001", "whatsapp": true, "note": "call 9000000002" });
+        phones(&values, &mut found);
+        let all: Vec<&str> = found.iter().map(String::as_str).collect();
+        assert_eq!(all, ["tel:9876543210"]);
+        assert_eq!(mark("ana1234567@x.test"), "ana1234567@x.test");
     }
 }

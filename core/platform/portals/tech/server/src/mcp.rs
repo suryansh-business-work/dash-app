@@ -583,7 +583,7 @@ fn deletion_tools() -> Vec<McpTool> {
             "record_deletion_request",
             "Write down that a customer asked for their account to be deleted; it waits the organization's days",
             |c: ToolCall, a: AskedArgs| async move {
-                let new = RequestInput { email: a.email, name: a.name, reason: a.reason_given, channel: a.channel, requested_at: None };
+                let new = RequestInput { email: a.email, name: a.name, reason: a.reason_given, channel: a.channel, requested_at: None, phone: None };
                 accounts::ask(&c.state.records, &c.org, &new, &c.actor.email).await
             },
         )

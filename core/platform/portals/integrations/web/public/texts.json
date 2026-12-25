@@ -72,6 +72,7 @@
     "Meta did not keep the file of the header.",
     "Meta did not open an upload for the file of the header.",
     "Meta did not say which app the access token belongs to.",
+    "Name a Facebook or LinkedIn connection.",
     "Name a collection of the database.",
     "Name a database of the organization (the system databases are not read).",
     "Name at least one country, or choose every country.",

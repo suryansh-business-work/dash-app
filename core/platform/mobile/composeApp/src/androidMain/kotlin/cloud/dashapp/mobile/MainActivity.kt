@@ -13,6 +13,7 @@ import android.graphics.Matrix
 import android.location.LocationManager
 import android.media.ExifInterface
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
 import android.security.keystore.KeyGenParameterSpec
@@ -119,7 +120,12 @@ class AndroidPlatform(
     override val language: String get() = Locale.getDefault().toLanguageTag()
     override val store: SecureStore = KeystoreStore(context)
     override val engine: HttpClientEngine = OkHttp.create()
+    override val model = "${Build.MANUFACTURER} ${Build.MODEL}"
+    override val os = "Android ${Build.VERSION.RELEASE}"
+    override val crashes: SecureStore = FileStore(context.filesDir.resolve("broken"))
     private var refused = false
+
+    override fun onCrash(told: (Throwable) -> Unit) = LastWords.listen(told)
 
     override fun openUrl(url: String) = show(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
 

@@ -22,7 +22,7 @@ export const settingsSchema = y.object({
   look: y.string().required(), shape: y.string().required(),
   email: rules.email(), phone: rules.phone(), website: rules.url(),
   terms: rules.text(8000), privacyUrl: rules.url(), timeZone: y.string().default(''),
-  payNote: rules.text(1000), payLink: rules.url(), holdMinutes: rules.whole(5, 10_080),
+  payNote: rules.text(1000), payLink: rules.url(), payOnline: y.boolean().required(), holdMinutes: rules.whole(5, 10_080),
   offerHours: rules.whole(1, 168), reminders: y.array(y.string().required()).max(4, msg('Use at most 4 reminders.')).required(),
   whatsapp: y.boolean().required(), teamEmail: rules.email(), seriesDays: rules.whole(7, 365),
 });
@@ -80,9 +80,10 @@ function Fields({ facts, onSaved }: Readonly<{ facts: Facts; onSaved: () => void
       </Card>
       <Card title="Payment">
         <Stack spacing={2}>
+          <FormSwitch name="payOnline" label="Pay online, through the payment gateway connected in Integrations" {...off} />
           <FormText name="payNote" label="How people pay" multiline minRows={2} hint="Such as your bank details, or that you take cards at the desk." {...off} />
           <Side>
-            <FormText name="payLink" label="Link to pay" type="url" hint="{number} and {amount} are filled in." {...off} />
+            <FormText name="payLink" label="Link to pay" type="url" hint="Used when online payment is off or does not open. {number} and {amount} are filled in." {...off} />
             <FormNumber name="holdMinutes" label="Minutes a place is kept for who still has to pay" required {...off} />
           </Side>
         </Stack>

@@ -12,18 +12,18 @@ use portal_engine::testing::{Harness, member_event, org_event, sso};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
-const ORG: &str = "acme";
-const BOSS: &str = "owner@acme.test";
+pub const ORG: &str = "acme";
+pub const BOSS: &str = "owner@acme.test";
 const HAND: &str = "desk@acme.test";
 
-type Said = (StatusCode, Value);
+pub type Said = (StatusCode, Value);
 
-fn ok(said: Said) -> Value {
+pub fn ok(said: Said) -> Value {
     assert!(said.0.is_success(), "{} {}", said.0, said.1);
     said.1
 }
 
-fn id(v: &Value) -> String {
+pub fn id(v: &Value) -> String {
     v["id"]
         .as_str()
         .unwrap_or_else(|| panic!("no id in {v}"))
@@ -44,12 +44,12 @@ fn day(n: i64) -> String {
     add_days(&stamp(now_ms())[..10], n)
 }
 
-struct World {
-    h: Harness,
+pub struct World {
+    pub h: Harness,
 }
 
 impl World {
-    async fn new() -> Self {
+    pub async fn new() -> Self {
         let h = Harness::with_ext(DEFINITION, true, true, Some(Arc::new(Customers))).await;
         h.send(org_event(ORG, 1, "Acme")).await;
         h.send(org_event("other", 1, "Other")).await;
@@ -60,7 +60,7 @@ impl World {
         Self { h }
     }
 
-    async fn call(&self, who: &str, method: Method, path: &str, body: Value) -> Said {
+    pub async fn call(&self, who: &str, method: Method, path: &str, body: Value) -> Said {
         let body = (method != Method::GET).then_some(body);
         self.h
             .call(
@@ -72,17 +72,17 @@ impl World {
             .await
     }
 
-    async fn post(&self, who: &str, path: &str, body: Value) -> Said {
+    pub async fn post(&self, who: &str, path: &str, body: Value) -> Said {
         self.call(who, Method::POST, &format!("customers/{path}"), body)
             .await
     }
 
-    async fn get(&self, who: &str, path: &str) -> Said {
+    pub async fn get(&self, who: &str, path: &str) -> Said {
         self.call(who, Method::GET, &format!("customers/{path}"), json!({}))
             .await
     }
 
-    async fn save(&self, module: &str, v: Value) -> Said {
+    pub async fn save(&self, module: &str, v: Value) -> Said {
         self.call(
             BOSS,
             Method::POST,
@@ -92,7 +92,7 @@ impl World {
         .await
     }
 
-    async fn rules(&self, more: Value) {
+    pub async fn rules(&self, more: Value) {
         let mut rules = ok(self.get(BOSS, "settings").await);
         for (k, v) in more.as_object().unwrap() {
             rules[k] = v.clone();
@@ -103,7 +103,7 @@ impl World {
     }
 
     /// Records of a module, the oldest first.
-    async fn all(&self, module: &str) -> Vec<RecordView> {
+    pub async fn all(&self, module: &str) -> Vec<RecordView> {
         let mut rows = self
             .h
             .records
@@ -120,7 +120,7 @@ impl World {
         out
     }
 
-    async fn tell(&self, kind: &str, id: &str, v: Value) {
+    pub async fn tell(&self, kind: &str, id: &str, v: Value) {
         let data = json!({ "id": id, "title": "x", "values": v, "changed": [], "source": null });
         let from = kind.split('.').next().unwrap();
         self.h
@@ -128,12 +128,12 @@ impl World {
             .await;
     }
 
-    async fn sale(&self, id: &str, phone: &str, total: f64, status: &str) {
+    pub async fn sale(&self, id: &str, phone: &str, total: f64, status: &str) {
         let v = json!({ "number": id, "customerName": "Ida Moe", "customerPhone": phone, "total": total, "status": status, "soldAt": stamp(now_ms()) });
         self.tell("pos.sales.updated", id, v).await;
     }
 
-    async fn app(&self, method: Method, path: &str, body: Value, key: &str) -> Said {
+    pub async fn app(&self, method: Method, path: &str, body: Value, key: &str) -> Said {
         let body = (method != Method::GET).then_some(body);
         self.h
             .call_with(
@@ -147,13 +147,13 @@ impl World {
     }
 
     /// The newest code that was sent.
-    async fn code(&self) -> String {
+    pub async fn code(&self) -> String {
         let all = self.all("notices").await;
         let last = all.iter().rfind(|n| n.s("kind") == "code").expect("a code");
         last.s("body")[..6].to_owned()
     }
 
-    async fn sign_in(&self, phone: &str, name: &str) -> Value {
+    pub async fn sign_in(&self, phone: &str, name: &str) -> Value {
         ok(self
             .app(Method::POST, "/code", json!({ "phone": phone }), "")
             .await);

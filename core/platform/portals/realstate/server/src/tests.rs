@@ -50,7 +50,7 @@ impl World {
         self.call(&self.boss, method, path, body).await
     }
 
-    async fn hand(&self, method: Method, path: &str, body: Value) -> Said {
+    pub async fn hand(&self, method: Method, path: &str, body: Value) -> Said {
         self.call(&self.hand, method, path, body).await
     }
 
@@ -62,7 +62,7 @@ impl World {
         ok(self.boss(Method::GET, path, Value::Null).await)
     }
 
-    async fn add(&self, module: &str, v: Value) -> String {
+    pub async fn add(&self, module: &str, v: Value) -> String {
         let made = self
             .post(&format!("m/{module}"), json!({ "values": v }))
             .await;

@@ -1737,9 +1737,10 @@
       "fields": [
         {
           "key": "email",
-          "label": "Email",
-          "type": "email",
+          "label": "Email or phone",
+          "type": "text",
           "required": true,
+          "help": "A phone number when the customer asked in one of your apps, where only their phone is proven.",
           "list": true,
           "search": true
         },

@@ -5,8 +5,8 @@ use super::{Shop, rows, word};
 use crate::customers::{Detail, Saved};
 use crate::orders::Address;
 use crate::store::checkout::{self, Pays};
-use crate::util::{s, secret};
-use crate::{bags, credit};
+use crate::util::{int, s, secret};
+use crate::{bags, credit, money};
 use dashapp_sdui::ui::{
     badge, banner, button, card, column, empty, key_values, row, section, submit, text, text_field,
 };
@@ -17,7 +17,9 @@ use serde_json::{Value, json};
 /// The account's cart as the checkout wants it.
 async fn filled(shop: &Shop<'_>) -> ApiResult<checkout::Cart> {
     let bag = bags::in_app(shop.records, shop.org, shop.who.id()).await?;
-    Ok(checkout::Cart::of(bag.lines, bag.coupon))
+    let mut cart = checkout::Cart::of(bag.lines, bag.coupon);
+    cart.points = bag.points;
+    Ok(cart)
 }
 
 async fn quoted(shop: &Shop<'_>, cart: &mut checkout::Cart) -> ApiResult<Value> {
@@ -94,6 +96,7 @@ fn sums(shop: &Shop<'_>, q: &Value) -> Node {
     };
     more("Discount", "discount", "−");
     more("Discount for paying online", "onlineOff", "−");
+    more("Points", "pointsWorth", "−");
     more("Delivery", "shipping", "");
     more("Fee", "fee", "");
     let tax = if q["pricesIncludeTax"] == true {
@@ -264,6 +267,42 @@ pub async fn addresses(shop: &Shop<'_>) -> ApiResult<Screen> {
     Ok(with_address(shop, screen, &book))
 }
 
+/// The shopper's points: how many can pay for a part of this order, with the button that uses them or keeps them.
+fn points(shop: &Shop<'_>, q: &Value) -> Option<Node> {
+    let balance = int(shop.who.values(), "points");
+    if !shop.settings.loyalty.on || shop.settings.page.test || balance < 1 {
+        return None;
+    }
+    let l = &shop.settings.loyalty;
+    let worth = money::shown(balance.saturating_mul(l.point_value), &shop.currency);
+    let mut parts = vec![text(
+        format!("You have {balance} points, worth {worth}."),
+        "body",
+    )];
+    let set = |label: &str, on: bool| {
+        let step = json!({ "points": { "on": on } });
+        let press = vec![shop.cart(&step, vec![Action::Reload])];
+        button(label, "secondary", press).set("busy", "cart.busy")
+    };
+    let most = q["pointsMost"]["points"].as_i64().unwrap_or(0);
+    let used = q["pointsUsed"].as_i64().unwrap_or(0);
+    if used > 0 {
+        let said = format!("{used} points used: −{}", shop.cash(&q["pointsWorth"]));
+        parts.push(badge(said, tone::SUCCESS));
+        parts.push(set("Keep my points", false));
+    } else if most > 0 {
+        let off = shop.cash(&q["pointsMost"]["worth"]);
+        parts.push(set(&format!("Use {most} points: −{off}"), true));
+    } else if balance < l.min_points {
+        let from = format!("They can be used from {} points on.", l.min_points);
+        parts.push(text(from, "caption"));
+    } else {
+        let small = "This order is too small for points.";
+        parts.push(text(small, "caption"));
+    }
+    Some(card(Some("Points"), parts))
+}
+
 /// The ways to pay an order like `q`, with and without store credit, as (how, credit, label).
 fn ways(shop: &Shop<'_>, q: &Value) -> ApiResult<Vec<(Pays, bool, String)>> {
     let p = &shop.settings.page;
@@ -289,7 +328,7 @@ fn ways(shop: &Shop<'_>, q: &Value) -> ApiResult<Vec<(Pays, bool, String)>> {
     } else {
         0
     };
-    if there > 0 && crate::money::of(q.get("total")).is_some_and(|t| there >= t) {
+    if there > 0 && money::of(q.get("total")).is_some_and(|t| there >= t) {
         out.push((Pays::Open, true, "Pay with store credit".to_owned()));
     } else if there > 0 {
         for (how, label) in &plain {
@@ -334,7 +373,7 @@ fn way(
         "key": key, "lines": lines, "name": or(s(v, "name"), &to.address.name),
         "phone": or(s(v, "phone"), &to.address.phone), "email": signal("order.email"), "note": signal("order.note"),
         "delivery": to.address, "coupon": cart.coupon, "shippingRate": cart.shipping_rate, "pay": said(cart.pay),
-        "credit": cart.credit, "total": q["total"], "due": q["due"],
+        "credit": cart.credit, "points": cart.points, "total": q["total"], "due": q["due"],
     });
     let done = vec![Action::navigate("$event.route")];
     let order = Action::send("POST", shop.url("orders"), body, "order", done);
@@ -407,6 +446,7 @@ pub async fn checkout(shop: &Shop<'_>, rate: &str) -> ApiResult<Screen> {
     if let Some(days) = q["deliveryDays"].as_i64() {
         parts.push(text(format!("Comes in about {days} days."), "caption"));
     }
+    parts.extend(points(shop, &q));
     parts.push(section("What it costs", [sums(shop, &q)]));
     if let Some(problem) = q["couponProblem"].as_str() {
         parts.push(banner(problem, tone::WARNING));
@@ -430,5 +470,7 @@ pub async fn checkout(shop: &Shop<'_>, rate: &str) -> ApiResult<Screen> {
         parts.push(way(shop, &one, &q, &label, (&key, to)));
     }
     let screen = Screen::new("shop-checkout", "Checkout", column(parts));
-    Ok(screen.form("order", &[("email", json!("")), ("note", json!(""))]))
+    Ok(screen
+        .form("cart", &[])
+        .form("order", &[("email", json!("")), ("note", json!(""))]))
 }

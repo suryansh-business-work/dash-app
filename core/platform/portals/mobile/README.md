@@ -38,8 +38,15 @@ The Tech portal keeps apps an organization writes itself (stores, listings, cras
 | Route | Who |
 | --- | --- |
 | `POST {org}/apps/{code}/hello` `{device, platform, version, language}` | the app |
+| `POST {org}/apps/{code}/crashes` `{device, platform, version, model, os, errors: [{name, message, stack, screen, fatal, times}]}` | the app, at the start after something broke |
 | `GET files/{token}` | whoever has the link |
 | `GET {org}/work/{builds, releases}/{id}`, `…/icon`, `…/file` · `POST` the same `{status, log, error, runUrl, signed}` · `PUT {org}/work/builds/{id}/files/{kind}` | the machine, header `x-build-key` |
+
+**Crashes.** What ended an app, and screens that did not open, go to the Logs portal as `mobile.screen-errors.created` (`{errors, person,
+platform}`, in the organization `platform`) and show there under DashApp's own errors, for platform admins, with the app, its
+organization, version, phone and system. `server/src/crashes.rs` keeps the kind of the error, places in the code and a message
+without quoted text, addresses and numbers; a route keeps its words and loses its ids. At most 5 errors a call, 64 KB, 5 calls a
+minute from one address and 60 for one organization.
 
 ## The machine
 

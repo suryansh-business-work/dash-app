@@ -8,9 +8,11 @@ use crate::orders::{self, NewCustomer, Pickup};
 use crate::{buy, flow, notify};
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
+use axum::response::Html;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use mongodb::bson::{DateTime, Document, doc};
+use portal_engine::config::portal_url;
 use portal_engine::customer::{
     HEADER, check_code, contact, fingerprint, new_code, new_key, open, signed_in, use_code,
 };
@@ -36,6 +38,7 @@ pub fn router() -> Router<AppState> {
         .route(&at("/branches"), get(branches))
         .route(&at("/code"), post(send_code))
         .route(&at("/verify"), post(verify))
+        .route(&at("/paid"), get(paid))
         .route(&at("/me"), get(me).put(edit_me))
         .route(&at("/me/orders/{id}"), get(my_order))
         .route(&at("/me/pickups"), post(book))
@@ -43,6 +46,21 @@ pub fn router() -> Router<AppState> {
         .route(&at("/me/packages/{id}/stop"), post(stop_renewal))
         .route(&at("/me/logout"), post(logout))
         .merge(crate::screens::customer_router())
+}
+
+/// Where the payment page sends the customer of the app when they are done.
+pub fn paid_page(org: &str) -> String {
+    format!("{}/api/public/laundry/{org}/paid", portal_url("laundry"))
+}
+
+/// That page. It promises nothing: only Integrations says whether the money came, and the app shows it.
+async fn paid() -> Html<&'static str> {
+    Html(
+        "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\">\
+         <meta name=\"color-scheme\" content=\"light dark\"><title>Back to the app</title>\
+         <body style=\"font-family:system-ui;text-align:center;padding:3rem 1rem\"><h1>You can go back to the app</h1>\
+         <p>It shows your payment in a moment.</p></body></html>",
+    )
 }
 
 /// An order as its customer sees it: no tags of other customers, no workers' names.

@@ -1,14 +1,17 @@
 //! The shop's phone app as server-driven UI (`sdui/README.md`): `GET /api/public/shop/{org}/me/screens/{route}` for
 //! whoever signed in at the Customers portal. The screens are `home`, `products`, `products/{category}`,
 //! `product/{address}`, `cart`, `checkout`, `checkout/{rate}`, `addresses`, `orders`, `orders/{page}`,
-//! `order/{number}` and `return/{number}`. The app's profile screen comes from the Customers portal.
+//! `order/{number}`, `again/{number}`, `returns`, `returns/{page}`, `return/{number}` and `saved`. The app's profile screen comes from the Customers portal.
 //!
-//! The buttons call the same addresses as the shop page. Only the cart has its own (`me/cart`), one step at a time: the
-//! app keeps nothing itself.
+//! The buttons call the same addresses as the shop page. The cart and the saved products have their own (`me/cart`), one
+//! step at a time, because the app keeps nothing itself; so have an order once more (`me/again`), the photo of a return
+//! and the invoice as a file.
 
+mod again;
 mod browse;
 mod buy;
 mod orders;
+mod paper;
 
 use super::account::signed;
 use super::{Answer, read};
@@ -33,6 +36,19 @@ pub fn router() -> Router<AppState> {
         .route("/public/shop/{org}/me/screens/{*route}", get(screen))
         .route("/public/shop/{org}/me/products", get(browse::list))
         .route("/public/shop/{org}/me/cart", post(cart))
+        .route("/public/shop/{org}/me/again", post(again::put))
+        .route(
+            "/public/shop/{org}/me/orders/{number}/invoice.pdf",
+            get(paper::invoice),
+        )
+}
+
+/// The routes that take a picture from the phone.
+pub fn uploads() -> Router<AppState> {
+    Router::new().route(
+        "/public/shop/{org}/me/orders/{number}/photo",
+        post(orders::photo),
+    )
 }
 
 /// What every screen is made from.
@@ -42,6 +58,18 @@ struct Shop<'a> {
     settings: Settings,
     who: Stored,
     currency: String,
+}
+
+impl<'a> Shop<'a> {
+    fn new(st: &'a AppState, org: &'a str, settings: Settings, who: Stored) -> Self {
+        Self {
+            records: &st.records,
+            org,
+            settings,
+            who,
+            currency: st.records.currency(org),
+        }
+    }
 }
 
 impl Shop<'_> {
@@ -91,23 +119,20 @@ async fn screen(
     h: HeaderMap,
 ) -> Answer {
     let (settings, who) = signed(&st, &h, &org).await?;
-    let shop = Shop {
-        records: &st.records,
-        org: &org,
-        settings,
-        who,
-        currency: st.records.currency(&org),
-    };
+    let shop = Shop::new(&st, &org, settings, who);
     let (name, rest) = route.split_once('/').unwrap_or((&route, ""));
     let screen = match (name, rest) {
         ("home", "") => browse::home(&shop).await?,
         ("products", category) => browse::products(&shop, category).await?,
         ("product", slug) if !slug.is_empty() => browse::product(&shop, slug).await?,
+        ("saved", "") => browse::saved(&shop).await?,
         ("cart", "") => buy::cart(&shop).await?,
         ("checkout", rate) => buy::checkout(&shop, rate).await?,
         ("addresses", "") => buy::addresses(&shop).await?,
         ("orders", page) => orders::all(&shop, page).await?,
         ("order", number) if !number.is_empty() => orders::one(&shop, number).await?,
+        ("again", number) if !number.is_empty() => again::missing(&shop, number).await?,
+        ("returns", page) => orders::returns(&shop, page).await?,
         ("return", number) if !number.is_empty() => orders::send_back(&shop, number).await?,
         _ => return Err(ApiError::not_found("No such screen.")),
     };

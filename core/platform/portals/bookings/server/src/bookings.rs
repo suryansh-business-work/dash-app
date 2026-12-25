@@ -7,10 +7,13 @@ use crate::cx::{
     Cx, DAY, HOUR, MINUTE, Read, Rec, Tx, Values, amount, bad, code, iso, now, taken, text, values,
 };
 use crate::events;
+use crate::lengths;
 use crate::notices::{self, about, note};
+use crate::online;
 use crate::price::{self, Quote};
 use crate::setup::{Policy, Setup, questions};
 use crate::slots::{self, Busy, Crew, Plan};
+use crate::types::{self, TicketType};
 use mongodb::bson::{Document, doc};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::links::token_hash;
@@ -50,6 +53,8 @@ pub struct Answer {
 #[serde(default, rename_all = "camelCase")]
 pub struct Detail {
     pub guests: Vec<Guest>,
+    /// Id of the ticket type of the event, when it has several.
+    pub ticket: String,
     pub answers: Vec<Answer>,
     /// The rules as they were when it was made.
     pub policy: Policy,
@@ -75,6 +80,9 @@ pub struct Detail {
     pub rule: String,
     /// The latest request to give money back.
     pub ask: Request,
+    /// What was paid on a page of the payment gateway, and what goes back the same way.
+    pub online: Vec<online::Paid>,
+    pub backs: Vec<online::Back>,
     pub log: Vec<Entry>,
 }
 
@@ -106,9 +114,18 @@ impl Booking {
             link => link,
         }
     }
-    /// Money in minus money out.
+    /// How long it is.
+    pub fn minutes(&self) -> i64 {
+        (self.rec.v.at("endsAt") - self.rec.v.at("startsAt")) / MINUTE
+    }
+    /// Money in minus money out, and minus what is on its way out.
     pub fn kept(&self) -> i64 {
-        self.rec.v.cents("paid") - self.rec.v.cents("refunded")
+        self.rec.v.cents("paid") - self.rec.v.cents("refunded") - self.flying()
+    }
+    /// What the payment gateway is giving back right now.
+    pub fn flying(&self) -> i64 {
+        let backs = self.detail.backs.iter().filter(|b| b.flies());
+        backs.map(|b| b.cents).sum()
     }
     /// What is still missing before it is sure.
     pub fn owed(&self) -> i64 {
@@ -162,7 +179,11 @@ pub struct Ask {
     /// Id of the service and the start, or id of the event.
     pub service: String,
     pub start: i64,
+    /// How long, for a service whose visitors choose; 0 for its usual length.
+    pub minutes: i64,
     pub event: String,
+    /// Id of the ticket type, for an event that has some.
+    pub ticket: String,
     pub guests: i64,
     pub names: Vec<String>,
     pub name: String,
@@ -191,6 +212,7 @@ struct Thing {
     start: i64,
     end: i64,
     crew: Vec<String>,
+    ticket: Option<TicketType>,
 }
 
 fn answers(of: &Values, given: &[String], team: bool) -> ApiResult<Vec<Answer>> {
@@ -214,20 +236,20 @@ async fn thing(
     plan: Option<&Plan<'_>>,
 ) -> ApiResult<Thing> {
     let Some(plan) = plan else {
-        let (of, start, end) = events::seat(tx, ask).await?;
-        let each = of.v.cents("price");
-        let crew = events::crew(&of);
+        let seat = events::seat(tx, ask).await?;
+        let price = seat.event.v.cents("price");
         return Ok(Thing {
-            of,
-            each,
+            crew: events::crew(&seat.event),
+            of: seat.event,
+            each: seat.ticket.as_ref().map_or(price, TicketType::cents),
             rule: String::new(),
-            start,
-            end,
-            crew,
+            start: seat.start,
+            end: seat.end,
+            ticket: seat.ticket,
         });
     };
     let offer = reserve(tx, plan, ask.start, ask.guests, &ask.with, ask.team).await?;
-    let (each, rule) = price::of_start(setup, plan.service, &plan.zone, ask.start);
+    let (each, rule) = price::of_start(setup, plan.service, &plan.zone, ask.start, plan.minutes());
     Ok(Thing {
         of: plan.service.clone(),
         each,
@@ -235,6 +257,7 @@ async fn thing(
         start: offer.start,
         end: offer.end,
         crew: offer.crew,
+        ticket: None,
     })
 }
 
@@ -353,12 +376,15 @@ pub async fn quote(cx: Cx<'_>, setup: &Setup, ask: &Ask) -> ApiResult<Quote> {
     let people = ask.guests.max(1);
     let (of, each, rule) = if ask.event.is_empty() {
         let service = cx.get("services", &ask.service).await?;
-        let zone = setup.zone_of(service.v.s("place"));
-        let (each, rule) = price::of_start(setup, &service, &zone, ask.start);
+        lengths::asked(&service.v, ask.minutes)?;
+        let plan = Plan::new(setup, &service, Crew::default()).lasting(ask.minutes);
+        let (each, rule) = price::of_start(setup, &service, &plan.zone, ask.start, plan.minutes());
         (service, each, rule)
     } else {
         let event = cx.get(events::MODULE, &ask.event).await?;
-        let each = event.v.cents("price");
+        let detail: events::Detail = event.detail()?;
+        let ticket = types::pick(detail.types(), &ask.ticket)?;
+        let each = ticket.map_or(event.v.cents("price"), TicketType::cents);
         (event, each, String::new())
     };
     let sum = price::sum(&of.v, each, people);
@@ -422,8 +448,10 @@ pub async fn make(cx: Cx<'_>, setup: &Setup, ask: &Ask) -> ApiResult<(Booking, S
         if !ask.team && ask.guests > most {
             return Err(bad("guests", format!("Book for at most {most}.")));
         }
+        lengths::asked(&s.v, ask.minutes)?;
     }
-    let plan = service.as_ref().map(|s| Plan::new(setup, s, crew));
+    let plan = service.as_ref();
+    let plan = plan.map(|s| Plan::new(setup, s, crew).lasting(ask.minutes));
     change!(cx, |tx| booked(tx, setup, &ask, plan.as_ref()).await)
 }
 
@@ -479,8 +507,10 @@ async fn booked(
             came: String::new(),
         }
     });
+    let ticket = got.ticket.unwrap_or_default();
     let mut detail = Detail {
         guests: guests.collect(),
+        ticket: ticket.id.clone(),
         answers: answers(of, &ask.answers, ask.team)?,
         policy: setup.policy(of.s("policy")),
         idem: ask.idem.clone(),
@@ -505,7 +535,7 @@ async fn booked(
     let some = |id: &str| Some(id.to_owned()).filter(|x| !x.is_empty());
     let mut v = values(json!({
         "number": format!("BK-{}", code(7)), "kind": if event { "event" } else { "service" },
-        "service": some(&ask.service), "event": some(&ask.event), "what": what,
+        "service": some(&ask.service), "event": some(&ask.event), "ticketType": some(&ticket.name), "what": what,
         "startsAt": iso(got.start), "endsAt": iso(got.end), "timeZone": zone,
         "resource": got.crew.first().filter(|id| !id.starts_with("service:")), "place": some(place),
         "name": ask.name, "email": ask.email, "phone": some(&ask.phone), "guests": ask.guests,
@@ -524,7 +554,7 @@ async fn booked(
     if let Some(plan) = plan {
         occupy(tx, plan, &got.crew, got.start, ask.guests, &b.rec.id).await?;
     } else {
-        figure(tx, events::MODULE, &ask.event, "booked", ask.guests).await?;
+        events::count(tx, &ask.event, &ticket.id, ask.guests).await?;
         events::took_offer(tx, &ask.offer).await?;
     }
     let kind = if b.rec.v.s("status") == "confirmed" {
@@ -625,10 +655,11 @@ pub async fn cancel(cx: Cx<'_>, setup: &Setup, id: &str, off: Off<'_>) -> ApiRes
         b.set("cancelledBy", off.by.key());
         b.set("cancelReason", Some(off.reason).filter(|r| !r.is_empty()));
         b.set("cancelNote", Some(&*said).filter(|n| !n.is_empty()));
-        b.set("refundDue", amount(due));
+        b.set("refundDue", amount(due + b.flying()));
         b.set("holdUntil", Value::Null);
         let by = who(tx, &b, off.by);
         note(&mut b.detail, &by, "Cancelled");
+        online::send_back(tx, setup, &mut b, due).await?;
         let mut lines = vec![said.clone()];
         if off.by != By::Visitor {
             let why = reasons
@@ -662,7 +693,7 @@ pub async fn cancel(cx: Cx<'_>, setup: &Setup, id: &str, off: Off<'_>) -> ApiRes
         let event = b.rec.v.s("event").to_owned();
         if !event.is_empty() {
             tx.lock(&[format!("event:{event}")]).await?;
-            figure(tx, events::MODULE, &event, "booked", -b.rec.v.n("guests")).await?;
+            events::count(tx, &event, &b.detail.ticket, -b.rec.v.n("guests")).await?;
             events::offer(tx, setup, &event).await?;
         }
         Ok(b)
@@ -676,6 +707,8 @@ pub struct To {
     pub start: i64,
     pub with: String,
     pub event: String,
+    /// Id of the ticket type there; empty for the same one as before.
+    pub ticket: String,
     /// Whether they have something else at that time was looked at already.
     pub overlap: bool,
 }
@@ -690,7 +723,8 @@ pub async fn move_to(cx: Cx<'_>, setup: &Setup, id: &str, to: &To, by: By) -> Ap
         Some(s) => Crew::of(cx, &s.id).await?,
         None => Crew::default(),
     };
-    let plan = service.as_ref().map(|s| Plan::new(setup, s, crew));
+    let plan = service.as_ref();
+    let plan = plan.map(|s| Plan::new(setup, s, crew).lasting(was.minutes()));
     change!(cx, |tx| {
         let mut b = Booking::within(tx, id).await?;
         if !b.live() {
@@ -725,39 +759,7 @@ pub async fn move_to(cx: Cx<'_>, setup: &Setup, id: &str, to: &To, by: By) -> Ap
             b.detail.crew = got.crew;
             (got.start, got.end)
         } else {
-            let old = b.rec.v.s("event").to_owned();
-            if to.event.is_empty() || to.event == old {
-                return Err(bad("event", "Choose another event."));
-            }
-            let before = tx.rec(events::MODULE, &old).await?;
-            let ask = Ask {
-                event: to.event.clone(),
-                guests,
-                team: by == By::Team,
-                ..Ask::default()
-            };
-            tx.lock(&[format!("event:{old}")]).await?;
-            let (of, start, end) = events::seat(tx, &ask).await?;
-            if by == By::Visitor && of.v.cents("price") != before.v.cents("price") {
-                return Err(bad(
-                    "event",
-                    "This event has another price. Cancel this booking and book that one.",
-                ));
-            }
-            figure(tx, events::MODULE, &old, "booked", -guests).await?;
-            figure(tx, events::MODULE, &of.id, "booked", guests).await?;
-            events::offer(tx, setup, &old).await?;
-            for (key, from) in [
-                ("what", "title"),
-                ("link", "link"),
-                ("place", "place"),
-                ("timeZone", "timeZone"),
-            ] {
-                b.set(key, of.v.get(from).cloned().unwrap_or_default());
-            }
-            b.set("event", of.id.clone());
-            b.detail.crew = events::crew(&of);
-            (start, end)
+            to_event(tx, setup, &mut b, to, by).await?
         };
         if by == By::Visitor && !to.overlap {
             no_overlap(tx, b.rec.v.s("email"), start, end, id).await?;
@@ -777,6 +779,71 @@ pub async fn move_to(cx: Cx<'_>, setup: &Setup, id: &str, to: &To, by: By) -> Ap
         }
         Ok(b)
     })
+}
+
+/// The other event a booking goes to, with the ticket it gets there. Its price stays, so a visitor needs a ticket that
+/// costs the same.
+async fn new_seat(tx: &mut Tx<'_>, b: &Booking, to: &To, by: By) -> ApiResult<events::Seat> {
+    let old = b.rec.v.s("event");
+    if to.event.is_empty() || to.event == old {
+        return Err(bad("event", "Choose another event."));
+    }
+    let each = types::price(&tx.rec(events::MODULE, old).await?, &b.detail.ticket)?;
+    let there = tx.rec(events::MODULE, &to.event).await?;
+    let detail: events::Detail = there.detail()?;
+    let mut sold = detail.types().to_vec();
+    sold.retain(|t| t.on || by == By::Team);
+    let ticket = if to.ticket.is_empty() {
+        let name = b.rec.v.s("ticketType");
+        types::like(&sold, &b.detail.ticket, name, each).map_or("", |t| &t.id)
+    } else {
+        &to.ticket
+    };
+    let none = ticket.is_empty() && !detail.types().is_empty();
+    if by == By::Visitor && (none || types::price(&there, ticket)? != each) {
+        return Err(bad(
+            "event",
+            "This event has another price. Cancel this booking and book that one.",
+        ));
+    }
+    let ask = Ask {
+        event: to.event.clone(),
+        ticket: ticket.to_owned(),
+        guests: b.rec.v.n("guests"),
+        team: by == By::Team,
+        ..Ask::default()
+    };
+    tx.lock(&[format!("event:{old}")]).await?;
+    events::seat(tx, &ask).await
+}
+
+/// Moves a booking to another event. Answers when it is now.
+async fn to_event(
+    tx: &mut Tx<'_>,
+    setup: &Setup,
+    b: &mut Booking,
+    to: &To,
+    by: By,
+) -> ApiResult<(i64, i64)> {
+    let seat = new_seat(tx, b, to, by).await?;
+    let (of, ticket) = (seat.event, seat.ticket.unwrap_or_default());
+    let (old, guests) = (b.rec.v.s("event").to_owned(), b.rec.v.n("guests"));
+    events::count(tx, &old, &b.detail.ticket, -guests).await?;
+    events::count(tx, &of.id, &ticket.id, guests).await?;
+    events::offer(tx, setup, &old).await?;
+    for (key, from) in [
+        ("what", "title"),
+        ("link", "link"),
+        ("place", "place"),
+        ("timeZone", "timeZone"),
+    ] {
+        b.set(key, of.v.get(from).cloned().unwrap_or_default());
+    }
+    b.set("event", of.id.clone());
+    b.set("ticketType", Some(ticket.name).filter(|n| !n.is_empty()));
+    b.detail.ticket = ticket.id;
+    b.detail.crew = events::crew(&of);
+    Ok((seat.start, seat.end))
 }
 
 /// A new time: reminders start again, and somebody the team moved may cancel for free.
@@ -860,6 +927,8 @@ pub struct Money {
     pub method: String,
     pub reference: String,
     pub note: String,
+    /// It went through the payment gateway, on a page of this portal.
+    pub online: bool,
 }
 
 pub async fn money(cx: Cx<'_>, setup: &Setup, id: &str, m: &Money) -> ApiResult<Booking> {
@@ -870,104 +939,108 @@ pub async fn money(cx: Cx<'_>, setup: &Setup, id: &str, m: &Money) -> ApiResult<
     if !m.method.is_empty() && !methods.iter().any(|(v, _)| *v == m.method) {
         return Err(bad("method", "Choose one of the options."));
     }
-    let reference = text("reference", &m.reference, 200)?;
-    let said = text("note", &m.note, 1000)?;
+    let m = Money {
+        reference: text("reference", &m.reference, 200)?,
+        note: text("note", &m.note, 1000)?,
+        ..m.clone()
+    };
     change!(cx, |tx| {
         let mut b = Booking::within(tx, id).await?;
-        let of = doc! { "values.booking": id, "values.reference": &reference, "values.kind": if m.refund { "refund" } else { "payment" } };
-        if !reference.is_empty() && !tx.recs("payments", of, doc! {}).await?.is_empty() {
-            // The same payment told twice.
-            return Ok(b);
-        }
-        if m.refund && !m.boss && !b.detail.ask.allows(m.cents) {
-            return Err(ApiError::forbidden(
-                "Only owners and admins can give money back. Ask them for it first.",
-            ));
-        }
-        if m.refund && m.cents > b.kept() {
-            return Err(bad(
-                "amount",
-                format!("At most {} can be given back.", setup.money(b.kept())),
-            ));
-        }
-        let key = if m.refund { "refunded" } else { "paid" };
-        let sum = b.rec.v.cents(key) + m.cents;
-        b.set(key, amount(sum));
-        let was = b.rec.v.cents("refundDue");
-        if m.refund {
-            b.set("refundDue", amount((was - m.cents).max(0)));
-            b.detail.ask.close(tx).await?;
-            b.detail.ask.cents = (b.detail.ask.cents - m.cents).max(0);
-        } else if !b.live() && b.rec.v.s("status") == "cancelled" {
-            // It came after the booking was cancelled: all of it goes back.
-            b.set("refundDue", amount(was + m.cents));
-        }
-        b.settle();
-        let word = if m.refund { "Gave back" } else { "Received" };
-        let by = tx.cx.who.email.clone();
-        note(
-            &mut b.detail,
-            &by,
-            format!("{word} {}", setup.money(m.cents)),
-        );
-        let sure = b.sure();
-        let line = if m.refund {
-            "We gave you back"
-        } else {
-            "We received"
-        };
-        let lines = vec![format!("{line} {}.", setup.money(m.cents)), said.clone()];
-        let letter = about(
-            tx,
-            setup,
-            &mut b,
-            if sure { "booked" } else { "payment" },
-            lines,
-        );
-        b.save(tx).await?;
-        let v = &b.rec.v;
-        let row = values(json!({
-            "number": format!("{}-{}", if m.refund { "RF" } else { "PY" }, code(7)), "kind": if m.refund { "refund" } else { "payment" },
-            "booking": id, "bookingNumber": v.s("number"), "customerName": v.s("name"), "email": v.s("email"),
-            "method": Some(&m.method).filter(|x| !x.is_empty()), "amount": amount(m.cents), "reference": reference, "note": said,
-        }));
-        tx.new_rec("payments", &row, &json!({})).await?;
-        letter.send(tx, setup, v.s("email"), v.s("phone")).await?;
+        count(tx, setup, &mut b, &m).await?;
         Ok(b)
     })
 }
 
-/// A payment the gateway captured with a booking's number as its reference.
-pub async fn captured(cx: Cx<'_>, v: &Values) -> ApiResult<()> {
-    let found = cx
-        .find(MODULE, doc! { "values.number": v.s("reference") }, doc! {})
-        .await?;
-    let Some(b) = found.first().filter(|_| v.s("status") == "captured") else {
+/// May this much be given back?
+fn refundable(setup: &Setup, b: &Booking, m: &Money) -> ApiResult<()> {
+    if !m.boss && !b.detail.ask.allows(m.cents) {
+        return Err(ApiError::forbidden(
+            "Only owners and admins can give money back. Ask them for it first.",
+        ));
+    }
+    // What the gateway gave back was looked at by whoever heard of it.
+    if m.online || m.cents <= b.kept() {
         return Ok(());
-    };
-    let setup = Setup::load(cx).await?;
-    let m = Money {
-        refund: false,
-        boss: true,
-        // Gateways count in the smallest unit, as we do.
-        cents: v.n("amount"),
-        method: "online-payment".into(),
-        reference: v.s("providerPaymentId").to_owned(),
-        note: String::new(),
-    };
-    let known =
-        cx.r.choices(cx.org, "payments", "method")
-            .iter()
-            .any(|(k, _)| *k == m.method);
-    let m = if known {
-        m
+    }
+    let most = setup.money(b.kept());
+    let flying = b.flying();
+    let why = if flying > 0 {
+        let sum = setup.money(flying);
+        format!(
+            "{sum} is on its way back through the payment gateway. At most {most} more can be given back."
+        )
     } else {
-        Money {
-            method: String::new(),
-            ..m
-        }
+        format!("At most {most} can be given back.")
     };
-    money(cx, &setup, &b.id, &m).await.map(|_| ())
+    Err(bad("amount", why))
+}
+
+/// Is this payment or refund written down already?
+pub async fn told(tx: &mut Tx<'_>, id: &str, m: &Money) -> ApiResult<bool> {
+    let kind = if m.refund { "refund" } else { "payment" };
+    let of = doc! { "values.booking": id, "values.reference": &m.reference, "values.kind": kind };
+    Ok(!m.reference.is_empty() && !tx.recs("payments", of, doc! {}).await?.is_empty())
+}
+
+/// Puts money into a booking, or takes it out, and saves it. Money the booking does not need is marked to give back,
+/// and sent back at once when it came through the gateway. False when this was told before.
+pub async fn count(tx: &mut Tx<'_>, setup: &Setup, b: &mut Booking, m: &Money) -> ApiResult<bool> {
+    let id = b.rec.id.clone();
+    if told(tx, &id, m).await? {
+        return Ok(false);
+    }
+    let was = b.rec.v.cents("refundDue");
+    let (key, word, line) = if m.refund {
+        ("refunded", "Gave back", "We gave you back")
+    } else {
+        ("paid", "Received", "We received")
+    };
+    let sum = setup.money(m.cents);
+    let mut lines = vec![format!("{line} {sum}."), m.note.clone()];
+    let by = tx.cx.who.email.clone();
+    if m.refund {
+        refundable(setup, b, m)?;
+    }
+    note(&mut b.detail, &by, format!("{word} {sum}"));
+    let before = b.rec.v.cents(key);
+    b.set(key, amount(before + m.cents));
+    if m.refund {
+        b.set("refundDue", amount((was - m.cents).max(0)));
+        b.detail.ask.close(tx).await?;
+        b.detail.ask.cents = (b.detail.ask.cents - m.cents).max(0);
+    } else {
+        if m.online {
+            b.detail.online.push(online::Paid {
+                id: m.reference.clone(),
+                cents: m.cents,
+                back: 0,
+            });
+        }
+        let extra = online::extra(b, before, m);
+        if extra > 0 {
+            b.set("refundDue", amount(was + extra));
+            let part = setup.money(extra);
+            lines.push(format!(
+                "Your booking does not need {part}, so you get it back."
+            ));
+            if m.online {
+                online::send_back(tx, setup, b, extra).await?;
+            }
+        }
+    }
+    b.settle();
+    let kind = if b.sure() { "booked" } else { "payment" };
+    let letter = about(tx, setup, b, kind, lines);
+    b.save(tx).await?;
+    let v = &b.rec.v;
+    let row = values(json!({
+        "number": format!("{}-{}", if m.refund { "RF" } else { "PY" }, code(7)), "kind": if m.refund { "refund" } else { "payment" },
+        "booking": id, "bookingNumber": v.s("number"), "customerName": v.s("name"), "email": v.s("email"),
+        "method": Some(&m.method).filter(|x| !x.is_empty()), "amount": amount(m.cents), "reference": m.reference, "note": m.note,
+    }));
+    tx.new_rec("payments", &row, &json!({})).await?;
+    letter.send(tx, setup, v.s("email"), v.s("phone")).await?;
+    Ok(true)
 }
 
 /// What the team may change without moving it.

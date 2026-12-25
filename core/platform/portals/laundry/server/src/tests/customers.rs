@@ -1,4 +1,5 @@
 use super::*;
+use axum::body::Body;
 
 #[tokio::test]
 async fn customers_sign_in_with_a_code_track_orders_and_book_pickups() {
@@ -279,6 +280,12 @@ async fn packages_are_bought_paid_and_renewed_in_the_app() {
         (asked.len(), asked[0]["amount"].as_i64()),
         (1, Some(49_900))
     );
+    let back = asked[0]["returnUrl"].as_str().unwrap();
+    let page = &back[back.find("/api/").unwrap()..];
+    let (status, html) =
+        w.h.with_headers(Method::GET, page, Body::empty(), &[])
+            .await;
+    assert!(status.is_success() && String::from_utf8_lossy(&html).contains("back to the app"));
     let screen = format!("/screens/{}", first["route"].as_str().unwrap());
     let open = json!({ "status": "open", "url": "https://pay.test/1" });
     w.gateway("integrations.checkouts.updated", open).await;
@@ -380,5 +387,88 @@ async fn a_paid_month_replaces_the_one_that_renews_and_takes_what_was_left() {
     coll.update_one(one, undone).await.unwrap();
     crate::buy::finish(&w.h.records, ORG).await.unwrap();
     assert_eq!(made(w.all("subscriptions").await), 1);
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn a_package_is_used_shown_stopped_and_ends() {
+    let w = World::new().await;
+    let s = w.setup().await;
+    let c = w.customer("Rhea", "+919800000702", None).await;
+    let sold = json!({ "name": "Ironing 10", "price": 499, "pieces": 10, "services": ["i"], "carryOver": true, "active": true });
+    let plan = w.add("plans", sold).await;
+    let key = from_customers(&w, "Rhea", "+919800000702").await;
+    let sees = async |route: &str| {
+        let path = format!("/screens/{route}");
+        ok(w.app(&key, Method::GET, &path).await).to_string()
+    };
+
+    // Bought and paid: an order at the counter takes from it, and both screens say what is left.
+    w.buys(&key, &plan).await;
+    let bought = w.all("subscriptions").await[0].id.clone();
+    let items = json!([line(&s.shirt, &s.iron, 4)]);
+    let (order, _) = w
+        .order(json!({ "branch": s.a, "customer": c, "items": items }))
+        .await;
+    assert_eq!(w.rec("orders", &order).await.f("total"), 0.0);
+    for route in ["home", "plans"] {
+        let shown = sees(route).await;
+        assert!(shown.contains("6 of 10 pieces left"), "{route}: {shown}");
+    }
+    // A cancelled order gives its pieces back.
+    let undo = format!("laundry/orders/{order}/cancel");
+    let why = json!({ "reason": "Changed their mind" });
+    ok(w.hand(Method::POST, &undo, why).await);
+    assert!(sees("plans").await.contains("10 of 10 pieces left"));
+
+    let ends = async |id: &str| {
+        let by = portal_engine::records::Actor::person(BOSS);
+        let v = crate::kit::vals(json!({ "start": day(-30), "end": day(-1), "piecesLeft": 3 }));
+        crate::kit::patch(&w.h.records, ORG, "subscriptions", id, &v, &by)
+            .await
+            .unwrap();
+    };
+    // It never renewed by itself, so after its month there is none, and a new one can be bought.
+    ends(&bought).await;
+    assert_eq!(crate::subs::round(&w.h.records, ORG).await.unwrap(), 0);
+    assert_eq!(w.rec("subscriptions", &bought).await.s("status"), "ended");
+    let shown = sees("plans").await;
+    assert!(shown.contains("Subscribe and pay") && !shown.contains("Renew and pay"));
+    assert!(!sees("home").await.contains("pieces left"));
+
+    // One that the branch sold renews by itself until the customer stops it.
+    let sold = json!({ "customer": c, "plan": plan, "start": today() });
+    let renews = id(&ok(w
+        .hand(Method::POST, "laundry/subscriptions", sold)
+        .await));
+    ends(&renews).await;
+    assert_eq!(crate::subs::round(&w.h.records, ORG).await.unwrap(), 1);
+    let live = async || {
+        let all = w.all("subscriptions").await;
+        let live = all.into_iter().filter(|x| x.s("status") == "active");
+        live.collect::<Vec<_>>()
+    };
+    let next = live().await.remove(0);
+    assert!(sees("plans").await.contains("13 of 13 pieces left"));
+    let stop = format!("/packages/{}/stop", next.id);
+    ok(w.app(&key, Method::POST, &stop).await);
+    assert!(!sees("plans").await.contains("Renews by itself"));
+    ends(&next.id).await;
+    assert_eq!(crate::subs::round(&w.h.records, ORG).await.unwrap(), 0);
+    assert!(live().await.is_empty(), "stopped");
+
+    // The month is over and the next one is paid before the round comes: one package, with what was left.
+    let sold = json!({ "customer": c, "plan": plan, "start": today() });
+    let last = id(&ok(w
+        .hand(Method::POST, "laundry/subscriptions", sold)
+        .await));
+    ends(&last).await;
+    w.buys(&key, &plan).await;
+    assert_eq!(crate::subs::round(&w.h.records, ORG).await.unwrap(), 0);
+    let live = live().await;
+    assert_eq!(live.len(), 1);
+    assert_eq!((live[0].f("paid"), live[0].f("piecesLeft")), (499.0, 13.0));
+    let none = w.app(&key, Method::POST, "/packages/none/stop").await;
+    assert_eq!(none.0, 404);
     w.h.drop().await;
 }

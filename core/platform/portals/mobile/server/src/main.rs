@@ -4,6 +4,7 @@
 //! stores say about them; this portal makes DashApp's own apps for a business.
 
 mod builds;
+mod crashes;
 mod desk;
 mod machine;
 mod public;
@@ -168,7 +169,7 @@ impl Extension for Mobile {
     }
 
     fn public_routes(self: Arc<Self>) -> axum::Router<AppState> {
-        public::router()
+        public::router().merge(crashes::router())
     }
 
     fn public_uploads(self: Arc<Self>) -> axum::Router<AppState> {

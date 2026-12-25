@@ -3,16 +3,22 @@
 use super::{Shop, day, page_of, rows, word};
 use crate::online;
 use crate::orders::{self, Address};
-use crate::store::account::{PAGE, theirs};
+use crate::store::account::{PAGE, returned, signed, theirs};
 use crate::store::mine::{self, Proof};
+use crate::store::{Answer, PHOTOS, opened};
 use crate::tx::Stored;
+use axum::Json;
+use axum::extract::multipart::MultipartError;
+use axum::extract::{Multipart, Path, State};
+use axum::http::HeaderMap;
 use dashapp_sdui::ui::{
-    badge, banner, button, card, column, empty, key_values, row, section, select, text, text_field,
-    timeline,
+    badge, banner, button, capture, card, column, empty, key_values, row, section, select, text,
+    text_field, timeline,
 };
 use dashapp_sdui::{Action, Node, Screen, entry, pairs, signal, tone};
 use mongodb::bson::{Bson, doc};
 use portal_engine::error::{ApiError, ApiResult};
+use portal_engine::http::AppState;
 use portal_engine::records::RecordView;
 use serde_json::{Value, json};
 
@@ -70,17 +76,145 @@ pub async fn all(shop: &Shop<'_>, page: &str) -> ApiResult<Screen> {
         let older = vec![Action::navigate(format!("orders/{}", page + 1))];
         parts.push(button("Older orders", "secondary", older));
     }
+    if page == 1 && shop.settings.returns_on && found["total"] != 0 {
+        let open = vec![Action::navigate("returns")];
+        parts.push(button("What I sent back", "text", open));
+    }
     Ok(Screen::new("shop-orders", "My orders", column(parts)))
 }
 
+/// What the customer sent back, newest first; each one opens its order.
+pub async fn returns(shop: &Shop<'_>, page: &str) -> ApiResult<Screen> {
+    let page = page_of(page)?;
+    let found = returned(shop.records, shop.org, &shop.who, page).await?;
+    let list: Vec<Value> = rows(&found, "items")
+        .iter()
+        .map(|r| {
+            let status = word(r, "status");
+            let label = called(shop, crate::returns::MODULE, "status", status);
+            let title = format!("{} · {label}", word(r, "number"));
+            let below = format!("{} · {}", day(word(r, "openedAt")), word(r, "items"));
+            let open = Action::navigate(format!("order/{}", word(r, "orderNumber")));
+            entry(
+                title,
+                below,
+                back_colour(status),
+                Some(("Open", vec![open])),
+            )
+        })
+        .collect();
+    let mut parts = Vec::new();
+    if list.is_empty() {
+        let how = "Open a delivered order to send something back.";
+        parts.push(empty("Nothing sent back", how));
+    } else {
+        parts.push(timeline(list));
+    }
+    if found["total"].as_i64().unwrap_or(0) > page * PAGE {
+        let older = vec![Action::navigate(format!("returns/{}", page + 1))];
+        parts.push(button("Older ones", "secondary", older));
+    }
+    Ok(Screen::new("shop-returns", "Sent back", column(parts)))
+}
+
+fn back_colour(status: &str) -> &'static str {
+    match status {
+        "refunded" | "closed" => tone::SUCCESS,
+        "rejected" => tone::ERROR,
+        "requested" => tone::WARNING,
+        _ => tone::INFO,
+    }
+}
+
+/// A return of an order: how far it is, the money back and, when a courier fetches it, on which day and what to put on
+/// the parcel.
+fn sent_back(shop: &Shop<'_>, r: &Value) -> Node {
+    let status = word(r, "status");
+    let label = called(shop, crate::returns::MODULE, "status", status);
+    let mut parts = vec![
+        row([
+            text(word(r, "number"), "label"),
+            badge(label, back_colour(status)),
+        ]),
+        text(word(r, "items"), "body"),
+    ];
+    let mut facts = Vec::new();
+    if r["refundAmount"].as_f64().is_some_and(|x| x != 0.0) {
+        facts.push(("Money back".to_owned(), shop.cash(&r["refundAmount"])));
+    }
+    let p = &r["parcel"];
+    if p.is_object() {
+        let how = match word(p, "status") {
+            "delivered" => "Back at the shop",
+            other => crate::parcels::back::title(other),
+        };
+        facts.push(("Courier".to_owned(), how.to_owned()));
+        facts.extend(known(
+            p,
+            &[
+                ("Company", "courier"),
+                ("Comes on", "pickupAt"),
+                ("Tracking number", "trackingNumber"),
+            ],
+        ));
+    }
+    if !facts.is_empty() {
+        parts.push(key_values(facts));
+    }
+    for (label, key) in [
+        ("Open the label", "labelUrl"),
+        ("Follow the courier", "trackingUrl"),
+    ] {
+        if word(p, key).starts_with("https://") {
+            let url = word(p, key).to_owned();
+            let open = vec![Action::OpenUrl { url }];
+            parts.push(button(label, "secondary", open));
+        }
+    }
+    card(None, parts)
+}
+
+/// The facts of `of` that say something, with their labels.
+fn known(of: &Value, keys: &[(&str, &str)]) -> Vec<(String, String)> {
+    keys.iter()
+        .filter(|(_, k)| !word(of, k).is_empty())
+        .map(|(label, k)| ((*label).to_owned(), word(of, k).to_owned()))
+        .collect()
+}
+
+/// `POST me/orders/{number}/photo` (multipart, part `file`): keeps a photo for a return of an own order. The answer is
+/// what the return sends with it.
+pub async fn photo(
+    State(st): State<AppState>,
+    Path((org, number)): Path<(String, String)>,
+    h: HeaderMap,
+    mut form: Multipart,
+) -> Answer {
+    opened(&st, &h, &org, PHOTOS).await?;
+    let (settings, who) = signed(&st, &h, &org).await?;
+    let shop = Shop::new(&st, &org, settings, who);
+    let o = stored(&shop, &number).await?;
+    let bad = |e: MultipartError| ApiError::bad_request(e.body_text());
+    while let Some(part) = form.next_field().await.map_err(bad)? {
+        if part.name() == Some("file") {
+            let picture = part.bytes().await.map_err(bad)?;
+            let kept = mine::keep_photo(shop.records, shop.org, &o, &picture).await?;
+            return Ok(Json(kept.json()));
+        }
+    }
+    Err(ApiError::bad_request(
+        "Send the photo in a part named file.",
+    ))
+}
+
 /// The order as its page shows it, for whoever it belongs to.
-async fn shown(shop: &Shop<'_>, number: &str) -> ApiResult<Value> {
+pub(super) async fn shown(shop: &Shop<'_>, number: &str) -> ApiResult<Value> {
     let proof = Proof::of(number);
     let (r, who) = (shop.records, Some(&shop.who));
     mine::view(r, shop.org, &shop.settings, &proof, who).await
 }
 
-async fn stored(shop: &Shop<'_>, number: &str) -> ApiResult<Stored> {
+pub(super) async fn stored(shop: &Shop<'_>, number: &str) -> ApiResult<Stored> {
     let mine = doc! {
         "orgId": shop.org, "deletedAt": Bson::Null, "values.number": number, "values.customer": shop.who.id(),
     };
@@ -162,15 +296,14 @@ fn parcel(p: &Value) -> Node {
         "Parcel".to_owned(),
         crate::parcels::title(word(p, "status")).to_owned(),
     )];
-    for (label, key) in [
-        ("Courier", "courier"),
-        ("Expected", "eta"),
-        ("Tracking number", "trackingNumber"),
-    ] {
-        if !word(p, key).is_empty() {
-            facts.push((label.to_owned(), word(p, key).to_owned()));
-        }
-    }
+    facts.extend(known(
+        p,
+        &[
+            ("Courier", "courier"),
+            ("Expected", "eta"),
+            ("Tracking number", "trackingNumber"),
+        ],
+    ));
     key_values(facts)
 }
 
@@ -256,15 +389,12 @@ pub async fn one(shop: &Shop<'_>, number: &str) -> ApiResult<Screen> {
         let said: Vec<String> = said.into_iter().filter(|t| !t.is_empty()).collect();
         parts.push(section("Goes to", [text(said.join(", "), "body")]));
     }
-    let back: Vec<(String, String)> = rows(&o, "returns")
+    let back: Vec<Node> = rows(&o, "returns")
         .iter()
-        .map(|r| {
-            let status = called(shop, crate::returns::MODULE, "status", word(r, "status"));
-            (word(r, "number").to_owned(), status)
-        })
+        .map(|r| sent_back(shop, r))
         .collect();
     if !back.is_empty() {
-        parts.push(section("Sent back", [key_values(back)]));
+        parts.push(section("Sent back", back));
     }
     let events: Vec<Value> = rows(&o, "events")
         .iter()
@@ -274,6 +404,14 @@ pub async fn one(shop: &Shop<'_>, number: &str) -> ApiResult<Screen> {
     if o["canReturn"] == true && rows(&o, "lines").iter().any(|l| l["returnable"] != 0) {
         let open = vec![Action::navigate(format!("return/{}", word(&o, "number")))];
         parts.push(button("Send something back", "secondary", open));
+    }
+    if o["status"] != "cancelled" {
+        let url = shop.url(&format!("me/orders/{}/invoice.pdf", word(&o, "number")));
+        let open = vec![Action::OpenUrl { url }];
+        parts.push(button("Invoice", "secondary", open));
+    }
+    if o["payNow"] != true {
+        parts.push(super::again::press(shop, &o["number"]));
     }
     if o["canCancel"] == true && o["payNow"] != true {
         let body = json!({ "proof": { "order": o["number"] } });
@@ -308,6 +446,16 @@ pub async fn send_back(shop: &Shop<'_>, number: &str) -> ApiResult<Screen> {
     }
     let more = "More about it (optional)";
     parts.push(text_field("back.comments", more, "back.errors", "comments"));
+    let to = shop.url(&format!("me/orders/{}/photo", word(&o, "number")));
+    let label = "Photo of it (optional)";
+    parts.push(capture(
+        "photo",
+        "back.photo",
+        label,
+        &to,
+        "back.errors",
+        "photos",
+    ));
     let mut refund = vec![("false", "My money back")];
     if shop.settings.credit.on && o["toCredit"] == true {
         refund.push(("true", "Store credit"));
@@ -321,6 +469,7 @@ pub async fn send_back(shop: &Shop<'_>, number: &str) -> ApiResult<Screen> {
                 let body = json!({
                     "proof": { "order": o["number"] }, "lines": [{ "variant": l["variant"], "quantity": n }],
                     "why": signal("back.why"), "comments": signal("back.comments"), "toCredit": *credit == "true",
+                    "photos": [signal("back.photo")],
                 });
                 let done = vec![
                     Action::toast("The shop will answer you.", tone::SUCCESS),
@@ -336,5 +485,10 @@ pub async fn send_back(shop: &Shop<'_>, number: &str) -> ApiResult<Screen> {
     }
     let first = reasons.first().map(|(v, _)| v.as_str());
     let screen = Screen::new("shop-return", "Send back", column(parts));
-    Ok(screen.form("back", &[("why", json!(first)), ("comments", json!(""))]))
+    let fields = [
+        ("why", json!(first)),
+        ("comments", json!("")),
+        ("photo", Value::Null),
+    ];
+    Ok(screen.form("back", &fields))
 }

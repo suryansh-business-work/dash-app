@@ -1,11 +1,15 @@
 //! Screens of the buyer's app as server-driven UI (`sdui/README.md`): `GET /public/realstate/{org}/me/screens/{route}`
-//! with `home`, `visits`, `visit/{id}`, `ask`, `ask/{project}`, `project/{id}`, `booking/{id}` and `documents`. The
-//! Customers portal serves the profile. Their buttons call the routes of [`crate::me`].
+//! with `home`, `visits`, `visit/{id}`, `ask`, `ask/{project}`, `project/{id}`, `booking/{id}` and `documents`, those of
+//! [`crate::app_units`] (`units/{project}`, `unit/{id}`, `unit/{id}/{plan}`), of [`crate::app_snags`]
+//! (`snags/{booking}`, `snag/{id}`, `report/{booking}`) and of [`crate::app_partner`] (`partner`, `partner/register`,
+//! `partner/lead/{id}`). The Customers portal serves the profile. Their buttons call the routes of [`crate::me`].
 
 use crate::kit::{Read, today};
 use crate::ledger::{DUES, RECEIPTS};
-use crate::me::{Me, VISITS, ahead, on_show, photos, shown, when};
+use crate::me::{Me, SENT, VISITS, ahead, on_show, photos, shown, when};
+use crate::quotes;
 use crate::sales;
+use crate::{app_partner, app_snags, app_units};
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::routing::get;
@@ -42,13 +46,22 @@ async fn screen(
         ["project", id] => project(&me, id).await?,
         ["booking", id] => booking(&me, id).await?,
         ["documents"] => documents(&me).await?,
+        ["units", project] => app_units::units(&me, project).await?,
+        ["unit", id] => app_units::unit(&me, id, "").await?,
+        ["unit", id, plan] => app_units::unit(&me, id, plan).await?,
+        ["snags", booking] => app_snags::all(&me, booking).await?,
+        ["snag", id] => app_snags::one(&me, id).await?,
+        ["report", booking] => app_snags::form(&me, booking).await?,
+        ["partner"] => app_partner::screen(&me).await?,
+        ["partner", "register"] => app_partner::form(&me).await?,
+        ["partner", "lead", id] => app_partner::lead(&me, id).await?,
         _ => return Err(ApiError::not_found("No such screen.")),
     };
     let checked = made.checked().map_err(|e| ApiError::internal(&e))?;
     Ok(Json(checked))
 }
 
-fn url(me: &Me<'_>, path: &str) -> String {
+pub(crate) fn url(me: &Me<'_>, path: &str) -> String {
     format!("/api/public/realstate/{}/me/{path}", me.cx.org)
 }
 
@@ -58,7 +71,7 @@ fn open_pdf(me: &Me<'_>, path: &str) -> Vec<Action> {
 }
 
 /// The label of a choice as the organization words it.
-fn word(me: &Me<'_>, module: &str, field: &str, value: &str) -> String {
+pub(crate) fn word(me: &Me<'_>, module: &str, field: &str, value: &str) -> String {
     let all = me.cx.r.choices(me.cx.org, module, field);
     all.into_iter()
         .find(|(v, _)| v == value)
@@ -84,7 +97,7 @@ fn due_tone(due: &RecordView) -> &'static str {
 }
 
 /// The facts that are known, one line each.
-fn facts(all: impl IntoIterator<Item = (&'static str, String)>) -> Node {
+pub(crate) fn facts(all: impl IntoIterator<Item = (&'static str, String)>) -> Node {
     let known = all.into_iter().filter(|(_, v)| !v.is_empty());
     key_values(known.map(|(k, v)| (k.to_owned(), v)))
 }
@@ -107,8 +120,18 @@ fn next_due(dues: &[RecordView]) -> Option<&RecordView> {
     dues.iter().find(left)
 }
 
-/// "Pay ₹4,17,000 by 4 January 2027", in red once that day has passed.
-fn to_pay(me: &Me<'_>, due: &RecordView) -> Node {
+/// "Next: ₹4,17,000 by 4 January 2027", in red once that day has passed, and its demand letter once it was sent.
+fn to_pay(me: &Me<'_>, due: &RecordView) -> Vec<Node> {
+    let letter = (!due.values.s("demandNumber").is_empty()).then(|| {
+        let open = open_pdf(me, &format!("dues/{}/demand.pdf", due.id));
+        button("Open the demand letter", "secondary", open)
+    });
+    std::iter::once(when_to_pay(me, due))
+        .chain(letter)
+        .collect()
+}
+
+fn when_to_pay(me: &Me<'_>, due: &RecordView) -> Node {
     let v = &due.values;
     let sum = me.cx.money(v.paise("balance"));
     let on = day_name(v.s("dueOn"));
@@ -136,19 +159,24 @@ fn sums(me: &Me<'_>, b: &RecordView) -> Vec<Node> {
     } else {
         0.0
     };
-    let left = v.paise("outstanding").max(0);
+    let left = (total - paid).max(0);
+    let now = match v.paise("outstanding") {
+        n if n > 0 => me.cx.money(n),
+        _ => String::new(),
+    };
     vec![
         progress(part, Some(format!("{:.0}% paid", part * 100.0))),
         facts([
             ("Price", me.cx.money(total)),
             ("Paid", me.cx.money(paid)),
             ("Left", me.cx.money(left)),
+            ("Due now", now),
         ]),
     ]
 }
 
 /// The project and unit of a booking: "Skyline Heights, A-201".
-async fn place(me: &Me<'_>, b: &RecordView) -> ApiResult<String> {
+pub(crate) async fn place(me: &Me<'_>, b: &RecordView) -> ApiResult<String> {
     let project = me.cx.label("projects", b.values.s("project"), "name");
     let unit = me.cx.label("units", b.values.s("unit"), "number");
     Ok(format!("{}, {}", project.await?, unit.await?))
@@ -165,13 +193,14 @@ async fn home(me: &Me<'_>) -> ApiResult<Screen> {
         name => format!("Hello {name}"),
     };
     let mut parts = vec![text(hello, "title")];
+    parts.extend(app_partner::door(me).await?);
     let mine = me.mine(sales::MODULE, doc! { "createdAt": -1 }).await?;
     for b in &mine {
         let mut lines = vec![status_of(me, b)];
         lines.extend(sums(me, b));
         if b.values.s("status") != "cancelled" {
             let dues = dues_of(me, &b.id).await?;
-            lines.extend(next_due(&dues).map(|d| to_pay(me, d)));
+            lines.extend(next_due(&dues).into_iter().flat_map(|d| to_pay(me, d)));
         }
         let open = vec![Action::navigate(format!("booking/{}", b.id))];
         lines.push(button("Open", "secondary", open));
@@ -249,6 +278,8 @@ async fn project(me: &Me<'_>, id: &str) -> ApiResult<Screen> {
         ("RERA number", v.s("reraNumber").to_owned()),
         ("Amenities", v.list("amenities").join(", ")),
     ]));
+    let free = vec![Action::navigate(format!("units/{}", p.id))];
+    parts.push(button("See free homes and prices", "secondary", free));
     let ask = vec![Action::navigate(format!("ask/{}", p.id))];
     parts.push(button("Ask for a site visit", "primary", ask));
     Ok(Screen::new("realstate-project", v.s("name"), column(parts)))
@@ -430,11 +461,13 @@ async fn booking(me: &Me<'_>, id: &str) -> ApiResult<Screen> {
     parts.extend(sums(me, &b));
     if v.s("status") != "cancelled" {
         let dues = dues_of(me, &b.id).await?;
-        parts.extend(next_due(&dues).map(|d| to_pay(me, d)));
+        parts.extend(next_due(&dues).into_iter().flat_map(|d| to_pay(me, d)));
         let rows: Vec<Value> = dues.iter().map(|d| due_row(me, d)).collect();
         if !rows.is_empty() {
             parts.push(section("Payments", [timeline(rows)]));
         }
+        let snags = vec![Action::navigate(format!("snags/{}", b.id))];
+        parts.push(button("Problems in my home", "secondary", snags));
     }
     let all = vec![Action::navigate("documents")];
     parts.push(button("Letters and receipts", "secondary", all));
@@ -485,6 +518,27 @@ async fn papers(me: &Me<'_>, b: &RecordView) -> ApiResult<Vec<Value>> {
     Ok(rows)
 }
 
+/// The cost sheets the sales team sent them.
+async fn cost_sheets(me: &Me<'_>) -> ApiResult<Vec<Value>> {
+    let mut rows = Vec::new();
+    let all = me.mine(quotes::MODULE, doc! { "createdAt": -1 }).await?;
+    for q in all.iter().filter(|q| SENT.contains(&q.values.s("status"))) {
+        let v = &q.values;
+        let open = open_pdf(me, &format!("quotes/{}/quote.pdf", q.id));
+        rows.push(entry(
+            format!("Cost sheet {}", v.s("number")),
+            format!(
+                "{} · {}",
+                place(me, q).await?,
+                me.cx.money(v.paise("total"))
+            ),
+            tone::INFO,
+            Some(("Open", open)),
+        ));
+    }
+    Ok(rows)
+}
+
 async fn documents(me: &Me<'_>) -> ApiResult<Screen> {
     let mut parts = Vec::new();
     for b in me.mine(sales::MODULE, doc! { "createdAt": -1 }).await? {
@@ -493,10 +547,14 @@ async fn documents(me: &Me<'_>) -> ApiResult<Screen> {
             parts.push(section(&place(me, &b).await?, [timeline(rows)]));
         }
     }
+    let sheets = cost_sheets(me).await?;
+    if !sheets.is_empty() {
+        parts.push(section("Cost sheets", [timeline(sheets)]));
+    }
     if parts.is_empty() {
         parts.push(empty(
             "No documents yet",
-            "Your allotment letter, demand letters and receipts appear here.",
+            "Your cost sheets, allotment letter, demand letters and receipts appear here.",
         ));
     }
     Ok(Screen::new(

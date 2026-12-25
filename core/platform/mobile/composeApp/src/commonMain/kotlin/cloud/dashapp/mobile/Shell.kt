@@ -60,6 +60,7 @@ internal fun Shell(
     // The portals push no signals here: screens listen only to the events their own actions emit.
     val bus = remember(ready.org) { SignalBus() }
     var reloads by remember { mutableIntStateOf(0) }
+    val inbox = remember(model, ready) { if (model.kind.staff) null else Inbox(model.api) }
     val signOut: () -> Unit = { launcher.launch { model.signOut() } }
 
     model.riding?.let { riding ->
@@ -70,12 +71,13 @@ internal fun Shell(
             }
         }
     }
+    inbox?.let { InboxRounds(it, ready.org, route, bus) }
     val env = remember(model, snackbar, launcher) { environment(model, snackbar, launcher) }
 
     Scaffold(
         modifier = Modifier.safeDrawingPadding(),
         snackbarHost = { SnackbarHost(snackbar) },
-        topBar = { ShellBar(model, ready, routes, onRefresh = { reloads++ }, onSignOut = signOut) },
+        topBar = { ShellBar(model, ready, routes, inbox, onRefresh = { reloads++ }, onSignOut = signOut) },
         bottomBar = {
             NavigationBar(containerColor = LocalDashPalette.current.card) {
                 model.kind.tabs.forEach { tab -> TabEntry(tab, selected = routes.first() == tab.route) { model.navigate(tab.route) } }
@@ -136,6 +138,7 @@ private fun ShellBar(
     model: AppModel,
     ready: Phase.Ready,
     routes: List<String>,
+    inbox: Inbox?,
     onRefresh: () -> Unit,
     onSignOut: () -> Unit,
 ) {
@@ -153,8 +156,14 @@ private fun ShellBar(
         actions = {
             if (!settings) {
                 if (ready.session != null) OrgSwitcher(ready, ready.session, model.brand.org.isNotEmpty()) { model.selectOrg(it) }
+                inbox?.let { Bell(it) { model.navigate(Inbox.ROUTE) } }
                 TextButton(onClick = onRefresh, modifier = Modifier.testTag("refresh")) { Text("↻") }
-                AccountMenu(ready.session?.user, onSettings = { model.openSettings() }, onSignOut = onSignOut)
+                AccountMenu(
+                    ready.session?.user,
+                    onHelp = if (model.kind.staff) null else ({ model.navigate(AppModel.HELP) }),
+                    onSettings = { model.openSettings() },
+                    onSignOut = onSignOut,
+                )
             }
         },
     )
@@ -234,6 +243,7 @@ private fun OrgSwitcher(
 @Composable
 private fun AccountMenu(
     user: SessionUser?,
+    onHelp: (() -> Unit)?,
     onSettings: () -> Unit,
     onSignOut: () -> Unit,
 ) {
@@ -249,6 +259,16 @@ private fun AccountMenu(
                     Text(user.email, style = MaterialTheme.typography.bodySmall, color = LocalDashPalette.current.textMuted)
                 }
                 HorizontalDivider()
+            }
+            onHelp?.let {
+                DropdownMenuItem(
+                    text = { Text("Help") },
+                    onClick = {
+                        open = false
+                        it()
+                    },
+                    modifier = Modifier.testTag("help"),
+                )
             }
             DropdownMenuItem(
                 text = { Text("Settings") },

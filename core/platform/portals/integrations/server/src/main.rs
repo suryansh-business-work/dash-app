@@ -89,6 +89,9 @@ mod ops;
 #[cfg(test)]
 mod ops_tests;
 mod ops_tools;
+mod pages;
+#[cfg(test)]
+mod pages_tests;
 mod payments;
 #[cfg(test)]
 mod payments_tests;

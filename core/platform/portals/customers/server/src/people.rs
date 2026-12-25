@@ -236,7 +236,13 @@ pub async fn merge(
             .set_deleted(org, "customers", from, true, None, who)
             .await?;
         for module in [
-            "activity", "points", "vouchers", "feedback", "sign-ins", "notices",
+            "activity",
+            "points",
+            "vouchers",
+            "feedback",
+            "sign-ins",
+            "notices",
+            "account-deletions",
         ] {
             for r in find(records, org, module, json!({ "customer": from })).await? {
                 let after = patch(

@@ -5,6 +5,7 @@ use super::{Answer, FORMS, READS, opened, read, robot, shopper};
 use crate::accounts::{self, Book, email_of};
 use crate::bags;
 use crate::credit;
+use crate::customers;
 use crate::money::{self, Money};
 use crate::orders::{self, Address, Detail, Input, LineInput};
 use crate::phones;
@@ -14,7 +15,7 @@ use crate::settings::Settings;
 use crate::stock::called;
 use crate::subscriptions::{self, Cycle, Off};
 use crate::tx::{Stored, Tx};
-use crate::util::{bad_field, conflict, now_ms, s, yes};
+use crate::util::{bad_field, conflict, int, now_ms, s, yes};
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
@@ -64,6 +65,11 @@ pub struct Cart {
     phone: String,
     /// Pay with the store credit of whoever is signed in, as far as it goes.
     pub(super) credit: bool,
+    /// Pay with the points of whoever is signed in, as far as the shop allows it.
+    pub(super) points: bool,
+    /// How many that are, worked out here.
+    #[serde(skip)]
+    using: i64,
     /// The subscription of the shopper this is ordered for.
     subscription: String,
     /// What that takes off.
@@ -110,6 +116,7 @@ impl Cart {
                 .unwrap_or(&self.email)
                 .to_owned(),
             phone: self.phone.clone(),
+            points: self.using,
             ..Input::default()
         }
     }
@@ -235,6 +242,7 @@ pub(super) async fn work_out(
     if cart.lines.len() > 100 {
         return Err(ApiError::bad_request("A cart holds at most 100 products."));
     }
+    cart.using = 0;
     let nobody = Actor::person("");
     let currency = records.currency(org);
     let mut lines = Vec::new();
@@ -289,6 +297,19 @@ pub(super) async fn work_out(
             _ => return Err(e),
         }
     };
+    let part = |q: &Value, k: &str| money::of(q.get(k)).unwrap_or(0);
+    let net = part(&quote, "subtotal") - part(&quote, "discount");
+    let balance = match who {
+        Some(c) if !settings.page.test => int(c.values(), "points"),
+        _ => 0,
+    };
+    let most = customers::most_points(balance, net, settings);
+    if cart.points && most > 0 {
+        cart.using = most;
+        quote = orders::quote(records, org, &cart.input(&good, who), None).await?;
+    }
+    let worth = most.saturating_mul(settings.loyalty.point_value);
+    out["pointsMost"] = json!({ "points": most, "worth": money::major(worth) });
     let mut at_the_door = true;
     let asked = !cart.delivery.country.trim().is_empty();
     let rates = quote["shippingRates"].clone();
@@ -329,6 +350,8 @@ pub(super) async fn work_out(
         "discount",
         "onlineOff",
         "coupon",
+        "pointsUsed",
+        "pointsWorth",
         "shipping",
         "fee",
         "tax",
@@ -352,8 +375,6 @@ pub(super) async fn work_out(
             out["problem"] = json!("The shop does not deliver to this address.");
         }
     }
-    let part = |k: &str| money::of(quote.get(k)).unwrap_or(0);
-    let net = part("subtotal") - part("discount");
     let cod = no_cod(settings, net, &cart.delivery.postal_code, &currency)
         .or_else(|| never_at_the_door(&out["lines"]))
         .or_else(|| (!at_the_door).then(|| NOT_HERE.to_owned()));
@@ -436,6 +457,8 @@ struct Checkout {
     note: String,
     /// Pay with store credit as far as it goes.
     credit: bool,
+    /// Pay with points as far as the shop allows it.
+    points: bool,
     /// Keep the address in the account.
     save_address: bool,
     /// The subscription of the shopper this is ordered for.
@@ -588,6 +611,8 @@ pub async fn place(
         email: c.email,
         phone,
         credit: c.credit,
+        points: c.points,
+        using: 0,
         off: subscriptions::off(records, &org, &settings, who.as_ref(), &c.subscription).await?,
         subscription: c.subscription,
     };

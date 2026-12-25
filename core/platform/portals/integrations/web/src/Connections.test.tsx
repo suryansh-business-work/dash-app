@@ -622,6 +622,20 @@ describe('Connections: what a provider can do', () => {
     expect(screen.getByRole('menuitem', { name: 'Webhook log' })).toBeInTheDocument();
   });
 
+  it('lets a person choose the Page, but not for a LinkedIn member', async () => {
+    const linkedin = provider({ id: 'linkedin', name: 'LinkedIn', category: 'email', slot: 'sms', can: ['pages'] });
+    const page = conn({ id: 'p1', provider: 'linkedin', slot: 'sms', name: 'Company', config: { post_as: 'page' } });
+    const member = conn({ id: 'p2', provider: 'linkedin', slot: 'sms', name: 'Asha', config: { post_as: 'member' } });
+    setup({ ['GET /api/integrations/providers']: { ...registry, providers: [...registry.providers, linkedin] }, [LIST]: { connections: [page, member], canManage: true }, [`POST ${one('p1', '/run')}`]: { ok: true, data: { pages: [{ id: '7', name: 'Acme', chosen: true }] } } });
+    renderPage(<Connections title="Connections" />);
+    await openGroup(/^Communications/, /^SMS/);
+    await choose('Company', 'Choose the Page');
+    expect(await screen.findByText('Choose the Page · Company')).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: 'Close' }));
+    await userEvent.click(screen.getByRole('button', { name: 'More for Asha' }));
+    expect(screen.queryByRole('menuitem', { name: 'Choose the Page' })).not.toBeInTheDocument();
+  });
+
   it('asks the provider what became of messages', async () => {
     const ASK = `POST ${one('t1', '/reconcile')}`;
     const api = setup({ [ASK]: { asked: 3, news: 2 } });

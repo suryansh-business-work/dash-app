@@ -1,9 +1,11 @@
 //! What a buyer does in the client app, signed in at the Customers portal (`x-customer-session`): asks for a site
-//! visit, calls it off, and opens the letters of their own booking. The buyer is the one with the phone they proved is
+//! visit, calls it off, and opens the letters of their own booking. Free units, snags and channel partners have their
+//! own files (`app_units`, `app_snags`, `app_partner`). The buyer is the one with the phone they proved is
 //! theirs, and what belongs to somebody else answers 404 like what is not there.
 
 use crate::kit::{Cx, Letter, Read, bad, iso, now_ms, refuse, values};
 use crate::ledger::{self, DUES, RECEIPTS};
+use crate::quotes;
 use crate::sales;
 use crate::settings::Settings;
 use axum::extract::{Path, State};
@@ -26,16 +28,22 @@ use serde_json::{Value, json};
 pub const VISITS: &str = "visits";
 const VIA: &str = "app@realstate";
 const LOOK: (&str, Limit) = ("realstate.look", Limit::per_minute(120, 6000));
-const PHOTO: (&str, Limit) = ("realstate.photo", Limit::per_minute(300, 15_000));
-const WRITE: (&str, Limit) = ("realstate.write", Limit::per_minute(20, 600));
+pub(crate) const PHOTO: (&str, Limit) = ("realstate.photo", Limit::per_minute(300, 15_000));
+pub(crate) const WRITE: (&str, Limit) = ("realstate.write", Limit::per_minute(20, 600));
 /// Projects people may come and see.
 const ON_SHOW: [&str; 3] = ["launched", "under-construction", "ready"];
+/// Cost sheets a buyer has got; the others are still with the sales team.
+pub const SENT: [&str; 2] = ["sent", "booked"];
 /// Visits one buyer may have ahead of them.
 const VISITS_AHEAD: usize = 5;
 const HOUR: i64 = 3_600_000;
 
+/// The address of a route of the app.
+pub(crate) fn at(path: &str) -> String {
+    format!("/public/realstate/{{org}}/me/{path}")
+}
+
 pub fn router() -> Router<AppState> {
-    let at = |path: &str| format!("/public/realstate/{{org}}/me/{path}");
     Router::new()
         .route(&at("photos/{id}"), get(photo))
         .route(&at("visits"), post(ask))
@@ -43,9 +51,10 @@ pub fn router() -> Router<AppState> {
         .route(&at("dues/{id}/demand.pdf"), get(demand))
         .route(&at("receipts/{id}/receipt.pdf"), get(receipt))
         .route(&at("bookings/{id}/allotment.pdf"), get(allotment))
+        .route(&at("quotes/{id}/quote.pdf"), get(quote))
 }
 
-fn nothing() -> ApiError {
+pub(crate) fn nothing() -> ApiError {
     ApiError::not_found("This is not here.")
 }
 
@@ -61,7 +70,7 @@ impl<'a> Me<'a> {
         Self::enter(st, h, org, LOOK).await
     }
 
-    async fn enter(
+    pub(crate) async fn enter(
         st: &'a AppState,
         h: &HeaderMap,
         org: &'a str,
@@ -125,12 +134,19 @@ impl<'a> Me<'a> {
         self.cx.create("buyers", values(v)).await
     }
 
+    /// A letter to the sales team, still to be filled.
+    pub(crate) async fn team(&self, subject: String) -> ApiResult<Letter> {
+        let s = Settings::load(&self.cx).await?;
+        Ok(Letter::new(&s.team_email, "team", subject))
+    }
+
     /// Tells the sales team what the buyer did.
     async fn tell_team(&self, subject: String, visit: &RecordView) -> ApiResult<()> {
         let v = &visit.values;
-        let s = Settings::load(&self.cx).await?;
         let project = self.cx.label("projects", v.s("project"), "name").await?;
-        let letter = Letter::new(&s.team_email, "team", subject)
+        let letter = self
+            .team(subject)
+            .await?
             .row("Name", v.s("name"))
             .row("Phone", v.s("phone"))
             .row("Project", project)
@@ -323,4 +339,18 @@ async fn allotment(
     let me = Me::look(&st, &h, &org).await?;
     let booking = me.own(sales::MODULE, &id).await?;
     sales::allotment_pdf(&me.cx, &booking.id).await.map(pdf)
+}
+
+/// A cost sheet the sales team sent them.
+async fn quote(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+) -> ApiResult<Response> {
+    let me = Me::look(&st, &h, &org).await?;
+    let q = me.own(quotes::MODULE, &id).await?;
+    if !SENT.contains(&q.values.s("status")) {
+        return Err(nothing());
+    }
+    quotes::pdf(&me.cx, &q.id).await.map(pdf)
 }

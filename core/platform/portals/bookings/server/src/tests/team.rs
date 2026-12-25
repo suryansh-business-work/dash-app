@@ -412,6 +412,11 @@ async fn assistants_use_the_same_rules() {
         .await
         .unwrap();
     assert_eq!(open["record"]["values"]["status"], "published");
+    for open in [false, true] {
+        let turn = json!({ "org": ORG, "id": event, "open": open, "reason": reason });
+        let after = boss.call("close_event_booking", turn).await.unwrap();
+        assert_eq!(after["record"]["values"]["closed"], !open);
+    }
     let changes =
         json!({ "org": ORG, "changes": { "name": "Aurora" }, "reason": reason, "confirm": true });
     assert_eq!(
@@ -453,6 +458,10 @@ async fn assistants_use_the_same_rules() {
             .unwrap_err()
             .contains("owners and admins")
     );
+    let all =
+        json!({ "org": ORG, "id": event, "text": "Hello", "reason": reason, "confirm": true });
+    let told = hand.call("message_event", all).await.unwrap_err();
+    assert!(told.contains("Nobody has booked"), "{told}");
     let stop = json!({ "org": ORG, "id": event, "reason": reason, "confirm": true });
     assert!(
         hand.call("cancel_event", stop)

@@ -117,6 +117,7 @@ pub async fn check(records: &Records, draft: &mut Draft) -> ApiResult<()> {
             ] {
                 within(v, field, least, most)?;
             }
+            crate::lengths::check(v)?;
             if v.n("maxGuests") > v.n("seats") {
                 return Err(bad(
                     "maxGuests",

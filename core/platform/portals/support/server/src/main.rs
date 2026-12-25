@@ -31,6 +31,9 @@ mod learn_tests;
 mod mail_in;
 mod mail_rules;
 mod mcp;
+mod me;
+#[cfg(test)]
+mod me_tests;
 #[cfg(test)]
 mod more_tests;
 mod my_tickets;
@@ -370,6 +373,16 @@ impl Extension for Support {
             .merge(uploads::public_router())
             .merge(feed::public_router())
             .merge(visitor_chat::public_router())
+            .merge(me::router())
+    }
+
+    fn public_uploads(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
+        me::uploads_router()
+    }
+
+    /// The customers of the organization's apps are known here, for `me.rs`.
+    fn customers(&self) -> bool {
+        true
     }
 
     fn public_pages(self: Arc<Self>) -> Vec<PublicPage> {

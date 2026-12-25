@@ -263,7 +263,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `bookings.interests.*` | Interested people |  |
 | `bookings.coupons.*` | Coupons |  |
 | `bookings.payments.*` | Payments and refunds |  |
-| `bookings.notices.*` | Messages | Communications |
+| `bookings.notices.*` | Messages | Communications, Customers |
 | `bookings.approval-requests.asked` | Approval requests | Admin |
 | `bookings.approval-requests.closed` | Approval requests | Admin |
 | `bookings.booking-answers.created` | Booking answers | AI |
@@ -276,6 +276,8 @@ And each portal hears these through the engine, but not those it sends itself:
 | `hr.holidays.created` | HR | Holidays | makes Holidays |
 | `hr.holidays.updated`, `.deleted` | HR | Holidays | updates Holidays |
 | `integrations.payments.updated` | Integrations | Payments | own code |
+| `integrations.checkouts.updated` | Integrations | Checkouts | own code |
+| `integrations.refunds.updated` | Integrations | Refunds | own code |
 | `admin.approvals.updated` | Admin | Approvals | own code |
 | `ai.booking-asks.created` | AI | Booking asks | own code |
 | `salon.visits.created`, `.updated` | Salon | Services done | own code |
@@ -422,7 +424,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `pos.tickets.*` | Kitchen tickets |  |
 | `pos.requests.*` | Calls and tasks |  |
 | `pos.sessions.*` | Table visits |  |
-| `pos.notices.*` | Messages | Communications |
+| `pos.notices.*` | Messages | Communications, Customers |
 
 | Hears | From | What | Then |
 | --- | --- | --- | --- |
@@ -503,7 +505,8 @@ And each portal hears these through the engine, but not those it sends itself:
 | `customers.vouchers.*` | Vouchers |  |
 | `customers.segments.*` | Segments |  |
 | `customers.feedback.*` | Feedback |  |
-| `customers.sign-ins.*` | App sign-ins | Ecomm, Bookings, Real Estate, Laundry, Salon, Customers, Dine |
+| `customers.sign-ins.*` | App sign-ins | Support, Ecomm, Bookings, Real Estate, Laundry, Salon, Customers, Dine |
+| `customers.account-deletions.*` | Account deletions | Tech |
 | `customers.notices.*` | Messages | Communications |
 
 | Hears | From | What | Then |
@@ -523,6 +526,17 @@ And each portal hears these through the engine, but not those it sends itself:
 | `ecomm.customers.created`, `.updated` | Ecomm | Customers | own code |
 | `pos.orders.created`, `.updated` | Counter POS | Orders | own code |
 | `ecomm.reviews.created`, `.updated` | Ecomm | Reviews | own code |
+| `ecomm.notices.created` | Ecomm | Emails | own code |
+| `laundry.notices.created` | Laundry | Messages | own code |
+| `dine.notices.created` | Dine | Messages | own code |
+| `pos.notices.created` | Counter POS | Messages | own code |
+| `fleet.notices.created` | Fleet | Messages | own code |
+| `salon.notices.created` | Salon | Messages | own code |
+| `bookings.notices.created` | Bookings | Messages | own code |
+| `realstate.notices.created` | Real Estate | Messages | own code |
+| `dine.reservations.created`, `.updated` | Dine | Reservations | own code |
+| `realstate.bookings.created`, `.updated` | Real Estate | Bookings | own code |
+| `tech.deletion-requests.created`, `.updated` | Tech | Account deletions | own code |
 | `customers.sign-ins.created`, `.updated` | Customers | App sign-ins | own code |
 
 ## Developers
@@ -557,9 +571,9 @@ And each portal hears these through the engine, but not those it sends itself:
 | `dine.lines.*` | Order lines |  |
 | `dine.tickets.*` | Kitchen tickets |  |
 | `dine.payments.*` | Payments | Finance |
-| `dine.reservations.*` | Reservations |  |
+| `dine.reservations.*` | Reservations | Customers |
 | `dine.usage.*` | Ingredients used | Inventory |
-| `dine.notices.*` | Messages | Communications |
+| `dine.notices.*` | Messages | Communications, Customers |
 
 | Hears | From | What | Then |
 | --- | --- | --- | --- |
@@ -591,7 +605,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `ecomm.pages.*` | Shop pages |  |
 | `ecomm.coupons.*` | Coupons |  |
 | `ecomm.stock-alerts.*` | Back in stock |  |
-| `ecomm.notices.*` | Emails | Communications |
+| `ecomm.notices.*` | Emails | Communications, Customers |
 | `ecomm.gift-designs.*` | Gift card designs |  |
 | `ecomm.occasions.*` | Occasions |  |
 | `ecomm.newsletter-signups.created` | Newsletter signups | Website |
@@ -790,7 +804,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `fleet.offers.*` | Offers |  |
 | `fleet.earnings.*` | Earnings |  |
 | `fleet.settlements.*` | Settlements | Finance |
-| `fleet.notices.*` | Messages | Communications |
+| `fleet.notices.*` | Messages | Communications, Customers |
 
 | Hears | From | What | Then |
 | --- | --- | --- | --- |
@@ -879,7 +893,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `integrations.shipments.*` | Parcels | Ecomm |
 | `integrations.account-checks.updated` | Account checks | Finance |
 | `integrations.ai-answers.created` | AI answers | Admin, Analytics, AI, CRM, Marketing, Communications, Finance, Legal, Support, Tech, Ecomm, Workflows, Agents, Intel, Localization, Laundry |
-| `integrations.checkouts.updated` | Checkouts | Ecomm, Laundry, Counter POS, Dine |
+| `integrations.checkouts.updated` | Checkouts | Ecomm, Bookings, Laundry, Counter POS, Dine |
 | `integrations.connection-answers.created` | Connection answers | Admin, AI, CRM, Marketing, Website, Finance, Support, Tech, Ecomm, Tests, Mobile Apps |
 | `integrations.inbound-calls.created` | Inbound calls | CRM |
 | `integrations.inbound-emails.created` | Inbound emails | AI, CRM, Support |
@@ -896,7 +910,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `integrations.post-removal-answers.created` | Post removal answers | Marketing |
 | `integrations.provider-answers.created` | Provider answers | Communications |
 | `integrations.push-tokens.expired` | Push tokens | Marketing |
-| `integrations.refunds.updated` | Refunds | Finance, Ecomm |
+| `integrations.refunds.updated` | Refunds | Finance, Ecomm, Bookings |
 | `integrations.settlements.created` | Settlements | Finance |
 | `integrations.shipping-answers.created` | Shipping answers | Ecomm |
 | `integrations.social-accounts.updated` | Social accounts | Marketing |
@@ -989,7 +1003,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `laundry.issues.*` | Quality and claims |  |
 | `laundry.trips.*` | Pickups and deliveries |  |
 | `laundry.transfers.*` | Branch transfers |  |
-| `laundry.notices.*` | Messages | Communications |
+| `laundry.notices.*` | Messages | Communications, Customers |
 
 | Hears | From | What | Then |
 | --- | --- | --- | --- |
@@ -1207,7 +1221,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `realstate.visits.*` | Site visits |  |
 | `realstate.charges.*` | Price list |  |
 | `realstate.quotes.*` | Cost sheets |  |
-| `realstate.bookings.*` | Bookings |  |
+| `realstate.bookings.*` | Bookings | Customers |
 | `realstate.partners.*` | Channel partners |  |
 | `realstate.plans.*` | Payment plans |  |
 | `realstate.dues.*` | Dues |  |
@@ -1220,7 +1234,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `realstate.purchases.*` | Purchases and stock |  |
 | `realstate.leases.*` | Leases |  |
 | `realstate.snags.*` | Snags |  |
-| `realstate.notices.*` | Messages | Communications |
+| `realstate.notices.*` | Messages | Communications, Customers |
 
 | Hears | From | What | Then |
 | --- | --- | --- | --- |
@@ -1257,7 +1271,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `salon.client-memberships.*` | Members |  |
 | `salon.commission-rules.*` | Commission rules |  |
 | `salon.commissions.*` | Commission sheets | Finance |
-| `salon.notices.*` | Messages | Communications |
+| `salon.notices.*` | Messages | Communications, Customers |
 
 | Hears | From | What | Then |
 | --- | --- | --- | --- |
@@ -1318,6 +1332,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `bookings.outcomes.*` | Bookings | Results | own code |
 | `admin.partner-joined.created` | Admin | Partner joined | own code |
 | `admin.partner-applications.created` | Admin | Partner applications | own code |
+| `customers.sign-ins.created`, `.updated` | Customers | App sign-ins | own code |
 | `integrations.lookup-answers.created` | Integrations | Lookup answers | own code |
 | `integrations.ai-answers.created` | Integrations | AI answers | own code |
 | `integrations.deliveries.created`, `.updated` | Integrations | Deliveries | own code |
@@ -1338,7 +1353,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `tech.ssl-certificates.*` | SSL certificates |  |
 | `tech.rate-limit-rules.*` | Rate-limit rules |  |
 | `tech.blocked-clients.*` | Blocked clients |  |
-| `tech.deletion-requests.*` | Account deletions | Communications, Legal |
+| `tech.deletion-requests.*` | Account deletions | Communications, Legal, Customers |
 | `tech.env-keys.*` | Environment keys |  |
 | `tech.backups.*` | Backups |  |
 | `tech.status-reports.*` | Status reports |  |
@@ -1368,6 +1383,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `platform.snapshot.requested` | Every portal | A portal started and asks for what it missed | own code |
 | `*.blocked-requests.created` | Every portal | Requests over a limit | own code |
 | `*.traffic.snapshot` | Every portal | How many requests there were | own code |
+| `customers.account-deletions.created`, `.updated` | Customers | Account deletions | own code |
 | `communications.messages.created`, `.updated` | Communications | Messages | own code |
 | `integrations.deliveries.created`, `.updated` | Integrations | Deliveries | own code |
 | `tech.releases.created`, `.updated` | Tech | Releases | own code |

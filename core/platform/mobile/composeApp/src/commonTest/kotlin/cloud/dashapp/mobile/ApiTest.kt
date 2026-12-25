@@ -62,6 +62,30 @@ class EndpointsTest {
     }
 
     @Test
+    fun everyCustomerAppHasTheSameInboxAndHelp() {
+        val customers = "https://customers.dashapp.cloud/api/public/customers/fresh"
+        val support = "https://support.dashapp.cloud/api/public/support/fresh"
+        for (kind in Kind.entries.filter { !it.staff }) {
+            val e = Endpoints(kind)
+            val screens = e.screens("fresh")
+            assertEquals("$customers/me/screens/inbox", e.resolve("$screens/inbox"), kind.id)
+            assertEquals("$customers/me/screens/inbox/m1", e.resolve("$screens/inbox/m1"), kind.id)
+            assertEquals("$customers/me/inbox?page=1", e.resolve("/api/public/customers/fresh/me/inbox?page=1"), kind.id)
+            assertEquals("$support/me/screens/help", e.resolve("$screens/help"), kind.id)
+            assertEquals("$support/me/screens/help/ticket/t1", e.resolve("$screens/help/ticket/t1"), kind.id)
+            assertEquals("$support/me/tickets", e.resolve("/api/public/support/fresh/me/tickets"), kind.id)
+            assertEquals("${kind.base}$screens/helpers", e.resolve("$screens/helpers"), kind.id)
+            assertTrue(e.isOwn("$support/me/tickets"), kind.id)
+            assertFalse(e.isOwn("https://support.dashapp.cloud.evil.example/api/x"), kind.id)
+        }
+        val team = Endpoints(Kind.SalonTeam)
+        assertFalse(team.isOwn("$support/me/tickets"))
+        assertEquals("https://salon.dashapp.cloud/api/o/fresh/salon/screens/help", team.resolve("${team.screens("fresh")}/help"))
+        val here = Endpoints(Kind.Shop, "http://10.0.2.2:9120", support = "http://10.0.2.2:9140/")
+        assertEquals("http://10.0.2.2:9140/api/public/support/fresh/me/tickets", here.resolve("/api/public/support/fresh/me/tickets"))
+    }
+
+    @Test
     fun theCrmAppAsksTheAiPortalForTheNoteTaker() {
         val crm = Endpoints(Kind.Crm)
         val ai = "https://ai.dashapp.cloud/api/o/fresh"

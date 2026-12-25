@@ -2,12 +2,15 @@
 //! under a post, direct messages, mentions, and the top posts of a hashtag. Only reading; `social_sync.rs` decides
 //! when, and `social_work.rs` writes.
 
+use crate::adapters::linkedin_page;
 use crate::http::{Ctx, truncate};
 use crate::oauth::{META, value_str};
-use crate::social::{THREADS, sent};
+use crate::pages::author;
+use crate::social::{THREADS, linked as linked_in, sent};
 use crate::store::Conn;
 use mongodb::bson::DateTime;
 use serde_json::{Value, json};
+use std::collections::HashMap;
 
 /// The latest posts of an account that are looked at.
 const POSTS: &str = "25";
@@ -17,11 +20,12 @@ const THREADS_FIGURES: usize = 10;
 const TEXT: usize = 4000;
 const YOUTUBE: &str = "https://www.googleapis.com/youtube/v3";
 const X: &str = "https://api.x.com/2";
+const LINKEDIN: &str = "https://api.linkedin.com/rest";
 
 pub fn supported(provider: &str) -> bool {
     matches!(
         provider,
-        "facebook" | "instagram" | "threads" | "youtube" | "x"
+        "facebook" | "instagram" | "threads" | "youtube" | "x" | "linkedin"
     )
 }
 
@@ -81,6 +85,40 @@ pub fn own(conn: &Conn, id: &str, name: &str) -> bool {
         // The name of a Page is no proof: anybody may be called like it.
         || conn.provider.id != "facebook"
             && (same(name, &conn.account("name")) || same(name, &conn.account("username")))
+}
+
+/// The figures of LinkedIn posts by their id. Shares and posts of the older kind are asked for apart.
+async fn linkedin_figures(
+    ctx: &Ctx,
+    conn: &Conn,
+    token: &str,
+    posts: &[Value],
+) -> Result<HashMap<String, Value>, String> {
+    let mut all = HashMap::new();
+    for (list, name) in [("shares", "share"), ("ugcPosts", "ugcPost")] {
+        let of = |p: &Value| {
+            Some(value_str(&p["id"])).filter(|id| id.starts_with(&format!("urn:li:{name}:")))
+        };
+        let ids: Vec<String> = posts
+            .iter()
+            .filter_map(of)
+            .map(|id| crate::storage::encode(&id))
+            .collect();
+        if ids.is_empty() {
+            continue;
+        }
+        // The brackets and commas of a list are LinkedIn's own way of writing one, so they stay as they are.
+        let url = format!(
+            "{LINKEDIN}/organizationalEntityShareStatistics?q=organizationalEntity&organizationalEntity={}&{list}=List({})",
+            crate::storage::encode(&author(conn)),
+            ids.join(",")
+        );
+        let v = sent(linked_in(conn, ctx.http.get(ctx.url(&url)), token)).await?;
+        for e in each(&v["elements"]) {
+            all.insert(value_str(&e[name]), e["totalShareStatistics"].clone());
+        }
+    }
+    Ok(all)
 }
 
 /* ---------------------------------- profile --------------------------------- */
@@ -143,6 +181,23 @@ pub async fn profile(ctx: &Ctx, conn: &Conn, token: &str) -> Result<Value, Strin
                 "picture": u["profile_image_url"], "followers": count(&u["public_metrics"]["followers_count"]),
                 "following": count(&u["public_metrics"]["following_count"]),
                 "posts": count(&u["public_metrics"]["tweet_count"]) })
+        }
+        "linkedin" => {
+            let v = linkedin_page(ctx, conn, token, &me).await?;
+            let url = format!(
+                "{LINKEDIN}/networkSizes/{}",
+                crate::storage::encode(&author(conn))
+            );
+            let edge = [("edgeType", "COMPANY_FOLLOWED_BY_MEMBER")];
+            let f = sent(linked_in(
+                conn,
+                ctx.http.get(ctx.url(&url)).query(&edge),
+                token,
+            ))
+            .await?;
+            let at = value_str(&v["vanityName"]);
+            json!({ "name": v["localizedName"], "handle": at, "url": format!("https://www.linkedin.com/company/{at}/"),
+                "followers": count(&f["firstDegreeSize"]) })
         }
         _ => return Err(format!("{} tells nothing here.", conn.provider.name)),
     })
@@ -255,6 +310,30 @@ pub async fn posts(
                     "at": iso(&p["created_at"]), "likes": count(&m["like_count"]), "comments": count(&m["reply_count"]),
                     "shares": count(&m["retweet_count"]).map(|n| n + count(&m["quote_count"]).unwrap_or(0)),
                     "views": count(&m["impression_count"]) })
+            }).collect()
+        }
+        "linkedin" => {
+            let who = author(conn);
+            let q = [
+                ("q", "author"),
+                ("author", who.as_str()),
+                ("count", POSTS),
+                ("sortBy", "CREATED"),
+            ];
+            let ask = ctx
+                .http
+                .get(ctx.url(&format!("{LINKEDIN}/posts")))
+                .query(&q);
+            let v = sent(linked_in(conn, ask, token)).await?;
+            let figures = linkedin_figures(ctx, conn, token, each(&v["elements"])).await?;
+            each(&v["elements"]).iter().map(|p| {
+                let id = value_str(&p["id"]);
+                // LinkedIn says nothing of a post nobody looked at.
+                let f = figures.get(&id).unwrap_or(&Value::Null);
+                let of = |k: &str| count(&f[k]).unwrap_or(0);
+                json!({ "id": id, "text": cut(&p["commentary"]), "url": format!("https://www.linkedin.com/feed/update/{id}/"),
+                    "at": iso(&p["publishedAt"]), "likes": of("likeCount"), "comments": of("commentCount"),
+                    "shares": of("shareCount"), "views": of("impressionCount") })
             }).collect()
         }
         _ => Vec::new(),
@@ -402,6 +481,34 @@ pub async fn comments(
                     &s["publishedAt"],
                     &url,
                     &Value::Null,
+                );
+            }
+        }
+        "linkedin" => {
+            let at = crate::storage::encode(post);
+            let ask = ctx
+                .http
+                .get(ctx.url(&format!("{LINKEDIN}/socialActions/{at}/comments")));
+            let v = sent(linked_in(conn, ask.query(&[("count", COMMENTS)]), token)).await?;
+            for c in each(&v["elements"]) {
+                // LinkedIn does not say who wrote it, only the number of the member or Page.
+                let actor = value_str(&c["actor"]);
+                let page = actor.strip_prefix("urn:li:organization:");
+                let name = if page.is_some() {
+                    "A LinkedIn Page"
+                } else {
+                    "A LinkedIn member"
+                };
+                let id = json!(page.unwrap_or(&actor));
+                let named = json!({ "id": c["commentUrn"] });
+                let url = json!(format!("https://www.linkedin.com/feed/update/{post}/"));
+                add(
+                    &named,
+                    &c["message"]["text"],
+                    (&id, &json!(name)),
+                    &c["created"]["time"],
+                    &url,
+                    &c["parentComment"],
                 );
             }
         }

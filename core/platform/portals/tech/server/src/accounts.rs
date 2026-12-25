@@ -128,17 +128,42 @@ pub async fn waiting_for(
 }
 
 pub async fn ask(records: &Records, org: &str, input: &RequestInput, by: &str) -> ApiResult<Value> {
-    let days = wishes(records, org).await?.retention_days;
-    let values = deletions::check_request(input, &today(), days).map_err(ApiError::invalid)?;
+    let values = values_for(records, org, input).await?;
     let email = text(&values, "email").unwrap_or_default();
     if waiting_for(records, org, &email).await?.is_some() {
         return Err(clash("This person already has a deletion request waiting."));
     }
     let made = create(records, org, DELETIONS, values, by).await?;
+    began(records, org, &made, by).await?;
+    Ok(json!({ "request": made }))
+}
+
+/// The first line of a request's history.
+pub async fn began(records: &Records, org: &str, made: &RecordView, by: &str) -> ApiResult<()> {
     let on = text(&made.values, "scheduledDeleteAt").unwrap_or_default();
     let what = format!("Asked for. The account goes on {on}");
-    trail::note(records, org, &thing(&made.id), &what, by).await?;
-    Ok(json!({ "request": made }))
+    trail::note(records, org, &thing(&made.id), &what, by).await
+}
+
+/// Says something in the history of a request that is closed already.
+pub async fn remark(
+    records: &Records,
+    org: &str,
+    r: &RecordView,
+    what: &str,
+    by: &str,
+) -> ApiResult<()> {
+    trail::note(records, org, &thing(&r.id), what, by).await
+}
+
+/// The values of a new request, with the organization's waiting time.
+pub async fn values_for(
+    records: &Records,
+    org: &str,
+    input: &RequestInput,
+) -> ApiResult<Map<String, Value>> {
+    let days = wishes(records, org).await?.retention_days;
+    deletions::check_request(input, &today(), days).map_err(ApiError::invalid)
 }
 
 /// A request that still waits.
@@ -149,6 +174,14 @@ async fn waiting(records: &Records, org: &str, id: &str) -> ApiResult<RecordView
     } else {
         Err(clash("This request is already closed."))
     }
+}
+
+/// The day somebody who asked in an app was shown, while it is still to come: until then they can keep their account,
+/// so nobody deletes it earlier. Only those requests are of a phone number.
+fn promised(r: &RecordView) -> Option<String> {
+    let by_phone = !text(&r.values, "email").is_some_and(|who| who.contains('@'));
+    let waits = deletions::days_remaining(&r.values, &today()).unwrap_or(0) > 0;
+    text(&r.values, "scheduledDeleteAt").filter(|_| by_phone && waits)
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -201,6 +234,11 @@ pub async fn complete(
         return Err(field_error("purgeLog", "Use at most 8000 characters."));
     }
     let r = waiting(records, org, id).await?;
+    if let Some(day) = promised(&r) {
+        return Err(clash(format!(
+            "The customer was told in the app that they can keep their account until {day}."
+        )));
+    }
     let places = places(records, org, id).await?;
     let open = unticked(&places);
     if !open.is_empty() {
@@ -279,6 +317,12 @@ pub async fn move_day(
         ));
     }
     let r = waiting(records, org, id).await?;
+    if let Some(day) = promised(&r).filter(|day| date < day.as_str()) {
+        return Err(field_error(
+            "date",
+            format!("The customer was told {day} in the app. Pick that day or a later one."),
+        ));
+    }
     let mut changes = Map::new();
     changes.insert("scheduledDeleteAt".into(), json!(date));
     save(records, org, DELETIONS, &r, changes, by).await?;

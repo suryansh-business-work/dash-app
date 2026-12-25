@@ -52,6 +52,8 @@ pub struct Settings {
     /// How to pay, and a link where `{number}` and `{amount}` are filled in.
     pub pay_note: String,
     pub pay_link: String,
+    /// Visitors may pay on a page of the payment gateway that is connected in Integrations.
+    pub pay_online: bool,
     /// How long a place is kept for somebody who still has to pay.
     pub hold_minutes: i64,
     /// How long a freed place is offered to the first one waiting.
@@ -86,6 +88,7 @@ impl Default for Settings {
             time_zone: none(),
             pay_note: none(),
             pay_link: none(),
+            pay_online: true,
             hold_minutes: 60,
             offer_hours: 12,
             reminders: vec![24, 2],

@@ -31,6 +31,9 @@ mod installs;
 mod job_tests;
 mod jobs;
 mod keys;
+mod leaving;
+#[cfg(test)]
+mod leaving_tests;
 #[cfg(test)]
 mod limit_tests;
 mod limits;
@@ -161,6 +164,7 @@ impl Extension for Tech {
             any(&format!("{}.created", portal_engine::limits::BLOCKED)),
             any(portal_engine::limits::COUNTS),
         ]);
+        all.extend(leaving::HEARD.map(str::to_owned));
         all.extend(mails::HEARD.map(str::to_owned));
         all.extend(builds::HEARD.map(str::to_owned));
         all.extend(builds::RELEASES.map(str::to_owned));
@@ -202,6 +206,7 @@ impl Extension for Tech {
             }
             connect::LINE.heard(records, ev).await?;
             holdings::heard(records, ev).await.map_err(|e| e.message)?;
+            leaving::heard(records, ev).await.map_err(|e| e.message)?;
             own_errors::heard(records, ev)
                 .await
                 .map_err(|e| e.message)?;

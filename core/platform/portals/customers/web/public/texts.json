@@ -17,6 +17,7 @@
     "This cannot be changed here.",
     "This code was used already. Ask for a new one.",
     "This is the same customer.",
+    "This message is not here any more.",
     "This reward is no longer offered.",
     "This voucher is used, cancelled or too old.",
     "Use 0 to 100000.",
@@ -25,6 +26,7 @@
     "Use up to 1000 letters.",
     "Write a message of up to 1000 letters.",
     "Write a subject of up to 150 letters.",
-    "Write up to 200 letters."
+    "Write up to 200 letters.",
+    "Your number changed. Sign out, sign in with your new number and ask again."
   ]
 }

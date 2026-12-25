@@ -6,7 +6,7 @@ use crate::bookings::{self, Ask, Booking, By, MODULE, Off, To};
 use crate::cx::{Cx, DAY, Read, Rec, VISITOR, amount, bad, iso, ms_of, now};
 use crate::setup::{Policy, Setup, questions};
 use crate::slots::{Crew, Plan};
-use crate::{door, events, notices, proof, ticket};
+use crate::{door, events, lengths, notices, online, proof, ticket, types};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -56,6 +56,7 @@ pub fn router() -> Router<AppState> {
         .route(&at("/my"), get(mine))
         .route(&at("/my/cancel"), post(cancel))
         .route(&at("/my/move"), post(move_mine))
+        .route(&at("/my/pay"), post(pay))
         .route(&at("/my/say"), post(say))
         .route(&at("/my/names"), post(names))
         .route(&at("/my/tickets"), get(tickets))
@@ -121,6 +122,7 @@ fn asks(v: &crate::cx::Values) -> Value {
 fn service_json(setup: &Setup, s: &Rec, crew: Crew) -> Value {
     let v = &s.v;
     let plan = Plan::new(setup, s, crew);
+    let choice = lengths::all(v);
     let people: Vec<Value> = plan
         .people()
         .iter()
@@ -131,7 +133,7 @@ fn service_json(setup: &Setup, s: &Rec, crew: Crew) -> Value {
         .collect();
     json!({
         "id": s.id, "name": v.s("name"), "category": v.s("category"), "description": v.s("description"),
-        "image": v.get("image").map_or(&Value::Null, |i| &i["id"]), "duration": v.n("duration"), "seats": v.n("seats"),
+        "image": v.get("image").map_or(&Value::Null, |i| &i["id"]), "duration": v.n("duration"), "lengths": choice, "seats": v.n("seats"),
         "maxGuests": v.n("maxGuests").max(1), "price": amount(v.cents("price")), "perPerson": v.on("perPerson"),
         "payment": v.s("payment"), "approval": v.on("approval"), "place": v.s("place"), "online": v.on("online"),
         "timeZone": plan.zone.name, "people": people, "questions": asks(v), "policy": policy_json(&setup.policy(v.s("policy"))),
@@ -257,14 +259,19 @@ async fn picture(
     Ok(still(&meta.mime, 604_800, bytes))
 }
 
+/// Which free times somebody asks for.
 #[derive(Deserialize)]
 #[serde(default)]
-struct Days {
-    service: String,
-    from: String,
-    days: i64,
-    guests: i64,
-    with: String,
+pub struct Days {
+    pub service: String,
+    /// The first day; empty for today.
+    pub from: String,
+    pub days: i64,
+    pub guests: i64,
+    /// Id of the person they want.
+    pub with: String,
+    /// How long, for a service whose visitors choose.
+    pub minutes: i64,
 }
 
 impl Default for Days {
@@ -276,6 +283,7 @@ impl Default for Days {
             days: 7,
             guests: 1,
             with: none(),
+            minutes: 0,
         }
     }
 }
@@ -303,7 +311,7 @@ async fn slots(
     let who = visitor();
     let (cx, setup) = enter(&st, &h, &org, &who, LOOK).await?;
     let service = on_page(cx, "services", &q.service).await?;
-    let plan = Plan::new(&setup, &service, Crew::of(cx, &service.id).await?);
+    let plan = Plan::new(&setup, &service, Crew::of(cx, &service.id).await?).lasting(q.minutes);
     times(cx, &plan, &q).await.map(Json)
 }
 
@@ -324,7 +332,7 @@ async fn times(cx: Cx<'_>, plan: &Plan<'_>, q: &Days) -> ApiResult<Value> {
     let all: Vec<Value> = offers
         .iter()
         .map(|o| {
-            let (price, rule) = crate::price::of_start(plan.setup, plan.service, &plan.zone, o.start);
+            let (price, rule) = crate::price::of_start(plan.setup, plan.service, &plan.zone, o.start, plan.minutes());
             let local = plan.zone.local(o.start);
             json!({ "start": iso(o.start), "end": iso(o.end), "day": local[..10], "time": local[11..], "left": o.left, "price": amount(price), "rule": rule })
         })
@@ -333,25 +341,10 @@ async fn times(cx: Cx<'_>, plan: &Plan<'_>, q: &Days) -> ApiResult<Value> {
 }
 
 /// Free times for the team and its tools: the same as on the page, also of services that are not on it.
-pub async fn free(
-    cx: Cx<'_>,
-    setup: &Setup,
-    service: &str,
-    from: &str,
-    days: i64,
-    guests: i64,
-    with: &str,
-) -> ApiResult<Value> {
-    let rec = cx.get("services", service).await?;
-    let plan = Plan::new(setup, &rec, Crew::of(cx, service).await?);
-    let q = Days {
-        service: String::new(),
-        from: from.to_owned(),
-        days,
-        guests,
-        with: with.to_owned(),
-    };
-    times(cx, &plan, &q).await
+pub async fn free(cx: Cx<'_>, setup: &Setup, q: &Days) -> ApiResult<Value> {
+    let rec = cx.get("services", &q.service).await?;
+    let plan = Plan::new(setup, &rec, Crew::of(cx, &rec.id).await?).lasting(q.minutes);
+    times(cx, &plan, q).await
 }
 
 #[derive(Deserialize, Default)]
@@ -374,7 +367,7 @@ async fn event_list(
     const PAGE: usize = 24;
     let who = visitor();
     let (cx, setup) = enter(&st, &h, &org, &who, LOOK).await?;
-    let open = doc! { "values.public": true, "values.status": "published", "values.startsAt": { "$gt": iso(now()) } };
+    let open = doc! { "values.public": true, "values.unlisted": { "$ne": true }, "values.status": "published", "values.startsAt": { "$gt": iso(now()) } };
     let all = cx
         .find(events::MODULE, open, doc! { "values.startsAt": 1 })
         .await?;
@@ -395,9 +388,8 @@ async fn event_list(
         .iter()
         .skip(q.page.saturating_sub(1) * PAGE)
         .take(PAGE);
-    let shown: Vec<Value> = shown
-        .map(|e| events::card(&setup, e, kept.get(&e.id).copied().unwrap_or(0)))
-        .collect();
+    let shown = shown.map(|e| Ok(events::card(&setup, e, &events::room(e, &kept)?)));
+    let shown: Vec<Value> = shown.collect::<ApiResult<_>>()?;
     Ok(Json(
         json!({ "total": found.len(), "pageSize": PAGE, "events": shown }),
     ))
@@ -410,16 +402,17 @@ async fn event_one(
 ) -> Answer {
     let who = visitor();
     let (cx, setup) = enter(&st, &h, &org, &who, LOOK).await?;
-    let e = on_page(cx, events::MODULE, &id).await?;
-    let kept = events::kept(cx).await?.get(&id).copied().unwrap_or(0);
-    let mut out = events::card(&setup, &e, kept);
+    let e = on_page(cx, events::MODULE, &events::named(cx, &id).await?).await?;
+    let room = events::room(&e, &events::kept(cx).await?)?;
+    let mut out = events::card(&setup, &e, &room);
     out["status"] = json!(e.v.s("status"));
     out["questions"] = asks(&e.v);
     out["policy"] = policy_json(&setup.policy(e.v.s("policy")));
     out["prepare"] = json!(e.v.s("prepare"));
     if !e.v.s("series").is_empty() {
         let more = doc! {
-            "values.series": e.v.s("series"), "values.status": "published", "values.public": true, "_id": { "$ne": &id },
+            "values.series": e.v.s("series"), "values.status": "published", "values.public": true, "_id": { "$ne": &e.id },
+            "values.unlisted": { "$ne": true },
             "values.startsAt": { "$gt": iso(now()) },
         };
         let more = cx
@@ -478,7 +471,11 @@ async fn verify(
 struct Wish {
     service: String,
     start: String,
+    /// How long, for a service whose visitors choose.
+    minutes: i64,
     event: String,
+    /// Id of the ticket type, for an event that has some.
+    ticket_type: String,
     guests: i64,
     names: Vec<String>,
     name: String,
@@ -502,8 +499,10 @@ impl Wish {
     fn ask(self, email: String) -> Ask {
         Ask {
             start: ms_of(&self.start).unwrap_or(0),
+            minutes: self.minutes,
             service: self.service,
             event: self.event,
+            ticket: self.ticket_type,
             guests: self.guests.max(1),
             names: self.names,
             name: self.name,
@@ -634,7 +633,7 @@ async fn offer(State(st): State<AppState>, Path(org): Path<String>, h: HeaderMap
     let w = events::offer_of(cx, key_of(&h)).await?;
     let v = &w.v;
     Ok(Json(
-        json!({ "event": v.s("event"), "name": v.s("name"), "phone": v.s("phone"), "guests": v.n("guests"), "until": v.s("offeredUntil") }),
+        json!({ "event": v.s("event"), "name": v.s("name"), "phone": v.s("phone"), "guests": v.n("guests"), "ticketType": types::wanted(&w), "until": v.s("offeredUntil") }),
     ))
 }
 
@@ -656,12 +655,12 @@ pub async fn my_json(cx: Cx<'_>, setup: &Setup, b: &Booking) -> ApiResult<Value>
         .collect();
     let with = setup.resources.get(v.s("resource")).map(|r| r.v.s("name"));
     Ok(json!({
-        "number": v.s("number"), "kind": v.s("kind"), "what": v.s("what"), "service": v.s("service"), "event": v.s("event"),
+        "number": v.s("number"), "kind": v.s("kind"), "what": v.s("what"), "service": v.s("service"), "event": v.s("event"), "ticketType": v.s("ticketType"),
         "startsAt": v.s("startsAt"), "endsAt": v.s("endsAt"), "timeZone": v.s("timeZone"), "place": v.s("place"), "with": with,
         "name": v.s("name"), "email": v.s("email"), "phone": v.s("phone"), "guests": guests, "status": v.s("status"),
         "price": amount(v.cents("price")), "discount": amount(v.cents("discount")), "paid": amount(v.cents("paid")),
         "refunded": amount(v.cents("refunded")), "refundDue": amount(v.cents("refundDue")), "payment": v.s("payment"),
-        "owed": amount(b.owed()), "holdUntil": v.s("holdUntil"), "payNote": setup.settings.pay_note, "payLink": notices::pay_link(setup, b),
+        "owed": amount(b.owed()), "holdUntil": v.s("holdUntil"), "payNote": setup.settings.pay_note, "payLink": notices::pay_link(setup, b), "payPage": online::state(cx, setup, b).await?,
         "waitTeam": d.wait_team, "canCancel": open, "back": amount(back), "canMove": open && v.n("moves") < d.policy.moves,
         "policy": policy_json(&d.policy), "prepare": d.prepare, "link": if sure { b.link() } else { "" },
         "cancelNote": v.s("cancelNote"), "talk": door::talk(cx, &b.rec.id).await?,
@@ -691,6 +690,8 @@ struct Change {
     start: String,
     with: String,
     event: String,
+    #[serde(rename = "ticketType")]
+    ticket_type: String,
     text: String,
     names: Vec<String>,
 }
@@ -728,6 +729,7 @@ own!(move_mine, |cx, setup, b, c| {
         start: ms_of(&c.start).unwrap_or(0),
         with: c.with,
         event: c.event,
+        ticket: c.ticket_type,
         overlap: false,
     };
     if !to.event.is_empty() {
@@ -735,6 +737,17 @@ own!(move_mine, |cx, setup, b, c| {
     }
     bookings::move_to(cx, &setup, &b.rec.id, &to, By::Visitor).await
 });
+/// Asks for a page to pay on. The answer is the booking with how that page stands.
+async fn pay(State(st): State<AppState>, Path(org): Path<String>, h: HeaderMap) -> Answer {
+    let who = visitor();
+    let (cx, setup) = enter(&st, &h, &org, &who, WRITE).await?;
+    let b = bookings::by_key(cx, key_of(&h)).await?;
+    let page = online::pay(cx, &setup, &b).await?;
+    let mut out = my_json(cx, &setup, &Booking::of(cx, &b.rec.id).await?).await?;
+    out["payPage"] = page;
+    Ok(Json(out))
+}
+
 own!(say, |cx, setup, b, c| door::say(
     cx,
     &setup,
@@ -785,10 +798,17 @@ async fn calendar(
 ) -> ApiResult<Response> {
     let who = visitor();
     let (cx, setup) = enter(&st, &h, &org, &who, KEY).await?;
-    let b = bookings::by_key(cx, key_of(&h)).await?;
-    Ok(files::made(
+    Ok(calendar_file(
+        &setup,
+        &bookings::by_key(cx, key_of(&h)).await?,
+    ))
+}
+
+/// The visit as a file that a calendar program opens.
+pub fn calendar_file(setup: &Setup, b: &Booking) -> Response {
+    files::made(
         "booking.ics",
         "text/calendar",
-        ticket::ics(&setup, &b).into_bytes(),
-    ))
+        ticket::ics(setup, b).into_bytes(),
+    )
 }

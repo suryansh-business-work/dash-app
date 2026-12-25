@@ -1,7 +1,7 @@
 import { downloadBlob } from '@dashapp/platform-ui';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { textOn } from '../public/BookingApp.tsx';
-import { bookingOrgOf, withKey } from '../public/page.ts';
+import { bookingOrgOf, browser, withKey } from '../public/page.ts';
 import { click, dialog, from, pick, press, quote, slots, type } from './fixtures.tsx';
 import { card, eventFacts, events, GET, here, mine, POST, prove, service, visit } from './visit.tsx';
 
@@ -14,6 +14,11 @@ describe('the page of a business', () => {
     expect(bookingOrgOf('/p/acme')).toBe('acme');
     expect(bookingOrgOf('/p/acme/e/e1')).toBe('acme');
     expect(bookingOrgOf('/o/acme')).toBeNull();
+  });
+
+  it('opens another site', () => {
+    browser.leave('#there');
+    expect(window.location.hash).toBe('#there');
   });
 
   it('writes on any colour so that it can be read', () => {
@@ -452,6 +457,61 @@ describe('my booking', () => {
     unmount();
     open(mine({ status: 'pending', owed: 20 }));
     expect(await status()).toHaveTextContent(/^Pay [^b]*to keep your place\.$/);
+  });
+
+  describe('paid online', () => {
+    const page = (status = 'none', url = '', on = true) => ({ payPage: { on, status, url } });
+    const owing = (change: Partial<ReturnType<typeof mine>> = {}) => mine({ status: 'pending', owed: 20, payLink: 'https://pay.example.com/BK-1', ...page(), ...change });
+    const button = /^Pay .*20.* online$/;
+    beforeEach(() => sessionStorage.clear());
+
+    it('leads to the page of the gateway, which never sees the private key', async () => {
+      const leave = vi.spyOn(browser, 'leave').mockReturnValue();
+      const { api } = open(owing(), { [POST('/my/pay')]: owing(page('open', 'https://gateway.example.com/1')) });
+      expect(await screen.findByRole('button', { name: button })).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: /^Pay / })).toBeNull();
+      expect(screen.queryByText('Pay at your visit.')).toBeNull();
+      click(button);
+      expect(screen.getByRole('button', { name: 'Opening the payment page…' })).toBeDisabled();
+      await waitFor(() => expect(leave).toHaveBeenCalledWith('https://gateway.example.com/1'));
+      expect(await screen.findByRole('button', { name: button })).toBeEnabled();
+      expect(api.to(POST('/my/pay'))).toHaveLength(1);
+      expect(sessionStorage.getItem('booking-to-pay')).toBe('key1');
+      leave.mockRestore();
+    });
+
+    it('falls back to the own link when no gateway answers', async () => {
+      const { api } = open(owing({ payNote: 'Or by bank.' }), { [POST('/my/pay')]: owing(page('waiting')) });
+      await press(button);
+      expect(await screen.findByText(/^The payment page is being made\./)).toBeInTheDocument();
+      api.set(POST('/my/pay'), owing(page('failed')));
+      click(button);
+      expect(await screen.findByText(/^Online payment did not open\. Use the link below\./)).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: /^Pay .*20/ })).toHaveAttribute('href', 'https://pay.example.com/BK-1');
+      api.set(POST('/my/pay'), owing({ ...page('failed'), payLink: null }));
+      click(button);
+      expect(await screen.findByText(/Try again, or contact us\.$/)).toBeInTheDocument();
+      api.set(POST('/my/pay'), { status: 409, body: { error: 'This booking cannot be paid online now.' } });
+      click(button);
+      expect(await screen.findByText('This booking cannot be paid online now.')).toBeInTheDocument();
+      expect(sessionStorage).toHaveLength(0);
+    });
+
+    it('opens the booking again after the way back', async () => {
+      sessionStorage.setItem('booking-to-pay', 'key1');
+      const { api, unmount } = visit('/my?paid=1', { [GET('/my')]: owing() });
+      expect(await screen.findByText(/^If you have paid, it takes a moment/)).toBeInTheDocument();
+      expect(new Set(keys())).toEqual(new Set(['key1']));
+      api.set(GET('/my'), mine({ paid: 40 }));
+      click('Check again');
+      expect(await screen.findByText(/^Your booking is confirmed\./)).toBeInTheDocument();
+      expect(screen.queryByText(/^If you have paid/)).toBeNull();
+      unmount();
+      // Paid from the app, or in another window: this one knows no booking.
+      sessionStorage.clear();
+      visit('/my?paid=1');
+      expect(await screen.findByText(/^Thank you\. We write to you/)).toBeInTheDocument();
+    });
   });
 
   it('can be paid for at the visit', async () => {

@@ -33,6 +33,7 @@ export type RowAction =
   | 'rates'
   | 'mail'
   | 'social'
+  | 'pages'
   | 'revoke';
 
 /** The menu's extra lines, each for providers that can do it. */
@@ -47,13 +48,16 @@ const EXTRAS: { action: RowAction; label: string; needs: Ability[] }[] = [
   { action: 'records', label: 'Call records', needs: ['records'] },
   { action: 'mail', label: 'Read new mail now', needs: ['mail'] },
   { action: 'social', label: 'Read the account now', needs: ['social'] },
+  { action: 'pages', label: 'Choose the Page', needs: ['pages'] },
   { action: 'status', label: 'Ask what was delivered', needs: ['status'] },
   { action: 'webhooks', label: 'Webhook log', needs: ['messages', 'reports', 'hooks'] },
 ];
 
 /** The setting that has to be on before a line of the menu does something. */
 const NEEDS_ON: Partial<Record<RowAction, string[]>> = { mail: ['read_mail'], social: ['read_social', 'direct_messages', 'read_mentions'] };
-const switchedOn = (c: Connection, action: RowAction) => !NEEDS_ON[action] || NEEDS_ON[action].some((k) => c.config[k] === 'yes');
+/** A LinkedIn member has no Page to choose. */
+const hasPages = (c: Connection) => c.provider !== 'linkedin' || c.config.post_as === 'page';
+const switchedOn = (c: Connection, action: RowAction) => (action !== 'pages' || hasPages(c)) && (!NEEDS_ON[action] || NEEDS_ON[action].some((k) => c.config[k] === 'yes'));
 
 const STATUS: Record<Connection['status'], { label: string; color: 'success' | 'warning' | 'error' }> = {
   connected: { label: 'Connected', color: 'success' },

@@ -4,7 +4,7 @@ import type { AnySchema } from '@dashapp/platform-ui';
 import type { Booking } from '../api.ts';
 import { money, send, useDesk, useOptions } from '../common.tsx';
 import { FormSlots } from '../SlotPicker.tsx';
-import { usePeople } from './NewBooking.tsx';
+import { usePeople, useTickets } from './NewBooking.tsx';
 
 export type DialogProps = Readonly<{ b: Booking; onClose: () => void; onDone: (b: Booking) => void }>;
 
@@ -40,18 +40,26 @@ export function CancelBooking(props: DialogProps) {
 export function MoveBooking(props: DialogProps) {
   const { b, onClose } = props;
   const { api } = useDesk();
-  const { service, event, guests } = b.record.values as { service?: string; event?: string; guests: number };
+  const { service, event, guests, startsAt, endsAt } = b.record.values as { service?: string; event?: string; guests: number; startsAt: string; endsAt: string };
+  // It keeps its length, also where visitors choose one.
+  const minutes = (Date.parse(endsAt) - Date.parse(startsAt)) / 60_000;
   const events = useOptions('events', { status: 'published' }).filter((e) => e.value !== event);
   const staff = usePeople(service ?? '');
-  const schema = event ? y.object({ event: y.string().required('Choose an event.') }) : y.object({ start: y.string().required('Choose a time.'), with: y.string().default('') });
-  const form = useStep(props, 'move', 'The booking is moved.', schema, { start: '', with: '', event: '' });
-  const person = form.watch('with');
+  const schema = event ? y.object({ event: y.string().required('Choose an event.'), ticketType: y.string().default('') }) : y.object({ start: y.string().required('Choose a time.'), with: y.string().default('') });
+  const form = useStep(props, 'move', 'The booking is moved.', schema, { start: '', with: '', event: '', ticketType: '' });
+  const [person, to] = form.watch(['with', 'event']);
+  const tickets = useTickets(to);
   return (
     <FormDialog title="Move this booking" description="The price stays. The visitor gets a message and can then cancel for free." submitLabel="Move" busyLabel="Moving…" maxWidth="md" form={form} onClose={onClose}>
-      {event ? <FormSelect name="event" label="To this event" required options={events} /> : (
+      {event ? (
+        <>
+          <FormSelect name="event" label="To this event" required options={events} onChange={() => form.setValue('ticketType', '')} />
+          {tickets.length > 0 && <FormSelect name="ticketType" label="Ticket" none="The same one, or one with the same price" options={tickets} />}
+        </>
+      ) : (
         <>
           {staff.length > 0 && <FormSelect name="with" label="With" none="Whoever is free" options={staff} onChange={() => form.setValue('start', '')} />}
-          <FormSlots name="start" money={money} path={(from) => api(`services/${service}/slots`, { from, days: 7, guests, with: person })} />
+          <FormSlots name="start" money={money} path={(from) => api(`services/${service}/slots`, { from, days: 7, guests, with: person, minutes })} />
         </>
       )}
     </FormDialog>

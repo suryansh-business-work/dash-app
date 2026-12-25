@@ -119,6 +119,17 @@ pub struct Detail {
     pub skipped: Vec<String>,
 }
 
+/// Dates that repeat cannot all have the same page.
+fn one_page(plan: &Plan) -> ApiResult<()> {
+    if plan.link_name.is_empty() {
+        return Ok(());
+    }
+    Err(bad(
+        "linkName",
+        "Give each date its own link name, not all of them.",
+    ))
+}
+
 pub async fn create(
     cx: Cx<'_>,
     setup: &Setup,
@@ -132,6 +143,9 @@ pub async fn create(
         return Err(bad("start", "Use a date and time like 2027-03-28T18:30."));
     }
     rule.checked(first)?;
+    one_page(plan)?;
+    // Every date has the same ticket types under the same ids.
+    let plan = &plan.ready(&[])?;
     let v = values(json!({
         "title": plan.title, "every": rule.every, "interval": rule.interval, "weekdays": rule.weekdays, "from": first,
         "until": rule.until, "made": 0, "active": true,
@@ -234,7 +248,10 @@ pub async fn update(cx: Cx<'_>, setup: &Setup, id: &str, plan: &Plan) -> ApiResu
         .get(10..16)
         .filter(|t| minutes(&t[1..]).is_some());
     let time = time.ok_or_else(|| bad("start", "Use a date and time like 2027-03-28T18:30."))?;
+    one_page(plan)?;
     let rec = cx.get(MODULE, id).await?;
+    let old = rec.detail::<Detail>()?.plan.map(|p| p.types);
+    let plan = &plan.ready(&old.unwrap_or_default())?;
     let ahead = doc! {
         "values.series": id, "values.status": { "$in": ["draft", "published"] }, "values.startsAt": { "$gt": crate::cx::iso(now()) },
     };
@@ -245,6 +262,7 @@ pub async fn update(cx: Cx<'_>, setup: &Setup, id: &str, plan: &Plan) -> ApiResu
         let day = setup.zone_of(e.v.s("place")).day(e.v.at("startsAt"));
         let plan = Plan {
             start: format!("{day}{time}"),
+            link_name: e.v.s("linkName").to_owned(),
             ..plan.clone()
         };
         events::update(cx, setup, &e.id, e.version, &plan)

@@ -783,11 +783,12 @@ pub fn check_target(input: &TargetInput) -> Result<Map<String, Value>, FieldErro
 /// An expense claim's own rules, for every way a person can write one. The fields' types are the engine's to check.
 pub fn check_claim(values: &Map<String, Value>, today: &str) -> Result<(), FieldErrors> {
     let mut e = FieldErrors::new();
-    if values
-        .get("amount")
-        .and_then(Value::as_f64)
-        .is_some_and(|a| a <= 0.0)
-    {
+    // A form of the app sends it as it was typed.
+    let amount = values.get("amount").and_then(|a| match a {
+        Value::String(typed) => typed.trim().replace(',', "").parse().ok(),
+        other => other.as_f64(),
+    });
+    if amount.is_some_and(|a| a <= 0.0) {
         e.insert("amount".into(), "Enter an amount greater than 0".into());
     }
     // A day of slack: the server counts in UTC, and the person may already be in tomorrow.

@@ -12,11 +12,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { longDay, people, Side, span, when } from '../common.tsx';
 import { FormSlots } from '../SlotPicker.tsx';
-import { fileWithKey, useVisit, withKey, type EventList, type Mine } from './page.ts';
+import { browser, fileWithKey, useVisit, withKey, type EventList, type Mine } from './page.ts';
 import { Block, Note, PlaceText, Rules, Title, Words } from './parts.tsx';
 
 /** What every part of the page gets: the booking, and a way to change it (`/my/<step>`). */
-type Part = Readonly<{ b: Mine; change: (step: string, body: object) => Promise<void> }>;
+type Part = Readonly<{ b: Mine; change: (step: string, body: object) => Promise<Mine> }>;
 type DialogPart = Part & Readonly<{ onClose: () => void }>;
 
 /** A ticket's code as a picture: white around it in the dark as well, or scanners do not see it. */
@@ -106,7 +106,7 @@ function Move({ b, change, onClose }: DialogPart) {
     defaultValues: { start: '', with: '', event: '' }, onSubmit: async (v) => { await change('move', v); notifySuccess('Your booking is moved.'); onClose(); },
   });
   const person = form.watch('with');
-  const query = (from: string) => new URLSearchParams({ service: b.service, from, days: '7', guests: String(b.guests.length), with: person }).toString();
+  const query = (from: string) => new URLSearchParams({ service: b.service, from, days: '7', guests: String(b.guests.length), with: person, minutes: String((Date.parse(b.endsAt) - Date.parse(b.startsAt)) / 60_000) }).toString();
   return (
     <FormDialog title="Move your booking" description="The price stays the same." submitLabel="Move" busyLabel="Moving…" maxWidth="md" form={form} onClose={onClose}>
       {b.event ? <FormSelect name="event" label="To this event" required options={events} hint={list.data && events.length === 0 ? 'There is no other event with room for you.' : undefined} /> : (
@@ -130,17 +130,38 @@ function Status({ b }: Readonly<{ b: Mine }>) {
   return <Alert severity="success">Your booking is confirmed. We sent everything to {b.email}.</Alert>;
 }
 
-function Pay({ b }: Readonly<{ b: Mine }>) {
+/** The key of a booking while its visitor is away to pay: the gateway sends them back without it. */
+const AWAY = 'booking-to-pay';
+
+function Pay({ b, change }: Part) {
   const { money } = useVisit();
+  const [busy, setBusy] = useState(false);
+  const { on, status } = b.payPage;
   const owed = b.price - (b.paid - b.refunded);
   const open = b.status === 'pending' || b.status === 'confirmed';
+  const online = async () => {
+    setBusy(true);
+    try {
+      const { payPage } = await change('pay', {});
+      if (payPage.url) {
+        sessionStorage.setItem(AWAY, window.location.hash.slice(1));
+        browser.leave(payPage.url);
+      }
+    } catch (error) {
+      notifyError(errorMessage(error));
+    }
+    setBusy(false);
+  };
   return (
     <Block title="Payment">
       <KeyValues items={[['Price', money(b.price)], ['Discount', b.discount > 0 && money(b.discount)], ['Paid', money(b.paid)], ['Given back', b.refunded > 0 && money(b.refunded)]]} />
       {open && owed > 0 && !b.waitTeam && (
         <>
-          <Words>{b.payNote || 'Pay at your visit.'}</Words>
-          {b.payLink && <div><Button variant="contained" color="inherit" href={b.payLink} target="_blank" rel="noopener noreferrer">Pay {money(b.owed || owed)}</Button></div>}
+          {on && <div><Button variant="contained" color="inherit" disabled={busy} onClick={() => void online()}>{busy ? 'Opening the payment page…' : `Pay ${money(b.owed)} online`}</Button></div>}
+          {on && status === 'waiting' && <Alert severity="info">The payment page is being made. Press the button again in a moment.</Alert>}
+          {on && status === 'failed' && <Alert severity="warning">Online payment did not open. {b.payLink ? 'Use the link below.' : 'Try again, or contact us.'}</Alert>}
+          {(b.payNote || !on) && <Words>{b.payNote || 'Pay at your visit.'}</Words>}
+          {b.payLink && (!on || status === 'failed') && <div><Button variant="contained" color="inherit" href={b.payLink} target="_blank" rel="noopener noreferrer">Pay {money(b.owed || owed)}</Button></div>}
         </>
       )}
     </Block>
@@ -158,7 +179,7 @@ function Open({ b, change, file }: Part & Readonly<{ file: (path: string, name: 
       <Title sub={`${longDay(b.startsAt, b.timeZone)}, ${span(b.startsAt, b.endsAt, b.timeZone)} (${b.timeZone})`}>{b.what}</Title>
       <Status b={b} />
       <Block title={`Booking ${b.number}`}>
-        <KeyValues items={[['Name', b.name], ['People', people(b.guests.length)], ['With', b.with], ['Join online', b.link && <Link key="link" href={b.link} target="_blank" rel="noopener noreferrer">{b.link}</Link>]]} />
+        <KeyValues items={[['Name', b.name], ['Ticket', b.ticketType], ['People', people(b.guests.length)], ['With', b.with], ['Join online', b.link && <Link key="link" href={b.link} target="_blank" rel="noopener noreferrer">{b.link}</Link>]]} />
         <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap' }}>
           {sure && <Button color="inherit" variant="outlined" onClick={() => file('my/tickets', `${b.number}.pdf`)}>Tickets as PDF</Button>}
           {b.status !== 'cancelled' && <Button color="inherit" variant="outlined" onClick={() => file('my/calendar', `${b.number}.ics`)}>Add to my calendar</Button>}
@@ -168,7 +189,7 @@ function Open({ b, change, file }: Part & Readonly<{ file: (path: string, name: 
       </Block>
       {sure && <Block title="Your tickets"><Typography variant="body2">Show one for each person at the door.</Typography><Tickets b={b} /></Block>}
       {b.status !== 'cancelled' && b.guests.length > 1 && <Block title="Who comes"><Names b={b} change={change} /></Block>}
-      {b.price > 0 && <Pay b={b} />}
+      {b.price > 0 && <Pay b={b} change={change} />}
       {b.prepare && <Block title="Good to know"><Words>{b.prepare}</Words></Block>}
       {place && <Block title="Where"><PlaceText place={place} full /></Block>}
       <Block title="Moving and cancelling"><Rules policy={b.policy} /></Block>
@@ -181,7 +202,9 @@ function Open({ b, change, file }: Part & Readonly<{ file: (path: string, name: 
 
 export function MyBooking() {
   const { api } = useVisit();
-  const key = useLocation().hash.slice(1);
+  const { hash, search } = useLocation();
+  const paid = new URLSearchParams(search).has('paid');
+  const key = hash.slice(1) || (paid && sessionStorage.getItem(AWAY)) || '';
   const [b, setB] = useState<Mine | null>(null);
   const [problem, setProblem] = useState('');
   const load = useCallback(() => {
@@ -189,13 +212,22 @@ export function MyBooking() {
     withKey<Mine>(`${api}/my`, key).then(setB, (error: unknown) => setProblem(errorMessage(error)));
   }, [api, key]);
   useEffect(() => { if (key) load(); }, [key, load]);
+  if (!key && paid) return <Note text="Thank you. We write to you as soon as your payment arrives. You can close this page." />;
   if (!key) return <Note text="Open your booking with the link in our message to you." />;
   if (problem) return <Alert severity="error" action={<Button color="inherit" onClick={load}>Try again</Button>}>{problem}</Alert>;
   if (!b) return <Loading />;
+  const change = async (step: string, body: object) => {
+    const after = await withKey<Mine>(`${api}/my/${step}`, key, body);
+    setB(after);
+    return after;
+  };
   return (
-    <Open
-      key={b.number} b={b} change={async (step, body) => setB(await withKey<Mine>(`${api}/my/${step}`, key, body))}
-      file={(path, name) => void fileWithKey(`${api}/${path}`, key).then((blob) => downloadBlob(blob, name), (error: unknown) => notifyError(errorMessage(error)))}
-    />
+    <>
+      {paid && b.owed > 0 && b.status === 'pending' && <Alert severity="info" action={<Button color="inherit" onClick={load}>Check again</Button>}>If you have paid, it takes a moment until we hear of it.</Alert>}
+      <Open
+        key={b.number} b={b} change={change}
+        file={(path, name) => void fileWithKey(`${api}/${path}`, key).then((blob) => downloadBlob(blob, name), (error: unknown) => notifyError(errorMessage(error)))}
+      />
+    </>
   );
 }

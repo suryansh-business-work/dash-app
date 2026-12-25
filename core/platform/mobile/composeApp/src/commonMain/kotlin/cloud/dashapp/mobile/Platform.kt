@@ -23,6 +23,16 @@ interface Platform {
     val store: SecureStore
     val engine: HttpClientEngine
 
+    /** The phone's model and system, such as `Pixel 8` and `Android 15`: told when something broke. */
+    val model: String get() = ""
+    val os: String get() = ""
+
+    /** Where [Crashes] are kept: a store that has written when it returns, also while the app is ending. */
+    val crashes: SecureStore get() = store
+
+    /** Calls [told] with an error nobody caught, just before it ends the app. */
+    fun onCrash(told: (Throwable) -> Unit) = Unit
+
     /** Opens [url] in the system browser (links in screens). */
     fun openUrl(url: String)
 

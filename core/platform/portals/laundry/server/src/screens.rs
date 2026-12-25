@@ -570,7 +570,7 @@ fn plan_card(org: &str, p: &RecordView, services: &[RecordView], start: &str, ag
         facts.push(("Pickups".to_owned(), p.f("pickups").to_string()));
     }
     let mut lines = vec![key_values(facts)];
-    if p.yes("carryOver") {
+    if p.yes("carryOver") && p.f("pieces") > 0.0 {
         let kept = "Unused pieces move to the next month when you renew.";
         lines.push(text(kept, "caption"));
     }

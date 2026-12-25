@@ -1,10 +1,10 @@
 //! The employee app as server-driven UI (`sdui/README.md`): `GET /api/o/{org}/employee/screens/{route}` for whoever is
-//! signed in, with `home`, `attendance` (and `attendance/{month}`), `leave` and `pay`. What a screen shows is what the
+//! signed in, with `home`, `attendance` (and `attendance/{month}`), `leave`, `pay` and `requests` (`screens_asks.rs`). What a screen shows is what the
 //! portal's own pages show, and its buttons call the same routes.
 
 use crate::routes::{Answer, viewer, who};
 use crate::store::{self, Me, status_is};
-use crate::{attendance, home, leave, notices, pay};
+use crate::{attendance, home, leave, notices, pay, screens_asks};
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::routing::get;
@@ -28,7 +28,7 @@ const HALVES: [(&str, &str); 3] = [
     ("second-half", "Second half"),
 ];
 /// How many rows a list on the phone shows.
-const ROWS: usize = 20;
+pub(crate) const ROWS: usize = 20;
 
 pub fn router() -> Router<AppState> {
     Router::new().route("/o/{org}/employee/screens/{*route}", get(screen))
@@ -48,13 +48,14 @@ async fn screen(
         ["attendance", month] => attendance_screen(&me, Some((*month).to_owned())).await?,
         ["leave"] => leave_screen(&me).await?,
         ["pay"] => pay_screen(&me).await?,
+        ["requests", rest @ ..] => screens_asks::screen(&me, rest).await?,
         _ => return Err(ApiError::not_found("No such screen.")),
     };
     let checked = screen.checked().map_err(|e| ApiError::internal(&e))?;
     Ok(Json(checked))
 }
 
-fn no_record() -> Node {
+pub(crate) fn no_record() -> Node {
     empty("Not set up yet", store::NO_RECORD)
 }
 
@@ -63,12 +64,12 @@ fn values(v: &Value) -> Values {
     vals(v["values"].clone())
 }
 
-fn rows(v: &Value) -> &[Value] {
+pub(crate) fn rows(v: &Value) -> &[Value] {
     v.as_array().map_or(&[], Vec::as_slice)
 }
 
 /// The label of a choice of a field, or the value itself.
-fn label(me: &Me<'_>, module: &str, field: &str, value: &str) -> String {
+pub(crate) fn label(me: &Me<'_>, module: &str, field: &str, value: &str) -> String {
     let all = me.records.choices(me.org, module, field);
     let found = all.into_iter().find(|(v, _)| v == value);
     found.map_or_else(|| value.to_owned(), |(_, l)| l)
@@ -117,6 +118,11 @@ async fn home_screen(me: &Me<'_>) -> ApiResult<Screen> {
         ));
     }
     parts.push(row(balances(&all["balances"])));
+    parts.push(button(
+        "My requests",
+        "secondary",
+        vec![Action::navigate("requests")],
+    ));
     if let Some(name) = all["nextHoliday"]["name"].as_str() {
         let day = all["nextHoliday"]["date"].as_str().unwrap_or_default();
         parts.push(key_values([(
@@ -183,11 +189,11 @@ fn balances(all: &Value) -> Vec<Node> {
         .collect()
 }
 
-fn colour_of(status: &str) -> &'static str {
+pub(crate) fn colour_of(status: &str) -> &'static str {
     match status {
-        "approved" | "paid" => tone::SUCCESS,
-        "rejected" | "failed" => tone::ERROR,
-        "cancelled" => tone::NEUTRAL,
+        "approved" | "paid" | "done" | "resolved" => tone::SUCCESS,
+        "rejected" | "failed" | "declined" => tone::ERROR,
+        "cancelled" | "withdrawn" | "closed" => tone::NEUTRAL,
         _ => tone::WARNING,
     }
 }
@@ -256,6 +262,7 @@ async fn attendance_screen(me: &Me<'_>, month: Option<String>) -> ApiResult<Scre
         timeline(days.into_iter().map(|d| d.1))
     };
     parts.push(section(&month_name(shown), [list, row(steps)]));
+    parts.extend(screens_asks::correct_attendance(me));
     let status = match now.s("status") {
         "" => choices.first().map_or("", |c| c.0.as_str()),
         marked => marked,

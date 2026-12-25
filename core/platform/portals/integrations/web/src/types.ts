@@ -47,7 +47,10 @@ export type ProviderField = {
 
 /** What a provider can do besides sending: take incoming messages, report deliveries, list templates, tell its credit or calls, check codes, show its
  * Slack workspace, WhatsApp number or models, price messages and parcels, read an inbox, and say what became of one when asked. */
-export type Ability = 'messages' | 'reports' | 'templates' | 'balance' | 'records' | 'code' | 'slack' | 'number' | 'costs' | 'status' | 'models' | 'rates' | 'mail' | 'social' | 'hooks';
+export type Ability = 'messages' | 'reports' | 'templates' | 'balance' | 'records' | 'code' | 'slack' | 'number' | 'costs' | 'status' | 'models' | 'rates' | 'mail' | 'social' | 'pages' | 'hooks';
+
+/** A Page a Facebook or LinkedIn connection may post as. */
+export type SocialPage = { id: string; name: string; chosen: boolean };
 
 export type Provider = {
   id: string;

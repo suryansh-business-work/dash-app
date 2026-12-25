@@ -23,12 +23,12 @@ use serde_json::{Value, json};
 
 pub const CODES: &str = "_customers_codes";
 pub const LOOK: (&str, Limit) = ("customers.look", Limit::per_minute(120, 6000));
-const SEND: (&str, Limit) = ("customers.code", Limit::per_minute(5, 300));
-const WRITE: (&str, Limit) = ("customers.write", Limit::per_minute(30, 1200));
+pub const SEND: (&str, Limit) = ("customers.code", Limit::per_minute(5, 300));
+pub const WRITE: (&str, Limit) = ("customers.write", Limit::per_minute(30, 1200));
 const SIGN_IN_MS: i64 = 90 * 86_400_000;
 
 pub type Answer = ApiResult<Json<Value>>;
-type St = State<AppState>;
+pub type St = State<AppState>;
 
 pub fn router() -> Router<AppState> {
     let at = |path: &str| format!("/public/customers/{{org}}{path}");
@@ -41,9 +41,10 @@ pub fn router() -> Router<AppState> {
         .route(&at("/me/rewards/{id}"), post(redeem))
         .route(&at("/me/feedback"), post(say))
         .route(&at("/me/logout"), post(logout))
+        .merge(crate::leaving::router())
 }
 
-fn app() -> Actor {
+pub fn app() -> Actor {
     Actor::person("app@customers")
 }
 

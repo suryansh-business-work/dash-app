@@ -397,7 +397,7 @@ fn can(conn: &Conn) -> Value {
     json!({
         "reply": id == "x" || write,
         "hide": write && id != "linkedin",
-        "remove": write && matches!(id, "facebook" | "instagram" | "youtube"),
+        "remove": write && matches!(id, "facebook" | "instagram" | "youtube" | "linkedin"),
         "message": on(conn, MESSAGES),
         "private": on(conn, MESSAGES),
         "mentions": on(conn, MENTIONS) || id == "x",

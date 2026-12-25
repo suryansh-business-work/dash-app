@@ -155,6 +155,7 @@ fn facts(setup: &Setup, b: &Booking) -> Vec<(&'static str, String)> {
     vec![
         ("Number", v.s("number").to_owned()),
         ("What", v.s("what").to_owned()),
+        ("Ticket", v.s("ticketType").to_owned()),
         ("When", Setup::when(&zone, v.at("startsAt"))),
         ("Where", place.unwrap_or_default()),
         ("With", with.unwrap_or_default()),
@@ -245,7 +246,12 @@ pub fn about(
         lines,
         rows: facts(setup, b),
         link: Some((
-            "See, move or cancel it",
+            if kind == "pending" && setup.settings.pay_online && b.owed() > 0 && !b.detail.wait_team
+            {
+                "Pay, see or cancel it"
+            } else {
+                "See, move or cancel it"
+            },
             page(tx.cx.org, &format!("/my#{key}")),
         )),
         booking: b.rec.id.clone(),
