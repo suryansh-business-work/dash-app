@@ -202,6 +202,8 @@ fn text_value(f: &Field, n: usize) -> String {
         format!("CVE-2026-{:04}", 1000 + n),
         // The SHA-256 fingerprint of an Android signing certificate.
         format!("{}{:02X}", "AB:".repeat(31), n % 256),
+        // The time stamp by which Slack names a message.
+        format!("1766600000.{n:06}"),
     ];
     typed
         .into_iter()
@@ -718,6 +720,32 @@ fn source_values(src: &Module, r: &Reaction, n: usize) -> Map<String, Value> {
     v
 }
 
+/// What an event carries that is no record of a module, because its text is kept nowhere (`SENT` in
+/// scripts/check-portals.mjs names the same ones).
+fn sent(id: &str) -> Option<Module> {
+    if id != "ai.meeting-deliveries" {
+        return None;
+    }
+    let text = |key: &str| json!({ "key": key, "label": key, "type": "text" });
+    let choice = |key: &str, values: &[&str]| {
+        let options: Vec<Value> = values
+            .iter()
+            .map(|v| json!({ "value": v, "label": v }))
+            .collect();
+        json!({ "key": key, "label": key, "type": "select", "options": options })
+    };
+    let module = json!({
+        "id": "meeting-deliveries", "name": "Meeting deliveries", "singular": "Meeting delivery", "description": "Sent notes",
+        "titleField": "subject", "defaultSort": { "field": "createdAt", "dir": "desc" },
+        "fields": [
+            text("recipient"), text("subject"), text("body"), text("template"),
+            choice("templateLanguage", &["en", "hi"]),
+            choice("channel", &["email", "whatsapp"]), choice("status", &["queued"]),
+        ],
+    });
+    Some(serde_json::from_value(module).unwrap())
+}
+
 /// Feeds the reaction's source event to the portal and checks the record it creates or updates.
 async fn exercise_reaction(
     h: &Harness,
@@ -733,7 +761,8 @@ async fn exercise_reaction(
     );
     let mut parts = r.on.split('.');
     let (pid, mid) = (parts.next().unwrap(), parts.next().unwrap());
-    let src = defs[pid].module(mid).unwrap();
+    let sent = sent(&format!("{pid}.{mid}"));
+    let src = defs[pid].module(mid).or(sent.as_ref()).unwrap();
     let target = def.module(&r.module).unwrap();
     let vals = source_values(src, r, n);
     let source_id = format!("src{n}");
