@@ -11,32 +11,21 @@ use axum::routing::get;
 use axum::{Json, Router};
 use futures::TryStreamExt;
 use mongodb::bson::{DateTime, Document, doc};
-use mongodb::options::IndexOptions;
-use mongodb::{Collection, Database, IndexModel};
+use mongodb::{Collection, Database};
 use portal_engine::error::ApiResult;
 use portal_engine::http::AppState;
 use portal_engine::records::Records;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use std::time::Duration;
 
 const ROWS: &str = "tech_container_usage";
-const KEPT_SECONDS: u64 = 31 * 86_400;
 
 fn rows(db: &Database) -> Collection<Document> {
     db.collection(ROWS)
 }
 
 pub async fn ensure_indexes(db: &Database) -> mongodb::error::Result<()> {
-    let gone = IndexOptions::builder()
-        .expire_after(Duration::from_secs(KEPT_SECONDS))
-        .build();
-    let by_time = IndexModel::builder()
-        .keys(doc! { "at": 1 })
-        .options(gone)
-        .build();
-    rows(db).create_index(by_time).await?;
-    Ok(())
+    crate::pace::keep_a_month(&rows(db)).await
 }
 
 /// Adds what the containers use now to this hour.

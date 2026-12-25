@@ -25,6 +25,11 @@ fn rows(db: &Database) -> Collection<Document> {
 }
 
 pub async fn ensure_indexes(db: &Database) -> mongodb::error::Result<()> {
+    keep_a_month(&rows(db)).await
+}
+
+/// Rows with a time (`at`) go away by themselves after a month.
+pub async fn keep_a_month(rows: &Collection<Document>) -> mongodb::error::Result<()> {
     let gone = IndexOptions::builder()
         .expire_after(Duration::from_secs(KEPT_SECONDS))
         .build();
@@ -32,7 +37,7 @@ pub async fn ensure_indexes(db: &Database) -> mongodb::error::Result<()> {
         .keys(doc! { "at": 1 })
         .options(gone)
         .build();
-    rows(db).create_index(by_time).await?;
+    rows.create_index(by_time).await?;
     Ok(())
 }
 
