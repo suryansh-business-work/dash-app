@@ -13,7 +13,7 @@ vi.mock('@dashapp/platform-ui', async (original) => ({ ...(await original<object
 const MINE = `${ME}/records/expense-claims`;
 const MODULE = '/api/o/acme/m/expense-claims';
 const open = record({ description: 'Client lunch', employee: 'asha@acme.com', amount: 1200, category: 'meals', date: '2026-11-02', status: 'submitted' }, { id: 'e1', version: 3 });
-const approved = record({ description: 'Train to Pune', employee: 'asha@acme.com', amount: 800, category: 'travel', date: '2026-10-20', status: 'approved', receipt: 'https://bills.example/1' }, { id: 'e2' });
+const approved = record({ description: 'Train to Pune', employee: 'asha@acme.com', amount: 800, category: 'travel', date: '2026-10-20', status: 'approved', managerDecision: 'approved', managerBy: 'Meera Iyer', receipt: 'https://bills.example/1' }, { id: 'e2' });
 const paid = record({ description: 'Course', employee: 'asha@acme.com', amount: 5000, category: 'training', date: '2026-09-01', status: 'paid' }, { id: 'e3' });
 const page = () => renderPage(<Expenses title="Expenses" />, { definition, session: member });
 
@@ -30,6 +30,7 @@ describe('Expenses', () => {
     expect(screen.getAllByRole('button', { name: 'Edit' })).toHaveLength(1);
     expect(screen.getByRole('link', { name: 'Open the receipt of Train to Pune' })).toHaveAttribute('href', 'https://bills.example/1');
     expect(screen.getAllByText('Not attached')).toHaveLength(2);
+    expect(screen.getByText('Meera Iyer approved it')).toBeInTheDocument();
   });
 
   it('checks a new claim and sends it for the signed-in employee', async () => {

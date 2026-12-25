@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { Expenses } from './Expenses.tsx';
 import { admin, byStatus, definition, FIN, M, member } from './fixtures.ts';
 
-const submitted = record({ description: 'Client lunch', amount: 1200, category: 'meals', date: '2026-12-01', submittedBy: 'asha@acme.com', status: 'submitted' }, { id: 'e1' });
+const submitted = record({ description: 'Client lunch', amount: 1200, category: 'meals', date: '2026-12-01', submittedBy: 'asha@acme.com', status: 'submitted', managerDecision: 'declined', managerBy: 'Ravi Kumar' }, { id: 'e1' });
 const approved = record({ description: 'Train to Pune', amount: 800, category: 'travel', date: '2026-11-20', submittedBy: 'ravi@acme.com', status: 'approved', receipt: 'https://bills.example/1', managerDecision: 'approved', managerBy: 'Meera Iyer', managerNote: 'Needed' }, { id: 'e2' });
 const page = (session = admin) => renderPage(<Expenses title="Employee expenses" />, { session, definition });
 const sum = (count: number, total: number) => ({ count, total });
@@ -34,6 +34,7 @@ describe('Expenses', () => {
       return screen.findByRole('dialog', { name });
     };
     const one = await details('To review', 'Client lunch');
+    expect(within(one).getByText('Ravi Kumar declined it')).toBeInTheDocument();
     await userEvent.click(within(one).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     const two = await details('Approved, to pay', 'Train to Pune');

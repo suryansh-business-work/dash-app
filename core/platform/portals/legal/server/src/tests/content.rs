@@ -666,11 +666,8 @@ async fn a_policy_for_staff_or_for_hr_stays_inside() {
     let yes = json!({ "email": "nisha@acme.com", "policyIds": [made[1]["id"]] });
     w.post(&w.nisha, "/legal/acceptances", yes).await;
     assert_eq!(w.post(&w.owner, &path, json!({})).await.0, OK);
-    let notice = w.all("notices").await.into_iter();
-    let notice = notice
-        .filter(|n| n.values["kind"] == "policy")
-        .last()
-        .unwrap();
+    let mut notice = w.all("notices").await.into_iter();
+    let notice = notice.rfind(|n| n.values["kind"] == "policy").unwrap();
     assert!(notice.values.get("policyUrl").is_none_or(Value::is_null));
     w.h.drop().await;
 }
