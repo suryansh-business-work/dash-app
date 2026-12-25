@@ -361,3 +361,50 @@ async fn products_are_kept_for_later_and_come_back() {
     says(&w.screen(&arjun, "saved").await, "Nothing saved");
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn a_product_in_two_sizes_tells_what_there_is_to_know() {
+    let w = open_shop().await;
+    w.settings(json!({ "announcement": "New tees are in", "returnDays": 7 }))
+        .await;
+    let tee = json!({
+        "values": { "name": "Tee", "status": "active", "shortDescription": "Soft cotton", "description": "Wash it cold.",
+            "returnable": true, "video": "https://youtu.be/dQw4w9WgXcQ" },
+        "options": [{ "name": "Size", "values": ["S", "M"] }],
+        "variants": [{ "options": ["S"], "price": 499.5, "stock": 0 }, { "options": ["M"], "price": 550, "stock": 2 }],
+    });
+    let id = w.done("/products", tee).await["record"]["id"].clone();
+    let liked = doc! { "$set": { "values.reviewCount": 3, "values.rating": 4.5 } };
+    let all = w.h.records.coll("products");
+    all.update_one(doc! { "_id": id.as_str().unwrap() }, liked)
+        .await
+        .unwrap();
+    let rhea = w.in_app("c-1", "Rhea", PHONE).await;
+    says(&w.screen(&rhea, "home").await, "New tees are in");
+    let shown = w.screen(&rhea, "product/tee").await;
+    for said in [
+        "Soft cotton",
+        "Wash it cold.",
+        "4.5 of 5 stars · 3 reviews",
+        " · sold out",
+        " · 2 left",
+        "Watch the video",
+        "https://youtu.be/dQw4w9WgXcQ",
+        "Can be sent back within 7 days.",
+        "Tell me when it is back",
+    ] {
+        says(&shown, said);
+    }
+    // The size that is there is chosen already.
+    w.press(&rhea, &shown, "Add to cart", json!({})).await;
+    says(&w.screen(&rhea, "cart").await, "1 × ");
+    for (sort, first) in [("price", "Cup"), ("price-desc", "Tee")] {
+        if sort == "price" {
+            w.product("Cup", "CUP", "50", 5).await;
+        }
+        let url = format!("me/products?sort={sort}&pageSize=25");
+        let (_, found) = w.app(&rhea, &url, None).await;
+        assert_eq!(found["items"][0]["title"], first, "{sort}");
+    }
+    w.h.drop().await;
+}

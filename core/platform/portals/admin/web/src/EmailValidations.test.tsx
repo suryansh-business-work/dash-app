@@ -160,7 +160,8 @@ describe('Email validations, more cases', () => {
     expect(await screen.findByText('26–30 of 30')).toBeInTheDocument();
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search' }), 'none');
     expect(await screen.findByText('No rows match the search and filters.')).toBeInTheDocument();
-    expect(api.to(`GET ${ADMIN}/email-validations/log`).at(-1)?.query.get('page')).toBe('1');
+    const searched = api.to(`GET ${ADMIN}/email-validations/log`).filter((c) => c.query.get('q') === 'none');
+    expect(searched.map((c) => c.query.get('page'))).toEqual(['1']);
   });
 
   it('filters the log by how, portal and days', async () => {

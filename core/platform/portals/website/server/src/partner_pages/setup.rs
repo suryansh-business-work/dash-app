@@ -5,7 +5,6 @@ use super::refuse;
 use crate::gigs::partner::say;
 use crate::rules::{self, Errors, text};
 use crate::setups;
-use axum::http::StatusCode;
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::records::{RecordView, Records};
 use portal_engine::values::is_email;
@@ -42,11 +41,6 @@ impl Default for Setup {
             alert_email: String::new(),
         }
     }
-}
-
-fn conflict() -> ApiError {
-    let message = "Someone else changed the settings a moment ago. Load them again.";
-    ApiError::new(StatusCode::CONFLICT, message)
 }
 
 impl Setup {
@@ -102,13 +96,7 @@ pub async fn save(
     set: &Map<String, Value>,
     version: Option<i64>,
 ) -> ApiResult<Setup> {
-    let before = load(records, org).await?;
-    if version.is_some_and(|v| v != before.version) {
-        return Err(conflict());
-    }
-    let mut whole = json!(before).as_object().cloned().unwrap_or_default();
-    whole.extend(set.clone());
-    let mut next: Setup = crate::gigs::read(&whole)?;
+    let (_, at, mut next) = setups::changed::<Setup>(records, SETUP, org, set, version).await?;
     let mut errors = next.settle();
     if !next.site.is_empty() {
         let site = records.get(org, "sites", &next.site).await?;
@@ -119,10 +107,7 @@ pub async fn save(
     if !errors.is_empty() {
         return Err(ApiError::invalid(errors));
     }
-    next.version = before.version + 1;
-    if !setups::replace(records, SETUP, org, before.version, &next).await? {
-        return Err(conflict());
-    }
+    setups::replace(records, SETUP, org, at, &next).await?;
     tell(records, org, &next).await?;
     Ok(next)
 }

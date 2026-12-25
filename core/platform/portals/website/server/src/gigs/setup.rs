@@ -5,7 +5,6 @@
 use super::{has_contact, partner, people, posts, refuse, words};
 use crate::rules::{Errors, slugify};
 use crate::setups;
-use axum::http::StatusCode;
 use mongodb::bson::{Bson, doc};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::mcp::schemars;
@@ -81,11 +80,6 @@ impl Default for Setup {
             categories: Vec::new(),
         }
     }
-}
-
-fn conflict() -> ApiError {
-    let message = "Someone else changed the settings a moment ago. Load them again.";
-    ApiError::new(StatusCode::CONFLICT, message)
 }
 
 impl Setup {
@@ -214,13 +208,8 @@ pub async fn save(
     set: &Map<String, Value>,
     version: Option<i64>,
 ) -> ApiResult<Setup> {
-    let before = load(records, org).await?;
-    if version.is_some_and(|v| v != before.version) {
-        return Err(conflict());
-    }
-    let mut whole = json!(before).as_object().cloned().unwrap_or_default();
-    whole.extend(set.clone());
-    let mut next: Setup = super::read(&whole)?;
+    let (before, at, mut next) =
+        setups::changed::<Setup>(records, SETUP, org, set, version).await?;
     next.settle().map_err(ApiError::invalid)?;
     for gone in before
         .categories
@@ -234,10 +223,7 @@ pub async fn save(
             )));
         }
     }
-    next.version = before.version + 1;
-    if !setups::replace(records, SETUP, org, before.version, &next).await? {
-        return Err(conflict());
-    }
+    setups::replace(records, SETUP, org, at, &next).await?;
     tell(records, org, &next).await?;
     Ok(next)
 }
