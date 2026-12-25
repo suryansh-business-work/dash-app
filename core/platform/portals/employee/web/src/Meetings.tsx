@@ -45,11 +45,11 @@ function SendDialog({ people, onClose, onDone }: Readonly<{ people: Person[]; on
       <FormText name="title" label="Meeting name" required autoFocus />
       <FormText name="meetUrl" label="Google Meet link" required placeholder="https://meet.google.com/abc-defg-hij" />
       <FormCheckbox name="consent" label="Everyone in the meeting was told that it is recorded and written down." />
-      <More title={t('More options')}>
+      <More title={t('Time, kind and people')}>
+        {people.length > 0 && <FormSelect name="about" label="Who it is about" none="Me" options={people.map((p) => ({ value: p.email, label: p.name || p.email }))} hint="Your managers and the person see it as theirs too." />}
         <FormDateTime name="scheduledAt" label="Starts" hint="Leave it empty and the note taker joins now." />
         <FormSelect name="use" label="Kind of meeting" options={KINDS} />
         <FormSelect name="language" label="Language" none="The organization's default" options={LANGUAGES} />
-        {people.length > 0 && <FormSelect name="about" label="Who it is about" none="Me" options={people.map((p) => ({ value: p.email, label: p.name || p.email }))} hint="Your managers and the person see it as theirs too." />}
       </More>
     </FormDialog>
   );

@@ -42,7 +42,7 @@ function SendDialog({ about, onClose, onDone }: Readonly<{ about?: Subject; onCl
       <FormText name="title" label="Meeting name" required autoFocus />
       <FormText name="meetUrl" label="Google Meet link" required placeholder="https://meet.google.com/abc-defg-hij" />
       <FormCheckbox name="consent" label="Everyone in the meeting was told that it is recorded and written down." />
-      <More title={t('More options')}>
+      <More title={t('Time, kind and language')}>
         <FormDateTime name="scheduledAt" label="Starts" hint="Leave it empty and the note taker joins now." />
         <FormSelect name="use" label="Kind of meeting" options={KINDS} />
         <FormSelect name="language" label="Language" none="The organization's default" options={LANGUAGES} />
