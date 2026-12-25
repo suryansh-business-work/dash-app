@@ -2695,7 +2695,8 @@
       "paths": [
         "pos/kitchen",
         "pos/tickets"
-      ]
+      ],
+      "waiting": "in-kitchen"
     },
     {
       "id": "requests",

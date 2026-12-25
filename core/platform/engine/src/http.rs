@@ -166,6 +166,7 @@ pub fn router(state: AppState) -> Router {
         .route("/session", get(session))
         .route("/orgs/{org}/logo", get(logo))
         .route("/o/{org}/summary", get(summary))
+        .route("/o/{org}/waiting", get(waiting))
         .route("/o/{org}/members", get(members))
         .route("/o/{org}/events", get(events))
         .route("/o/{org}/activity", get(activity))
@@ -447,6 +448,23 @@ async fn summary(
     let viewer = limited(&user, &access).then_some(user.email.as_str());
     Ok(Json(
         aggregate::summary(&s.records, &org, &tz, &today, viewer, user.admin).await?,
+    ))
+}
+
+/// How much waits on the pages of the menu that say so (`waiting` of a section): `{ section: count }`.
+async fn waiting(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(org): Path<String>,
+    Query(q): Query<SummaryQuery>,
+) -> ApiResult<Json<Value>> {
+    let (user, access) = s.org(&headers, &org).await?;
+    let today = q.today.unwrap_or_else(utc_today);
+    let viewer = limited(&user, &access).then_some(user.email.as_str());
+    let open = crate::access::modules(&s.records, &user, &org).await?;
+    let open = open.as_deref();
+    Ok(Json(
+        aggregate::waiting(&s.records, &org, &today, viewer, user.admin, open).await?,
     ))
 }
 

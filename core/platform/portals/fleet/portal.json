@@ -433,7 +433,7 @@
   ],
   "sections": [
     {"id": "overview", "label": "Overview", "kind": "overview"},
-    {"id": "jobs", "label": "Dispatch", "kind": "custom", "group": "Deliveries", "module": "jobs", "paths": ["fleet"]},
+    {"id": "jobs", "label": "Dispatch", "kind": "custom", "group": "Deliveries", "module": "jobs", "paths": ["fleet"], "waiting": "waiting"},
     {"id": "map", "label": "Live map", "kind": "custom", "group": "Deliveries", "module": "riders", "paths": ["fleet"]},
     {"id": "ride", "label": "My rides", "kind": "custom", "group": "Deliveries", "module": "stops", "paths": ["fleet"]},
     {"id": "riders", "label": "Riders", "kind": "module", "group": "Riders", "module": "riders"},

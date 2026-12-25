@@ -230,6 +230,9 @@ export function summaryPath(org: string, now = new Date()): string {
   return `${orgApi(org)}/summary?${params.toString()}`;
 }
 
+/** How much waits on the pages of the menu: `{ section: count }`. */
+export const waitingPath = (org: string, now = new Date()): string => `${orgApi(org)}/waiting?today=${localToday(now)}`;
+
 export type EventsQuery = { q?: string; type?: string; source?: string; page: number; pageSize: number };
 
 /** Logs: `q`, `type`, `source`, `page`, `pageSize`; empty values are left out. Newest first is the server's order. */

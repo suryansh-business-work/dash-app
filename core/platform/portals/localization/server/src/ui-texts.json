@@ -753,6 +753,7 @@
     "{{pages}}, only to read",
     "{{pages}}, only to read because of a role from Admin",
     "{{page}} of {{pages}}",
+    "{{page}}, {{count}} waiting",
     "{{portal}} is closed for maintenance",
     "{{portal}} is not in the {{plan}} plan of {{name}}.",
     "{{portal}} is not open yet",

@@ -212,7 +212,8 @@ export function checkPortal(portal, app) {
     if (s.group !== undefined && (typeof s.group !== 'string' || !s.group.trim())) fail(where, `section ${s.id}: group must be a label`);
     if (s.admin !== undefined && typeof s.admin !== 'boolean') fail(where, `section ${s.id}: admin must be true or false`);
     if (s.paths !== undefined && (s.kind !== 'custom' || !Array.isArray(s.paths) || s.paths.some((p) => !/^(POST )?[a-z][\w{}/-]*$/.test(p)))) fail(where, `section ${s.id}: paths are the routes of a custom page, without /o/{org}/`);
-    for (const k of Object.keys(s)) if (!['id', 'label', 'kind', 'module', 'group', 'admin', 'paths'].includes(k)) fail(where, `section ${s.id}: unknown property ${k}`);
+    if (s.waiting !== undefined && !portal.kpis?.some((k) => k.id === s.waiting && k.kind === 'count' && k.module === s.module)) fail(where, `section ${s.id}: waiting is a count KPI of its module`);
+    for (const k of Object.keys(s)) if (!['id', 'label', 'kind', 'module', 'group', 'admin', 'paths', 'waiting'].includes(k)) fail(where, `section ${s.id}: unknown property ${k}`);
     if (!SLUG.test(s.id ?? '') || !s.label) fail(where, `section ${s.id} needs a kebab id and a label`);
   }
   for (const m of portal.modules ?? []) if (!sections.some((s) => ['module', 'custom'].includes(s.kind) && s.module === m.id)) fail(where, `module ${m.id} has no section`);

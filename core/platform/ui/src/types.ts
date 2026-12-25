@@ -103,7 +103,7 @@ export type Widget = {
 export type SectionKind = 'overview' | 'module' | 'members' | 'events' | 'activity' | 'lists' | 'custom';
 /** `group`: the navigation heading the section sits under. */
 /** `admin`: shown only to platform admins (the DashApp team). */
-export type Section = { id: string; label: string; kind: SectionKind; module?: string; group?: string; admin?: boolean; /** The routes a custom page needs, so it can be given to a member alone. */ paths?: string[] };
+export type Section = { id: string; label: string; kind: SectionKind; module?: string; group?: string; admin?: boolean; /** The routes a custom page needs, so it can be given to a member alone. */ paths?: string[]; /** The count KPI of what waits on this page; the menu shows it. */ waiting?: string };
 /** A guided tour (README "Guided tours"): `section` opens a page, `target` is the `data-tour` of the part a step is about. */
 export type TourStep = { section?: string; target?: string; title: string; text: string };
 export type Tour = { id: string; title: string; steps: TourStep[] };

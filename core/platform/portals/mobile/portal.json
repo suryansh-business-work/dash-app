@@ -309,6 +309,6 @@
     {"id": "apps", "label": "Apps", "kind": "module", "group": "Apps", "module": "apps"},
     {"id": "devices", "label": "Phones", "kind": "module", "group": "Apps", "module": "devices"},
     {"id": "builds", "label": "Builds", "kind": "module", "group": "Records", "module": "builds"},
-    {"id": "releases", "label": "Releases", "kind": "module", "group": "Records", "module": "releases"}
+    {"id": "releases", "label": "Releases", "kind": "module", "group": "Records", "module": "releases", "waiting": "waiting"}
   ]
 }

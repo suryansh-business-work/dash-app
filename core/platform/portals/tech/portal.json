@@ -4513,14 +4513,16 @@
       "label": "Issues",
       "kind": "module",
       "module": "issues",
-      "group": "Engineering"
+      "group": "Engineering",
+      "waiting": "open-bugs"
     },
     {
       "id": "errors",
       "label": "Errors",
       "kind": "custom",
       "module": "error-groups",
-      "group": "Engineering"
+      "group": "Engineering",
+      "waiting": "open-errors"
     },
     {
       "id": "releases",
@@ -4631,7 +4633,8 @@
       "label": "Incidents",
       "kind": "custom",
       "module": "incidents",
-      "group": "Status"
+      "group": "Status",
+      "waiting": "active-incidents"
     },
     {
       "id": "maintenance",
@@ -4680,7 +4683,8 @@
       "kind": "custom",
       "module": "env-keys",
       "group": "Releases",
-      "admin": true
+      "admin": true,
+      "waiting": "missing-keys"
     },
     {
       "id": "it-desk",
@@ -4727,7 +4731,8 @@
       "label": "Access requests",
       "kind": "custom",
       "module": "it-access",
-      "group": "IT"
+      "group": "IT",
+      "waiting": "it-waiting"
     },
     {
       "id": "it-purchases",
@@ -4748,7 +4753,8 @@
       "label": "Vulnerabilities",
       "kind": "module",
       "module": "it-vulnerabilities",
-      "group": "IT"
+      "group": "IT",
+      "waiting": "it-weak"
     },
     {
       "id": "it-cloud",
@@ -4798,7 +4804,8 @@
       "kind": "custom",
       "module": "ssl-certificates",
       "group": "Domains",
-      "admin": true
+      "admin": true,
+      "waiting": "expired-certificates"
     },
     {
       "id": "rate-limits",
@@ -4834,14 +4841,16 @@
       "label": "Verification requests",
       "kind": "custom",
       "module": "login-verifications",
-      "group": "Security"
+      "group": "Security",
+      "waiting": "exception-requests"
     },
     {
       "id": "deletion-requests",
       "label": "Account deletions",
       "kind": "custom",
       "module": "deletion-requests",
-      "group": "Security"
+      "group": "Security",
+      "waiting": "pending-deletions"
     },
     {
       "id": "backups",

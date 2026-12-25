@@ -2533,14 +2533,16 @@
       "id": "reminders",
       "label": "Reminders",
       "kind": "custom",
-      "module": "reminders"
+      "module": "reminders",
+      "waiting": "reminders-due"
     },
     {
       "id": "leads",
       "label": "Leads",
       "kind": "custom",
       "module": "leads",
-      "group": "Leads"
+      "group": "Leads",
+      "waiting": "follow-ups-due"
     },
     {
       "id": "pipeline",
@@ -2674,7 +2676,8 @@
       "label": "Deals",
       "kind": "custom",
       "module": "deals",
-      "group": "Sales"
+      "group": "Sales",
+      "waiting": "closing-overdue"
     },
     {
       "id": "contacts",

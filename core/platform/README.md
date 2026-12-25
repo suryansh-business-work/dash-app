@@ -134,7 +134,7 @@ The shared web component is `RevealNumber`.
   (by its title, the 12 largest), or the sum of `sumField`.
 - `trend`: records per day for the last 30 days by `createdAt` or a date field.
 
-**Section** `{ id, label, kind: overview|module|members|events|activity|lists|custom, module?, paths? }`
+**Section** `{ id, label, kind: overview|module|members|events|activity|lists|custom, module?, paths?, waiting? }`
 - `module` sections list one module. `members` (admin only) lists the organization's members and their portal
   access, read from the super-admin. `events` (logs, `store: "audit"`) is the event stream. `activity`
   (analytics, `store: "stats"`) charts events per portal and per day. `custom` renders the page the portal's
@@ -143,6 +143,8 @@ The shared web component is `RevealNumber`.
 - `paths` (custom sections): the portal's own routes the page needs, without `/api/o/:org/` (`"error-groups"`, which
   covers everything below it), and `"POST logs/{module}/search"` for a POST that only asks. Only a custom page with
   `paths` can be given to a member alone (Read-only members and pages); `[]` says the records of its `module` are enough.
+- `waiting`: the id of a `count` KPI of the section's module that says how much waits there for somebody (tickets to
+  answer, leave to decide). The menu shows it beside the page and asks again every minute.
 
 **Reaction** — how portals work together without calling each other:
 ```jsonc
@@ -243,6 +245,7 @@ JSON bodies are limited to 256 KB and uploads to 25 MB (413 beyond). A value alr
 | GET | `/api/orgs/:org/logo` | the organization's logo image (cached; `?v=` busts) |
 | GET | `/api/o/:org/i18n/:locale?v=` | `{ locale, texts, places }`: the approved texts of this portal in a language the organization has on, cached by version |
 | PUT | `/api/o/:org/language` `{ language }` | `{ locale, chosen }`: the caller's own language, `null` for the organization's default |
+| GET | `/api/o/:org/waiting?today=YYYY-MM-DD` | `{ [section]: count }`: what waits on the pages of the menu (`waiting` of a section) |
 | GET | `/api/o/:org/summary?tz=&today=YYYY-MM-DD` | `{ kpis: KpiValue[], charts: ChartSpec[] }` |
 | GET | `/api/o/:org/m/:module?q=&page=1&pageSize=25&sort=&dir=&f.<field>=&deleted=1` | `{ items: Record[], total, page, pageSize }` (`f.<ref>=<record id>`) |
 | GET | `/api/o/:org/m/:module/board?q=&f.<field>=` | `{ columns: [{ value, label, total, items: Record[] }] }` (≤ 50 per column, last column `value: ""` "Other") |

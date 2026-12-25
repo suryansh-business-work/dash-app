@@ -2391,7 +2391,8 @@
       "label": "Bookings",
       "kind": "custom",
       "module": "bookings",
-      "group": "Bookings"
+      "group": "Bookings",
+      "waiting": "to-confirm"
     },
     {
       "id": "events",

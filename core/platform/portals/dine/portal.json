@@ -659,9 +659,9 @@
   ],
   "sections": [
     {"id": "overview", "label": "Overview", "kind": "overview"},
-    {"id": "orders", "label": "Orders", "kind": "custom", "group": "Service", "module": "orders", "paths": ["dine"]},
+    {"id": "orders", "label": "Orders", "kind": "custom", "group": "Service", "module": "orders", "paths": ["dine"], "waiting": "orders-open"},
     {"id": "floor", "label": "Tables", "kind": "custom", "group": "Service", "module": "tables", "paths": ["dine"]},
-    {"id": "kitchen", "label": "Kitchen", "kind": "custom", "group": "Service", "module": "tickets", "paths": ["dine"]},
+    {"id": "kitchen", "label": "Kitchen", "kind": "custom", "group": "Service", "module": "tickets", "paths": ["dine"], "waiting": "kitchen"},
     {"id": "reservations", "label": "Reservations", "kind": "custom", "group": "Service", "module": "reservations", "paths": ["dine"]},
     {"id": "menu", "label": "Menu", "kind": "custom", "group": "Menu", "module": "dishes", "paths": ["dine"]},
     {"id": "choices", "label": "Sizes and extras", "kind": "module", "group": "Menu", "module": "choices"},

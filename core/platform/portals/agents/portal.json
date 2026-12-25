@@ -672,7 +672,8 @@
       "label": "Handovers",
       "kind": "module",
       "module": "handovers",
-      "group": "Answer"
+      "group": "Answer",
+      "waiting": "waiting"
     },
     {
       "id": "contacts",

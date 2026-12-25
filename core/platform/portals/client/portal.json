@@ -1343,7 +1343,8 @@
       "id": "support",
       "label": "Support",
       "kind": "custom",
-      "module": "tickets"
+      "module": "tickets",
+      "waiting": "open-tickets"
     },
     {
       "id": "insights",

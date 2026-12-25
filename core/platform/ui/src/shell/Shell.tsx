@@ -4,6 +4,7 @@ import KeyboardArrowDown from '@mui/icons-material/KeyboardArrowDown';
 import KeyboardArrowUp from '@mui/icons-material/KeyboardArrowUp';
 import Menu from '@mui/icons-material/Menu';
 import Search from '@mui/icons-material/Search';
+import Badge from '@mui/material/Badge';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
@@ -22,10 +23,12 @@ import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import useMediaQuery from '@mui/material/useMediaQuery';
 import { useTheme } from '@mui/material/styles';
-import { Fragment, useCallback, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import { BrandLogo } from '../brand/BrandLogo.tsx';
+import { useApi, waitingPath } from '../api.ts';
 import { brandName } from '../brand/brand.ts';
+import { usePolling } from '../feedback/usePolling.ts';
 import { t } from '../i18n/texts.ts';
 import { canManage, sectionPath } from '../context.ts';
 import { useScrollStop } from '../kit/ScrollBox.tsx';
@@ -164,11 +167,13 @@ const selectedSx = { '&.Mui-selected': { bgcolor: tokens.accentSoft, color: toke
 
 type NavProps = Readonly<{
   sections: Section[]; org: string; active: string; mode: NavMode; closed: readonly string[];
+  /** How much waits on each page, by section id. */
+  waiting?: Readonly<Record<string, number>>;
   onToggleGroup: (group: string) => void; onMode?: (mode: NavMode) => void; onNavigate?: () => void;
 }>;
 
 /** Section links with a search box and groups that open and close; as icons, each link has a tooltip. */
-export function NavList({ sections, org, active, mode, closed, onToggleGroup, onMode, onNavigate }: NavProps) {
+export function NavList({ sections, org, active, mode, closed, waiting = {}, onToggleGroup, onMode, onNavigate }: NavProps) {
   const [query, setQuery] = useState('');
   const input = useRef<HTMLInputElement>(null);
   const full = mode === 'full';
@@ -210,14 +215,19 @@ export function NavList({ sections, org, active, mode, closed, onToggleGroup, on
           // Searching shows every match; otherwise a closed group hides its links (but never the page you are on).
           const hidden = !needle && full && group !== null && closed.includes(group) && !selected;
           const Icon = sectionIcon(section);
+          const count = waiting[section.id] ?? 0;
+          const name = count > 0 ? t('{{page}}, {{count}} waiting', { page: section.label, count }) : section.label;
           const link = (
             <ListItemButton
               component={RouterLink} to={sectionPath(org, section.id)} selected={selected} onClick={onNavigate}
-              aria-current={selected ? 'page' : undefined} aria-label={full ? undefined : section.label}
+              aria-current={selected ? 'page' : undefined} aria-label={full && count === 0 ? undefined : name}
               sx={{ borderRadius: 1, mb: 0.25, py: 0.25, justifyContent: full ? 'flex-start' : 'center', ...selectedSx }}
             >
-              <ListItemIcon sx={{ minWidth: full ? 34 : 0, color: 'inherit', '& svg': { fontSize: 20 } }}><Icon /></ListItemIcon>
+              <ListItemIcon sx={{ minWidth: full ? 34 : 0, color: 'inherit', '& svg': { fontSize: 20 } }}>
+                {full ? <Icon /> : <Badge badgeContent={count} max={99} color="primary"><Icon /></Badge>}
+              </ListItemIcon>
               {full && <ListItemText primary={section.label} slotProps={{ primary: { noWrap: true, variant: 'body2', sx: { fontWeight: selected ? 600 : 500 } } }} />}
+              {full && count > 0 && <Chip size="small" label={count > 999 ? '999+' : count} aria-hidden sx={{ ml: 1, height: 20, fontVariantNumeric: 'tabular-nums' }} />}
             </ListItemButton>
           );
           return (
@@ -234,7 +244,7 @@ export function NavList({ sections, org, active, mode, closed, onToggleGroup, on
                 </ListSubheader>
               )}
               {heading && !full && <Divider sx={{ my: 0.75 }} aria-hidden />}
-              {!hidden && (full ? link : <Tooltip title={section.label} placement="right">{link}</Tooltip>)}
+              {!hidden && (full ? link : <Tooltip title={name} placement="right">{link}</Tooltip>)}
             </Fragment>
           );
         })}
@@ -263,6 +273,22 @@ const SECTIONS = { '& > .MuiStack-root > :not(style) ~ :not(style)': { mt: token
 
 type ShellProps = Readonly<{ definition: PortalDefinition; session: Session; org: SessionOrg; section: string; header?: ReactNode; children: ReactNode }>;
 
+const ASK_AGAIN = 60_000;
+
+/** What waits on the pages of the menu; asked again when another page opens and every minute. */
+function useWaiting(org: SessionOrg, sections: readonly Section[], section: string) {
+  const any = sections.some((s) => s.waiting);
+  const { data, reload } = useApi<Record<string, number>>(any ? waitingPath(org.slug) : null);
+  usePolling(reload, { intervalMs: ASK_AGAIN, enabled: any });
+  const last = useRef(section);
+  useEffect(() => {
+    if (last.current === section) return;
+    last.current = section;
+    reload();
+  }, [section, reload]);
+  return data ?? undefined;
+}
+
 /** Header, section navigation (full or icons; a drawer under 900px), main content and footer. */
 export function Shell({ definition, session, org, section, header, children }: ShellProps) {
   const theme = useTheme();
@@ -271,8 +297,9 @@ export function Shell({ definition, session, org, section, header, children }: S
   const nav = useNavState();
   const sections = visibleSections(definition, session, org);
   const tours = toursOf(definition, sections);
+  const waiting = useWaiting(org, sections, section);
   const list = (mode: NavMode, onMode?: (mode: NavMode) => void) => (
-    <NavList sections={sections} org={org.slug} active={section} mode={mode} closed={nav.closed} onToggleGroup={nav.toggleGroup} onMode={onMode} onNavigate={() => setOpen(false)} />
+    <NavList sections={sections} org={org.slug} active={section} mode={mode} closed={nav.closed} waiting={waiting} onToggleGroup={nav.toggleGroup} onMode={onMode} onNavigate={() => setOpen(false)} />
   );
 
   return (

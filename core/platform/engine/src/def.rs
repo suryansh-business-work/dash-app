@@ -331,6 +331,8 @@ pub struct Section {
     /// for one that only asks. With them (`[]` when the records of `module` are enough) an owner can give a member this
     /// page alone (`access`).
     pub paths: Option<Vec<String>>,
+    /// The `count` KPI of what waits on this page (tickets to answer); the menu shows it beside the section.
+    pub waiting: Option<String>,
 }
 
 /// A guided tour through the portal (`tours`).
@@ -639,6 +641,16 @@ impl PortalDef {
             if s.paths.is_some() && s.kind != SectionKind::Custom {
                 p.push(format!("section {}: only custom sections have paths", s.id));
             }
+            if let Some(id) = &s.waiting
+                && !self.kpis.iter().any(|k| {
+                    k.id == *id && k.kind == KpiKind::Count && s.module.as_ref() == Some(&k.module)
+                })
+            {
+                p.push(format!(
+                    "section {}: waiting is a count KPI of its module",
+                    s.id
+                ));
+            }
         }
         for (i, t) in self.tours.iter().enumerate() {
             let place = |s: &TourStep| {
@@ -945,6 +957,19 @@ mod tests {
         let logo = def.module("teams").unwrap().field("logo").unwrap();
         assert_eq!(logo.max_bytes(), 1024 * 1024);
         assert!(!logo.accepts("application/pdf"));
+    }
+
+    #[test]
+    fn what_waits_on_a_page_is_a_count_of_its_records() {
+        let teams = r#""kind": "module", "module": "teams""#;
+        let employees = r#""kind": "module", "module": "employees""#;
+        let with = |page: &str| {
+            let waits = format!(r#"{page}, "waiting": "people""#);
+            PortalDef::parse(&crate::testdata::LINKED.replace(page, &waits))
+        };
+        assert!(with(employees).is_ok());
+        let err = with(teams).unwrap_err();
+        assert!(err.contains("section teams: waiting is a count"), "{err}");
     }
 
     #[test]

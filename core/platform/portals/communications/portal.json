@@ -518,7 +518,7 @@
     { "id": "compose", "label": "New message", "kind": "custom", "group": "Messaging" },
     { "id": "campaigns", "label": "Campaigns", "kind": "custom", "module": "campaigns", "group": "Messaging" },
     { "id": "messages", "label": "Outbox", "kind": "module", "module": "messages", "group": "Messaging" },
-    { "id": "templates", "label": "All templates", "kind": "module", "module": "templates", "group": "Messaging" },
+    { "id": "templates", "label": "All templates", "kind": "module", "module": "templates", "group": "Messaging", "waiting": "pending-templates" },
     { "id": "sending-rules", "label": "Sending rules", "kind": "custom", "module": "sending-rules", "group": "Messaging" },
     { "id": "notices", "label": "Notices by email", "kind": "custom", "module": "notice-rules", "group": "Messaging" },
     { "id": "email-dashboard", "label": "Email dashboard", "kind": "custom", "group": "Email" },
