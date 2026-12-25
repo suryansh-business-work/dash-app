@@ -1,5 +1,5 @@
 //! Which connection each channel goes out through, and what is wrong with it: Integrations is asked
-//! (`connections.status`), so what is shown is how it stands now. No key and no address is told.
+//! (`connections.status`), so what is shown is how it stands now, or that it is `away`. No key and no address is told.
 
 use crate::asks;
 use crate::routes::viewer;
@@ -18,9 +18,12 @@ pub fn router() -> Router<AppState> {
 }
 
 pub async fn list(records: &Records, org: &str, actor: &Actor) -> ApiResult<Value> {
-    let said = asks::look(records, org, "connections.status", actor).await?;
+    let said = asks::glance(records, org, "connections.status", actor).await?;
     let setup = format!("{}/o/{org}/connections", portal_url("integrations"));
-    Ok(json!({ "items": said["items"], "setup": setup }))
+    let items = said
+        .as_ref()
+        .map_or_else(|| json!([]), |s| s["items"].clone());
+    Ok(json!({ "items": items, "setup": setup, "away": said.is_none() }))
 }
 
 async fn route(

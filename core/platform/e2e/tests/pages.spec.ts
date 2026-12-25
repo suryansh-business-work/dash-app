@@ -62,7 +62,8 @@ async function ownStates(stack: Stack, signed: Signed, section: Section): Promis
   }
   if (names.length) await openSection(stack, signed, section);
 
-  const create = main.getByRole('button', { name: CREATE }).or(main.getByRole('link', { name: CREATE })).first();
+  // A link that leaves for another portal ("Connect a calendar", in Integrations) opens nothing of this one.
+  const create = main.getByRole('button', { name: CREATE }).or(main.getByRole('link', { name: CREATE }).and(page.locator('a[href^="/"]'))).first();
   if (await create.isVisible() && await create.isEnabled()) {
     const from = page.url();
     await create.press('Enter');

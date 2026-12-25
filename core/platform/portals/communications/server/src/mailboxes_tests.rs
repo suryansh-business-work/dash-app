@@ -120,6 +120,10 @@ async fn says_so_when_integrations_does_not_answer() {
     let (s, v) = w.get("/mailboxes").await;
     assert_eq!(s, StatusCode::GATEWAY_TIMEOUT, "{v}");
     assert!(v["error"].as_str().unwrap().contains("in time"), "{v}");
+    // The dashboard and New message stand without it.
+    let (s, v) = w.get("/channel-connections").await;
+    assert_eq!((s, &v["away"]), (StatusCode::OK, &json!(true)), "{v}");
+    assert_eq!(v["items"], json!([]));
     w.h.drop().await;
 }
 
@@ -253,6 +257,7 @@ async fn says_which_connection_each_channel_goes_through() {
     assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(asked["kind"], "connections.status");
     assert_eq!(v["items"], said["items"]);
+    assert_eq!(v["away"], json!(false));
     assert!(v["setup"].as_str().unwrap().ends_with("/connections"));
     w.h.drop().await;
 }

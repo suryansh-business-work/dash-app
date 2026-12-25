@@ -331,7 +331,7 @@ The logs, dashboards, rules and ready-made templates (`desk.rs`):
 | `GET whatsapp/catalogue?status=&q=` | The provider's templates and how many there are of each approval. |
 | `GET notices`, `PUT notices/{kind}`, `GET notices/{kind}/preview` | The notices sent by email; admins switch one on or off with the version they read; what it looks like. |
 | `GET messages/{id}/delivery` | Its steps, how long it took to go out, what a failure means, and whether it can be queued again. |
-| `GET channel-connections` | How the email, WhatsApp, SMS, calling and chat connections stand now, asked of Integrations (`connections.status`), which of them a message can be sent through (`choices`), and where they are set up; on the dashboard and in New message (`connected.rs`). |
+| `GET channel-connections` | How the email, WhatsApp, SMS, calling and chat connections stand now, asked of Integrations (`connections.status`), which of them a message can be sent through (`choices`), and where they are set up; `away` when Integrations does not answer within 4 seconds; on the dashboard and in New message (`connected.rs`). |
 | `GET traffic?channel=&from=&to=` | The dashboard's numbers, the period before, and warnings. |
 | `GET sending-rules`, `PUT sending-rules/{channel}` | The rules; admins save them with the version they read. |
 | `GET library`, `POST library` | The ready-made templates and which are here; adds the missing ones. |

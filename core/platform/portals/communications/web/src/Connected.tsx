@@ -14,7 +14,7 @@ const SHOWN: Record<State, { label: string; tone: Tone }> = {
   none: { label: 'Not connected', tone: 'neutral' },
 };
 
-export const useConnections = (org: string) => useApi<{ items: Channel[]; setup: string }>(`${orgApi(org)}/channel-connections`);
+export const useConnections = (org: string) => useApi<{ items: Channel[]; setup: string; away?: boolean }>(`${orgApi(org)}/channel-connections`);
 
 export function Connected() {
   const { org } = usePortal();
@@ -22,6 +22,7 @@ export function Connected() {
   // The dashboard stands without it: Integrations may be away for a moment.
   if (error) return <Typography variant="caption" color="text.secondary">The state of the connections could not be read: {errorMessage(error)}</Typography>;
   if (!data) return null;
+  if (data.away) return <Typography variant="caption" color="text.secondary">Integrations does not answer just now, so the state of the connections is not shown.</Typography>;
   return (
     <Card title="Connections" action={<Button size="small" href={data.setup}>Set up in Integrations</Button>}>
       <Box component="ul" aria-label="Connections" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1.5, gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))' }}>
