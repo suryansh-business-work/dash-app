@@ -329,6 +329,42 @@ async fn a_product_can_refuse_the_door_and_show_a_video() {
     let seen = w.seen("/products/vase").await;
     assert_eq!(seen["video"]["kind"], "frame", "{seen}");
     assert!(w.seen("/products/mug").await["video"].is_null());
+
+    // An uploaded one is shown instead, in the parts a player asks for.
+    let film: Vec<u8> = b"\0\0\0\x18ftypisom\0\0"
+        .iter()
+        .copied()
+        .chain((0..600_000_u32).map(|n| (n % 251) as u8))
+        .collect();
+    let to = format!("/api/o/{ORG}/files?module=products&field=videoFile");
+    let (s, f) = w.h.upload(&to, "vase.mp4", &film, Some(&w.member)).await;
+    assert!(s.is_success(), "{f}");
+    let change = json!({ "values": { "videoFile": f } });
+    let (s, v) = w.call(&w.member, Method::PUT, &path, Some(change)).await;
+    assert_eq!(s, OK, "{v}");
+    let seen = w.seen("/products/vase").await;
+    let src = seen["video"]["src"].as_str().unwrap();
+    assert!(
+        seen["video"]["kind"] == "file" && src.ends_with(".mp4"),
+        "{seen}"
+    );
+    let part = src[src.find("/api/public").unwrap()..].to_owned();
+    let play = async |range: Option<&str>| {
+        let asks: Vec<_> = range.map(|r| ("range", r)).into_iter().collect();
+        let nothing = axum::body::Body::empty();
+        w.h.with_headers(Method::GET, &part, nothing, &asks).await
+    };
+    let (s, all) = play(None).await;
+    assert_eq!((s, all == film), (OK, true));
+    // Over the border of two stored pieces.
+    let (s, some) = play(Some("bytes=261000-522300")).await;
+    assert_eq!(s, StatusCode::PARTIAL_CONTENT);
+    assert!(some[..] == film[261_000..=522_300]);
+    let (s, _) = play(Some("bytes=9000000-")).await;
+    assert_eq!(s, StatusCode::RANGE_NOT_SATISFIABLE);
+    let hide = json!({ "values": { "status": "draft" } });
+    w.call(&w.member, Method::PUT, &path, Some(hide)).await;
+    assert_eq!(play(None).await.0, NOT_FOUND);
     w.h.drop().await;
 }
 

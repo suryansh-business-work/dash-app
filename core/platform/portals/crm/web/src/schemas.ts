@@ -2,7 +2,7 @@
  * The forms' rules: the same limits and messages the CRM server checks, so a request it would refuse is caught
  * here first.
  */
-import { HEX_COLOR, mentionsOf, plainTextOf, rules, y, type FilterTree } from '@dashapp/platform-ui';
+import { HEX_COLOR, mentionsOf, plainTextOf, rules, y, type FileValue, type FilterTree } from '@dashapp/platform-ui';
 import type { FieldKind, Option, Shown, Stage, StagesAnswer } from './api.ts';
 import { CALL_PROMPT_LIMITS, normalizeTitles } from './data/api.ts';
 import type { EmailMode } from './leads/detail/api.ts';
@@ -275,6 +275,11 @@ const lines = () => y.array(y.string().defined()).default([])
 export const stageSchema = y.object({ stage: y.string().default('').required('Pick the new stage'), reason: y.string().default('') });
 
 /** A search around the browser, or around one of `cities`. */
+export const placeLeadsSchema = y.object({
+  leadType: y.string().default(''),
+  city: y.string().trim().required('Say the city').max(80, 'Keep the city under 80 characters'),
+  category: y.string().trim().required('Say the category').max(80, 'Keep the category under 80 characters'),
+});
 export const nearSchema = (cities: readonly string[]) => y.object({
   source: y.string<'me' | 'place'>().required(),
   city: y.string().default('').test('city', 'Pick a city', (city, { parent }) => parent.source === 'me' || cities.includes(city)),
@@ -290,10 +295,17 @@ export const callSchema = y.object({
   agentPhone: leadPhone().test('some', 'Add the phone that should ring for you.', (v, { parent }) => parent.talkFrom === 'BROWSER' || Boolean(v)),
 });
 
+/** Addresses separated by commas. */
+const copies = () => y.string().default('').test('emails', 'Enter email addresses separated by commas', (v) => v.split(/[,;\s]+/).every((one) => !one || /^[^@]+@[^@.]+(\.[^@.]+)+$/.test(one)));
+const mailFiles = () => y.array(y.mixed<FileValue>().required()).default([]).max(10, 'An email takes at most 10 files');
+export const answerSchema = y.object({ cc: copies(), text: plain().required('Write the message'), files: mailFiles() });
+
 export const composeSchema = y.object({
   provider: y.string().default('default'),
   to: rules.email().required('Enter a valid email address'),
   mode: y.string<EmailMode>().required(),
+  cc: copies(),
+  files: mailFiles(),
   subject: plain().test('some', 'Add a subject', (v, { parent }) => parent.mode === 'template' || v !== ''),
   template: y.string().default('').test('some', 'Pick a saved template.', (v, { parent }) => parent.mode !== 'template' || v !== ''),
   values: y.mixed<Record<string, string>>().default({}),

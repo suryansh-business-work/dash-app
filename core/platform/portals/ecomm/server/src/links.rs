@@ -68,7 +68,12 @@ pub async fn check(
                     };
                     errors.insert(f.key.clone(), problem);
                 }
-                values.insert(f.key.clone(), Value::Array(out));
+                let kept = if f.multiple {
+                    Value::Array(out)
+                } else {
+                    out.pop().unwrap_or(Value::Null)
+                };
+                values.insert(f.key.clone(), kept);
             }
             _ => {}
         }

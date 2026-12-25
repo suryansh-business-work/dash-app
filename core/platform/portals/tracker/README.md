@@ -97,6 +97,8 @@ app's files, without signing in.
 
 It listens to `hr.holidays.*`, `hr.leave.*`, `communications.messages.updated`, and to:
 
+- `tests.ticket-requests.created`: a ticket of the type Bug on the board of the open project with the name of the bug's project
+  (made when there is none), one per bug. The bug's assignee gets it when the project is for them.
 - `finance.invoices.*` whose `source` is `tracker.invoice-requests:<id>`: Invoice drafts shows the state, the number and a link
   (`/o/<org>/invoices?invoice=<id>` in Finance). What is older than the last word is skipped. A cancelled or deleted invoice
   lets the same days be asked for again (`server/src/invoices.rs`).

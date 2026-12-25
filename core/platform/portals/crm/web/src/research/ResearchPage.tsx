@@ -1,5 +1,5 @@
 /**
- * Leads → Lead research: the review queue, the discoveries and the repeating ones, as tabs kept in the URL.
+ * Leads → Lead research: the review queue, the discoveries, the map search and the repeating discoveries, as tabs kept in the URL.
  * `?job=<id>` filters the queue to one discovery.
  */
 import { SectionHeader, TAB_PARAM, UrlTabs, usePortal } from '@dashapp/platform-ui';
@@ -8,6 +8,7 @@ import { useCallback, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import type { DiscoveryList } from './api.ts';
 import { DiscoveriesPanel } from './Discoveries.tsx';
+import { PlacesPanel } from './PlacesPanel.tsx';
 import { RepeatsPanel } from './Repeats.tsx';
 import { ReviewQueue } from './ReviewQueue.tsx';
 
@@ -30,6 +31,7 @@ export function ResearchPage({ title }: Readonly<{ title: string }>) {
         items={[
           { value: 'queue', label: 'Review queue', content: <ReviewQueue jobLabel={(id) => labels[id] ?? id} /> },
           { value: 'discoveries', label: 'Discoveries', content: <DiscoveriesPanel org={org} onShow={show} onLoaded={onLoaded} /> },
+          { value: 'map', label: 'Map search', content: <PlacesPanel org={org} /> },
           { value: 'repeats', label: 'Repeats', content: <RepeatsPanel org={org} onShow={show} /> },
         ]}
       />

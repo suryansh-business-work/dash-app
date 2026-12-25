@@ -930,6 +930,7 @@ let v: Verdict = records.ai().ask_json(&org, AiAsk::new("crm.score.user").system
 organization connected in Integrations (Serper, SerpApi, Reacher, ZeroBounce). The portal holds no key: the question
 goes out as `<portal>.lookup-requests.created`, the answer comes back as `integrations.lookup-answers.created`.
 `available` (believed for a minute) says which kinds are connected; a refusal keeps the provider's HTTP status.
+`Lookup::near(lat, lng, metres)` asks for the places around a point first, and `page` for the next ones.
 
 ```rust
 fn lookups(&self) -> bool { true }
@@ -937,7 +938,7 @@ fn lookups(&self) -> bool { true }
 let l = records.lookups();
 if l.available(&org).await.contains(PLACES) {
     let found = l.ask(&org, Lookup::new(PLACES, "Blue Cafe Pune").limit(8).by(&user.email)).await?;
-    for place in found["items"].as_array().into_iter().flatten() { /* title, address, phoneNumber, … */ }
+    for place in found["items"].as_array().into_iter().flatten() { /* title, address, phoneNumber, lat, lng, … */ }
 }
 ```
 

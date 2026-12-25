@@ -80,6 +80,16 @@ impl World {
             .await;
     }
 
+    async fn bytes(&self, path: &str) -> (StatusCode, Vec<u8>) {
+        let sent = self
+            .h
+            .raw(Method::GET, path, axum::body::Body::empty(), None, None);
+        let r = sent.await;
+        let status = r.status();
+        let bytes = axum::body::to_bytes(r.into_body(), 100_000).await.unwrap();
+        (status, bytes.to_vec())
+    }
+
     async fn form(&self, what: &str, id: &str, values: Value) {
         let kind = format!("marketing.website-leads.{what}");
         let data = json!({ "id": id, "title": "Asha", "values": values });
@@ -773,4 +783,92 @@ async fn the_lead_page_lists_the_meetings_booked_with_its_address() {
         .await;
     assert_ne!(status, StatusCode::OK);
     w.h.drop().await;
+}
+
+#[tokio::test]
+async fn an_answer_goes_in_the_same_conversation() {
+    let w = world().await;
+    let rows = json!([{ "name": "Asha", "email": "asha@blue.in" }]);
+    let id = w.lead("Blue Cafe", json!({ "contacts": rows })).await;
+    let send = format!("/crm/leads/{id}/email");
+    let first =
+        json!({ "to": "asha@blue.in", "mode": "text", "subject": "Lunch", "body": "Forty?" });
+    w.ok(Method::POST, &send, Some(first)).await;
+    w.mail(
+        "m1",
+        json!({ "subject": "RE: Lunch", "at": "2099-01-01T00:00:00Z", "references": "<m0@blue.in>",
+            "to": ["hello@acme.com", "Asha@blue.in"], "cc": ["Boss@blue.in"] }),
+    )
+    .await;
+    let other =
+        json!({ "to": "asha@blue.in", "mode": "text", "subject": "Dinner", "body": "And?" });
+    w.ok(Method::POST, &send, Some(other)).await;
+
+    let got = w.log(&id).await[0]["id"].as_str().unwrap().to_owned();
+    let path = format!("/crm/comms/{got}/conversation");
+    let v = w.ok(Method::GET, &path, None).await;
+    assert_eq!(v["messages"].as_array().unwrap().len(), 2, "{v}");
+    assert_eq!(v["messages"][1]["id"], json!(got));
+    assert_eq!(
+        (&v["to"], &v["cc"]),
+        (&json!("asha@blue.in"), &json!("boss@blue.in"))
+    );
+
+    let up = format!("/api/o/{ORG}/files?module=broadcast-messages&field=attachments");
+    let (s, file) = w.h.upload(&up, "menu.txt", b"Tea 20", Some(&w.owner)).await;
+    assert!(s.is_success(), "{file}");
+    let answer = json!({ "to": "asha@blue.in", "cc": "boss@blue.in", "mode": "text", "body": "Yes",
+        "answers": got, "files": [file["id"]] });
+    let sent = w.ok(Method::POST, &send, Some(answer.clone())).await;
+    assert_eq!(sent["log"]["subject"], "RE: Lunch");
+    assert_eq!(sent["log"]["attachments"], json!(["menu.txt"]));
+    let all =
+        w.h.records
+            .all(ORG, "broadcast-messages", &serde_json::Map::new())
+            .await
+            .unwrap();
+    let answered = all
+        .iter()
+        .find(|m| m.values["body"].as_str().is_some_and(|b| b.contains("Yes")));
+    let values = &answered.expect("the answer is sent").values;
+    assert_eq!(values["replyTo"], "hello@acme.com");
+    assert_eq!(values["inReplyTo"], "<m1@blue.in>");
+    assert_eq!(values["references"], "<m0@blue.in> <m1@blue.in>");
+    assert_eq!(values["cc"], "boss@blue.in");
+    let link = values["fileLinks"].as_str().unwrap();
+    let open = &link[link.find("/api/crm-mail-files/").unwrap()..];
+    let (s, body) = w.bytes(open).await;
+    assert_eq!((s, body.as_slice()), (StatusCode::OK, b"Tea 20".as_slice()));
+    let v = w.ok(Method::GET, &path, None).await;
+    assert_eq!(v["messages"].as_array().unwrap().len(), 3);
+
+    for (key, value) in [
+        ("cc", json!("nobody")),
+        ("files", json!(["none"])),
+        ("files", json!(vec!["x"; 11])),
+        ("answers", json!("none")),
+    ] {
+        let mut bad = answer.clone();
+        bad[key] = value;
+        let (s, v) = w.call(Method::POST, &send, Some(bad)).await;
+        assert!(s.is_client_error(), "{key}: {v}");
+    }
+    let elsewhere = w
+        .lead(
+            "Other",
+            json!({ "contacts": [{ "name": "R", "phone": "+91 91234 56780" }] }),
+        )
+        .await;
+    let (s, _) = w
+        .call(
+            Method::POST,
+            &format!("/crm/leads/{elsewhere}/email"),
+            Some(answer),
+        )
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    assert_eq!(
+        w.bytes("/api/crm-mail-files/none").await.0,
+        StatusCode::NOT_FOUND
+    );
 }

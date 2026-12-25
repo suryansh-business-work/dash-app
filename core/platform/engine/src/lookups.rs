@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 
 pub const REQUESTS: &str = "_lookup_requests";
 /// Places by name, category or area: `{ items: [{ title, address, category, phoneNumber, website, rating,
-/// ratingCount, url }] }`.
+/// ratingCount, url, lat, lng }] }`. With [`Lookup::near`], the ones around a point first.
 pub const PLACES: &str = "places";
 /// Web pages: `{ items: [{ title, link, snippet }] }`.
 pub const WEB: &str = "web";
@@ -83,6 +83,8 @@ pub struct Lookup {
     query: String,
     limit: u32,
     by: Option<String>,
+    near: Option<(f64, f64, f64)>,
+    page: u32,
 }
 
 impl Lookup {
@@ -92,7 +94,23 @@ impl Lookup {
             query: query.into(),
             limit: 10,
             by: None,
+            near: None,
+            page: 1,
         }
+    }
+
+    /// A places search around this point, over this many metres. Results may still lie outside.
+    #[must_use]
+    pub fn near(mut self, lat: f64, lng: f64, metres: f64) -> Self {
+        self.near = Some((lat, lng, metres));
+        self
+    }
+
+    /// The next results of a places search around a point (1 to 5).
+    #[must_use]
+    pub fn page(mut self, n: u32) -> Self {
+        self.page = n.clamp(1, 5);
+        self
     }
 
     /// At most this many items (1 to 20; 10 when not said).
@@ -218,9 +236,12 @@ impl Lookups<'_> {
         .await
         .map_err(trouble)?;
         let actor = l.by.clone().unwrap_or_else(|| format!("lookups@{portal}"));
-        let values = json!({
+        let mut values = json!({
             "status": "queued", "channel": "lookup", "kind": l.kind, "query": l.query, "limit": l.limit, "person": l.by,
         });
+        if let Some((lat, lng, metres)) = l.near {
+            values["near"] = json!({ "lat": lat, "lng": lng, "metres": metres, "page": l.page });
+        }
         let ev = Envelope::new(
             &format!("{portal}.lookup-requests.created"),
             portal,

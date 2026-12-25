@@ -8,6 +8,7 @@ pub mod ai_calls;
 pub mod audience;
 mod audience_routes;
 pub mod broadcasts;
+mod call_steps;
 pub mod call_workflows;
 pub mod calling;
 mod calling_mcp;
@@ -22,6 +23,7 @@ pub mod choices;
 #[cfg(test)]
 mod choices_tests;
 pub mod comms;
+pub mod conversations;
 pub mod detail;
 mod detail_mcp;
 mod detail_routes;
@@ -99,6 +101,11 @@ pub const RESCORE_JOB: &str = "lead-rescore";
 const RESCORE_BATCH: usize = 50;
 /// The job kind of "Locate leads" (every lead placed on the map again, 1000 a step).
 pub const LOCATE_JOB: &str = "lead-locate";
+
+/// What services outside call with an address made for them.
+pub fn public_router() -> Router<AppState> {
+    call_steps::public_router()
+}
 
 pub fn router() -> Router<AppState> {
     routes::router()

@@ -4,12 +4,13 @@
 
 use crate::leads::comms::{self, NewLog};
 use crate::leads::model::{contacts_of, profile_of};
-use crate::leads::{form, notes, service, settings, table};
+use crate::leads::{conversations, form, notes, service, settings, table};
 use crate::rules::{self, text};
 use crate::stages;
 use crate::store;
 use crate::templates::{mjml, service as tpl};
 use portal_engine::error::{ApiError, ApiResult};
+use portal_engine::files::FileMeta;
 use portal_engine::http::AppState;
 use portal_engine::records::{Actor, RecordView, Records};
 use serde::Deserialize;
@@ -262,6 +263,12 @@ pub struct SendEmail {
     pub subject: String,
     /// The message: plain text (mode text) or HTML (mode rich).
     pub body: String,
+    /// Who gets a copy: addresses separated by commas.
+    pub cc: String,
+    /// The ids of uploaded files to attach.
+    pub files: Vec<String>,
+    /// The email in the lead's log this one answers: it goes in the same conversation.
+    pub answers: Option<String>,
     /// Which connection sends it; only the organization's default email connection ("default") is offered.
     pub provider: Option<String>,
 }
@@ -293,6 +300,11 @@ pub async fn send_email(
     if !portal_engine::values::is_email(&to) {
         return Err(field_error("to", "Enter a valid email"));
     }
+    let cc = conversations::copies(&input.cc)?;
+    let answer = match input.answers.as_deref().filter(|a| !a.is_empty()) {
+        Some(log) => Some(conversations::answer(records, org, id, log).await?),
+        None => None,
+    };
     if input
         .provider
         .as_deref()
@@ -326,7 +338,11 @@ pub async fn send_email(
             (subject, html, r["attachments"].clone())
         }
         "text" | "rich" | "" => {
-            if input.subject.trim().is_empty() {
+            let subject = match &answer {
+                Some(a) if input.subject.trim().is_empty() => a.subject.clone(),
+                _ => input.subject.trim().to_owned(),
+            };
+            if subject.is_empty() {
                 return Err(field_error("subject", "Add a subject"));
             }
             let html = if input.mode == "rich" {
@@ -337,7 +353,7 @@ pub async fn send_email(
             if portal_engine::mail::plain_text(&html).trim().is_empty() {
                 return Err(field_error("body", "Write the message"));
             }
-            (input.subject.trim().to_owned(), html, json!([]))
+            (subject, html, json!([]))
         }
         _ => {
             return Err(field_error(
@@ -367,8 +383,34 @@ pub async fn send_email(
     values.insert("body".into(), json!(html));
     values.insert("status".into(), json!("queued"));
     values.insert("lead".into(), json!(l.id));
-    if attachments.as_array().is_some_and(|a| !a.is_empty()) {
-        values.insert("attachments".into(), attachments);
+    let template_files = attachments.as_array().into_iter().flatten();
+    let mut ids: Vec<String> = template_files
+        .filter_map(|a| a["id"].as_str().map(str::to_owned))
+        .collect();
+    ids.extend(input.files.iter().cloned());
+    let mut seen = HashSet::new();
+    ids.retain(|id| seen.insert(id.clone()));
+    let files = conversations::attached(records, org, &ids, by).await?;
+    if !files.is_empty() {
+        let kept: Vec<Value> = files.iter().map(FileMeta::json).collect();
+        values.insert("attachments".into(), json!(kept));
+        let links = conversations::addresses(records, org, &ids).await?;
+        values.insert("fileLinks".into(), json!(links));
+    }
+    if !cc.is_empty() {
+        values.insert("cc".into(), json!(cc.join(", ")));
+    }
+    if let (Some(a), Some(log)) = (&answer, &input.answers) {
+        for (key, value) in [
+            ("answers", log),
+            ("replyTo", &a.mailbox),
+            ("inReplyTo", &a.in_reply_to),
+            ("references", &a.references),
+        ] {
+            if !value.is_empty() {
+                values.insert(key.into(), json!(value));
+            }
+        }
     }
     let msg = records
         .create(org, "broadcast-messages", &values, None, &Actor::person(by))
@@ -396,6 +438,8 @@ pub async fn send_email(
             provider: "Default email connection".into(),
             record: Some(msg.id.clone()),
             by: by.to_owned(),
+            cc: cc.join(", "),
+            files: files.iter().map(|f| f.name.clone()).collect(),
             ..NewLog::default()
         },
     )

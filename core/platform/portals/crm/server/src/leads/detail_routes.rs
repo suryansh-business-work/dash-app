@@ -5,6 +5,7 @@
 use crate::leads::calls::{self, StartCall};
 use crate::leads::campaigns::{CampaignQuery, of_lead};
 use crate::leads::comms::{self, Filter};
+use crate::leads::conversations;
 use crate::leads::detail::{self, SendEmail};
 use crate::leads::notes::{self, Author, NoteInput};
 use axum::Json;
@@ -41,6 +42,11 @@ pub fn router() -> Router<AppState> {
         .route("/o/{org}/crm/leads/{id}/email", post(send_email))
         .route("/o/{org}/crm/comms", get(list_comms))
         .route("/o/{org}/crm/comms/{log}", get(get_comm))
+        .route("/o/{org}/crm/comms/{log}/conversation", get(conversation))
+        .route(
+            "/crm-mail-files/{key}",
+            get(crate::leads::conversations::open_file),
+        )
         .route(
             "/o/{org}/crm/comms/{log}/transcript",
             post(transcript).put(save_transcript),
@@ -62,6 +68,15 @@ async fn author(state: &AppState, headers: &HeaderMap, org: &str) -> ApiResult<A
         name: user.name,
         email: user.email,
     })
+}
+
+async fn conversation(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((org, log)): Path<(String, String)>,
+) -> Res {
+    author(&state, &headers, &org).await?;
+    Ok(Json(conversations::view(&state.records, &org, &log).await?))
 }
 
 async fn view(

@@ -176,8 +176,36 @@ impl<'a> Outside<'a> {
 
     /// Places (`places`) or pages (`web`) for a query, in the shape of `portal_engine::lookups`.
     pub async fn find(&self, kind: &str, query: &str, limit: usize) -> Result<Vec<Value>, Trouble> {
+        let l = Lookup::new(kind, query);
+        let body = json!({ "q": query, "num": limit });
+        self.ask(kind, l, body, limit).await
+    }
+
+    /// Places around a point, over this many metres: `lat` and `lng` say where each is. The provider ranks by the
+    /// map it is shown and may name some beyond it.
+    pub async fn around(
+        &self,
+        query: &str,
+        limit: usize,
+        (lat, lng, metres): (f64, f64, f64),
+        page: u32,
+    ) -> Result<Vec<Value>, Trouble> {
+        let l = Lookup::new(PLACES, query).near(lat, lng, metres).page(page);
+        let zoom = (40_000_000.0 / metres.max(50.0)).log2().clamp(3.0, 20.0);
+        let ll = format!("@{lat:.6},{lng:.6},{zoom:.0}z");
+        let body = json!({ "q": query, "num": limit, "ll": ll, "page": page });
+        self.ask(PLACES, l, body, limit).await
+    }
+
+    async fn ask(
+        &self,
+        kind: &str,
+        l: Lookup,
+        body: Value,
+        limit: usize,
+    ) -> Result<Vec<Value>, Trouble> {
         if let Some(c) = self.own(kind) {
-            let l = Lookup::new(kind, query).limit(u32::try_from(limit).unwrap_or(10));
+            let l = l.limit(u32::try_from(limit).unwrap_or(10));
             return match c.records.lookups().ask(&c.org, l).await {
                 Ok(v) => Ok(v["items"].as_array().cloned().unwrap_or_default()),
                 Err(e) => Err(Trouble::new(
@@ -201,7 +229,7 @@ impl<'a> Outside<'a> {
             .http
             .post(url)
             .header("X-API-KEY", key)
-            .json(&json!({ "q": query, "num": limit }))
+            .json(&body)
             .timeout(Duration::from_secs(15))
             .send()
             .await
@@ -221,6 +249,11 @@ impl<'a> Outside<'a> {
         let mut items = body[list].as_array().cloned().unwrap_or_default();
         items.truncate(limit);
         for p in &mut items {
+            for (k, long) in [("lat", "latitude"), ("lng", "longitude")] {
+                if p[k].is_null() && p[long].is_number() {
+                    p[k] = p[long].clone();
+                }
+            }
             if let Some(cid) = p["cid"].as_str() {
                 p["url"] = json!(format!("https://maps.google.com/?cid={cid}"));
             }

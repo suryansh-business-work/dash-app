@@ -27,6 +27,7 @@ pub mod extension;
 pub mod file_checks;
 mod file_events;
 pub mod files;
+pub mod film;
 pub mod geo;
 pub mod http;
 pub mod i18n;

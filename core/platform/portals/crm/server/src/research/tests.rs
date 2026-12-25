@@ -63,8 +63,8 @@ async fn mocks() -> String {
     }
     async fn places() -> axum::Json<Value> {
         axum::Json(json!({ "places": [
-            { "title": "Blue Cafe Pune", "address": "FC Road", "phoneNumber": "+91 90000 11111", "rating": 4.4, "ratingCount": 120, "cid": "7" },
-            { "title": "Green Cafe", "address": "MG Road", "phoneNumber": "+91 90000 22222", "cid": "8" },
+            { "title": "Blue Cafe Pune", "address": "FC Road", "phoneNumber": "+91 90000 11111", "rating": 4.4, "ratingCount": 120, "cid": "7", "latitude": 18.52, "longitude": 73.84 },
+            { "title": "Green Cafe", "address": "MG Road", "phoneNumber": "+91 90000 22222", "cid": "8", "latitude": 18.70, "longitude": 73.84 },
             { "title": "No Contact Cafe", "address": "Somewhere" },
         ] }))
     }
@@ -108,6 +108,75 @@ fn cand(name: &str, email: &str) -> Value {
     json!({ "name": name, "leadType": "business", "city": "Pune", "area": "Baner", "category": "Cafe",
         "emails": [email], "website": format!("https://{}.example", name.to_lowercase().replace(' ', "")),
         "sources": [{ "kind": "web", "url": "https://dir.example/x", "title": "Directory", "text": "Listed here" }] })
+}
+
+#[tokio::test]
+async fn businesses_are_found_inside_what_was_drawn() {
+    let w = world_with(None).await;
+    let circle = json!({ "query": "cafe", "lat": 18.52, "lng": 73.85, "radiusKm": 3 });
+    let ask = async |w: &World, b: &Value| {
+        w.call(&w.member, Method::POST, "/research/places", Some(b.clone()))
+            .await
+    };
+    let (s, e) = ask(&w, &circle).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    assert!(e["error"].as_str().unwrap().contains("Integrations"), "{e}");
+    w.h.drop().await;
+
+    let w = world_with(Some("k")).await;
+    let (s, e) = ask(&w, &json!({ "query": "x" })).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(e["fields"]["query"].is_string(), "{e}");
+    let (_, e) = ask(&w, &json!({ "query": "cafe" })).await;
+    assert!(e["fields"]["area"].is_string(), "{e}");
+
+    let (s, v) = ask(&w, &circle).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let only = &v["items"][0];
+    assert_eq!(v["items"].as_array().unwrap().len(), 1, "{v}");
+    assert_eq!(
+        (
+            &only["title"],
+            &only["lat"],
+            &only["known"],
+            &v["outside"],
+            &v["more"]
+        ),
+        (
+            &json!("Blue Cafe Pune"),
+            &json!(18.52),
+            &Value::Null,
+            &json!(2),
+            &json!(false)
+        )
+    );
+    // Known by its phone: first as a company, then as a lead.
+    let company: Map<String, Value> = serde_json::from_value(
+        json!({ "name": "Blue Co", "status": "prospect", "phone": "+919000011111" }),
+    )
+    .unwrap();
+    let by = Actor::person("owner@acme.com");
+    w.h.records
+        .create(ORG, "companies", &company, None, &by)
+        .await
+        .unwrap();
+    let drawn = json!({ "query": "cafe", "area": [[18.5, 73.8], [18.5, 73.9], [18.8, 73.9], [18.8, 73.8]] });
+    let (_, v) = ask(&w, &drawn).await;
+    assert_eq!(v["items"].as_array().unwrap().len(), 2, "{v}");
+    assert_eq!(v["items"][0]["known"]["module"], "companies");
+    w.lead(json!({ "name": "Blue", "phone": "+91 90000 11111" }))
+        .await;
+    let mut mcp = w.h.mcp().await;
+    let v = mcp
+        .call("find_places_on_map", {
+            let mut a = drawn;
+            a["org"] = json!(ORG);
+            a
+        })
+        .await
+        .unwrap();
+    assert_eq!(v["items"][0]["known"]["name"], "Blue");
+    w.h.drop().await;
 }
 
 #[tokio::test]

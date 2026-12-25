@@ -13,7 +13,7 @@ import { FormWarehouse } from '../shipping/warehouses.tsx';
 import { PARCEL } from './ManyProducts.tsx';
 import { choicesOf, fieldsOfCard, photosIn, productForm, productInput, productSchema, withOptions, writtenTexts, type VariantForm } from './productForm.ts';
 
-const WIDE = ['images', 'description', 'shortDescription', 'seoDescription'];
+const WIDE = ['images', 'videoFile', 'description', 'shortDescription', 'seoDescription'];
 const VALUES: FieldDef = { key: 'values', label: 'Values', type: 'tags', required: true, help: 'Type one and press Enter, such as S, M, L.' };
 
 type Part = readonly [key: string, label: string, hint?: string];

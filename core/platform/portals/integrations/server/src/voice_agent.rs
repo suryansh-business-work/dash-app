@@ -1,5 +1,5 @@
 //! AI voice agents: a provider whose AI calls a person and talks with them (Vapi). A portal asks for a call
-//! (`voice-agent.call`: the number, the agent's instructions, its first sentence and a reference of the asker) and
+//! (`voice-agent.call`: the number, the agent's instructions, its first sentence, a reference of the asker and the steps it may run at the asker's address while it talks) and
 //! later how it went (`voice-agent.result`: status, length, cost, recording link and transcript). The key stays
 //! here; only what the provider says of the call goes back.
 
@@ -81,6 +81,28 @@ pub fn result_of(call: &Value) -> Value {
     })
 }
 
+/// What the agent may ask of the portal while it talks: functions the provider posts to the portal's own address.
+fn tools(steps: &Value) -> Result<Vec<Value>, String> {
+    if steps.is_null() {
+        return Ok(Vec::new());
+    }
+    let own = url::Url::parse(&text(steps, "url"))
+        .ok()
+        .filter(|u| u.scheme() == "https" && u.host_str().is_some())
+        .ok_or("The address for the agent's steps must be an https address.")?;
+    let list = steps["tools"].as_array().filter(|l| l.len() <= 10);
+    let list = list.ok_or("Name up to 10 steps the agent may run.")?;
+    Ok(list
+        .iter()
+        .map(|t| {
+            json!({
+                "type": "function", "server": { "url": own.as_str(), "timeoutSeconds": 20 },
+                "function": { "name": t["name"], "description": t["description"], "parameters": t["parameters"] },
+            })
+        })
+        .collect())
+}
+
 fn assistant(conn: &Conn, args: &Value) -> Result<Value, String> {
     let instructions = text(args, "instructions");
     if instructions.is_empty() {
@@ -102,6 +124,10 @@ fn assistant(conn: &Conn, args: &Value) -> Result<Value, String> {
         "model": { "provider": "openai", "model": model, "messages": [{ "role": "system", "content": system }] },
         "endCallFunctionEnabled": true,
     });
+    let tools = tools(&args["steps"])?;
+    if !tools.is_empty() {
+        a["model"]["tools"] = json!(tools);
+    }
     let first = text(args, "firstMessage");
     if !first.is_empty() {
         a["firstMessage"] = json!(first);

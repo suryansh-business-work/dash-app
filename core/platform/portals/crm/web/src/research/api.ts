@@ -97,6 +97,34 @@ export const approveCandidates = (org: string, ids: string[], allowUnqualified: 
 export const rejectCandidates = (org: string, ids: string[], note: string) => request<Rejection>(`${base(org)}/reject`, { method: 'POST', body: { ids, note } });
 export const checkDuplicates = (org: string, input: { phones: string[]; emails: string[]; website: string; socialProfile: string }) =>
   request<{ duplicates: Duplicate[]; queued: Array<{ id: string; name: string }>; isDuplicate: boolean }>(`${base(org)}/check-duplicates`, { method: 'POST', body: input });
+export type FoundPlace = {
+  title: string; address: string | null; category: string | null; phoneNumber: string | null; website: string | null; rating: number | null; ratingCount: number | null; url: string | null;
+  lat: number; lng: number; known: { module: 'leads' | 'companies'; id: string; name: string } | null;
+};
+export type PlaceSearch = { query: string; page: number; lat?: number; lng?: number; radiusKm?: number; area?: Array<[number, number]> };
+export const findPlaces = (org: string, s: PlaceSearch) => request<{ items: FoundPlace[]; outside: number; page: number; more: boolean }>(`${base(org)}/places`, { method: 'POST', body: s });
+
+/** Makes leads of places through the review queue, approved at once: which became leads (by position), and why others did not. */
+export async function addPlaces(org: string, places: readonly FoundPlace[], about: { leadType: string; city: string; category: string }): Promise<{ added: number[]; problems: string[] }> {
+  const added: number[] = [];
+  const problems: string[] = [];
+  for (const [i, p] of places.entries()) {
+    const url = p.url ?? p.website ?? '';
+    const report = await saveCandidates(org, [{
+      ...about, category: p.category ?? about.category, name: p.title, address: p.address ?? '', phones: p.phoneNumber ? [p.phoneNumber] : [], emails: [], website: p.website ?? '',
+      sources: url ? [{ kind: 'maps', url, title: p.title, text: p.address ?? '' }] : [],
+    }]);
+    const id = report.saved[0]?.id ?? report.duplicates[0]?.id ?? report.alreadyQueued[0]?.candidate;
+    if (!id) {
+      problems.push(`${p.title}: ${report.refused[0]?.problems.join(' ')}`);
+      continue;
+    }
+    const { outcomes: [o] } = await approveCandidates(org, [id], true, '');
+    if (o!.outcome === 'added') added.push(i);
+    else problems.push(`${p.title}: ${o!.message}`);
+  }
+  return { added, problems };
+}
 export const listDiscoveries = (org: string) => request<DiscoveryList>(`${base(org)}/discoveries`);
 export const startDiscovery = (org: string, r: DiscoveryRequest) => request<{ job: Job; plan: DiscoveryParams }>(`${base(org)}/discoveries`, { method: 'POST', body: r });
 export const cancelDiscovery = (org: string, id: string) => request<Job>(`${base(org)}/discoveries/${encodeURIComponent(id)}/cancel`, { method: 'POST' });

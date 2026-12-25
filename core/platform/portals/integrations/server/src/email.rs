@@ -137,10 +137,20 @@ pub struct Mail<'a> {
 impl Mail<'_> {
     /// The headers that let a mail app show its own "Unsubscribe" button (RFC 2369 and 8058).
     pub fn headers(&self) -> Vec<(&'static str, String)> {
-        if self.options.unsubscribe.is_empty() {
-            return Vec::new();
+        let o = self.options;
+        let ties = [
+            ("In-Reply-To", &o.in_reply_to),
+            ("References", &o.references),
+        ];
+        let mut out: Vec<_> = ties
+            .into_iter()
+            .filter(|(_, v)| !v.is_empty())
+            .map(|(k, v)| (k, v.clone()))
+            .collect();
+        if o.unsubscribe.is_empty() {
+            return out;
         }
-        vec![
+        out.extend([
             (
                 "List-Unsubscribe",
                 format!("<{}>", self.options.unsubscribe),
@@ -149,7 +159,8 @@ impl Mail<'_> {
                 "List-Unsubscribe-Post",
                 "List-Unsubscribe=One-Click".to_owned(),
             ),
-        ]
+        ]);
+        out
     }
 
     /// The files as objects with the names a provider wants for name, type and content.
@@ -255,10 +266,11 @@ pub async fn send(ctx: &Ctx, conn: &Conn, mail: &Mail<'_>) -> Result<Sent, Strin
             add("h:Reply-To", o.reply_to.clone());
             for (k, v) in mail.headers() {
                 add(
-                    if k == "List-Unsubscribe" {
-                        "h:List-Unsubscribe"
-                    } else {
-                        "h:List-Unsubscribe-Post"
+                    match k {
+                        "In-Reply-To" => "h:In-Reply-To",
+                        "References" => "h:References",
+                        "List-Unsubscribe" => "h:List-Unsubscribe",
+                        _ => "h:List-Unsubscribe-Post",
                     },
                     v,
                 );

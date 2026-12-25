@@ -5,7 +5,7 @@ use crate::collections::with_below;
 use crate::notices::shop_name;
 use crate::products::{Detail, MODULE};
 use crate::store::account::signed;
-use crate::store::{Answer, active, catalogue};
+use crate::store::{Answer, active, catalogue, video};
 use crate::tx::Stored;
 use crate::util::{int, opt, s, yes};
 use crate::{bags, credit, money, orders};
@@ -392,8 +392,9 @@ pub async fn product(shop: &Shop<'_>, slug: &str) -> ApiResult<Screen> {
     if !facts.is_empty() {
         parts.push(section("Details", [key_values(facts)]));
     }
-    if !super::super::video::played(s(v, "video")).is_null() {
-        let url = s(v, "video").trim().to_owned();
+    if !video::of(shop.org, v).is_null() {
+        let link = || s(v, "video").trim().to_owned();
+        let url = video::address(shop.org, v).unwrap_or_else(link);
         let watch = vec![Action::OpenUrl { url }];
         parts.push(button("Watch the video", "secondary", watch));
     }

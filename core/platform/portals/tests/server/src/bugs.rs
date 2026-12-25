@@ -400,6 +400,10 @@ pub fn protect(values: &mut Values, current: Option<&Values>) {
         "occurrences",
         "people",
         "lastSeenAt",
+        "ticket",
+        "ticketLink",
+        "ticketState",
+        "ticketAt",
     ] {
         match current.and_then(|c| c.get(key)) {
             Some(v) => {

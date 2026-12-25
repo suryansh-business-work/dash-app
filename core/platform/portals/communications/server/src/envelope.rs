@@ -32,13 +32,15 @@ const FILE_LINKS: &str = "_attachment_links";
 const FILE_LINK_MS: i64 = 3 * rules::DAY_MS;
 const DOWNLOADS: Limit = Limit::per_minute(60, 600);
 
-const EMAIL_ONLY: [&str; 6] = [
+const EMAIL_ONLY: [&str; 8] = [
     "cc",
     "bcc",
     "replyTo",
     "files",
     "attachments",
     "unsubscribeUrl",
+    "inReplyTo",
+    "references",
 ];
 const WHATSAPP_ONLY: [&str; 2] = ["templateLanguage", "mediaUrl"];
 

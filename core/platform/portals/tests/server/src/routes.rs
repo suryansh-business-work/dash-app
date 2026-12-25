@@ -11,7 +11,7 @@ use crate::runs::{self, Pick, TestQuery};
 use crate::settings::{self, Save};
 use crate::tokens::{self, NewToken};
 use crate::util::{Who, who};
-use crate::{bug_page, case_log, code, confidence, intake, load, overview, scenarios};
+use crate::{bug_page, case_log, code, confidence, intake, load, overview, scenarios, tickets};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{delete, get, post, put};
@@ -56,6 +56,7 @@ pub fn router() -> Router<AppState> {
         .route("/o/{org}/cases/{id}/delete", post(delete_case))
         .route("/o/{org}/case-deletions", get(case_deletions))
         .route("/o/{org}/bugs/{id}/page", get(bug))
+        .route("/o/{org}/bugs/{id}/ticket", post(ticket_of_bug))
         .route("/o/{org}/cases/{id}/comments", post(comment))
         .route("/o/{org}/cases/{id}/comments/{comment}", delete(uncomment))
         .route("/o/{org}/manual-runs", post(start))
@@ -399,6 +400,16 @@ async fn bug(
 ) -> Answer {
     who(&s, &h, &org).await?;
     Ok(Json(bug_page::page(&s.records, &org, &id).await?))
+}
+
+async fn ticket_of_bug(
+    State(s): State<AppState>,
+    h: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+) -> Answer {
+    let who = who(&s, &h, &org).await?;
+    let bug = tickets::want(&s.records, &org, &who, &id).await?;
+    Ok(Json(bug.json()))
 }
 
 async fn delete_case(

@@ -4,7 +4,7 @@
 //! submission is assigned only to a colleague.
 
 use crate::rules::{self, Errors, text};
-use crate::{banners, consent, live, store, usage};
+use crate::{banners, consent, films, live, store, usage};
 use axum::http::StatusCode;
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::extension::{Draft, WriteKind};
@@ -382,9 +382,21 @@ async fn offer(records: &Records, d: &mut Draft) -> ApiResult<()> {
     finish(e)
 }
 
-fn video(d: &Draft) -> ApiResult<()> {
-    if saves(d) && live::player(d.text("url")).is_none() {
-        let help = "Use a YouTube or Vimeo address, or an https link to an MP4 or WebM file.";
+/// An uploaded video is played from its own address; without one there is a link to a video.
+fn video(d: &mut Draft) -> ApiResult<()> {
+    if !saves(d) {
+        return Ok(());
+    }
+    let file = d.values.get("file").unwrap_or(&Value::Null);
+    if let Some(address) = films::address(&d.org, file) {
+        d.values.insert("url".into(), json!(address));
+    } else if d.text("url").starts_with(&films::home(&d.org)) {
+        return Err(one(
+            "url",
+            "The file was taken away. Upload another one, or give a link.",
+        ));
+    } else if live::player(d.text("url")).is_none() {
+        let help = "Upload a file, or use a YouTube or Vimeo address or an https link to an MP4 or WebM file.";
         return Err(one("url", help));
     }
     Ok(())
