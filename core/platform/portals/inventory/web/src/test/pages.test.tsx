@@ -271,7 +271,7 @@ describe('supplier sign-ins', () => {
     expect(api.to(`POST ${API}/suppliers/p1/contacts`)[0]!.body).toEqual({ name: 'Ida', email: 'ida@farm.test' });
     expect(await screen.findByText('Never')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Remove Old' })).not.toBeInTheDocument();
-    await click('Send the invitation again: Ida');
+    await click('Send again the invitation: Ida');
     expect(await screen.findByText('The invitation is on its way.')).toBeInTheDocument();
     await click('Remove Ida');
     await answer('Cancel');

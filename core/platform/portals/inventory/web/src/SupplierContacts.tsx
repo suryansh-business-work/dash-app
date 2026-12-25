@@ -43,7 +43,7 @@ export function Contacts({ title }: Readonly<{ title: string }>) {
             {
               label: 'Change', end: true, cell: (c) => c.values.status !== 'removed' && (
                 <>
-                  <Button size="small" color="inherit" disabled={!boss} aria-label={`Send the invitation again: ${text(c, 'name')}`} onClick={() => void post(c, 'invite', 'The invitation is on its way.')}>Send again</Button>
+                  <Button size="small" color="inherit" disabled={!boss} aria-label={`Send again the invitation: ${text(c, 'name')}`} onClick={() => void post(c, 'invite', 'The invitation is on its way.')}>Send again</Button>
                   <Button size="small" color="error" disabled={!boss} aria-label={`Remove ${text(c, 'name')}`} onClick={() => void remove(c)}>Remove</Button>
                 </>
               ),

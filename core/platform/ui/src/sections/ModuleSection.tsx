@@ -93,7 +93,7 @@ export function ModuleSection({ module, title, createUrl, level = 2, onOpen }: R
   }));
 
   return (
-    <Stack spacing={1.5}>
+    <Stack spacing={1.5} sx={{ position: 'relative' }}>
       <SectionHeader title={title} description={module.description} level={level} />
       {selecting ? (
         <ModuleDataTable
@@ -113,7 +113,8 @@ export function ModuleSection({ module, title, createUrl, level = 2, onOpen }: R
         </Alert>
       )}
       {active.error && <Alert severity="error" action={<Button color="inherit" onClick={reload}>{t('Retry')}</Button>}>{active.error.message}</Alert>}
-      {active.loading && active.data && <LinearProgress aria-label={t('Loading {{module}}', { module: module.name })} sx={{ height: 2 }} />}
+      {/* Over the page, not in it: a row that moves while somebody presses its button loses the press. */}
+      {active.loading && active.data && <LinearProgress aria-label={t('Loading {{module}}', { module: module.name })} sx={{ position: 'absolute', left: 0, right: 0, height: 2 }} />}
       {!selecting && !active.data && !active.error && <Skeleton variant="rounded" height={280} />}
       {!board && !selecting && table.data && (
         <RecordTable
