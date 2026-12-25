@@ -33,6 +33,7 @@ function StressForm({ saved, save, banner, footer }: Readonly<{
           <FormNumber name="maxUsers" label="Most users at once" />
           <FormNumber name="maxDurationSeconds" label="Longest run (seconds)" />
           <FormNumber name="abortErrorPercent" label="Stop when this many percent fail" hint="0 never stops a run by itself." />
+          <FormNumber name="stopServerPercent" label="Stop when the server is this full (percent)" hint="Processor or memory, in two reports after each other. 0 never stops a run." />
         </Box>
       </Card>
       <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}><FormSubmit />{footer}</Stack>

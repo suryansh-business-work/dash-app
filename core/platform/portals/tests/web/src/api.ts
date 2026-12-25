@@ -187,10 +187,13 @@ export type SlackChannel = { id: string; name: string; private?: boolean };
 export type SlackChannels = { team?: string; channels: SlackChannel[] };
 
 export type StressSettingsData = {
-  enabled: boolean; project: string; repo: string; workflow: string; ref: string; allowedHost: string; maxUsers: number; maxDurationSeconds: number; abortErrorPercent: number;
+  enabled: boolean; project: string; repo: string; workflow: string; ref: string; allowedHost: string; maxUsers: number; maxDurationSeconds: number; abortErrorPercent: number; stopServerPercent: number;
 };
 export type StressRuns = {
   items: PortalRecord[]; enabled: boolean; allowedHost: string; maxUsers: number; maxDurationSeconds: number; project: string;
 };
-export type StressSample = { at: string; users: number; rps: number; requests: number; errors: number; p50Ms: number; p95Ms: number; p99Ms: number };
+/** `serverCpu` and `serverMemory` are how full DashApp's own server was, in percent; null until Tech says so. */
+export type StressSample = {
+  at: string; users: number; rps: number; requests: number; errors: number; p50Ms: number; p95Ms: number; p99Ms: number; serverCpu: number | null; serverMemory: number | null;
+};
 export type StressLive = { run: PortalRecord; samples: StressSample[]; live: boolean; now: string };

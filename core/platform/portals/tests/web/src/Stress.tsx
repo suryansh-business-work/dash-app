@@ -1,6 +1,6 @@
 /** Stress tests of the platform team, on the staging host only: start one, watch it while it runs, and stop it. */
 import {
-  Card, Empty, formatDateTime, Form, FormNumber, FormSelect, FormSubmit, FormText, Loading, notifySuccess, orgApi, type PortalRecord, Problem, request, SectionHeader, Stat, useApi,
+  Card, Empty, formatDateTime, Form, FormNumber, FormSelect, FormSubmit, FormText, Loading, notifySuccess, orgApi, type PortalRecord, Problem, request, SectionHeader, Stat, TrendChart, useApi,
   useChoices, usePolling, usePortal, useSchemaForm,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
@@ -9,7 +9,7 @@ import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import TableCell from '@mui/material/TableCell';
 import TableRow from '@mui/material/TableRow';
-import type { StressLive, StressRuns } from './api.ts';
+import type { StressLive, StressRuns, StressSample } from './api.ts';
 import { duration, numberOf, percent, textOf } from './api.ts';
 import { Chip, grid, Rows, To, useAct, useLink, useUrl } from './common.tsx';
 import { stressStartSchema } from './schemas.ts';
@@ -46,6 +46,19 @@ function NewTest({ data, onStarted }: Readonly<{ data: StressRuns; onStarted: (i
   );
 }
 
+/** How full DashApp's own server was at each report that Tech answered. */
+function ServerLoad({ samples }: Readonly<{ samples: StressSample[] }>) {
+  const known = samples.filter((s) => s.serverCpu !== null);
+  if (known.length === 0) return null;
+  const line = (key: 'serverCpu' | 'serverMemory', label: string) => ({ key, label, data: known.map((s) => Number(s[key]) / 100) });
+  return (
+    <TrendChart
+      title="Server in use" description="The server DashApp runs on. A staging host on another machine is not in it." axis="category" format="percent"
+      labels={known.map((s) => s.at.slice(11, 19))} series={[line('serverCpu', 'Processor'), line('serverMemory', 'Memory')]}
+    />
+  );
+}
+
 function Live({ id, onChanged }: Readonly<{ id: string; onChanged: () => void }>) {
   const { org } = usePortal();
   const { busy, act } = useAct();
@@ -71,8 +84,9 @@ function Live({ id, onChanged }: Readonly<{ id: string; onChanged: () => void }>
           <Stat label="Slowest 5%" value={duration(numberOf(run, 'p95Ms'))} hint={`median ${duration(numberOf(run, 'p50Ms'))}`} />
         </Box>
         {textOf(run, 'message') && <Alert severity={textOf(run, 'status') === 'completed' ? 'success' : 'warning'}>{textOf(run, 'message')}</Alert>}
+        <ServerLoad samples={data.samples} />
         {data.samples.length === 0 ? <Empty>No report came in yet.</Empty> : (
-          <Rows label="Reports" heads={['At', 'Users', 'Requests per second', 'Errors', 'Median', '95th', '99th']}>
+          <Rows label="Reports" heads={['At', 'Users', 'Requests per second', 'Errors', 'Median', '95th', '99th', 'Server']}>
             {[...data.samples].reverse().slice(0, 15).map((s) => (
               <TableRow key={s.at}>
                 <TableCell>{formatDateTime(s.at)}</TableCell>
@@ -82,6 +96,7 @@ function Live({ id, onChanged }: Readonly<{ id: string; onChanged: () => void }>
                 <TableCell>{duration(s.p50Ms)}</TableCell>
                 <TableCell>{duration(s.p95Ms)}</TableCell>
                 <TableCell>{duration(s.p99Ms)}</TableCell>
+                <TableCell>{s.serverCpu === null ? '—' : `${s.serverCpu}% processor, ${s.serverMemory}% memory`}</TableCell>
               </TableRow>
             ))}
           </Rows>

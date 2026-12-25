@@ -55,6 +55,7 @@ mod notetaker;
 #[cfg(test)]
 mod ops_tests;
 mod own_errors;
+mod pace;
 mod packages;
 #[cfg(test)]
 mod page_tests;
@@ -155,6 +156,7 @@ impl Extension for Tech {
             dnsmanage::ensure_indexes(db).await.map_err(said)?;
             connect::LINE.ensure_indexes(db).await.map_err(said)?;
             it_desk::ensure_indexes(db).await.map_err(said)?;
+            pace::ensure_indexes(db).await.map_err(said)?;
             speech::ensure_indexes(db).await.map_err(said)?;
             signins::ensure_indexes(db).await.map_err(said)
         })
@@ -168,6 +170,7 @@ impl Extension for Tech {
             portal_engine::setup::SNAPSHOT_REQUEST.to_owned(),
             any(&format!("{}.created", portal_engine::limits::BLOCKED)),
             any(portal_engine::limits::COUNTS),
+            any(portal_engine::pace::TOLD),
         ]);
         all.extend(leaving::HEARD.map(str::to_owned));
         all.extend(mails::HEARD.map(str::to_owned));
@@ -226,6 +229,8 @@ impl Extension for Tech {
             notetaker::on_event(records, ev)
                 .await
                 .map_err(|e| e.message)?;
+            server::stress_reported(records, &self.machine, ev).await?;
+            pace::heard(records, ev).await.map_err(|e| e.message)?;
             readings::on_event(records, ev).await?;
             limits::on_event(records, ev).await.map_err(|e| e.message)?;
             Ok(())

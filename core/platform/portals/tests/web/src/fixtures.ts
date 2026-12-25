@@ -177,11 +177,11 @@ export const stressRuns = (over: Partial<StressRuns> = {}): StressRuns => ({
 export const stressLive = (over: Partial<StressLive> = {}): StressLive => ({
   run: stressRun(), live: true, now: '2026-12-10T10:00:10Z',
   samples: [
-    { at: '2026-12-10T10:00:00Z', users: 5, rps: 60, requests: 100, errors: 1, p50Ms: 30, p95Ms: 200, p99Ms: 300 },
-    { at: '2026-12-10T10:00:05Z', users: 20, rps: 80.5, requests: 400, errors: 4, p50Ms: 40, p95Ms: 220, p99Ms: 400 },
+    { at: '2026-12-10T10:00:00Z', users: 5, rps: 60, requests: 100, errors: 1, p50Ms: 30, p95Ms: 200, p99Ms: 300, serverCpu: 41, serverMemory: 62.5 },
+    { at: '2026-12-10T10:00:05Z', users: 20, rps: 80.5, requests: 400, errors: 4, p50Ms: 40, p95Ms: 220, p99Ms: 400, serverCpu: null, serverMemory: null },
   ], ...over,
 });
 export const stressSettings: Saved<StressSettingsData> = {
-  settings: { enabled: true, project: 'p1', repo: 'acme/web', workflow: 'stress.yml', ref: 'main', allowedHost: 'staging.example.com', maxUsers: 50, maxDurationSeconds: 120, abortErrorPercent: 40 },
+  settings: { enabled: true, project: 'p1', repo: 'acme/web', workflow: 'stress.yml', ref: 'main', allowedHost: 'staging.example.com', maxUsers: 50, maxDurationSeconds: 120, abortErrorPercent: 40, stopServerPercent: 90 },
   version: 2, updatedBy: 'root@dashapp.cloud', updatedAt: '2026-12-01T10:00:00Z',
 };

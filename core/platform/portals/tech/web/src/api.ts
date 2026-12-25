@@ -362,6 +362,11 @@ export type Reading = {
 export type ServerInfo = Reading | { readable: false };
 export const serverPath = (org: string, days: number) => at(org, `/server?days=${days}`);
 
+type Pace = { requests: number; failed: number; averageMs: number; p95Ms: number; longestMs: number };
+/** What the portals answered: together, over time, and each of them. */
+export type Traffic = { total: Pace; points: Array<Pace & { at: string }>; portals: Array<Pace & { name: string }> };
+export const trafficPath = (org: string, days: number) => at(org, `/server/traffic?days=${days}`);
+
 /** Sizes in bytes; `parts` are the collections of a database, the indexes of a collection. Null where this portal may not ask. */
 export type Measured = { name: string; parts: number | null; records: number | null; data: number | null; stored: number | null; indexes: number | null };
 export type DatabaseInfo = {

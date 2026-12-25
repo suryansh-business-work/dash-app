@@ -1167,6 +1167,7 @@ automations) hears of it with the texts replaced by "(hidden)".
 | `tech.traffic-rules.snapshot` | Tech, after a change of the rules and when a portal starts | the rules that count for DashApp's own requests (Rate limits) |
 | `tech.portal-modes.snapshot` | Tech, after a change and when a portal starts | which portals are closed now (Portals that are closed) |
 | `<portal>.blocked-requests.created`, `<portal>.traffic.snapshot` | every portal | a caller who went over a limit; the counts of a minute |
+| `<portal>.pace.snapshot` | every portal | requests, errors of the server and answer times of five minutes (`engine/src/pace.rs`), for Tech's server history |
 | `<portal>.member-access.updated` | a portal where an owner or admin limited a member | `{ title, values: { email, readOnly, pages }, changed }` |
 | `<portal>.tours-seen.updated` | a portal where someone took the short tour | `{ title, email, at }`, without an organization |
 | `<portal>.files.created/updated/deleted` | every portal that stores files | `{ id, title, values: { name, mime, size, width, height, module, field, record, uploadedBy, storedAt, url } }` (File events) |

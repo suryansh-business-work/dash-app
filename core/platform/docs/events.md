@@ -37,6 +37,7 @@ The engine sends these for each portal, when they apply:
 | `<portal>.screen-texts.snapshot` | The texts of the screens | Localization |
 | `<portal>.blocked-requests.created` | Requests over a limit | Tech |
 | `<portal>.traffic.snapshot` | How many requests there were | Tech |
+| `<portal>.pace.snapshot` | How fast it answers and how often it fails | Tech |
 | `<portal>.screen-errors.created` | A page broke | Tech |
 | `<portal>.server-errors.created` | The server failed at something | Tech |
 | `platform.snapshot.requested` | A portal started and asks for what it missed | Admin, AI, Integrations, Marketing, Website, Finance, Legal, Tech, Localization, MCP, Time Tracker |
@@ -1436,6 +1437,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `tech.rate-limit-alerts.created` | Rate limit alerts |  |
 | `tech.readings.snapshot` | Readings |  |
 | `tech.server-actions.created` | Server actions |  |
+| `tech.server-load.created` | Server load | Tests |
 | `tech.sign-in-length.snapshot` | Sign in length |  |
 | `tech.slack-messages.created` | Slack messages | Integrations |
 | `tech.traffic-rules.snapshot` | Traffic rules |  |
@@ -1448,6 +1450,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `platform.snapshot.requested` | Every portal | A portal started and asks for what it missed | own code |
 | `*.blocked-requests.created` | Every portal | Requests over a limit | own code |
 | `*.traffic.snapshot` | Every portal | How many requests there were | own code |
+| `*.pace.snapshot` | Every portal | How fast it answers and how often it fails | own code |
 | `customers.account-deletions.created`, `.updated` | Customers | Account deletions | own code |
 | `communications.messages.created`, `.updated` | Communications | Messages | own code |
 | `integrations.deliveries.created`, `.updated` | Integrations | Deliveries | own code |
@@ -1490,6 +1493,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `tests.cases.*` | Tests | Test cases | own code |
 | `tests.test-runs.*` | Tests | Test runs | own code |
 | `tracker.tasks.*` | Time Tracker | Tasks | own code |
+| `tech.server-load.created` | Tech | Server load | own code |
 | `integrations.connection-answers.created` | Integrations | Connection answers | own code |
 
 ## Time Tracker

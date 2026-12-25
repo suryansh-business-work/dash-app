@@ -143,6 +143,8 @@ pub struct Records {
     pub(crate) faults: Arc<crate::ratelimit::RateLimiter>,
     /// The rate limits on this portal's own requests (`limits`).
     pub(crate) traffic: Arc<crate::limits::Traffic>,
+    /// How many requests came, how many failed and how long they took (`pace`).
+    pub(crate) pace: Arc<crate::pace::Pace>,
     /// Whether this portal is closed for a while (`modes`).
     pub mode: Arc<crate::modes::Mode>,
     /// Who used this portal since the last time it was told (`presence`).

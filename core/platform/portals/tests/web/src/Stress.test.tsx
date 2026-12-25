@@ -5,6 +5,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { API, definition, owner, stressLive, stressRun, stressRuns } from './fixtures.ts';
 import { Stress } from './Stress.tsx';
 
+// No canvas here: the figures and their tables are what is looked at.
+vi.mock('react-chartjs-2', () => ({ Line: () => null, Bar: () => null, Doughnut: () => null, PolarArea: () => null }));
+
 const open = (path = '/o/acme') => renderPage(<Stress title="Stress tests" />, { definition, session: owner, path });
 const LIST = `GET ${API}/stress/runs`;
 const START = `POST ${API}/stress/runs`;
@@ -99,7 +102,7 @@ describe('Stress tests', () => {
     mockApi({ [LIST]: stressRuns(), [LIVE()]: stressLive({ live: false, run: stressRun({ status: 'completed', message: 'All went well.', peakUsers: undefined, errorRate: undefined }) }) });
     open('/o/acme?stress=s1');
     expect(await screen.findByText('All went well.')).toBeInTheDocument();
-    expect(screen.getByText('—')).toBeInTheDocument();
+    expect(screen.getAllByText('—')[0]).toBeInTheDocument();
   });
 
   it('asks again by itself while a test is on', async () => {

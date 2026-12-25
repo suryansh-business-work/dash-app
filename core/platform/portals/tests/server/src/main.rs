@@ -96,6 +96,7 @@ impl Extension for Tests {
                 case_files::on_event(records, ev).await?;
                 e2e::on_event(records, ev).await?;
                 errors::on_event(records, ev).await?;
+                stress::on_event(records, ev).await?;
                 tickets::on_event(records, ev).await
             };
             done.await.map_err(|e| format!("{e:?}"))
@@ -107,6 +108,7 @@ impl Extension for Tests {
         all.push(case_log::HEARD.into());
         all.push(e2e::HEARD.into());
         all.push(tickets::HEARD.into());
+        all.push(stress::LOAD.into());
         all.push(portal_engine::asks::HEARD.into());
         all
     }

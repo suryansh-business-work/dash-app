@@ -372,6 +372,7 @@ body (10 a minute per visitor) and answers the id the report names in `screensho
 | `GET verifications`, `POST verifications/{id}/decide` | Exception requests (members: their own); decided once, never by the person who asked. |
 | `GET environments`, `POST environments/names`, `POST environments/server` | Keys by service and environment: set, missing or not used; adding names; comparing with this server's keys file. |
 | `GET server?days=`, `GET database?name=` | The machine now and over 1, 7 or 30 days, with advice; health, sizes and collections of the database. |
+| `GET server/traffic?days=` | Requests, errors of the server and answer times of all portals together, over time and by portal. Every portal tells its sums every five minutes (`<portal>.pace.snapshot`); what never reached a portal is not in it. |
 | `GET server-tools`, `GET/POST server-tools/{path}`, `GET server-tools-file/{id}`, `POST server-tools-piece/{id}?at=` | Platform admins: the [server tools](#server-tools). |
 | `GET note-taker` | Platform admins: the [note taker](#note-taker) of every organization. |
 | `GET/POST/DELETE table-token`, `GET /api/tech/table/{org}/{module}?token=` | A personal token (stored hashed, shown once) that reads a module's records as its owner. |

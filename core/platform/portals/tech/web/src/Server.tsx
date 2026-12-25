@@ -10,7 +10,7 @@ import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
-import { databasePath, serverPath, type DatabaseInfo, type Measured, type Reading, type Room, type ServerInfo } from './api.ts';
+import { databasePath, serverPath, trafficPath, type DatabaseInfo, type Measured, type Reading, type Room, type ServerInfo, type Traffic } from './api.ts';
 import { byteText, Empty, Loaded, Rows, Stats } from './common.tsx';
 
 const SPANS: Array<[number, string]> = [[1, 'Last day'], [7, 'Last 7 days'], [30, 'Last 30 days']];
@@ -41,7 +41,41 @@ export function Server({ title }: Readonly<{ title: string }>) {
       <Loaded<ServerInfo> path={serverPath(org.slug, days)}>
         {(d, reload) => (d.readable ? <Machine info={d} reload={reload} /> : <Alert severity="info">This server cannot be read: only a Linux machine tells how busy it is.</Alert>)}
       </Loaded>
+      <Loaded<Traffic> path={trafficPath(org.slug, days)}>{(d) => <Answers traffic={d} />}</Loaded>
     </Stack>
+  );
+}
+
+const when = (at: string) => at.slice(5, 16).replace('T', ' ');
+
+function Answers({ traffic }: Readonly<{ traffic: Traffic }>) {
+  const { total, points, portals } = traffic;
+  if (total.requests === 0) return <Card title="Requests"><Empty>Nothing is counted yet: every portal tells its requests every five minutes.</Empty></Card>;
+  const labels = points.map((p) => when(p.at));
+  const share = Math.round((total.failed / total.requests) * 1000) / 10;
+  return (
+    <Card title="Requests">
+      <Stats
+        items={[
+          ['Requests', total.requests],
+          ['Errors of the server', total.failed, `${share}% of the requests`],
+          ['Usual answer', `${total.averageMs} ms`, `95 of 100 within ${total.p95Ms} ms`],
+          ['Slowest answer', `${total.longestMs} ms`],
+        ]}
+      />
+      <TrendChart
+        title="Requests and errors" axis="category" labels={labels}
+        series={[{ key: 'requests', label: 'Requests', data: points.map((p) => p.requests) }, { key: 'failed', label: 'Errors', data: points.map((p) => p.failed) }]}
+      />
+      <TrendChart
+        title="Answer time in milliseconds" axis="category" labels={labels}
+        series={[{ key: 'average', label: 'Usual', data: points.map((p) => p.averageMs) }, { key: 'p95', label: '95 of 100 within', data: points.map((p) => p.p95Ms) }]}
+      />
+      <Rows
+        label="Requests by portal" head={['Portal', 'Requests', 'Errors', 'Usual (ms)', '95 of 100 within (ms)', 'Slowest (ms)']} empty=""
+        rows={portals.map((p) => ({ key: p.name, cells: [p.name, p.requests, p.failed, p.averageMs, p.p95Ms, p.longestMs] }))}
+      />
+    </Card>
   );
 }
 
@@ -65,7 +99,7 @@ function Machine({ info, reload }: Readonly<{ info: Reading; reload: () => void 
       <Card title="Over time">
         {info.points.length === 0 ? <Empty>No reading yet: the first one comes within five minutes.</Empty> : (
           <>
-            <TrendChart title="In use" axis="category" format="percent" labels={info.points.map((p) => p.at.slice(5, 16).replace('T', ' '))} series={series} />
+            <TrendChart title="In use" axis="category" format="percent" labels={info.points.map((p) => when(p.at))} series={series} />
             <Rows
               label="Levels" head={['What', 'Usual', 'Highest']} empty=""
               rows={LEVELS.map(([key, label]) => ({ key, cells: [label, `${info.levels[key].usual}%`, `${info.levels[key].peak}%`] }))}

@@ -1141,3 +1141,49 @@ async fn a_person_of_the_organization_is_not_the_platform_team_for_an_ai_client(
     }
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn a_server_that_is_full_twice_stops_the_stress_test() {
+    let w = world().await;
+    let project = w.project("Shop").await;
+    let (id, dispatch, token) = started(&w, &project).await;
+    let path = |what: &str| format!("stress/{dispatch}/{what}");
+    let load = |cpu: f64, memory: f64, from: &str| {
+        let data = json!({ "id": "l1", "title": "", "values": { "run": id, "cpu": cpu, "memory": memory }, "changed": [], "source": null });
+        Envelope::new(stress::LOAD, from, ORG, "platform", 1, data)
+    };
+    // Before the first report there is nothing to write it on.
+    w.ci(&token, &path("claim"), "").await;
+    w.h.send(load(99.0, 99.0, "tech")).await;
+    let report = r#"{"users":5,"requests":50,"errors":0,"rps":10}"#;
+    for (cpu, memory, from) in [
+        (95.0, 40.0, "crm"),
+        (95.0, 40.0, "tech"),
+        (50.0, 95.0, "tech"),
+    ] {
+        let (_, v) = w.ci(&token, &path("report"), report).await;
+        assert_eq!(v["stop"], false, "{v}");
+        w.h.send(load(cpu, memory, from)).await;
+    }
+    let live = w.root_get(&format!("/stress/runs/{id}")).await;
+    assert_eq!(live["samples"][0]["serverCpu"], Value::Null);
+    assert_eq!(live["samples"][2]["serverMemory"], 95.0);
+    w.ci(&token, &path("report"), report).await;
+    w.h.send(load(50.0, 96.04, "tech")).await;
+    let (_, v) = w.ci(&token, &path("report"), report).await;
+    assert_eq!(
+        (&v["stop"], &v["reason"]),
+        (
+            &json!(true),
+            &json!("Stopped: the memory of the server was 96% full, over the limit of 90%.")
+        )
+    );
+    // Said again while it stops, and after it ended, nothing changes.
+    w.h.send(load(99.0, 99.0, "tech")).await;
+    w.h.send(load(99.0, 99.0, "tech")).await;
+    w.ci(&token, &path("finish"), "{}").await;
+    w.h.send(load(99.0, 99.0, "tech")).await;
+    let live = w.root_get(&format!("/stress/runs/{id}")).await;
+    assert_eq!(live["run"]["values"]["status"], "aborted");
+    w.h.drop().await;
+}

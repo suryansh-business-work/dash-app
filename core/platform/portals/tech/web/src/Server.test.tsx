@@ -1,7 +1,7 @@
 import { mockApi, renderPage } from '@dashapp/platform-ui/testing';
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import type { DatabaseInfo, Reading } from './api.ts';
+import type { DatabaseInfo, Reading, Traffic } from './api.ts';
 import { byteText } from './common.tsx';
 import { options, pick, press, TECH } from './fixtures.ts';
 import { Database, Server, upText } from './Server.tsx';
@@ -19,9 +19,21 @@ const reading: Reading = {
   advice: [{ tone: 'success', text: 'The machine has room to spare: nothing needs changing.' }],
 };
 
+const none: Traffic = { total: { requests: 0, failed: 0, averageMs: 0, p95Ms: 0, longestMs: 0 }, points: [], portals: [] };
+const pace = { requests: 400, failed: 2, averageMs: 31, p95Ms: 180, longestMs: 2400 };
+const TRAFFIC = `GET ${TECH}/server/traffic`;
+
 describe('Server', () => {
+  it('shows requests, errors and answer times, of all portals and of each', async () => {
+    mockApi({ [`GET ${TECH}/server`]: { readable: false }, [TRAFFIC]: { total: pace, points: [{ ...pace, at: '2026-12-18T10:00:00Z' }], portals: [{ ...pace, name: 'crm' }] } });
+    renderPage(<Server title="Server" />, options());
+    expect(await screen.findByText('0.5% of the requests')).toBeInTheDocument();
+    expect(screen.getByText('95 of 100 within 180 ms')).toBeInTheDocument();
+    expect(within(screen.getByRole('table', { name: 'Requests by portal' })).getByText('crm')).toBeInTheDocument();
+  });
+
   it('shows the machine now, its levels and advice, and another window', async () => {
-    const api = mockApi({ [`GET ${TECH}/server`]: reading });
+    const api = mockApi({ [`GET ${TECH}/server`]: reading, [TRAFFIC]: none });
     renderPage(<Server title="Server" />, options());
     expect(await screen.findByText('6 GB of 8 GB')).toBeInTheDocument();
     expect(screen.getByText('None set up')).toBeInTheDocument();
@@ -37,7 +49,7 @@ describe('Server', () => {
 
   it('says what it does not know, and when there is no reading at all', async () => {
     const now = { ...reading.now, disk: null, swap: { used: GB / 2, total: GB, percent: 50 }, upSeconds: null, system: null };
-    const api = mockApi({ [`GET ${TECH}/server`]: { ...reading, now, points: [], advice: [] } });
+    const api = mockApi({ [`GET ${TECH}/server`]: { ...reading, now, points: [], advice: [] }, [TRAFFIC]: none });
     const { unmount } = renderPage(<Server title="Server" />, options());
     expect(await screen.findByText(/No reading yet/)).toBeInTheDocument();
     expect(screen.getByText('The database does not say')).toBeInTheDocument();

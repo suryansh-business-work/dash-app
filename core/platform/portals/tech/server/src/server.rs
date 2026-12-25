@@ -3,8 +3,8 @@
 //! kept every five minutes for a month, and plain rules turn it into advice. Nothing here belongs to an organization.
 
 use crate::clock::{DAY_MS, HOUR_MS, format, now_ms};
-use crate::readings;
 use crate::routes::platform;
+use crate::{pace, readings};
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::routing::get;
@@ -14,6 +14,7 @@ use mongodb::bson::{Bson, DateTime, Document, doc};
 use mongodb::options::IndexOptions;
 use mongodb::{Client, Collection, Database, IndexModel};
 use portal_engine::error::{ApiError, ApiResult};
+use portal_engine::events::{Envelope, OUTBOX};
 use portal_engine::http::AppState;
 use portal_engine::records::Records;
 use serde::Deserialize;
@@ -188,6 +189,48 @@ pub async fn full(db: &Database, machine: &Machine) -> Option<Full> {
     })
 }
 
+/// What Tests hears while a stress test runs.
+const LOAD: &str = "tech.server-load.created";
+
+/// A stress test that reported (`tests.stress-runs.updated`) hears how full the machine is at that moment, so that it is
+/// watched and can stop. Only the answer to a running one is a look at the machine: Tests keeps it without a change of
+/// the run, so nothing goes round in circles.
+pub async fn stress_reported(
+    records: &Records,
+    machine: &Machine,
+    ev: &Envelope,
+) -> Result<(), String> {
+    let run = &ev.data["values"];
+    let reported = ev.data["changed"]
+        .as_array()
+        .is_some_and(|c| c.iter().any(|k| k == "lastReportAt"));
+    let ours = ev.kind == "tests.stress-runs.updated" && ev.source == "tests";
+    if !ours || !reported || run["status"] != "running" || !records.events {
+        return Ok(());
+    }
+    let Some(now) = full(&records.db, machine).await else {
+        return Ok(());
+    };
+    let values =
+        json!({ "run": ev.data["id"], "cpu": now.cpu, "memory": now.memory, "disk": now.disk });
+    let data = json!({ "id": ev.id, "title": "", "values": values, "changed": [], "source": null });
+    let ev = Envelope::new(
+        LOAD,
+        "tech",
+        &ev.org_id,
+        readings::PLATFORM,
+        ev.hops + 1,
+        data,
+    );
+    let outbox = records.db.collection::<Document>(OUTBOX);
+    outbox
+        .insert_one(ev.outbox_doc())
+        .await
+        .map_err(|e| e.to_string())?;
+    records.outbox_ready.notify_one();
+    Ok(())
+}
+
 fn samples(db: &Database) -> Collection<Document> {
     db.collection(SAMPLES)
 }
@@ -353,6 +396,26 @@ struct Days {
     days: Option<i64>,
 }
 
+/// The window a page asks for, and how long a point of it lasts.
+fn window(days: Option<i64>) -> (i64, i64) {
+    match days {
+        Some(1) => (1, 2 * EVERY_MS),
+        Some(30) => (30, 4 * HOUR_MS),
+        _ => (7, HOUR_MS),
+    }
+}
+
+async fn traffic(
+    State(s): State<AppState>,
+    h: HeaderMap,
+    Path(org): Path<String>,
+    Query(q): Query<Days>,
+) -> ApiResult<Json<Value>> {
+    platform(&s, &h, &org).await?;
+    let (days, span) = window(q.days);
+    Ok(Json(pace::history(&s.records.db, days, span).await?))
+}
+
 async fn server(
     State(s): State<AppState>,
     Extension(machine): Extension<Machine>,
@@ -362,11 +425,7 @@ async fn server(
 ) -> ApiResult<Json<Value>> {
     platform(&s, &h, &org).await?;
     let db = &s.records.db;
-    let (days, span) = match q.days {
-        Some(1) => (1, 2 * EVERY_MS),
-        Some(30) => (30, 4 * HOUR_MS),
-        _ => (7, HOUR_MS),
-    };
+    let (days, span) = window(q.days);
     let Some(now) = look(db, &machine).await else {
         return Ok(Json(json!({ "readable": false })));
     };
@@ -530,6 +589,7 @@ pub fn router(machine: Machine) -> Router<AppState> {
     Router::new()
         .route("/o/{org}/tech/server", get(server))
         .route("/o/{org}/tech/database", get(database))
+        .route("/o/{org}/tech/server/traffic", get(traffic))
         .layer(Extension(machine))
 }
 
@@ -701,6 +761,46 @@ pub mod tests {
                 .unwrap(),
             0
         );
+        w.h.drop().await;
+    }
+
+    #[tokio::test]
+    async fn a_running_stress_test_hears_how_full_the_machine_is() {
+        let tech = Tech {
+            machine: Machine(pretend),
+            ..Tech::default()
+        };
+        let w = crate::tests::world_with(tech, true).await;
+        let says = |status: &str, changed: &str, from: &str| {
+            let data = json!({ "id": "s1", "title": "", "values": { "status": status }, "changed": [changed], "source": null });
+            Envelope::new(
+                "tests.stress-runs.updated",
+                from,
+                crate::tests::ORG,
+                "runner@tests",
+                0,
+                data,
+            )
+        };
+        for quiet in [
+            says("completed", "lastReportAt", "tests"),
+            says("running", "message", "tests"),
+            says("running", "lastReportAt", "crm"),
+        ] {
+            w.h.send(quiet).await;
+        }
+        assert!(w.h.told(LOAD).await.is_empty());
+        w.h.send(says("running", "lastReportAt", "tests")).await;
+        let told = w.h.told(LOAD).await;
+        assert_eq!(told.len(), 1);
+        assert_eq!(
+            (&told[0]["run"], &told[0]["memory"]),
+            (&json!("s1"), &json!(75.0))
+        );
+        let nothing = Machine(|_| None);
+        let ev = says("running", "lastReportAt", "tests");
+        stress_reported(&w.h.records, &nothing, &ev).await.unwrap();
+        assert_eq!(w.h.told(LOAD).await.len(), 1);
         w.h.drop().await;
     }
 }
