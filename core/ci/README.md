@@ -12,6 +12,7 @@ Scripts behind `.github/workflows/dashapp-deploy.yml` and `certificates.yml`. No
 | `sonar.mjs` | Result of the SonarQube scan (advisory). |
 | `report.mjs` | Writes the one short comment on the pull request. What a run did not test keeps its last result. |
 | `ai-cost.mjs` | Adds AI tokens and cost to that comment. Run it on your machine after a push (`node core/ci/ai-cost.mjs`): it measures the Claude Code transcripts there. |
+| `mac-again.mjs` | Starts a job again that GitHub cancelled because no Mac was free within 15 minutes; only the newest run of a workflow and branch, at most 8 times. |
 | `certificates.sh` | Days left on every public certificate; with 5 or fewer the workflow has the server renew. |
 
 A merge of a commit that passed on `staging` into `main` changes no file compared with it, so that run reuses every image and goes straight to the deployment.
