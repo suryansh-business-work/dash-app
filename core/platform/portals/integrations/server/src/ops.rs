@@ -55,6 +55,7 @@ pub fn changes(kind: &str) -> bool {
             | "vobiz.attach"
             | "vobiz.detach"
             | "vobiz.browser-setup"
+            | "voice-agent.answer"
             | "mcp.call"
             | "github.workflow-dispatch"
             | "drive.share"

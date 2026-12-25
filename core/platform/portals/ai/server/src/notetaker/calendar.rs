@@ -8,13 +8,13 @@
 //! cancelled. With the switch off, or the calendar disconnected, what was booked from it is cancelled.
 
 use super::access::{desk_of, use_refusal};
-use super::actions::{ScheduleInput, meet_link};
+use super::actions::{ScheduleInput, guests_of, meet_link};
 use super::requests::why;
 use super::settings;
 use super::store;
 use crate::calls::{expiring, in_days};
 use crate::desk::{Desk, obj, refuse};
-use crate::util::{instant_ms, iso, now_ms, text_or};
+use crate::util::{instant_ms, iso, list, now_ms, text_or};
 use axum::http::StatusCode;
 use mongodb::bson::{Bson, Document, doc};
 use portal_engine::asks::Line;
@@ -67,6 +67,7 @@ struct Event {
     title: String,
     link: String,
     start: i64,
+    guests: Vec<String>,
 }
 
 fn events_of(org: &str, account: &str, said: &Value) -> Vec<Event> {
@@ -83,6 +84,7 @@ fn events_of(org: &str, account: &str, said: &Value) -> Vec<Event> {
                 title: text_or(&v, "title").chars().take(200).collect(),
                 link: meet_link(&text_or(&v, "link"))?,
                 start,
+                guests: guests_of(&list(&v, "guests")),
             })
         })
         .collect()
@@ -136,7 +138,9 @@ async fn accounts(records: &Records, org: &str) -> ApiResult<Vec<Account>> {
 
 /// Moves the meeting that was booked for an event, unless the note taker is in it already or somebody cancelled it.
 async fn move_meeting(desk: &Desk, meeting: &str, e: &Event) -> ApiResult<()> {
-    let set = obj(json!({ "scheduledAt": iso(e.start), "meetUrl": e.link, "title": e.title }));
+    let set = obj(
+        json!({ "scheduledAt": iso(e.start), "meetUrl": e.link, "title": e.title, "guests": e.guests }),
+    );
     let mut moved = false;
     let done = store::change(&desk.records, &desk.org, meeting, &desk.email, |m| {
         moved = text_or(&m.values, "status") == "scheduled";
@@ -173,6 +177,7 @@ async fn keep(desk: &Desk, account: &str, e: &Event) -> ApiResult<()> {
             meet_url: Some(e.link.clone()),
             scheduled_at: Some(iso(e.start)),
             consent: true,
+            guests: e.guests.clone(),
             ..ScheduleInput::default()
         };
         match desk.schedule_meeting(&input).await {

@@ -2,6 +2,7 @@
 //! Placing an AI call reaches a real person, so it also needs `confirm: true`.
 
 use crate::leads::ai_calls::{self, StartAiCall};
+use crate::leads::answering;
 use crate::leads::call_workflows::{self, WorkflowInput};
 use crate::leads::calling::{self, DeviceCall};
 use portal_engine::mcp::{McpTool, ToolCall};
@@ -95,6 +96,22 @@ pub fn tools() -> Vec<McpTool> {
             |call: ToolCall, a: Id| async move { ai_calls::refresh(&call.state.records, &call.org, &a.id, &call.actor.email).await },
         ),
         McpTool::read(
+            "crm_get_ai_answering",
+            "When the AI agent takes the organization's incoming calls (never, unanswered, always), what it says, the number that rings it and the revision.",
+            |call: ToolCall, _: NoArgs| async move { answering::view(&call.state.records, &call.org).await },
+        ),
+        McpTool::write(
+            "crm_save_ai_answering",
+            "Chooses when the AI agent takes incoming calls and what it says. With always no person's phone rings, so ask first. Owners and admins only.",
+            |call: ToolCall, a: answering::Choice| async move {
+                if call.person.as_ref().is_some_and(|p| !p.manages()) {
+                    return Err(portal_engine::error::ApiError::forbidden("Only the organization's owners and admins can change CRM settings."));
+                }
+                answering::save(&call.state.records, &call.org, &a, &call.actor.email).await
+            },
+        )
+        .confirmed(),
+        McpTool::read(
             "crm_call_workflows",
             "Every AI call workflow with its steps and branches, active first.",
             |call: ToolCall, _: NoArgs| async move { call_workflows::list(&call.state.records, &call.org).await },
@@ -120,7 +137,7 @@ pub fn tools() -> Vec<McpTool> {
             "crm_preview_call_workflow",
             "What the AI reads about a workflow on a call with this lead, with the lead's live data.",
             |call: ToolCall, a: PreviewArgs| async move {
-                call_workflows::preview(&call.state.records, &call.org, &a.id, &a.lead).await
+                call_workflows::preview(&call.state.records, &call.org, &a.id, &a.lead, &call.actor.email).await
             },
         ),
     ]

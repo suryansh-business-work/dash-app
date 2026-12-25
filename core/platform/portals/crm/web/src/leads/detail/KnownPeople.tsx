@@ -2,8 +2,10 @@
  * "Already a member or customer" on the lead page: the people of the organization this lead's email or phone matches
  * (told by the other portals), why it matched, and a way to say by hand that two are the same person, or are not.
  */
-import { Card, errorMessage, notifyError, notifySuccess, StatusChip, usePortal } from '@dashapp/platform-ui';
+import { Card, errorMessage, formatDate, notifyError, notifySuccess, StatusChip, usePortal } from '@dashapp/platform-ui';
+import PhoneAndroidOutlined from '@mui/icons-material/PhoneAndroidOutlined';
 import Button from '@mui/material/Button';
+import Chip from '@mui/material/Chip';
 import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
@@ -12,11 +14,14 @@ import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { findPeople, setSamePerson, type KnownPeople, type KnownPerson } from './meetingsApi.ts';
+import { findPeople, setSamePerson, type KnownPeople, type KnownPerson, type SignedIn } from './meetingsApi.ts';
 import { useFind } from './useFind.ts';
 
 /** "Already a member", "Already a customer", "Already a team member": what the badge on the lead says. */
 export const knownLabel = (p: Pick<KnownPerson, 'kind' | 'label'>) => `Already a ${p.label.toLowerCase()}`;
+
+/** The app and the phone somebody is signed in on: "Shop, Pixel 9". */
+export const deviceName = (d: SignedIn) => [d.app, d.device].filter(Boolean).join(', ');
 
 const VIA: Record<string, string> = { email: 'Same email address', phone: 'Same phone number', hand: 'You said this is the same person' };
 
@@ -28,7 +33,12 @@ function Person({ p, action }: Readonly<{ p: KnownPerson; action?: ReactNode }>)
       <StatusChip label={p.label} tone={p.kind === 'customer' ? 'info' : 'good'} />
       <Stack sx={{ flexGrow: 1, minWidth: 0 }}>
         <Typography variant="body2" sx={{ fontWeight: 600 }}>{nameOf(p)}</Typography>
-        <Typography variant="caption" color="text.secondary">{[p.email, p.phone, VIA[p.via]].filter(Boolean).join(' · ')}</Typography>
+        <Typography variant="caption" color="text.secondary">{[p.email, p.phone, VIA[p.via], p.lastSeen && `Last seen ${formatDate(p.lastSeen)}`].filter(Boolean).join(' · ')}</Typography>
+        {p.devices.length > 0 && (
+          <Stack direction="row" spacing={0.5} useFlexGap sx={{ flexWrap: 'wrap', mt: 0.5 }}>
+            {p.devices.map((d) => <Chip key={deviceName(d)} size="small" variant="outlined" icon={<PhoneAndroidOutlined />} label={deviceName(d)} />)}
+          </Stack>
+        )}
       </Stack>
       {action}
     </Stack>

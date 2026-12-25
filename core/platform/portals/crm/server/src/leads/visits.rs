@@ -115,6 +115,7 @@ async fn newcomer(
         ("name".to_owned(), json!(name)),
         ("email".to_owned(), json!(email)),
         ("notes".to_owned(), json!(format!("Booked: {}", of("what")))),
+        ("origin".to_owned(), json!("Booking")),
     ]);
     if !of("phone").is_empty() {
         values.insert("phone".into(), json!(of("phone")));

@@ -3,6 +3,7 @@
 //! admin.
 
 use crate::leads::ai_calls::{self, StartAiCall};
+use crate::leads::answering;
 use crate::leads::call_workflows::{self, WorkflowInput};
 use crate::leads::calling::{self, DeviceCall};
 use axum::Json;
@@ -13,7 +14,7 @@ use axum::routing::{get, post};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::http::AppState;
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 type Res = ApiResult<Json<Value>>;
 
@@ -26,6 +27,10 @@ pub fn router() -> Router<AppState> {
         .route("/o/{org}/crm/calls/{log}/browser", post(browser_event))
         .route("/o/{org}/crm/calls/{log}/incoming", post(incoming))
         .route("/o/{org}/crm/ai-calls", post(start_ai))
+        .route(
+            "/o/{org}/crm/settings/ai-answering",
+            get(answering).put(save_answering),
+        )
         .route("/o/{org}/crm/ai-calls/{log}/refresh", post(refresh_ai))
         .route(
             "/o/{org}/crm/call-workflows",
@@ -51,7 +56,7 @@ async fn manager(state: &AppState, headers: &HeaderMap, org: &str) -> ApiResult<
         Ok(email)
     } else {
         Err(ApiError::forbidden(
-            "Only an owner or admin changes call workflows.",
+            "Only an owner or admin changes how calls are handled.",
         ))
     }
 }
@@ -170,6 +175,30 @@ async fn refresh_ai(
     ))
 }
 
+/// When the AI agent takes incoming calls and what it says.
+async fn answering(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(org): Path<String>,
+) -> Res {
+    let (_, manages) = member(&state, &headers, &org).await?;
+    let mut out = answering::view(&state.records, &org).await?;
+    out["canManage"] = json!(manages);
+    Ok(Json(out))
+}
+
+async fn save_answering(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(org): Path<String>,
+    Json(b): Json<answering::Choice>,
+) -> Res {
+    let who = manager(&state, &headers, &org).await?;
+    let mut out = answering::save(&state.records, &org, &b, &who).await?;
+    out["canManage"] = json!(true);
+    Ok(Json(out))
+}
+
 async fn workflows(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -235,8 +264,8 @@ async fn preview(
     Path((org, id)): Path<(String, String)>,
     Query(q): Query<LeadQuery>,
 ) -> Res {
-    member(&state, &headers, &org).await?;
+    let (who, _) = member(&state, &headers, &org).await?;
     Ok(Json(
-        call_workflows::preview(&state.records, &org, &id, &q.lead).await?,
+        call_workflows::preview(&state.records, &org, &id, &q.lead, &who).await?,
     ))
 }

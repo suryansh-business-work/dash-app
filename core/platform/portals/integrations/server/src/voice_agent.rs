@@ -2,6 +2,9 @@
 //! (`voice-agent.call`: the number, the agent's instructions, its first sentence, a reference of the asker and the steps it may run at the asker's address while it talks) and
 //! later how it went (`voice-agent.result`: status, length, cost, recording link and transcript). The key stays
 //! here; only what the provider says of the call goes back.
+//!
+//! The agent can also pick up: `voice-agent.answer` puts an assistant on the connection's number (or takes it off), and
+//! `voice-agent.answered` lists the calls it took since a time.
 
 use crate::http::{Ctx, json_or_error};
 use crate::oauth::value_str;
@@ -132,7 +135,10 @@ fn assistant(conn: &Conn, args: &Value) -> Result<Value, String> {
     if !first.is_empty() {
         a["firstMessage"] = json!(first);
     }
-    let voice = conn.cfg("voice_id");
+    // One call may speak with another voice than the connection's.
+    let voice = Some(text(args, "voice"))
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| conn.cfg("voice_id"));
     if !voice.is_empty() {
         let provider = Some(conn.cfg("voice_provider"))
             .filter(|p| !p.is_empty())
@@ -140,6 +146,77 @@ fn assistant(conn: &Conn, args: &Value) -> Result<Value, String> {
         a["voice"] = json!({ "provider": provider, "voiceId": voice });
     }
     Ok(a)
+}
+
+fn is_id(id: &str) -> bool {
+    !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
+/// Whether the agent picks up calls to the connection's number, and what it does then: the assistant is made (or the
+/// one named changed) and put on the number. Answers its id and the number that rings it.
+async fn answer(ctx: &Ctx, conn: &Conn, args: &Value) -> Result<Value, String> {
+    let number = format!("/phone-number/{}", conn.cfg("phone_number_id"));
+    let put = async |assistant: Value| {
+        let body = json!({ "assistantId": assistant });
+        send(req(ctx, conn, reqwest::Method::PATCH, &number).json(&body)).await
+    };
+    if args["on"] != json!(true) {
+        put(Value::Null).await?;
+        return Ok(json!({ "assistant": "", "number": "" }));
+    }
+    let mut body = assistant(conn, args)?;
+    body["name"] = json!("DashApp incoming calls");
+    let known = text(args, "assistant");
+    let changed = if is_id(&known) {
+        let path = format!("/assistant/{known}");
+        // Somebody may have deleted it at the provider: then a new one is made.
+        send(req(ctx, conn, reqwest::Method::PATCH, &path).json(&body))
+            .await
+            .ok()
+    } else {
+        None
+    };
+    let made = match changed {
+        Some(v) => v,
+        None => send(req(ctx, conn, reqwest::Method::POST, "/assistant").json(&body)).await?,
+    };
+    let id = value_str(&made["id"]);
+    if id.is_empty() {
+        return Err("Vapi did not make the assistant.".into());
+    }
+    let on = put(json!(id)).await?;
+    let number = e164(&value_str(&on["number"]))
+        .map_err(|_| "This Vapi number has no phone number that can be called. Choose another one in Integrations.")?;
+    Ok(json!({ "assistant": id, "number": number }))
+}
+
+/// The calls the agent picked up since a time (RFC 3339) that are over: who called, when, and how each went.
+async fn answered(ctx: &Ctx, conn: &Conn, args: &Value) -> Result<Value, String> {
+    let since = text(args, "since");
+    if ms(&json!(since)).is_none() {
+        return Err("Say since when.".into());
+    }
+    let ask = req(ctx, conn, reqwest::Method::GET, "/call").query(&[
+        ("phoneNumberId", conn.cfg("phone_number_id").as_str()),
+        ("createdAtGt", since.as_str()),
+        ("limit", "100"),
+    ]);
+    let all = send(ask).await?;
+    let over = |c: &&Value| c["type"] == "inboundPhoneCall" && c["status"] == "ended";
+    let calls: Vec<Value> = all
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(over)
+        .map(|c| {
+            let mut v = result_of(c);
+            v["from"] = json!(value_str(&c["customer"]["number"]));
+            v["at"] = json!(value_str(&c["createdAt"]));
+            v["endedAt"] = json!(value_str(&c["endedAt"]));
+            v
+        })
+        .collect();
+    Ok(json!({ "calls": calls }))
 }
 
 /// One piece of work of an AI voice agent connection.
@@ -163,12 +240,14 @@ pub async fn work(ctx: &Ctx, conn: &Conn, kind: &str, args: &Value) -> Result<Va
         }
         "voice-agent.result" => {
             let id = text(args, "id");
-            if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+            if !is_id(&id) {
                 return Err("Give the call's id.".into());
             }
             let v = send(req(ctx, conn, reqwest::Method::GET, &format!("/call/{id}"))).await?;
             Ok(result_of(&v))
         }
+        "voice-agent.answer" => answer(ctx, conn, args).await,
+        "voice-agent.answered" => answered(ctx, conn, args).await,
         _ => Err("An AI voice agent cannot do this.".into()),
     }
 }

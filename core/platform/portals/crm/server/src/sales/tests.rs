@@ -86,20 +86,39 @@ async fn names_and_links_complete_each_other() {
 }
 
 #[tokio::test]
-async fn a_won_deal_makes_a_client() {
+async fn a_deal_moves_its_client_forward() {
     let c = Crew::new(false, false).await;
-    let blue = make(&c, "companies", json!({ "name": "Blue" })).await;
-    let read = async || {
-        let path = format!("/m/companies/{}", id(&blue));
-        c.raw_ok(&c.owner, Method::GET, &path, None).await["values"]["status"].clone()
+    let blue = make(
+        &c,
+        "companies",
+        json!({ "name": "Blue", "origin": "typed" }),
+    )
+    .await;
+    let asha = make(
+        &c,
+        "contacts",
+        json!({ "name": "Asha", "lifecycle": "fan" }),
+    )
+    .await;
+    // Where they came from cannot be typed, on a new record or an old one.
+    assert_eq!(blue["values"]["origin"], "Added by sam@acme.com");
+    let blue = change(&c, "companies", &blue, json!({ "origin": "other" })).await;
+    assert_eq!(blue["values"]["origin"], "Added by sam@acme.com");
+    let see = async |module: &str, r: &Value, key: &str| {
+        let path = format!("/m/{module}/{}", id(r));
+        c.raw_ok(&c.owner, Method::GET, &path, None).await["values"][key].clone()
     };
-    let deal = json!({ "id": "d1", "title": "D", "values": { "stage": "proposal", "account": blue["id"] }, "changed": ["stage"] });
+    let read = async || see("companies", &blue, "status").await;
+    let deal = json!({ "id": "d1", "title": "D", "values": { "stage": "proposal", "account": blue["id"], "person": asha["id"] }, "changed": ["stage"] });
     hear(&c, "crm.deals.updated", deal.clone()).await;
     assert_eq!(read().await, "prospect");
+    assert_eq!(see("companies", &blue, "lifecycle").await, "opportunity");
     let mut won = deal;
     won["values"]["stage"] = json!("won");
     hear(&c, "crm.deals.updated", won).await;
     assert_eq!(read().await, "client");
+    assert_eq!(see("companies", &blue, "lifecycle").await, "customer");
+    assert_eq!(see("contacts", &asha, "lifecycle").await, "fan");
 }
 
 #[tokio::test]
@@ -145,6 +164,9 @@ async fn a_lead_becomes_a_contact_a_company_and_a_deal() {
         (&v["account"], &v["person"], &v["lead"]),
         (&made["company"]["id"], &made["contact"]["id"], &json!(lead))
     );
+    let path = format!("/m/contacts/{}", id(&made["contact"]));
+    let asha = c.raw_ok(&c.member, Method::GET, &path, None).await;
+    assert_eq!(asha["values"]["origin"], "Lead: Blue Cafe");
     assert_eq!(
         (&v["value"], &v["name"], &v["company"]),
         (&json!(5000.0), &json!("Blue Cafe"), &json!("Blue Ltd"))
@@ -308,6 +330,142 @@ async fn a_page_shows_everything_that_happened() {
     );
     assert_eq!(line("email")["detail"], "Ten please");
     assert_eq!(line("deal")["link"], format!("/deals/{deal}"));
+    // A meeting that names no lead goes where its guests are; one with strangers goes nowhere.
+    let met = |guests: Value| json!({ "id": "g1", "values": { "title": "Tasting", "status": "completed", "scheduledAt": "2026-12-24T10:00:00Z", "owner": "sam@acme.com", "guests": guests } });
+    let meetings = async |module: &str, id: &str| {
+        kinds(module, id)
+            .await
+            .iter()
+            .filter(|k| *k == "meeting")
+            .count()
+    };
+    hear(
+        &c,
+        "ai.meetings.created",
+        met(json!(["x@y.in", "Second@blue.in"])),
+    )
+    .await;
+    assert_eq!(meetings("contacts", contact).await, 1);
+    let second = make(
+        &c,
+        "contacts",
+        json!({ "name": "Bina", "email": "second@blue.in", "account": company }),
+    )
+    .await;
+    let second = second["id"].as_str().unwrap();
+    hear(
+        &c,
+        "ai.meetings.updated",
+        met(json!(["x@y.in", "Second@blue.in"])),
+    )
+    .await;
+    assert_eq!(
+        (
+            meetings("contacts", contact).await,
+            meetings("contacts", second).await,
+            meetings("companies", company).await
+        ),
+        (1, 1, 2)
+    );
+    let notes = json!({ "id": "g1", "values": { "summary": "They liked it", "reviewedBy": "sam@acme.com" } });
+    hear(&c, "ai.meeting-notes.created", notes).await;
+    let p = c
+        .ok(
+            &c.member,
+            Method::GET,
+            &format!("/contacts/{second}/page"),
+            None,
+        )
+        .await;
+    assert_eq!(p["timeline"][0]["detail"], "They liked it", "{p}");
+    let (_, all) = c.call(&c.member, Method::GET, "/meetings", None).await;
+    assert!(!all.to_string().contains("Tasting"), "{all}");
+    // With a lead among the guests it is the lead's; the company shows it once.
+    hear(
+        &c,
+        "ai.meetings.updated",
+        met(json!(["second@blue.in", "asha@blue.in"])),
+    )
+    .await;
+    assert_eq!(
+        (
+            meetings("companies", company).await,
+            meetings("contacts", contact).await
+        ),
+        (2, 2)
+    );
+    hear(&c, "ai.meetings.updated", met(json!([]))).await;
+    assert_eq!(meetings("companies", company).await, 1);
+    // What other portals have of them: by the address of their people, or by the company's name.
+    let of = |id: &str, values: Value| json!({ "id": id, "values": values });
+    let invoice = |status: &str| {
+        of(
+            "i1",
+            json!({ "number": "INV-1", "customer": "Blue Ltd", "customerEmail": "asha@blue.in", "amount": 500.0, "balanceDue": 200.0, "status": status, "dueDate": "2027-01-10" }),
+        )
+    };
+    hear(&c, "finance.invoices.updated", invoice("sent")).await;
+    hear(&c, "finance.payments.created", of("p1", json!({ "reference": "PAY-1", "customerEmail": "asha@blue.in", "total": 300, "status": "success" }))).await;
+    hear(
+        &c,
+        "tracker.projects.created",
+        of(
+            "j1",
+            json!({ "name": "Shop fit", "client": " blue  LTD ", "status": "open" }),
+        ),
+    )
+    .await;
+    hear(
+        &c,
+        "tracker.projects.created",
+        of("j2", json!({ "name": "Inside work", "status": "open" })),
+    )
+    .await;
+    hear(&c, "legal.contracts.created", of("k1", json!({ "contractNo": "C-1", "title": "Supply", "counterparty": "Blue Ltd", "status": "active", "value": 900 }))).await;
+    let page = async |who: &str, path: String| c.ok(who, Method::GET, &path, None).await;
+    // Sam may open only the CRM: no invoices, projects or contracts.
+    let p = page(&c.member, format!("/companies/{company}/page")).await;
+    assert_eq!(
+        (&p["business"], &p["totals"]["owed"]),
+        (&json!([]), &json!(0.0))
+    );
+    let p = page(&c.owner, format!("/companies/{company}/page")).await;
+    let mut titles: Vec<&str> = p["business"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b["title"].as_str().unwrap())
+        .collect();
+    titles.sort_unstable();
+    assert_eq!(
+        titles,
+        ["C-1 Supply", "Invoice INV-1", "Payment PAY-1", "Shop fit"]
+    );
+    assert_eq!(p["totals"]["owed"], 200.0);
+    let one = p["business"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["kind"] == "invoice")
+        .unwrap();
+    assert_eq!(
+        (&one["amount"], &one["due"]),
+        (&json!(500.0), &json!("2027-01-10"))
+    );
+    assert!(one["link"].as_str().unwrap().ends_with("/o/acme/invoices"));
+    // A person's page goes by their address alone; a cancelled invoice is not owed, one back in draft is gone.
+    hear(&c, "finance.invoices.updated", invoice("cancelled")).await;
+    let p = page(&c.owner, format!("/contacts/{contact}/page")).await;
+    assert_eq!(
+        (
+            p["business"].as_array().unwrap().len(),
+            &p["totals"]["owed"]
+        ),
+        (2, &json!(0.0))
+    );
+    hear(&c, "finance.invoices.updated", invoice("draft")).await;
+    let p = page(&c.owner, format!("/contacts/{contact}/page")).await;
+    assert_eq!(p["business"].as_array().unwrap().len(), 1);
     hear(&c, "support.tickets.deleted", ticket).await;
     assert!(
         !kinds("contacts", contact)

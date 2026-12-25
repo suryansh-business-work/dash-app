@@ -207,6 +207,7 @@ async fn one(
             _ => return Err(ApiError::bad_request(SEVERAL)),
         }
     }
+    let origin = format!("A file {} imported", actor.email);
     if module == COMPANIES {
         let name = text(&values, "name").unwrap_or_default();
         if !name.is_empty() && named(records, org, COMPANIES, &name).await?.is_some() {
@@ -217,6 +218,7 @@ async fn one(
     {
         let mut c = Map::new();
         c.insert("name".into(), json!(name));
+        c.insert("origin".into(), json!(origin));
         let made = records.create(org, COMPANIES, &c, None, actor).await?;
         values.insert("account".into(), json!(made.id));
     }
@@ -234,6 +236,9 @@ async fn one(
         if let [person] = &found[..] {
             values.insert("person".into(), json!(person.id));
         }
+    }
+    if module != DEALS {
+        values.insert("origin".into(), json!(origin));
     }
     super::complete(records, org, module, &mut values).await?;
     let made = records.create(org, module, &values, None, actor).await?;

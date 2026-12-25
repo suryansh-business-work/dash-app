@@ -17,6 +17,7 @@ fn next(xml: &str) -> String {
 
 #[tokio::test]
 async fn a_call_rings_the_named_phones_then_the_shared_one_and_the_portals_hear_the_end() {
+    crate::voice::init("https://integrations.dashapp.cloud/", b"k");
     let (ctx, _) = mock(vec![]).await;
     let h = harness(ctx).await;
     let setup = json!({ "auth_id": "A1", "from": "+911234567890", "auth_token": "t", "ring_people": "yes",
@@ -84,6 +85,25 @@ async fn a_call_rings_the_named_phones_then_the_shared_one_and_the_portals_hear_
     );
     let ended = sent(&h, "integrations.inbound-calls.updated").await;
     assert_eq!(ended.len(), 2);
+
+    // An agent after everybody, and one instead of everybody.
+    let (_, xml) = outside(&h, Method::POST, path, &ring.replace("u1", "u3"), None).await;
+    let last = json!({ "reference": "u3", "phones": [], "last": "+1 415 555 0100" });
+    route(&h.records, &c, &last).await.unwrap();
+    let shared = step(&xml, "").await;
+    assert!(shared.contains("<Number>919833333333</Number>"), "{shared}");
+    let agent = step(&shared, "DialStatus=no-answer").await;
+    assert!(agent.contains("<Number>14155550100</Number>"), "{agent}");
+    step(&agent, "DialStatus=completed").await;
+    let ended = sent(&h, "integrations.inbound-calls.updated").await;
+    assert_eq!(ended[2]["data"]["values"]["callerId"], "+911234567890");
+    let (_, xml) = outside(&h, Method::POST, path, &ring.replace("u1", "u4"), None).await;
+    let only = json!({ "reference": "u4", "phones": ["+1 415 555 0100"], "only": true });
+    route(&h.records, &c, &only).await.unwrap();
+    let agent = step(&xml, "").await;
+    assert!(agent.contains("<Number>14155550100</Number>"), "{agent}");
+    let sorry = step(&agent, "DialStatus=busy").await;
+    assert!(sorry.contains("<Hangup/>"), "{sorry}");
 
     let wrong = format!("/api/voice/ring/{id}/nope?n=0");
     assert_eq!(

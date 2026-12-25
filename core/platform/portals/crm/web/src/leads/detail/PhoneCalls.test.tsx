@@ -76,6 +76,7 @@ describe('AI call', () => {
     const api = mockApi({
       [`POST ${CRM}/call-prompts/table`]: prompts,
       [`GET ${CRM}/call-workflows`]: workflows,
+      ['POST /api/o/acme/m/call-scripts']: { id: 'p3' },
       [`POST ${CRM}/ai-calls`]: { id: 'k2', status: 'RINGING', errorMessage: '' },
     });
     const onStarted = vi.fn();
@@ -90,10 +91,17 @@ describe('AI call', () => {
     expect(screen.queryByRole('option', { name: 'Paused' })).not.toBeInTheDocument();
     await userEvent.click(await screen.findByRole('option', { name: 'Booking' }));
     await userEvent.type(screen.getByLabelText(/First sentence/), 'Hello from the team');
+    await userEvent.type(screen.getByLabelText(/Voice id/), 'asha-hi');
+    await userEvent.click(screen.getByRole('button', { name: 'New call prompt' }));
+    const prompt = await screen.findByRole('dialog', { name: 'Add Static Content' });
+    await userEvent.type(within(prompt).getByLabelText(/^Name/), 'Follow up');
+    await userEvent.type(within(prompt).getByLabelText(/Static content/), 'Ask how it went');
+    await userEvent.click(within(prompt).getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(api.to(`POST ${CRM}/call-prompts/table`)).toHaveLength(2));
     await userEvent.click(screen.getByRole('button', { name: 'Start AI call' }));
     await waitFor(() => expect(onStarted).toHaveBeenCalled());
     expect(api.to(`POST ${CRM}/ai-calls`)[0]!.body).toEqual({
-      lead: 'l1', to: '+91 98765 43210', contactName: 'Asha', prompt: 'p1', workflow: 'w1', goal: '', firstMessage: 'Hello from the team',
+      lead: 'l1', to: '+91 98765 43210', contactName: 'Asha', prompt: 'p1', workflow: 'w1', goal: '', firstMessage: 'Hello from the team', voice: 'asha-hi',
     });
   });
 

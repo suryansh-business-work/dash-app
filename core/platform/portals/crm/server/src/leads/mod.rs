@@ -5,6 +5,9 @@
 pub mod activity;
 pub mod ai;
 pub mod ai_calls;
+pub mod answering;
+#[cfg(test)]
+mod answering_tests;
 pub mod audience;
 mod audience_routes;
 pub mod broadcasts;
@@ -176,6 +179,7 @@ pub fn senders() -> Vec<portal_engine::sender::SenderKind> {
 pub fn schedules() -> Vec<portal_engine::schedule::Schedule> {
     let mut all = broadcasts::schedules();
     all.extend(ai_calls::schedules());
+    all.extend(answering::schedules());
     all.extend(due::schedules());
     all
 }

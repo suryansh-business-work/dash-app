@@ -5,7 +5,7 @@ import { meetingSchema, notesSchema, notetakerSettingsSchema, sharingSchema, spe
 
 const errors = (...form: Parameters<typeof checkForm>) => checkForm(...form).errors;
 
-const meet = { how: 'meet', title: 'Planning', meetUrl: 'https://meet.google.com/abc-defg-hij', when: 'now', startsAt: '', language: 'mixed', use: 'general', consent: true, text: '', fileName: '' };
+const meet = { how: 'meet', title: 'Planning', meetUrl: 'https://meet.google.com/abc-defg-hij', when: 'now', startsAt: '', language: 'mixed', use: 'general', guests: '', consent: true, text: '', fileName: '' };
 const words = { ...meet, how: 'words', meetUrl: '', consent: false, text: 'Asha: Hello' };
 
 describe('the forms of the note taker', () => {
@@ -16,6 +16,11 @@ describe('the forms of the note taker', () => {
     });
     expect(errors(meetingSchema, { ...meet, meetUrl: 'https://zoom.us/j/1' })).toEqual({ meetUrl: 'Use a Google Meet link, like https://meet.google.com/abc-defg-hij.' });
     expect(errors(meetingSchema, { ...meet, meetUrl: 'https://meet.google.com/abc-defg-hij?authuser=1' })).toEqual({});
+  });
+
+  it('reads who was invited from the addresses typed', () => {
+    expect(checkForm(meetingSchema, { ...meet, guests: 'ravi@blue.in, asha@blue.in' }).value).toMatchObject({ guests: ['ravi@blue.in', 'asha@blue.in'] });
+    expect(errors(meetingSchema, { ...meet, guests: 'ravi' })).toEqual({ guests: 'Enter email addresses separated by commas or lines.' });
   });
 
   it('needs a time only for a meeting booked for later', () => {

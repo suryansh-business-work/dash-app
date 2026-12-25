@@ -14,6 +14,7 @@ mod tests;
 
 use crate::Crm;
 use crate::data::table::{Filter, Sort, TableQuery};
+use crate::leads::site_emails;
 use crate::quality::engine::Decision;
 use crate::quality::events::Via;
 use crate::quality::providers::Outside;
@@ -69,8 +70,25 @@ pub fn router(crm: Arc<Crm>) -> Router<AppState> {
             "/o/{org}/crm/research/settings",
             get(get_settings).put(put_settings),
         )
+        .route(
+            "/o/{org}/crm/companies/{id}/google-rating",
+            post(google_rating),
+        )
         .merge(repeat::router())
         .layer(Extension(crm))
+}
+
+async fn google_rating(
+    State(state): State<AppState>,
+    Extension(crm): Ext,
+    headers: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+) -> Res {
+    let by = who(&state, &headers, &org).await?.email;
+    let outside = Outside::of(&crm, &state.records, &org).await;
+    Ok(Json(
+        site_emails::rate(&state.records, &outside, &org, &id, &by).await?,
+    ))
 }
 
 /// Owners, admins and the operator manage every repeat; a member only their own.
@@ -661,6 +679,13 @@ pub struct JobStatusArgs {
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct CompanyArgs {
+    /// Company id.
+    pub company: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct JobsArgs {
     /// 1 to 100 (default 20).
     #[serde(default)]
@@ -678,8 +703,21 @@ fn eq(field: &str, v: Option<String>) -> Option<Filter> {
 
 #[allow(clippy::too_many_lines)]
 pub fn mcp_tools(crm: Arc<Crm>) -> Vec<McpTool> {
+    let rating = crm.clone();
     let (c0, c1, c2, c3, c4) = (crm.clone(), crm.clone(), crm.clone(), crm.clone(), crm);
     vec![
+        McpTool::write(
+            "crm_google_rating",
+            "Looks a company up on Google and keeps its rating, number of reviews and profile link on the company.",
+            move |call: ToolCall, a: CompanyArgs| {
+                let crm = rating.clone();
+                async move {
+                    let (records, org) = (&call.state.records, &call.org);
+                    let outside = Outside::of(&crm, records, org).await;
+                    site_emails::rate(records, &outside, org, &a.company, &call.actor.email).await
+                }
+            },
+        ),
         McpTool::read(
             "list_lead_candidates",
             "The lead-research review queue: candidates with their score, qualification, duplicates in the CRM, missing \

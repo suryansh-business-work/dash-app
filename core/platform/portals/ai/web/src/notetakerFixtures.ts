@@ -19,7 +19,7 @@ export const meeting = (over: Partial<Meeting> = {}): Meeting => ({
 export const sharing = (over: Partial<Sharing> = {}): Sharing => ({ enabled: true, canShare: true, max: 20, sharedWithMe: false, sharedWith: [], ...over });
 
 export const detail = (over: Partial<MeetingDetail> = {}): MeetingDetail => ({
-  ...meeting(), sharing: sharing(), meetUrl: 'https://meet.google.com/abc-defg-hij', consent: { given: true, by: 'asha@acme.com', at: '2026-12-19T09:00:00.000Z' }, joinAttempts: 1, stopRequested: false,
+  ...meeting(), sharing: sharing(), meetUrl: 'https://meet.google.com/abc-defg-hij', guests: [], consent: { given: true, by: 'asha@acme.com', at: '2026-12-19T09:00:00.000Z' }, joinAttempts: 1, stopRequested: false,
   segmentsTotal: 6, segmentsDone: 6, transcriptLines: 120, transcriptPurgedAt: null, transcriptDays: 180, notesError: null, reviewedBy: null, reviewedAt: null,
   admittedAt: '2026-12-20T09:01:30.000Z', actions: ['regenerate', 'review', 'export', 'remove-transcript', 'delete'], notes: notes(), active: false, ...over,
 });

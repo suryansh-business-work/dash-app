@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { definition, member, owner } from '../fixtures.ts';
 import { detectVariables, slugify, type Template, type TemplateRow } from './api.ts';
+import { AppButtons, insertApps } from './AppButtons.tsx';
 import { CreateTemplateDialog } from './CreateTemplateDialog.tsx';
 import { insertImage } from './MjmlPane.tsx';
 import { previewValues } from './TemplateEditor.tsx';
@@ -64,6 +65,29 @@ describe('template helpers', () => {
     expect(insertImage('<mj-column><mj-text/></mj-column>', { url: 'https://x/a.png', name: 'A "b"' })).toContain('<mj-image src="https://x/a.png" alt="A &quot;b&quot;"');
     expect(insertImage('<mjml><mj-body></mj-body></mjml>', { url: 'u', name: 'n' })).toContain('<mj-section><mj-column><mj-image src="u"');
     expect(insertImage('plain', { url: 'u', name: 'n' })).toBe('plain\n<mj-image src="u" alt="n" width="536px" padding="0 0 16px 0" />');
+  });
+});
+
+describe('App links', () => {
+  const app = { name: 'Blue & Co', play: 'https://play.example/a?b=1&c=2', appStore: '' };
+  it('go before the body closes, else at the end', () => {
+    const made = insertApps('<mjml><mj-body></mj-body></mjml>', [app, { ...app, play: '', appStore: 'https://apps.example/x' }]);
+    expect(made).toContain('Get Blue &amp; Co on your phone</mj-text><mj-button href="https://play.example/a?b=1&amp;c=2">Get it on Google Play</mj-button></mj-column>');
+    expect(made).toContain('<mj-button href="https://apps.example/x">Download on the App Store</mj-button>');
+    expect(made.endsWith('</mj-body></mjml>')).toBe(true);
+    expect(insertApps('plain', [app])).toMatch(/^plain\n<mj-section>/);
+  });
+
+  it('are inserted with a click, when an app is in a store', async () => {
+    const answers: unknown[] = [{ apps: [] }, { status: 500, body: { error: 'Not now' } }, { apps: [app] }];
+    mockApi({ [`GET ${T}/apps`]: () => answers.shift() });
+    const onChange = vi.fn();
+    renderPage(<AppButtons value="x" onChange={onChange} />, { session: owner, definition });
+    for (const said of [/^No app has a store link yet/, 'Not now', 'Inserted the app buttons']) {
+      await userEvent.click(screen.getByRole('button', { name: 'App links' }));
+      expect(await screen.findByText(said)).toBeInTheDocument();
+    }
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(insertApps('x', [app]));
   });
 });
 

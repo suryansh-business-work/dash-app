@@ -50,6 +50,8 @@ pub struct StartAiCall {
     pub goal: String,
     /// The first sentence the agent says.
     pub first_message: String,
+    /// The voice for this one call, by its id at the voice provider; empty: the connection's.
+    pub voice: String,
 }
 
 fn field(k: &str, m: &str) -> ApiError {
@@ -90,6 +92,10 @@ pub async fn start(
     if !valid_phone(to) {
         return Err(field("to", "Enter a valid number"));
     }
+    let voice = input.voice.trim();
+    if voice.chars().count() > 80 || voice.contains(char::is_whitespace) {
+        return Err(field("voice", "Give the voice's id at the voice provider"));
+    }
     let goal = input.goal.trim();
     if goal.chars().count() > MAX_GOAL {
         return Err(field("goal", "Keep the goal under 2000 characters"));
@@ -116,7 +122,7 @@ pub async fn start(
         None => (String::new(), "auto".to_owned()),
     };
     let (workflows, ids) =
-        call_workflows::instructions(records, org, &l.id, input.workflow.as_deref()).await?;
+        call_workflows::instructions(records, org, &l.id, input.workflow.as_deref(), by).await?;
     let lead_name = text(&l.values, "name").unwrap_or_default();
     let name = if input.contact_name.trim().is_empty() {
         lead_name.clone()
@@ -144,7 +150,7 @@ pub async fn start(
     let id = log["id"].as_str().unwrap_or_default().to_owned();
     let mut args = json!({
         "to": to, "instructions": instructions(&name, goal, &script, &workflows), "firstMessage": input.first_message.trim(),
-        "language": language, "reference": id,
+        "language": language, "reference": id, "voice": voice,
     });
     if !ids.is_empty() {
         let (tool, key) = call_steps::tool();
@@ -193,6 +199,18 @@ pub async fn refresh(records: &Records, org: &str, id: &str, by: &str) -> ApiRes
             by,
         )
         .await?;
+    ended(records, org, id, &v, by).await
+}
+
+/// Writes on a call's log what the provider says of it; an ended call gets its transcript, which runs the summary.
+pub(super) async fn ended(
+    records: &Records,
+    org: &str,
+    id: &str,
+    v: &Value,
+    by: &str,
+) -> ApiResult<Value> {
+    let d = comms::get_doc(records, org, id).await?;
     let status = comms::status_of("CALL", v["status"].as_str().unwrap_or("queued"));
     let mut set = doc! { "status": status, "error": v["error"].as_str().unwrap_or_default() };
     if let Some(sec) = v["seconds"].as_i64().filter(|s| *s > 0) {

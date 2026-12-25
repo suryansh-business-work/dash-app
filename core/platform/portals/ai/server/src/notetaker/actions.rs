@@ -127,12 +127,31 @@ pub struct ScheduleInput {
     pub r#use: Option<String>,
     #[serde(default)]
     pub linked: Option<Linked>,
+    /// Email addresses of the people invited (at most 50): the CRM files the meeting with those it knows.
+    #[serde(default)]
+    pub guests: Vec<String>,
     /// Everyone in the meeting will be told it is recorded. Required to send the note taker.
     #[serde(default)]
     pub consent: bool,
     /// Notes from words that are already written down instead of a bot in a meeting.
     #[serde(default)]
     pub transcript: Option<TranscriptInput>,
+}
+
+/// The addresses among what was given, each once, in small letters.
+pub fn guests_of(given: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for g in given {
+        let g = g.trim().to_lowercase();
+        let address = g.len() <= 254
+            && g.split_once('@')
+                .is_some_and(|(a, b)| !a.is_empty() && b.contains('.'));
+        if address && !out.contains(&g) {
+            out.push(g);
+        }
+    }
+    out.truncate(50);
+    out
 }
 
 fn kind_ok(kind: &str) -> bool {
@@ -223,6 +242,10 @@ impl Desk {
                 values.insert("linkedId".into(), l.id.trim().into());
                 values.insert("linkedLabel".into(), l.label.trim().into());
             }
+        }
+        let guests = guests_of(&input.guests);
+        if !guests.is_empty() {
+            values.insert("guests".into(), json!(guests));
         }
         checked(errors)?;
         Ok(values)

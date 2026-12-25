@@ -3,7 +3,10 @@ import { request, type PortalRecord } from '@dashapp/platform-ui';
 import { crmPath } from '../api.ts';
 
 export type SalesModule = 'companies' | 'contacts' | 'deals';
-export type Kind = 'note' | 'task' | 'call' | 'meeting' | 'email' | 'deal' | 'lead' | 'reminder' | 'campaign' | 'form' | 'chat' | 'ticket';
+export type Kind = 'note' | 'task' | 'call' | 'meeting' | 'email' | 'deal' | 'lead' | 'reminder' | 'campaign' | 'form' | 'chat' | 'ticket' | BusinessKind;
+/** Records of other portals about a client, shown to people who may open that portal. */
+export type BusinessKind = 'invoice' | 'payment' | 'refund' | 'project' | 'contract' | 'paper';
+export type Business = { kind: BusinessKind; id: string; at: string; title: string; status: string; amount: number | null; owed: number | null; due: string; link: string };
 export type Line = { kind: Kind; id: string; at: string; title: string; detail: string; status: string; by: string; link: string };
 export type SalesPageAnswer = {
   record: PortalRecord;
@@ -12,7 +15,8 @@ export type SalesPageAnswer = {
   deals: PortalRecord[];
   leads: Array<{ id: string; name: string; stage: string }>;
   activities: PortalRecord[];
-  totals: { open: number; won: number; timeline: number };
+  totals: { open: number; won: number; owed: number; timeline: number };
+  business: Business[];
   timeline: Line[];
 };
 export const salesPagePath = (org: string, module: SalesModule, id: string) => `${crmPath(org)}/${module}/${encodeURIComponent(id)}/page`;

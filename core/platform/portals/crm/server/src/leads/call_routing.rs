@@ -1,8 +1,9 @@
 //! Whose phone rings when a lead calls the organization's number: whoever spoke to the lead last, then the person the
 //! lead is assigned to, then its owner. The phone is the one they called from last. Integrations rings them one after
-//! the other, then the shared phone of the connection, and says who took the call (`integrations.inbound-calls.updated`),
+//! the other, then the shared phone of the connection, then the AI agent when it takes calls (`answering.rs`), and says who took the call (`integrations.inbound-calls.updated`),
 //! which is written on the lead's log.
 
+use crate::leads::answering::{self, When};
 use crate::leads::calling::LINE;
 use crate::leads::calls::last_agent_phone;
 use crate::leads::comms::{self, COMMS};
@@ -70,12 +71,20 @@ pub async fn tell(
         Some(l) => people(records, org, l).await?,
         None => Vec::new(),
     };
-    // Without anybody to name the shared phone rings, and Integrations knows that one.
-    if people.is_empty() {
-        return Ok(());
+    let mut phones: Vec<&str> = people.iter().map(|(_, p)| p.as_str()).collect();
+    let agent = answering::agent(records, org).await?;
+    let mut args = json!({ "reference": reference });
+    match &agent {
+        Some((When::Always, number)) => {
+            phones = vec![number];
+            args["only"] = json!(true);
+        }
+        Some((_, number)) => args["last"] = json!(number),
+        // Without anybody to name the shared phone rings, and Integrations knows that one.
+        None if phones.is_empty() => return Ok(()),
+        None => {}
     }
-    let phones: Vec<&str> = people.iter().map(|(_, p)| p.as_str()).collect();
-    let args = json!({ "reference": reference, "phones": phones });
+    args["phones"] = json!(phones);
     LINE.ask(records, org, "call.route", connection, args, SYSTEM)
         .await?;
     Ok(())
@@ -93,6 +102,8 @@ async fn ended(records: &Records, ev: &Envelope) -> ApiResult<()> {
     let org = &ev.org_id;
     let v = &ev.data["values"];
     let of = |k: &str| v[k].as_str().unwrap_or_default();
+    let by_agent =
+        of("status") == "answered" && answering::took(records, org, of("phone"), v).await?;
     let find = doc! { "org": org, "type": "CALL", "status": "RINGING", "ring": of("reference") };
     let logs: Vec<Document> = store::coll(&records.db, COMMS)
         .find(find)
@@ -103,7 +114,10 @@ async fn ended(records: &Records, ev: &Envelope) -> ApiResult<()> {
         let s = |k: &str| d.get_str(k).unwrap_or_default().to_owned();
         let (id, lead) = (s("_id"), s("lead"));
         let mut set = doc! { "status": "NO_ANSWER" };
-        if of("status") == "answered" {
+        if by_agent {
+            // Its length, words and recording follow from the provider.
+            set = doc! { "status": "COMPLETED", "mode": "AI" };
+        } else if of("status") == "answered" {
             set = doc! { "status": "COMPLETED" };
             if let Some(seconds) = v["seconds"].as_i64() {
                 set.insert("talkSeconds", seconds);

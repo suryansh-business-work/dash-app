@@ -1,10 +1,9 @@
 //! `GET /api/o/{org}/crm/{companies|contacts|deals}/{id}/page`: the record, what is linked to it, and one timeline of
 //! everything that happened with it: activities, emails and calls, deals, reminders and notes of its leads, meetings
-//! with a note taker, campaign messages, website forms, website chats and support tickets.
-//!
-//! Tickets and website chats belong to Support; the CRM keeps a line of each from Support's events ([`TOUCHES`]),
-//! found again by the person's email address.
+//! with a note taker, campaign messages, website forms, and what other portals have of them ([`touches`]): tickets,
+//! website chats, invoices, payments, refunds, projects, contracts and papers to sign.
 
+use super::touches::{self, Touch};
 use super::{ACTIVITIES, COMPANIES, CONTACTS, DEALS};
 use crate::leads::comms::{self, iso, s};
 use crate::leads::inbound::{leads_with, matching};
@@ -18,65 +17,16 @@ use axum::{Json, Router};
 use futures::TryStreamExt;
 use mongodb::bson::{Document, doc};
 use portal_engine::error::{ApiError, ApiResult};
-use portal_engine::events::Envelope;
 use portal_engine::http::AppState;
 use portal_engine::records::{RecordView, Records};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
-pub const TOUCHES: &str = "crm_touches";
-pub const EVENTS: [&str; 2] = ["support.tickets.*", "support.chats.*"];
 /// Lines of one kind that are read, and lines the page gets.
-const EACH: i64 = 200;
+pub(super) const EACH: i64 = 200;
 const MOST: usize = 500;
 /// Characters of a line's detail.
 const DETAIL: usize = 600;
-
-/// Keeps a line of each support ticket and website chat of a person we have the address of.
-pub async fn on_event(records: &Records, ev: &Envelope) -> Result<(), String> {
-    let (kind, what) = match ev
-        .kind
-        .strip_prefix("support.")
-        .and_then(|k| k.split_once('.'))
-    {
-        Some(("tickets", what)) => ("ticket", what),
-        Some(("chats", what)) => ("chat", what),
-        _ => return Ok(()),
-    };
-    let (Some(id), Some(v)) = (ev.data["id"].as_str(), ev.data["values"].as_object()) else {
-        return Ok(());
-    };
-    let coll = store::coll(&records.db, TOUCHES);
-    let key = doc! { "_id": format!("{}:{kind}:{id}", ev.org_id) };
-    if what == "deleted" {
-        coll.delete_one(key).await.map_err(|e| e.to_string())?;
-        return Ok(());
-    }
-    let Some(email) = text(v, "email").as_deref().and_then(email_key) else {
-        return Ok(());
-    };
-    let get = |k: &str| text(v, k).unwrap_or_default();
-    let title = if kind == "ticket" {
-        format!("{} {}", get("ticketNo"), get("subject"))
-    } else {
-        format!("Website chat {}", get("chatNo"))
-    };
-    let detail = get(if kind == "ticket" {
-        "description"
-    } else {
-        "lastMessage"
-    });
-    let set = doc! {
-        "org": &ev.org_id, "kind": kind, "source": id, "email": email, "title": title.trim(),
-        "detail": detail, "status": get("status"),
-    };
-    let first = doc! { "at": if ev.occurred_at.is_empty() { store::now_iso() } else { ev.occurred_at.clone() } };
-    coll.update_one(key, doc! { "$set": set, "$setOnInsert": first })
-        .upsert(true)
-        .await
-        .map_err(|e| e.to_string())?;
-    Ok(())
-}
 
 /// One line of the timeline. `link` is a page of the CRM (`/leads/…`) or a whole address.
 struct Line {
@@ -248,6 +198,20 @@ async fn activities(records: &Records, org: &str, k: &Known) -> ApiResult<Vec<Re
     Ok(list)
 }
 
+/// A meeting with the note taker.
+fn met(m: &Value, link: String) -> Line {
+    Line {
+        kind: "meeting",
+        id: st(&m["id"]),
+        at: meetings::when(m),
+        title: first([st(&m["title"]), "Meeting".into()]),
+        detail: st(&m["notes"]["summary"]),
+        status: st(&m["status"]),
+        by: st(&m["askedBy"]),
+        link,
+    }
+}
+
 /// What the CRM keeps of the people's leads: notes, reminders, meetings and campaigns.
 async fn of_leads(
     records: &Records,
@@ -286,16 +250,7 @@ async fn of_leads(
             });
         }
         for m in meetings::gather(records, org, Some(&l.id)).await? {
-            out.push(Line {
-                kind: "meeting",
-                id: st(&m["id"]),
-                at: meetings::when(&m),
-                title: first([st(&m["title"]), "Meeting".into()]),
-                detail: st(&m["notes"]["summary"]),
-                status: st(&m["status"]),
-                by: st(&m["askedBy"]),
-                link: first([st(&m["url"]), link("meetings")]),
-            });
+            out.push(met(&m, first([st(&m["url"]), link("meetings")])));
         }
         let q = campaigns::CampaignQuery {
             page_size: 50,
@@ -342,7 +297,7 @@ async fn read(records: &Records, name: &str, by: Document, sort: &str) -> ApiRes
     Ok(list.try_collect().await?)
 }
 
-/// What is kept by email address: the log of emails and calls, website forms, tickets and website chats.
+/// What is kept by email address: the log of emails and calls, meetings, website forms and bookings.
 async fn of_people(records: &Records, org: &str, k: &Known, out: &mut Vec<Line>) -> ApiResult<()> {
     let people: Vec<String> = emails(&k.record, &k.contacts).into_iter().collect();
     let mut contacts = ids(&k.contacts);
@@ -385,6 +340,9 @@ async fn of_people(records: &Records, org: &str, k: &Known, out: &mut Vec<Line>)
     if people.is_empty() {
         return Ok(());
     }
+    for m in meetings::with_guests(records, org, &people, &ids(&k.leads)).await? {
+        out.push(met(&m, st(&m["url"])));
+    }
     let mine = doc! { "org": org, "email": { "$in": people } };
     for d in read(records, social::RESPONSES, mine.clone(), "receivedAt").await? {
         out.push(Line {
@@ -398,7 +356,7 @@ async fn of_people(records: &Records, org: &str, k: &Known, out: &mut Vec<Line>)
             link: String::new(),
         });
     }
-    for d in read(records, visits::COPIES, mine.clone(), "startsAt").await? {
+    for d in read(records, visits::COPIES, mine, "startsAt").await? {
         out.push(Line {
             kind: "meeting",
             id: s(&d, "_id"),
@@ -410,30 +368,31 @@ async fn of_people(records: &Records, org: &str, k: &Known, out: &mut Vec<Line>)
             link: String::new(),
         });
     }
-    let support = portal_engine::config::portal_url("support");
-    for d in read(records, TOUCHES, mine, "at").await? {
-        let ticket = s(&d, "kind") == "ticket";
-        let section = if ticket { "tickets" } else { "live-chat" };
-        out.push(Line {
-            kind: if ticket { "ticket" } else { "chat" },
-            id: s(&d, "source"),
-            at: s(&d, "at"),
-            title: s(&d, "title"),
-            detail: s(&d, "detail"),
-            status: s(&d, "status"),
-            by: s(&d, "email"),
-            link: format!("{support}/o/{org}/{section}"),
-        });
-    }
     Ok(())
 }
 
+/// What other portals have of the people and, on a company's own page, of the company by its name.
+async fn dealings(
+    records: &Records,
+    org: &str,
+    module: &str,
+    k: &Known,
+    kinds: &[&'static str],
+) -> ApiResult<Vec<Touch>> {
+    let people: Vec<String> = emails(&k.record, &k.contacts).into_iter().collect();
+    let name = text(&k.record.values, "name").map(|n| touches::name_key(&n));
+    let names: Vec<String> = name.filter(|_| module == COMPANIES).into_iter().collect();
+    touches::of(records, org, kinds, &people, &names).await
+}
+
+/// `kinds` are what of other portals the viewer may read about ([`touches::allowed`]).
 pub async fn view(
     records: &Records,
     org: &str,
     module: &str,
     id: &str,
     viewer: &notes::Author,
+    kinds: &[&'static str],
 ) -> ApiResult<Value> {
     let mut k = known(records, org, module, id).await?;
     let mut lines = Vec::new();
@@ -474,6 +433,28 @@ pub async fn view(
     }
     of_leads(records, org, &k.leads, viewer, &mut lines).await?;
     of_people(records, org, &k, &mut lines).await?;
+    let dealings = dealings(records, org, module, &k, kinds).await?;
+    lines.extend(dealings.iter().map(|d| Line {
+        kind: d.kind,
+        id: d.text("source"),
+        at: d.text("at"),
+        title: d.text("title"),
+        detail: d.text("detail"),
+        status: d.text("status"),
+        by: d.text("email"),
+        link: d.link.clone(),
+    }));
+    let owed: f64 = dealings
+        .iter()
+        .filter(|d| d.text("status") != "cancelled")
+        .filter_map(|d| d.doc.get_f64("owed").ok())
+        .sum();
+    // Tickets and chats have the timeline; the rest is what the page lists as business with the client.
+    let business: Vec<Value> = dealings
+        .iter()
+        .filter(|d| !matches!(d.kind, "ticket" | "chat"))
+        .map(Touch::json)
+        .collect();
     lines.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.id.cmp(&b.id)));
     let total = lines.len();
     let sum = |won: bool| -> f64 {
@@ -505,7 +486,8 @@ pub async fn view(
         .collect();
     Ok(json!({
         "record": one[0].json(), "companies": k.companies, "contacts": k.contacts, "deals": k.deals, "leads": leads,
-        "activities": acts, "totals": { "open": open, "won": won, "timeline": total },
+        "activities": acts, "totals": { "open": open, "won": won, "owed": owed, "timeline": total },
+        "business": business,
         "timeline": lines.iter().take(MOST).map(Line::json).collect::<Vec<_>>(),
     }))
 }
@@ -520,12 +502,14 @@ pub fn router() -> Router<AppState> {
                       headers: HeaderMap,
                       Path((org, id)): Path<(String, String)>| async move {
                     let (user, access) = state.org(&headers, &org).await?;
+                    let kinds =
+                        touches::allowed(&state.records, &user, &org, &state.portals()).await?;
                     let viewer = notes::Author {
                         manager: user.admin || matches!(access.role.as_str(), "owner" | "admin"),
                         name: user.name,
                         email: user.email,
                     };
-                    view(&state.records, &org, module, &id, &viewer)
+                    view(&state.records, &org, module, &id, &viewer, &kinds)
                         .await
                         .map(Json)
                 },

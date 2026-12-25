@@ -131,10 +131,11 @@ describe('Leads table, page tools', () => {
     vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: (b: Blob) => { blob = b; return 'blob:x'; }, revokeObjectURL: () => undefined }));
     mockApi({
       ...common,
-      [`GET ${CRM}/leads`]: page([row('l1', 'Blue Cafe', { knownPerson: { kind: 'customer', label: 'Customer', count: 1 } }), row('l2', 'Red Studio')]),
+      [`GET ${CRM}/leads`]: page([row('l1', 'Blue Cafe', { knownPerson: { kind: 'customer', label: 'Customer', count: 1, lastSeen: '2026-12-20T10:00:00Z', devices: [{ app: 'Shop', device: 'Pixel 9' }] } }), row('l2', 'Red Studio', { knownPerson: { kind: 'member', label: 'Member', count: 1, lastSeen: '', devices: [] } }), row('l3', 'Green Hall')]),
     });
     show();
     expect(await screen.findByText('Already a customer')).toBeInTheDocument();
+    expect(screen.getByText('Shop, Pixel 9')).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: /Member or customer/ })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Export' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: /CSV: this page/ }));
@@ -142,7 +143,10 @@ describe('Leads table, page tools', () => {
     const lines = (await blob!.text()).trim().split(/\r?\n/);
     expect(lines[0]).toContain('Member or customer');
     expect(lines[1]).toContain('Customer');
-    expect(lines[2]).toContain('Not known');
+    expect(lines[0]).toContain('Uses an app');
+    expect(lines[1]).toContain('Signed in to an app');
+    expect(lines[2]).toContain('No app');
+    expect(lines[3]).toContain('Not known');
   });
 
   it('starts locating leads and says why it could not', async () => {

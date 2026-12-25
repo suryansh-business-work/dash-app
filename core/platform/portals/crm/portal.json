@@ -443,6 +443,7 @@
           ],
           "help": "A won deal makes the company a client."
         },
+        {"key": "lifecycle", "label": "Lifecycle stage", "type": "select", "filter": true, "options": [{"value": "subscriber", "label": "Subscriber"}, {"value": "lead", "label": "Lead"}, {"value": "opportunity", "label": "In a deal"}, {"value": "customer", "label": "Customer"}, {"value": "fan", "label": "Recommends us"}, {"value": "former", "label": "Former customer"}], "help": "How far they are with you. A deal moves it forward by itself."},
         {
           "key": "industry",
           "label": "Industry",
@@ -483,6 +484,9 @@
           "label": "Website",
           "type": "url"
         },
+        {"key": "rating", "label": "Google rating", "type": "number", "help": "Out of 5. Taken from Google with the button on the company's page."},
+        {"key": "reviews", "label": "Google reviews", "type": "number"},
+        {"key": "mapsUrl", "label": "Google profile", "type": "url"},
         {
           "key": "email",
           "label": "Email",
@@ -565,6 +569,7 @@
           "type": "ref",
           "module": "leads"
         },
+        {"key": "origin", "label": "Came from", "type": "text", "search": true, "help": "Kept by itself: the person, lead, chat, booking or file that brought them."},
         {
           "key": "tags",
           "label": "Tags",
@@ -829,7 +834,8 @@
           "label": "Notes",
           "type": "longtext",
           "search": true
-        }
+        },
+        {"key": "files", "label": "Files and recordings", "type": "file", "multiple": true, "maxSizeMb": 25, "accept": ["image/*", "application/pdf", "video/mp4", "video/webm", "video/quicktime"]}
       ]
     },
     {
@@ -907,6 +913,7 @@
           "filter": true,
           "optionList": "contact-types"
         },
+        {"key": "lifecycle", "label": "Lifecycle stage", "type": "select", "filter": true, "options": [{"value": "subscriber", "label": "Subscriber"}, {"value": "lead", "label": "Lead"}, {"value": "opportunity", "label": "In a deal"}, {"value": "customer", "label": "Customer"}, {"value": "fan", "label": "Recommends us"}, {"value": "former", "label": "Former customer"}], "help": "How far they are with you. A deal moves it forward by itself."},
         {
           "key": "lastContacted",
           "label": "Last contacted",
@@ -924,6 +931,7 @@
           "type": "ref",
           "module": "leads"
         },
+        {"key": "origin", "label": "Came from", "type": "text", "search": true, "help": "Kept by itself: the person, lead, chat, booking or file that brought them."},
         {
           "key": "notes",
           "label": "Notes",
@@ -2774,6 +2782,12 @@
     {
       "id": "call-workflows",
       "label": "Call workflows",
+      "kind": "custom",
+      "group": "AI call prompts"
+    },
+    {
+      "id": "ai-answering",
+      "label": "Incoming calls",
       "kind": "custom",
       "group": "AI call prompts"
     },

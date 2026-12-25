@@ -128,7 +128,7 @@ function Opened({ meeting, reload, onOpen }: Page & Open) {
         <Stack spacing={1.5}>
           <DetailHero
             title={meeting.title}
-            subtitle={[uses.label(meeting.use), languages.label(meeting.language), meeting.linked && `About ${meeting.linked.label || meeting.linked.id}`].filter(Boolean).join(' · ')}
+            subtitle={[uses.label(meeting.use), languages.label(meeting.language), meeting.linked && `About ${meeting.linked.label || meeting.linked.id}`, meeting.guests.length > 0 && `With ${meeting.guests.join(', ')}`].filter(Boolean).join(' · ')}
             chips={<><MeetingStatus status={meeting.status} /><NotesStatus status={meeting.notesStatus} />{meeting.reviewedAt && <StatusChip label="Reviewed" tone="good" />}{meeting.sharing.sharedWith.length > 0 && <StatusChip label={`Shared with ${meeting.sharing.sharedWith.length}`} tone="info" />}</>}
             actions={<Actions {...tab} onOpen={onOpen} />}
             stats={(

@@ -69,6 +69,8 @@ pub fn allowed(portal: &str, kind: &str) -> bool {
                     | "vobiz.presence"
                     | "voice-agent.call"
                     | "voice-agent.result"
+                    | "voice-agent.answer"
+                    | "voice-agent.answered"
             ),
             // Tech works on DNS and on its apps in the stores.
             "tech" => {

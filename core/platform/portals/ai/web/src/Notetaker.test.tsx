@@ -175,11 +175,12 @@ describe('scheduling a meeting', () => {
     await userEvent.click(screen.getByRole('option', { name: 'English' }));
     await userEvent.click(within(dialog()).getByRole('combobox', { name: 'Kind of meeting' }));
     await userEvent.click(screen.getByRole('option', { name: 'Sales call' }));
+    type(dialog(), 'People invited', 'ravi@blue.in');
     await userEvent.click(within(dialog()).getByLabelText(/Everyone in the meeting has been told/));
     await userEvent.click(within(dialog()).getByRole('button', { name: 'Schedule' }));
     await waitFor(() => expect(api.to(BOOK)).toHaveLength(1));
     expect(api.to(BOOK)[0]?.body).toEqual({
-      title: 'Planning', language: 'en', use: 'sales', meetUrl: 'https://meet.google.com/abc-defg-hij', consent: true, scheduledAt: new Date('2026-12-30T10:30').toISOString(),
+      title: 'Planning', language: 'en', use: 'sales', meetUrl: 'https://meet.google.com/abc-defg-hij', guests: ['ravi@blue.in'], consent: true, scheduledAt: new Date('2026-12-30T10:30').toISOString(),
     });
     await screen.findByRole('heading', { name: 'Planning' });
   });

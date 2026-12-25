@@ -11,6 +11,7 @@ pub mod import;
 pub mod page;
 #[cfg(test)]
 mod tests;
+pub mod touches;
 
 use crate::leads::inbound::{exactly, matching};
 use crate::rules::text;
@@ -55,7 +56,14 @@ pub async fn ensure_indexes(records: &Records) -> ApiResult<()> {
                 .await?;
         }
     }
-    store::coll(&records.db, page::TOUCHES)
+    store::coll(&records.db, touches::TOUCHES)
+        .create_index(
+            IndexModel::builder()
+                .keys(doc! { "org": 1, "name": 1, "at": -1 })
+                .build(),
+        )
+        .await?;
+    store::coll(&records.db, touches::TOUCHES)
         .create_index(
             IndexModel::builder()
                 .keys(doc! { "org": 1, "email": 1, "at": -1 })
@@ -174,6 +182,18 @@ pub async fn before_write(records: &Records, draft: &mut Draft) -> ApiResult<()>
     if swapped {
         draft.values.remove("company");
     }
+    if matches!(draft.module.as_str(), COMPANIES | CONTACTS) {
+        // Where a record came from is never typed.
+        let origin = if draft.kind == WriteKind::Create {
+            format!("Added by {}", draft.actor)
+        } else {
+            draft.was("origin").to_owned()
+        };
+        draft.values.insert("origin".into(), json!(origin));
+        if origin.is_empty() {
+            draft.values.remove("origin");
+        }
+    }
     let (org, module) = (draft.org.clone(), draft.module.clone());
     complete(records, &org, &module, &mut draft.values).await?;
     forecast::dates(records, draft).await
@@ -206,29 +226,50 @@ pub async fn patch(
     Err(conflict("Somebody else is changing this record."))
 }
 
-/// A won deal makes its company a client.
+/// How far each lifecycle stage is; a deal only moves somebody forward.
+fn reached(stage: Option<&str>) -> usize {
+    match stage {
+        None => 0,
+        Some("subscriber" | "lead") => 1,
+        Some("opportunity") => 2,
+        _ => 3,
+    }
+}
+
+/// A deal moves its company and contact on: into a deal, and to a customer when it is won, which also makes the
+/// company a client.
 pub async fn on_event(records: &Records, ev: &Envelope) -> Result<(), String> {
-    page::on_event(records, ev).await?;
+    touches::on_event(records, ev).await?;
     if !matches!(ev.kind.as_str(), "crm.deals.created" | "crm.deals.updated")
         || ev.source != records.def.id
-        || ev.data["values"]["stage"] != "won"
+        || ev.data["values"]["stage"] == "lost"
     {
         return Ok(());
     }
-    let Some(id) = ev.data["values"]["account"].as_str() else {
-        return Ok(());
-    };
-    let won = async {
-        let found = records.get(&ev.org_id, COMPANIES, id).await?;
-        let prospect =
-            found.is_some_and(|c| text(&c.values, "status").as_deref() == Some("prospect"));
-        if prospect {
+    let won = ev.data["values"]["stage"] == "won";
+    let stage = if won { "customer" } else { "opportunity" };
+    let moved = async {
+        for (module, key) in [(COMPANIES, "account"), (CONTACTS, "person")] {
+            let Some(id) = ev.data["values"][key].as_str() else {
+                continue;
+            };
+            let Some(r) = records.get(&ev.org_id, module, id).await? else {
+                continue;
+            };
+            let is = |k: &str| text(&r.values, k);
             let mut set = Map::new();
-            set.insert("status".into(), json!("client"));
-            let actor = Actor::person(&ev.actor);
-            patch(records, &ev.org_id, COMPANIES, id, &set, &actor).await?;
+            if won && module == COMPANIES && is("status").as_deref() == Some("prospect") {
+                set.insert("status".into(), json!("client"));
+            }
+            if reached(is("lifecycle").as_deref()) < reached(Some(stage)) {
+                set.insert("lifecycle".into(), json!(stage));
+            }
+            if !set.is_empty() {
+                let actor = Actor::person(&ev.actor);
+                patch(records, &ev.org_id, module, id, &set, &actor).await?;
+            }
         }
         Ok::<(), ApiError>(())
     };
-    won.await.map_err(|e| e.message)
+    moved.await.map_err(|e| e.message)
 }

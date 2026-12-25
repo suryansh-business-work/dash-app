@@ -24,6 +24,7 @@ import { QualityAnalytics } from './QualityAnalytics.tsx';
 import { QualitySettings } from './QualitySettings.tsx';
 import { Reminders } from './Reminders.tsx';
 import { Research } from './Research.tsx';
+import { AiAnswering } from './data/AiAnswering.tsx';
 import { EmailTemplateSettings } from './templates/settings/EmailTemplateSettings.tsx';
 import { TemplatesPage } from './templates/TemplatesPage.tsx';
 import { ForecastPage } from './sales/ForecastPage.tsx';
@@ -57,6 +58,7 @@ const pages: CustomSections = {
   'email-settings': EmailTemplateSettings,
   'call-scripts': CallPrompts,
   'call-workflows': CallWorkflows,
+  'ai-answering': AiAnswering,
   companies: salesPage('companies'),
   contacts: salesPage('contacts'),
   deals: salesPage('deals'),

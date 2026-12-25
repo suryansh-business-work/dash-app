@@ -4,6 +4,7 @@
 
 use crate::leads::model::{self, Contact, contacts_of};
 use crate::leads::{service, web, website};
+use crate::quality::providers::{Outside, maps_listing};
 use crate::rules::{email_key, text};
 use crate::sales;
 use portal_engine::error::{ApiError, ApiResult};
@@ -318,6 +319,39 @@ pub async fn keep(
         .await?;
     }
     Ok(json!({ "added": new }))
+}
+
+/// Looks a company up on Google (through the organization's search connection) and keeps its rating, how many reviews
+/// it has and the link of its profile.
+pub async fn rate(
+    records: &Records,
+    outside: &Outside<'_>,
+    org: &str,
+    id: &str,
+    by: &str,
+) -> ApiResult<Value> {
+    let r = records
+        .get(org, COMPANIES, id)
+        .await?
+        .filter(|r| r.deleted_at.is_none())
+        .ok_or_else(|| ApiError::not_found("Not found. It may have been deleted."))?;
+    let of = |k: &str| text(&r.values, k).unwrap_or_default();
+    let found = maps_listing(outside, &of("name"), &of("city"))
+        .await
+        .map_err(|e| ApiError::bad_request(e.message))?
+        .ok_or_else(|| {
+            ApiError::not_found(
+                "Google shows no business with this name. Check the name and the city.",
+            )
+        })?;
+    let mut set = Map::new();
+    set.insert("rating".into(), json!(found.rating));
+    set.insert("reviews".into(), json!(found.reviews));
+    if found.url.starts_with("https://") {
+        set.insert("mapsUrl".into(), json!(found.url));
+    }
+    sales::patch(records, org, COMPANIES, id, &set, &Actor::person(by)).await?;
+    Ok(json!(found))
 }
 
 #[cfg(test)]

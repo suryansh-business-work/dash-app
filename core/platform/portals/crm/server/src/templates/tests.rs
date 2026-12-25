@@ -1110,3 +1110,42 @@ async fn video_attachments_upload_in_chunks_and_go_as_links() {
     assert_eq!(s, StatusCode::NOT_FOUND);
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn the_apps_in_a_store_are_offered_for_an_email() {
+    let w = world(false).await;
+    let hear = async |kind: &str, id: &str, values: Value| {
+        let mut ev = org_event(ORG, 1, "Acme");
+        ev.kind = format!("mobile.apps.{kind}");
+        ev.data = json!({ "id": id, "title": format!("App {id}"), "values": values });
+        super::apps::on_event(&w.h.records, &ev).await.unwrap();
+    };
+    let play = "https://play.example/a";
+    hear("created", "b", json!({ "playUrl": play })).await;
+    hear(
+        "created",
+        "a",
+        json!({ "playUrl": "http://no", "appStoreUrl": "https://apps.example/a", "active": true }),
+    )
+    .await;
+    hear("created", "c", json!({ "playUrl": play, "active": false })).await;
+    hear("created", "d", json!({})).await;
+    let list = async || {
+        let (s, v) = w
+            .call(&w.member, Method::GET, "/email-templates/apps", None)
+            .await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        v["apps"].clone()
+    };
+    assert_eq!(
+        list().await,
+        json!([
+            { "name": "App a", "play": "", "appStore": "https://apps.example/a" },
+            { "name": "App b", "play": play, "appStore": "" },
+        ])
+    );
+    hear("deleted", "a", Value::Null).await;
+    hear("updated", "b", json!({ "playUrl": "" })).await;
+    assert_eq!(list().await, json!([]));
+    w.h.drop().await;
+}

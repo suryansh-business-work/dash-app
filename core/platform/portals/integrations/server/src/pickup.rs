@@ -1,6 +1,7 @@
 //! Incoming calls that ring people. With "Ring people" on for a calling connection the caller hears a short pause while
-//! the CRM says who should take the call (`call.route`: the phones, the best first); each phone rings in turn, then
-//! the connection's shared phone, and when nobody takes it the caller hears the connection's message. The carrier
+//! the CRM says who should take the call (`call.route`: the phones, the best first, and `last`, the one after all of
+//! them, such as an AI agent's); each phone rings in turn, then the connection's shared phone (unless `only` those
+//! named ring), then the last one, and when nobody takes it the caller hears the connection's message. The carrier
 //! asks at `/api/voice/ring/{connection}/{key}` for every step. How it ended goes to the portals as
 //! `integrations.inbound-calls.updated`. Twilio, Plivo and Vobiz.
 
@@ -85,7 +86,9 @@ pub async fn route(records: &Records, conn: &Conn, args: &Value) -> Result<Value
         .take(MOST_PHONES)
         .collect();
     let count = phones.len();
-    let set = doc! { "$set": { "org": &conn.org, "phones": phones, "expireAt": expiry(KEPT) } };
+    let last = value_str(&args["last"]);
+    let only = args["only"] == json!(true);
+    let set = doc! { "$set": { "org": &conn.org, "phones": phones, "last": last, "only": only, "expireAt": expiry(KEPT) } };
     records
         .db
         .collection::<Document>(COLL)
@@ -96,18 +99,24 @@ pub async fn route(records: &Records, conn: &Conn, args: &Value) -> Result<Value
     Ok(json!({ "phones": count }))
 }
 
-/// The phones of one call: those the CRM named, then the shared one; never the caller's own.
+/// The phones of one call: those the CRM named, the shared one and the last one; never the caller's own.
 async fn phones(records: &Records, conn: &Conn, r: &Ring) -> ApiResult<Vec<String>> {
     let kept = records
         .db
         .collection::<Document>(COLL)
         .find_one(doc! { "_id": row(&conn.id, &r.reference) })
         .await?;
-    let named = kept.and_then(|d| d.get_array("phones").cloned().ok());
-    let named = named.unwrap_or_default();
+    let kept = kept.unwrap_or_default();
+    let named = kept.get_array("phones").cloned().unwrap_or_default();
+    let last = kept.get_str("last").unwrap_or_default();
     let mut out: Vec<String> = Vec::new();
-    let shared = conn.cfg(SHARED);
-    for p in named.iter().filter_map(|p| p.as_str()).chain([&*shared]) {
+    let shared = if kept.get_bool("only").unwrap_or(false) {
+        String::new()
+    } else {
+        conn.cfg(SHARED)
+    };
+    let named = named.iter().filter_map(|p| p.as_str());
+    for p in named.chain([&*shared, last]) {
         let own = digits(p);
         if own.len() >= 7 && own != digits(&r.from) && !out.iter().any(|o| digits(o) == own) {
             out.push(p.to_owned());
@@ -148,12 +157,15 @@ pub fn first(conn: &Conn, r: &Ring) -> String {
     ))
 }
 
+/// The number the phones that ring see: carriers only let a call out with a number of the account.
+fn caller_id(conn: &Conn, r: &Ring) -> String {
+    let own = [conn.cfg("from"), r.to.clone()];
+    own.into_iter().find(|c| !c.is_empty()).unwrap_or_default()
+}
+
 fn dial(conn: &Conn, r: &Ring, phone: &str, n: usize) -> String {
     let next = step_url(conn, r, n + 1);
-    // Carriers only let a call out with a number of the account.
-    let caller = [conn.cfg("from"), r.to.clone()];
-    let caller = caller.iter().find(|c| !c.is_empty()).map(String::as_str);
-    let caller = caller.unwrap_or_default();
+    let caller = &*caller_id(conn, r);
     let record = conn.cfg("record_calls") == "yes";
     if conn.provider.id == "twilio-voice" {
         let record = if record {
@@ -276,6 +288,7 @@ async fn tell(
         json!({ "id": key, "title": r.from, "changed": ["status"], "source": null, "values": {
             "from": r.from, "to": r.to, "reference": r.reference, "provider": conn.provider.id, "connection": conn.id,
             "status": if phone.is_some() { "answered" } else { "missed" }, "phone": phone, "seconds": seconds,
+            "callerId": caller_id(conn, r),
         } }),
     );
     ev.id = format!("rang-{key}");

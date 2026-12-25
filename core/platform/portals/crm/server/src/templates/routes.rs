@@ -24,6 +24,7 @@ pub fn router() -> Router<AppState> {
         .route("/o/{org}/crm/email-templates/table", post(table))
         .route("/o/{org}/crm/email-templates/starter", get(starter))
         .route("/o/{org}/crm/email-templates/variables", get(variables))
+        .route("/o/{org}/crm/email-templates/apps", get(apps))
         .route("/o/{org}/crm/email-templates/preview", post(preview))
         .route("/o/{org}/crm/email-templates/ai", post(write_with_ai))
         .route("/o/{org}/crm/email-templates", post(create))
@@ -85,6 +86,12 @@ async fn manager(state: &AppState, headers: &HeaderMap, org: &str) -> ApiResult<
         "Only the organization's owners and admins can change the email settings.",
     )
     .await
+}
+
+/// The organization's phone apps with a link in a store, for the "Get our app" buttons.
+async fn apps(State(state): State<AppState>, headers: HeaderMap, Path(org): Path<String>) -> Res {
+    state.org(&headers, &org).await?;
+    Ok(Json(super::apps::list(&state.records, &org).await?))
 }
 
 // ---- The list ----

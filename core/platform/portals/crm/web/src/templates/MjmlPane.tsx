@@ -19,6 +19,7 @@ import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
+import { AppButtons } from './AppButtons.tsx';
 import { addImage, removeImage, renderMjml, writeWithAi, type Template } from './api.ts';
 
 const IMAGE_TYPES = 'image/png,image/jpeg,image/gif';
@@ -87,6 +88,7 @@ export function MjmlPane({ template, value, audience, error, onChange, onImages 
         <Button size="small" startIcon={<FormatAlignLeftIcon />} onClick={() => onChange(formatMarkup(value))}>Format &amp; tidy</Button>
         <Button size="small" startIcon={<CheckCircleOutlineIcon />} onClick={() => void verify()}>Verify MJML</Button>
         <Button size="small" startIcon={<PhotoLibraryOutlinedIcon />} onClick={() => setLibrary(true)}>Image library</Button>
+        <AppButtons value={value} onChange={onChange} />
         <Button size="small" variant="contained" startIcon={<AutoAwesomeIcon />} onClick={(e) => setAiAnchor(e.currentTarget)}>Create / update with AI</Button>
       </Stack>
       {issues && issues.length > 0 && (

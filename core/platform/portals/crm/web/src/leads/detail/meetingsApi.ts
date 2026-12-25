@@ -105,9 +105,12 @@ export function dueDay(text: string): string {
 
 // ---- People the CRM knows ----
 
+export type SignedIn = { app: string; device: string };
 export type KnownPerson = {
   key: string; kind: 'team' | 'member' | 'customer' | string; label: string; portal: string; module: string;
   name: string; email: string; phone: string; via: 'email' | 'phone' | 'hand' | string; byHand: boolean;
+  /** When another portal last saw them ('' when none told), and the phones they are signed in to an app on. */
+  lastSeen: string; devices: SignedIn[];
 };
 export type KnownPeople = { items: KnownPerson[]; rejected: KnownPerson[] };
 

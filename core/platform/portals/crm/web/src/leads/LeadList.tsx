@@ -32,7 +32,7 @@ import { deleteLead, leadsPath, listLeads, metaPath, startLocate, startRescore, 
 import { FileImport, FillWithAi, useImportFields } from './import/ImportPage.tsx';
 import { distanceText } from './model.ts';
 import { useEmailStatusStore } from './useEmailStatusStore.ts';
-import { knownLabel } from './detail/KnownPeople.tsx';
+import { deviceName, knownLabel } from './detail/KnownPeople.tsx';
 import { bulkDelete, bulkEdit, listsPath, type AudienceList } from './audience/api.ts';
 import { BulkEditDialog, changedText } from './audience/BulkEditDialog.tsx';
 import { NearbyChip, NearbyDialog, resultText, type NearSearch } from './Nearby.tsx';
@@ -40,6 +40,10 @@ import { NearbyChip, NearbyDialog, resultText, type NearSearch } from './Nearby.
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 export const LOW_QUALITY = 50;
 /** What the filter on "Member or customer" offers. */
+const APP_OPTIONS = [
+  { value: 'app', label: 'Signed in to an app' },
+  { value: 'none', label: 'No app' },
+];
 const KNOWN_OPTIONS = [
   { value: 'member', label: 'Member' }, { value: 'customer', label: 'Customer' }, { value: 'team', label: 'Team member' }, { value: 'none', label: 'Not known' },
 ];
@@ -214,6 +218,11 @@ export function LeadList({ title, onOpen, onEdit, onNew }: Readonly<{ title: str
       field: 'known', header: 'Member or customer', type: 'enum', options: KNOWN_OPTIONS, value: (r) => r.knownPerson?.kind ?? 'none',
       render: (r) => (r.knownPerson ? <StatusChip label={knownLabel(r.knownPerson)} tone="good" /> : ''),
     },
+    {
+      field: 'devices', header: 'Uses an app', type: 'enum', options: APP_OPTIONS, value: (r) => (r.knownPerson?.devices.length ? 'app' : 'none'),
+      render: (r) => r.knownPerson?.devices.map(deviceName).join('; ') ?? '',
+    },
+    { field: 'lastSeen', header: 'Last seen', type: 'date', value: (r) => r.knownPerson?.lastSeen || null, render: (r) => (r.knownPerson?.lastSeen ? formatDate(r.knownPerson.lastSeen) : '') },
     { field: 'priority', header: 'Priority', type: 'enum', options: optionsOf('priority'), value: (r) => str(r.values.priority), render: (r) => <PriorityChip value={str(r.values.priority)} label={labelOf(optionsOf('priority'), str(r.values.priority))} /> },
     { field: 'category', header: 'Category', type: 'enum', options: categoryOptions, hidden: true, value: (r) => str(r.values.category) },
     { field: 'assignee', header: 'Assigned to', type: 'enum', options: staffOptions, render: (r) => r.assigneeName || str(r.values.owner), exportValue: (r) => r.assigneeName || str(r.values.owner) || null },

@@ -100,6 +100,17 @@ describe('an organization\'s own fields', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
+  it('stands a field that lost its choices, or is of a kind it does not know', async () => {
+    const odd = { ...contacts, fields: [{ key: 'ownA', label: 'Bare', type: 'select' as const, used: 0 }, { key: 'ownB', label: 'Stars', type: 'tags' as const, used: 0 }] };
+    page({ [`GET ${OWN}`]: { items: [odd] } });
+    const dialog = await edit('Contacts');
+    const bare = within(dialog.getByRole('group', { name: 'Bare' }));
+    expect(bare.queryByRole('textbox', { name: 'Choice 1' })).not.toBeInTheDocument();
+    expect(within(dialog.getByRole('group', { name: 'Stars' })).getByRole('combobox', { name: 'Kind' })).not.toHaveTextContent('Text');
+    await userEvent.click(bare.getByRole('button', { name: 'Add a choice' }));
+    expect(bare.getByRole('textbox', { name: 'Choice 1' })).toHaveValue('');
+  });
+
   it('shows the newer fields when somebody else saved meanwhile', async () => {
     const current = { ...deals, version: 5, fields: [{ ...deals.fields[0]!, label: 'Agreement' }] };
     page({ [`GET ${OWN}`]: { items: [deals] }, [`PUT ${OWN}/deals`]: { status: 409, body: { error: 'Someone else changed this.', current } } });

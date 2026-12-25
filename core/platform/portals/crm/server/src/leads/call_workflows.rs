@@ -6,6 +6,7 @@
 //! these actions. A workflow is checked whole before every save.
 
 use crate::leads::comms;
+use crate::leads::people;
 use crate::leads::service;
 use crate::rules::text;
 use crate::store;
@@ -14,16 +15,25 @@ use mongodb::bson::{self, DateTime, Document, doc};
 use portal_engine::clock::Clock;
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::records::Records;
+use portal_engine::tenancy;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashSet};
 
 pub const WORKFLOWS: &str = "crm_call_workflows";
 pub const KINDS: [&str; 7] = ["start", "say", "ask", "data", "condition", "action", "end"];
-pub const SOURCES: [&str; 4] = ["lead_profile", "previous_calls", "lead_stage", "notes"];
+pub const SOURCES: [&str; 5] = [
+    "lead_profile",
+    "previous_calls",
+    "lead_stage",
+    "notes",
+    "agent_profile",
+];
 pub const ACTIONS: [&str; 3] = ["set_lead_stage", "schedule_callback", "add_note"];
 pub const MAX_STEPS: usize = 60;
 pub const MAX_BRANCHES: usize = 150;
+/// How far from the corner of the canvas a step may stand.
+const MOST_AWAY: i32 = 20_000;
 /// Active workflows one call reads.
 pub const PER_CALL: i64 = 10;
 const NOT_FOUND: &str = "Call workflow not found";
@@ -48,13 +58,16 @@ pub struct Step {
     pub kind: String,
     /// What is said, asked or checked.
     pub text: String,
-    /// The data a `data` step reads: lead_profile, previous_calls, lead_stage or notes.
+    /// The data a `data` step reads: lead_profile, previous_calls, lead_stage, notes or agent_profile.
     pub source: String,
     /// What an `action` step does: set_lead_stage, schedule_callback or add_note.
     pub action: String,
     /// The stage `set_lead_stage` moves the lead to.
     pub stage: String,
     pub next: Vec<Branch>,
+    /// Where the step stands on the canvas.
+    pub x: i32,
+    pub y: i32,
 }
 
 /// A workflow as it is saved.
@@ -295,6 +308,8 @@ fn cleaned(w: &WorkflowInput) -> ApiResult<Document> {
             } else {
                 String::new()
             },
+            x: s.x.clamp(0, MOST_AWAY),
+            y: s.y.clamp(0, MOST_AWAY),
             next: s
                 .next
                 .iter()
@@ -357,8 +372,8 @@ pub async fn delete(records: &Records, org: &str, id: &str) -> ApiResult<Value> 
     Ok(json!({ "deleted": id }))
 }
 
-/// The live data of a lead an AI call reads.
-async fn lead_data(records: &Records, org: &str, lead: &str) -> ApiResult<Vec<String>> {
+/// The live data an AI call reads: the lead's, and for whom the agent calls (the team member who started it).
+async fn lead_data(records: &Records, org: &str, lead: &str, by: &str) -> ApiResult<Vec<String>> {
     let l = service::lead(records, org, lead).await?;
     let v = &l.values;
     let keep = [
@@ -384,7 +399,12 @@ async fn lead_data(records: &Records, org: &str, lead: &str) -> ApiResult<Vec<St
         .iter()
         .map(|d| json!({ "at": comms::iso(d, "createdAt"), "summary": d.get_document("summary").ok().map(|x| comms::s(x, "text")) }))
         .collect();
+    let agent = json!({
+        "company": tenancy::org_name(&records.db, org).await?,
+        "callsFor": people::team_name(records, org, by).await?,
+    });
     Ok(vec![
+        format!("agent_profile: {agent}"),
         format!("lead_profile: {}", Value::Object(profile)),
         format!(
             "lead_stage: {}",
@@ -413,6 +433,7 @@ pub async fn instructions(
     org: &str,
     lead: &str,
     only: Option<&str>,
+    by: &str,
 ) -> ApiResult<(String, Vec<String>)> {
     let filter = match only.filter(|s| !s.is_empty()) {
         Some(id) => doc! { "org": org, "_id": id },
@@ -434,7 +455,7 @@ pub async fn instructions(
         return Ok(Default::default());
     }
     let mut parts = vec![HOW.to_owned()];
-    let live = lead_data(records, org, lead).await?;
+    let live = lead_data(records, org, lead, by).await?;
     parts.push(format!(
         "LIVE DATA (it is {} now, on the organization's clock)\n{}",
         Clock::of(records, org).await?.now().await?,
@@ -453,9 +474,15 @@ pub async fn instructions(
 }
 
 /// What the AI would read about this workflow on a call with this lead.
-pub async fn preview(records: &Records, org: &str, id: &str, lead: &str) -> ApiResult<Value> {
+pub async fn preview(
+    records: &Records,
+    org: &str,
+    id: &str,
+    lead: &str,
+    by: &str,
+) -> ApiResult<Value> {
     doc_of(records, org, id).await?;
-    let (words, _) = instructions(records, org, lead, Some(id)).await?;
+    let (words, _) = instructions(records, org, lead, Some(id), by).await?;
     Ok(json!({ "workflow": id, "lead": lead, "instructions": words }))
 }
 

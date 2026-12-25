@@ -6,7 +6,7 @@ use super::notes::Notes;
 use super::store::{self, MEETINGS};
 use super::transcript::{Line, escape_regex};
 use crate::desk::{Desk, pick};
-use crate::util::{num, text, text_or};
+use crate::util::{list, num, text, text_or};
 use mongodb::bson::{Bson, Document, Regex, doc};
 use portal_engine::error::ApiResult;
 use portal_engine::records::RecordView;
@@ -49,7 +49,7 @@ impl Desk {
         json!({
             "id": m.id, "version": m.version, "title": text_or(v, "title"), "status": text_or(v, "status"),
             "scheduledAt": text(v, "scheduledAt"), "language": text_or(v, "language"), "use": text_or(v, "use"),
-            "owner": text_or(v, "owner"), "linked": linked(v), "hasLink": text(v, "meetUrl").is_some(),
+            "owner": text_or(v, "owner"), "linked": linked(v), "guests": list(v, "guests"), "hasLink": text(v, "meetUrl").is_some(),
             "notesStatus": text_or(v, "notesStatus"), "transcriptFrom": text_or(v, "transcriptFrom"),
             "durationSeconds": whole(v, "durationSeconds"), "startedAt": text(v, "startedAt"), "endedAt": text(v, "endedAt"),
             "failureCode": text(v, "failureCode"), "failureReason": text(v, "failureReason"),

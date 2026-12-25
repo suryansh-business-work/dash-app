@@ -1,10 +1,11 @@
 import { mockApi, renderPage } from '@dashapp/platform-ui/testing';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CRM, definition, member } from '../fixtures.ts';
 import type { CallWorkflow } from '../leads/detail/callingApi.ts';
 import { CallWorkflows } from './CallWorkflows.tsx';
+import { issuesOf, toGraph } from './WorkflowCanvas.tsx';
 
 vi.setConfig({ testTimeout: 40_000 });
 
@@ -49,37 +50,50 @@ describe('call workflows', () => {
     await userEvent.type(within(dialog).getByLabelText(/^Name/), 'Visit');
     await userEvent.type(within(dialog).getByLabelText(/When the AI uses it/), 'They want to visit');
 
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Add step' }));
-    const second = within(dialog).getByRole('group', { name: /^2\./ });
-    await userEvent.click(within(second).getByLabelText('Kind'));
-    await userEvent.click(await screen.findByRole('option', { name: 'Read data' }));
-    await userEvent.click(within(dialog).getByLabelText('Data to read'));
-    await userEvent.click(await screen.findByRole('option', { name: 'Lead stage' }));
-
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Add step' }));
-    const third = within(dialog).getByRole('group', { name: /^3\./ });
-    await userEvent.click(within(third).getByLabelText('Kind'));
-    await userEvent.click(await screen.findByRole('option', { name: 'Action' }));
-    await userEvent.click(within(dialog).getByLabelText('Action'));
-    await userEvent.click(await screen.findByRole('option', { name: 'Move the lead to a stage' }));
-    await userEvent.type(within(dialog).getByLabelText('Stage'), 'visit');
-
-    const first = within(dialog).getByRole('group', { name: /^1\./ });
-    await userEvent.click(within(first).getByRole('button', { name: 'Add a next step' }));
-    await userEvent.click(within(first).getByLabelText('Go to'));
-    await userEvent.click(await screen.findByRole('option', { name: 'step-2' }));
-    await userEvent.type(within(first).getByLabelText('When'), 'they agree');
-
+    const put = (label: string | RegExp, value: string) => fireEvent.change(within(dialog).getByLabelText(label), { target: { value } });
+    const choose = async (label: string | RegExp, option: string | RegExp) => {
+      await userEvent.click(within(dialog).getByRole('combobox', { name: label }));
+      await userEvent.click(await screen.findByRole('option', { name: option }));
+    };
+    // The palette and the card of a step are buttons of the same name, so a step is found inside the canvas.
+    const palette = within(within(dialog).getByRole('toolbar', { name: 'Add a step' }));
+    const canvas = within(within(dialog).getByRole('application'));
+    expect(palette.getByRole('button', { name: 'Start' })).toBeDisabled();
+    await userEvent.click(palette.getByRole('button', { name: 'Read data' }));
+    await choose('Data to read', 'Lead stage');
+    await userEvent.click(palette.getByRole('button', { name: 'Action' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add' }));
+    expect((await within(dialog).findAllByText('Pick the action')).length).toBeGreaterThan(0);
+    await choose('Action', 'Move the lead to a stage');
+    put('Stage', 'visit');
+    expect(canvas.getByText('Move the lead to a stage: visit')).toBeInTheDocument();
+    fireEvent.pointerDown(canvas.getByText('start'));
+    await choose('Then', /^Read data/);
+    put('When it goes to data-2', 'they agree');
+    await choose('Then (another way)', /^Action/);
+    await choose('Then (they agree)', /^Action/);
+    await choose('Then (they agree)', /^Read data/);
+    await choose('Then (always)', 'End the flow');
+    fireEvent.pointerDown(canvas.getByText('Lead stage'));
+    await choose('Then', /^Action/);
     await userEvent.click(within(dialog).getByRole('button', { name: 'Add' }));
     await toasted('Workflow added');
     expect(api.to(`POST ${W}`)[0]!.body).toMatchObject({
       name: 'Visit', entry: 'They want to visit', active: true,
       steps: [
-        { id: 'start', kind: 'start', next: [{ to: 'step-2', when: 'they agree' }] },
-        { id: 'step-2', kind: 'data', source: 'lead_stage' },
-        { id: 'step-3', kind: 'action', action: 'set_lead_stage', stage: 'visit' },
+        { id: 'start', kind: 'start', next: [{ to: 'data-2', when: 'they agree' }] },
+        { id: 'data-2', kind: 'data', source: 'lead_stage', next: [{ to: 'action-3', when: '' }] },
+        { id: 'action-3', kind: 'action', action: 'set_lead_stage', stage: 'visit' },
       ],
     });
+  });
+
+  it('stands where it was left, and tells what is wrong with the whole', () => {
+    const steps = flow().steps;
+    expect(toGraph(steps).nodes.map((n) => n.y)).toEqual([20, 124, 228]);
+    expect(toGraph([{ ...steps[0]!, x: 40, y: 60 }, steps[1]!]).nodes.map((n) => [n.x, n.y])).toEqual([[40, 60], [0, 0]]);
+    expect(issuesOf(steps, { message: 'Add at least one step', type: 'min' })).toEqual([{ node: null, message: 'Add at least one step' }]);
+    expect(issuesOf(steps, undefined)).toEqual([]);
   });
 
   it('saves changes with the version, and deletes after asking', async () => {
@@ -91,10 +105,12 @@ describe('call workflows', () => {
     show();
     await userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByRole('group', { name: '3. teleport (odd)' })).toBeInTheDocument();
-    await userEvent.clear(within(dialog).getByLabelText(/Step id/, { selector: '[name="steps.2.id"]' }));
-    expect(within(dialog).getByRole('group', { name: '3. teleport (no id)' })).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole('button', { name: /Remove 3\./ }));
+    const canvas = within(within(dialog).getByRole('application'));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    expect(await within(dialog).findByText('1 problem')).toBeInTheDocument();
+    fireEvent.pointerDown(canvas.getByText('teleport'));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete step' }));
+    expect(canvas.queryByText('teleport')).not.toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
     await toasted('Workflow saved');
     expect(api.to(`PUT ${W}/w1`)[0]!.body).toMatchObject({ version: 3, steps: [{ id: 'start' }, { id: 'ask-day' }] });

@@ -111,6 +111,64 @@ fn cand(name: &str, email: &str) -> Value {
 }
 
 #[tokio::test]
+async fn a_company_gets_its_google_rating() {
+    let w = world_with(Some("k")).await;
+    let company = async |name: &str| {
+        let body = json!({ "values": { "name": name } });
+        let path = format!("/api/o/{ORG}/m/companies");
+        let (s, v) =
+            w.h.call(Method::POST, &path, Some(body), Some(&w.member))
+                .await;
+        assert_eq!(s, StatusCode::CREATED, "{v}");
+        v["id"].as_str().unwrap().to_owned()
+    };
+    let (blue, nobody) = (
+        company("Blue Cafe Pune").await,
+        company("Zebra Steel").await,
+    );
+    let path = |id: &str| format!("/companies/{id}/google-rating");
+    let (s, v) = w.call(&w.member, Method::POST, &path(&blue), None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let kept = w.h.records.get(ORG, "companies", &blue).await.unwrap();
+    let v = kept.unwrap().values;
+    assert_eq!(
+        (&v["rating"], &v["reviews"]),
+        (&json!(4.4), &json!(120)),
+        "{v:?}"
+    );
+    assert!(v["mapsUrl"].as_str().unwrap().contains("cid=7"), "{v:?}");
+    for (id, words) in [
+        (&*nobody, "no business with this name"),
+        ("nope", "Not found"),
+    ] {
+        let (s, e) = w.call(&w.member, Method::POST, &path(id), None).await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+        assert!(e["error"].as_str().unwrap().contains(words), "{e}");
+    }
+    let mut mcp = w.h.mcp().await;
+    let v = mcp
+        .call(
+            "crm_google_rating",
+            json!({ "org": ORG, "reason": "Asked to", "company": blue }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(v["reviews"], 120);
+    w.h.drop().await;
+
+    let w = world_with(None).await;
+    let made = json!({ "values": { "name": "Blue" } });
+    let at = format!("/api/o/{ORG}/m/companies");
+    let (_, v) =
+        w.h.call(Method::POST, &at, Some(made), Some(&w.member))
+            .await;
+    let id = v["id"].as_str().unwrap();
+    let (s, _) = w.call(&w.member, Method::POST, &path(id), None).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    w.h.drop().await;
+}
+
+#[tokio::test]
 async fn businesses_are_found_inside_what_was_drawn() {
     let w = world_with(None).await;
     let circle = json!({ "query": "cafe", "lat": 18.52, "lng": 73.85, "radiusKm": 3 });

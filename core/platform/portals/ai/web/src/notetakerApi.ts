@@ -55,6 +55,7 @@ export type Sharing = { enabled: boolean; canShare: boolean; max: number; shared
 export type MeetingDetail = Meeting & {
   sharing: Sharing;
   meetUrl: string | null;
+  guests: string[];
   consent: { given: boolean; by: string | null; at: string | null };
   joinAttempts: number;
   stopRequested: boolean;
@@ -117,6 +118,7 @@ export type Booking = {
   use?: string;
   consent?: boolean;
   linked?: Linked;
+  guests?: string[];
   transcript?: { text: string; name?: string };
 };
 

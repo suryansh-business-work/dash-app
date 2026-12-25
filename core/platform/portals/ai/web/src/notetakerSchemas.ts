@@ -14,6 +14,13 @@ const lines = (what: string) => y.array(y.string().defined()).defined()
   .max(ROWS, `Use ${ROWS} ${what} at most.`)
   .test('long', `Keep each point to ${POINT} characters.`, (all) => all.every((s) => s.length <= POINT));
 
+const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+/** Email addresses typed one to a line or separated by commas. */
+const people = (most: number, tooMany: string) => y.array(y.string().defined()).defined()
+  .transform((_, typed: string) => typed.split(/[\s,]+/).map((s) => s.trim()).filter(Boolean))
+  .max(most, tooMany)
+  .test('emails', 'Enter email addresses separated by commas or lines.', (all) => all.every((e) => EMAIL.test(e)));
+
 /** A meeting to book, or the words of one that is over. */
 export const meetingSchema = y.object({
   how: y.string<'meet' | 'words'>().defined(),
@@ -25,6 +32,7 @@ export const meetingSchema = y.object({
   startsAt: y.string().default('').when(['how', 'when'], ([how, when], s) => (how === 'meet' && when === 'later' ? s.required('Choose the date and time.') : s)),
   language: y.string().defined(),
   use: y.string().defined(),
+  guests: people(50, 'Name 50 people at most.'),
   consent: y.boolean().defined().when('how', ([how], s) => (how === 'meet' ? s.oneOf([true], 'Confirm that everyone in the meeting has been told it is recorded.') : s)),
   text: y.string().default('').when('how', ([how], s) => (how === 'words'
     ? s.trim().required('Paste the words of the meeting, or choose a file.').max(MAX_WORDS, `Use ${MAX_WORDS} characters at most.`)
@@ -51,13 +59,6 @@ export const notesSchema = y.object({
   actionItems: y.array(item).defined().max(ROWS, `Use ${ROWS} action items at most.`),
   ...Object.fromEntries(NOTE_LISTS.map(([key, label]) => [key, lines(label.toLowerCase())])) as Record<(typeof NOTE_LISTS)[number][0], ReturnType<typeof lines>>,
 });
-
-const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
-/** Email addresses typed one to a line or separated by commas. */
-const people = (most: number, tooMany: string) => y.array(y.string().defined()).defined()
-  .transform((_, typed: string) => typed.split(/[\s,]+/).map((s) => s.trim()).filter(Boolean))
-  .max(most, tooMany)
-  .test('emails', 'Enter email addresses separated by commas or lines.', (all) => all.every((e) => EMAIL.test(e)));
 
 /** The colleagues a meeting is shared with, one address to a line. */
 export const sharingSchema = y.object({ emails: people(MAX_SHARED, `Share with ${MAX_SHARED} people at most.`) });

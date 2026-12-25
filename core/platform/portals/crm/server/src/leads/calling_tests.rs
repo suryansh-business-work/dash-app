@@ -513,7 +513,14 @@ async fn an_ai_call_is_placed_followed_and_summarised() {
         .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
 
-    let start = json!({ "lead": id, "to": "+91 98765 43210", "goal": "Book a visit", "firstMessage": "Hello!" });
+    let mut start = json!({ "lead": id, "to": "+91 98765 43210", "goal": "Book a visit", "firstMessage": "Hello!" });
+    start["voice"] = json!("two words");
+    let (s, e) = w
+        .call(&w.member, Method::POST, "/ai-calls", Some(start.clone()))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(e["fields"]["voice"].is_string());
+    start["voice"] = json!(" asha-hi ");
     let (started, asked) = serve(
         &LINE,
         &w.h,
@@ -529,6 +536,7 @@ async fn an_ai_call_is_placed_followed_and_summarised() {
         (&json!("AI"), &json!("RINGING"))
     );
     let args = &asked[0]["args"];
+    assert_eq!(args["voice"], "asha-hi");
     assert_eq!(
         (
             &asked[0]["kind"],

@@ -14,7 +14,7 @@ use super::platform::Rules;
 use super::{settings, tell};
 use crate::calls::{expiring, in_days};
 use crate::desk::obj;
-use crate::util::{flag, text, text_or};
+use crate::util::{flag, list, text, text_or};
 use mongodb::bson::{Document, doc};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::events::Envelope;
@@ -118,6 +118,7 @@ async fn decide(
         language: text(v, "language"),
         r#use: text(v, "use"),
         linked: Some(linked),
+        guests: list(v, "guests"),
         consent: true,
         transcript: None,
     };

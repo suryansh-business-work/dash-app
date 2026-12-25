@@ -213,7 +213,7 @@ async fn an_ai_agent_places_a_call_and_says_how_it_went() {
     open["steps"]["url"] = json!("http://crm.example/x");
     let v = ask(&h, "a2b", MEMBER, "voice-agent.call", open).await;
     assert!(v["error"].as_str().unwrap().contains("https"), "{v}");
-    let v = ask(&h, "a3", MEMBER, "voice-agent.call", args).await;
+    let v = ask(&h, "a3", MEMBER, "voice-agent.call", args.clone()).await;
     assert_eq!(
         (&v["data"]["id"], &v["data"]["status"]),
         (&json!("call-1"), &json!("queued")),
@@ -254,6 +254,13 @@ async fn an_ai_agent_places_a_call_and_says_how_it_went() {
     let call = calls.iter().find(|s| s.path == "/call").unwrap();
     assert_eq!(call.header("authorization"), "Bearer vapi-secret-key");
 
+    // One call with a voice of its own.
+    let mut other = args;
+    other["voice"] = json!("v2");
+    ask(&h, "a4", MEMBER, "voice-agent.call", other).await;
+    let voice = &bodies(&seen, "/call")[1]["assistant"]["voice"];
+    assert_eq!(voice["voiceId"], "v2");
+
     let v = ask(
         &h,
         "r1",
@@ -289,5 +296,89 @@ async fn an_ai_agent_places_a_call_and_says_how_it_went() {
         .unwrap()
         .clone();
     assert!(!vapi.to_string().contains("vapi-secret-key"));
+    h.drop().await;
+}
+
+#[tokio::test]
+async fn an_ai_agent_picks_up_and_says_which_calls_it_took() {
+    let call = |id: &str, kind: &str, status: &str| {
+        json!({ "id": id, "type": kind, "status": status, "endedReason": "customer-ended-call",
+            "customer": { "number": "+919876543210" }, "createdAt": "2026-01-01T10:00:00Z",
+            "startedAt": "2026-01-01T10:00:00Z", "endedAt": "2026-01-01T10:00:30Z", "artifact": { "transcript": "User: Hi" } })
+    };
+    let (ctx, seen, live) = mock_live(vec![
+        ("/assistant", ok(json!({ "id": "as-1" }))),
+        (
+            "/phone-number/pn-1",
+            ok(json!({ "number": "+14155550100" })),
+        ),
+        (
+            "/call",
+            ok(json!([
+                call("c1", "inboundPhoneCall", "ended"),
+                call("c2", "inboundPhoneCall", "in-progress"),
+                call("c3", "outboundPhoneCall", "ended"),
+            ])),
+        ),
+    ])
+    .await;
+    let h = company(ctx).await;
+    connect(
+        &h,
+        "vapi",
+        json!({ "api_key": "k", "phone_number_id": "pn-1" }),
+    )
+    .await;
+    let on = json!({ "on": true, "assistant": "", "instructions": "Take messages", "firstMessage": "Hello" });
+    let v = ask(&h, "n1", OWNER, "voice-agent.answer", on.clone()).await;
+    assert_eq!(
+        v["data"],
+        json!({ "assistant": "as-1", "number": "+14155550100" }),
+        "{v}"
+    );
+    assert_eq!(
+        bodies(&seen, "/phone-number/pn-1").last().unwrap()["assistantId"],
+        "as-1"
+    );
+    // The assistant it knows is gone at the provider: a new one is made.
+    let mut again = on;
+    again["assistant"] = json!("as-0");
+    let v = ask(&h, "n2", OWNER, "voice-agent.answer", again).await;
+    assert_eq!(v["data"]["assistant"], "as-1", "{v}");
+    assert_eq!(bodies(&seen, "/assistant/as-0").len(), 1);
+    assert_eq!(bodies(&seen, "/assistant").len(), 2);
+    let v = ask(
+        &h,
+        "n3",
+        OWNER,
+        "voice-agent.answer",
+        json!({ "on": false }),
+    )
+    .await;
+    assert_eq!(v["data"]["number"], "", "{v}");
+    let off = bodies(&seen, "/phone-number/pn-1");
+    assert!(off.last().unwrap()["assistantId"].is_null());
+
+    let since = json!({ "since": "2026-01-01T09:00:00Z" });
+    let v = ask(&h, "n4", OWNER, "voice-agent.answered", since).await;
+    let calls = v["data"]["calls"].as_array().unwrap();
+    assert_eq!(calls.len(), 1, "{v}");
+    assert_eq!(
+        (&calls[0]["id"], &calls[0]["from"], &calls[0]["seconds"]),
+        (&json!("c1"), &json!("+919876543210"), &json!(30))
+    );
+    let v = ask(&h, "n5", OWNER, "voice-agent.answered", json!({})).await;
+    assert!(v["error"].as_str().unwrap().contains("since when"), "{v}");
+    // Without a number nobody can be sent on to the agent, and an answer without an id is no assistant.
+    live.lock().unwrap()[1].1 = ok(json!({}));
+    let on = json!({ "on": true, "instructions": "Take messages" });
+    let v = ask(&h, "n6", OWNER, "voice-agent.answer", on.clone()).await;
+    assert!(
+        v["error"].as_str().unwrap().contains("no phone number"),
+        "{v}"
+    );
+    live.lock().unwrap()[0].1 = ok(json!({}));
+    let v = ask(&h, "n7", OWNER, "voice-agent.answer", on).await;
+    assert!(v["error"].as_str().unwrap().contains("did not make"), "{v}");
     h.drop().await;
 }

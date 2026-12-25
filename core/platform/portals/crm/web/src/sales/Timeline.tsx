@@ -10,6 +10,10 @@ import EventOutlined from '@mui/icons-material/EventOutlined';
 import HandshakeOutlined from '@mui/icons-material/HandshakeOutlined';
 import NotificationsOutlined from '@mui/icons-material/NotificationsOutlined';
 import PersonAddAltOutlined from '@mui/icons-material/PersonAddAltOutlined';
+import FolderOutlined from '@mui/icons-material/FolderOutlined';
+import GavelOutlined from '@mui/icons-material/GavelOutlined';
+import PaymentsOutlined from '@mui/icons-material/PaymentsOutlined';
+import ReceiptLongOutlined from '@mui/icons-material/ReceiptLongOutlined';
 import StickyNote2Outlined from '@mui/icons-material/StickyNote2Outlined';
 import TaskAltOutlined from '@mui/icons-material/TaskAltOutlined';
 import Box from '@mui/material/Box';
@@ -34,6 +38,12 @@ const KINDS: Record<Kind, [string, ReactNode]> = {
   form: ['Website forms', <DescriptionOutlined key="i" fontSize="small" />],
   chat: ['Website chats', <ChatOutlined key="i" fontSize="small" />],
   ticket: ['Support tickets', <ConfirmationNumberOutlined key="i" fontSize="small" />],
+  invoice: ['Invoices', <ReceiptLongOutlined key="i" fontSize="small" />],
+  payment: ['Payments', <PaymentsOutlined key="i" fontSize="small" />],
+  refund: ['Refunds', <PaymentsOutlined key="i" fontSize="small" />],
+  project: ['Projects', <FolderOutlined key="i" fontSize="small" />],
+  contract: ['Contracts', <GavelOutlined key="i" fontSize="small" />],
+  paper: ['Papers to sign', <GavelOutlined key="i" fontSize="small" />],
 };
 
 /** An email's body can be HTML: the words of it. */

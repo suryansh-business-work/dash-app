@@ -31,6 +31,6 @@ export const meetings = (items: MeetingItem[], over: Partial<MeetingCounts> = {}
 
 export const person = (over: Partial<KnownPerson> = {}): KnownPerson => ({
   key: 'ecomm.customers:c1', kind: 'customer', label: 'Customer', portal: 'ecomm', module: 'customers', name: 'Asha Rao', email: 'asha@blue.in', phone: '+91 98765 43210',
-  via: 'email', byHand: false, ...over,
+  via: 'email', byHand: false, lastSeen: '', devices: [], ...over,
 });
 export const known = (items: KnownPerson[] = [], rejected: KnownPerson[] = []): KnownPeople => ({ items, rejected });

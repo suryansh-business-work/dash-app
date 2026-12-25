@@ -61,6 +61,9 @@ async fn page(ctx: &Ctx, conn: &mut Conn, query: &[(&str, String)]) -> Result<Va
     json_or_error(sent.map_err(|e| e.to_string())?).await
 }
 
+/// The most guests of a meeting that are told.
+const GUESTS: usize = 50;
+
 /// The link people join with: Google Meet's own, else the video link of whatever the meeting uses.
 fn link(e: &Value) -> String {
     let meet = value_str(&e["hangoutLink"]);
@@ -88,10 +91,19 @@ pub fn event(e: &Value) -> Option<Value> {
         return None;
     }
     let title = value_str(&e["summary"]);
+    // The other people in it, by address; rooms and the calendar's own person are no guests.
+    let guests: Vec<String> = people
+        .into_iter()
+        .flatten()
+        .filter(|a| a["self"] != json!(true) && a["resource"] != json!(true))
+        .map(|a| value_str(&a["email"]).to_lowercase())
+        .filter(|email| !email.is_empty())
+        .take(GUESTS)
+        .collect();
     Some(json!({
         "id": e["id"], "title": if title.is_empty() { "(No title)".into() } else { title },
         "start": start, "end": value_str(&e["end"]["dateTime"]), "link": link(e),
-        "organizer": value_str(&e["organizer"]["email"]), "people": people.map_or(0, Vec::len),
+        "organizer": value_str(&e["organizer"]["email"]), "people": people.map_or(0, Vec::len), "guests": guests,
     }))
 }
 

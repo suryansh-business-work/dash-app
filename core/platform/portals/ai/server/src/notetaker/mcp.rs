@@ -62,6 +62,8 @@ args!(ScheduleArgs {
     linked_module: Option<String>,
     linked_id: Option<String>,
     linked_label: Option<String>,
+    /// Email addresses of the people invited: the CRM files the meeting with those it knows.
+    guests: Option<Vec<String>>,
     /// true only when everyone in the meeting has been told it is recorded. Required with a link.
     #[serde(default)]
     consent: bool,
@@ -187,6 +189,7 @@ fn schedule_input(a: ScheduleArgs) -> ScheduleInput {
         language: a.language,
         r#use: a.kind,
         linked,
+        guests: a.guests.unwrap_or_default(),
         consent: a.consent,
         transcript: a
             .transcript

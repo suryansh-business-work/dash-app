@@ -465,6 +465,7 @@
         { "key": "linkedPortal", "label": "Linked portal", "type": "text", "help": "The portal of the record this meeting is about, such as crm." },
         { "key": "linkedModule", "label": "Linked list", "type": "text" },
         { "key": "linkedId", "label": "Linked record", "type": "text", "help": "Only the id is kept. The other portal's data is never read." },
+        { "key": "guests", "label": "Guests", "type": "tags", "help": "Email addresses of the people invited, told to the CRM, which files the meeting with them." },
         { "key": "linkedLabel", "label": "Linked record name", "type": "text", "search": true },
         { "key": "startedAt", "label": "Joined at", "type": "datetime" },
         { "key": "admittedAt", "label": "Let in at", "type": "datetime" },

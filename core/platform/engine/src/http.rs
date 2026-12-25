@@ -46,7 +46,8 @@ pub struct AppState {
 }
 
 impl AppState {
-    fn portals(&self) -> Vec<String> {
+    /// The ids of every portal of this system.
+    pub fn portals(&self) -> Vec<String> {
         catalog().ids()
     }
 

@@ -25,7 +25,11 @@ impl World {
 
     /// The leads table with one filter on who is known.
     async fn known(&self, op: &str, value: &str) -> Vec<String> {
-        let filters = json!([{ "field": "known", "op": op, "value": value }]).to_string();
+        self.having("known", op, value).await
+    }
+
+    async fn having(&self, field: &str, op: &str, value: &str) -> Vec<String> {
+        let filters = json!([{ "field": field, "op": op, "value": value }]).to_string();
         let path = format!("/leads?filters={}", urlencoding(&filters));
         let table = self.ok(&self.member, Method::GET, &path, None).await;
         let names = table["items"].as_array().unwrap().iter();
@@ -169,11 +173,11 @@ async fn leads_are_matched_with_the_people_other_portals_told_of() {
     };
     assert_eq!(
         known("Blue Cafe"),
-        json!({ "kind": "customer", "label": "Customer", "count": 1 })
+        json!({ "kind": "customer", "label": "Customer", "count": 1, "lastSeen": "", "devices": [] })
     );
     assert_eq!(
         known("Red Studio"),
-        json!({ "kind": "member", "label": "Member", "count": 2 })
+        json!({ "kind": "member", "label": "Member", "count": 2, "lastSeen": "", "devices": [] })
     );
     assert_eq!(known("Plain Shop"), Value::Null);
     assert_eq!(w.known("eq", "customer").await, ["Blue Cafe"]);
@@ -366,5 +370,58 @@ async fn a_chat_visitor_support_passes_on_becomes_one_contact() {
     hear("customerAt", ravi).await;
     let page = w.raw_ok(&w.member, Method::GET, "/m/contacts", None).await;
     assert_eq!(page["items"].as_array().unwrap().len(), 2, "{page}");
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn a_lead_who_uses_an_app_shows_the_phone_and_the_last_visit() {
+    let w = world(true).await;
+    let mut lead = contact("asha@blue.in", "+91 98765 43210");
+    lead["name"] = json!("Blue Cafe");
+    let blue = w.lead(lead).await;
+    let who = json!({ "name": "Asha", "phone": "9876543210", "lastSeen": "2026-01-02T10:00:00Z" });
+    w.hear("customers.customers.created", "k1", who.clone())
+        .await;
+    let person = async || w.people(&blue).await["items"][0].clone();
+    assert_eq!(person().await["lastSeen"], "2026-01-02T10:00:00Z");
+    assert_eq!(w.having("devices", "eq", "app").await.len(), 0);
+    let on = |until: &str, status: &str| json!({ "customer": "k1", "app": "Shop", "device": "Pixel 9", "until": until, "status": status });
+    let far = "2999-01-01T00:00:00Z";
+    w.hear("customers.sign-ins.created", "s1", on(far, "active"))
+        .await;
+    w.hear("customers.sign-ins.created", "s2", on(far, "active"))
+        .await;
+    w.hear(
+        "customers.sign-ins.created",
+        "s3",
+        on("2020-01-01T00:00:00Z", "active"),
+    )
+    .await;
+    // One that names nobody, or whose id is no id, is left alone.
+    w.hear("customers.sign-ins.created", "s4", json!({})).await;
+    w.hear("customers.sign-ins.created", "s.4", on(far, "active"))
+        .await;
+    let p = person().await;
+    assert_eq!(
+        p["devices"],
+        json!([{ "app": "Shop", "device": "Pixel 9" }])
+    );
+    assert!(
+        p["lastSeen"].as_str().unwrap() > "2026-01-02T10:00:00Z",
+        "{p}"
+    );
+    // The next word of the customer does not take the phones or the later visit away.
+    w.hear("customers.customers.updated", "k1", who).await;
+    assert_eq!(person().await, p);
+    assert_eq!(w.having("devices", "eq", "app").await, ["Blue Cafe"]);
+    assert_eq!(
+        w.having("lastSeen", "gte", "2026-01-02").await,
+        ["Blue Cafe"]
+    );
+    w.hear("customers.sign-ins.updated", "s1", on(far, "ended"))
+        .await;
+    w.hear("customers.sign-ins.deleted", "s2", on(far, "active"))
+        .await;
+    assert_eq!(person().await["devices"], json!([]));
     w.h.drop().await;
 }
