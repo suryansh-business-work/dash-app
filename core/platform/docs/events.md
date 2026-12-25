@@ -771,8 +771,8 @@ And each portal hears these through the engine, but not those it sends itself:
 | `laundry.wages.updated` | Laundry | Piece wages | makes Payment releases |
 | `salon.commissions.updated` | Salon | Commission sheets | makes Payment releases |
 | `salon.payments.created` | Salon | Payments | makes Payments |
-| `dine.payments.created` | Dine | Payments | makes Payments |
-| `pos.sales.created` | Counter POS | Sales | makes Payments |
+| `dine.payments.created` | Dine | Payments | makes Payments; own code |
+| `pos.sales.created` | Counter POS | Sales | makes Payments; own code |
 | `finance.payments.*` | Finance | Payments | own code |
 | `finance.refunds.*` | Finance | Refunds | own code |
 | `finance.failed-payments.*` | Finance | Failed payments | own code |

@@ -444,6 +444,7 @@ pub async fn money(records: &Records, ev: &portal_engine::events::Envelope) -> R
             &ev.org_id,
             &p.about,
             p.amount,
+            &p.payment,
             &Actor::person("gateway@dine"),
         )
         .await

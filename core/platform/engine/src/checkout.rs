@@ -54,6 +54,8 @@ pub struct Ask<'a> {
 pub struct Paid {
     pub about: String,
     pub amount: f64,
+    /// The gateway's id of the payment: the books know the money by it.
+    pub payment: String,
 }
 
 /// A page as its customer sees it: `waiting` (for its address), `open`, `paid`, `failed`, `ended` or `review` (money came
@@ -174,7 +176,13 @@ pub async fn heard(records: &Records, ev: &Envelope) -> Result<Option<Paid>, Str
     #[allow(clippy::cast_precision_loss)]
     let amount = now.get_i64("cents").unwrap_or(0) as f64 / 100.0;
     let about = now.get_str("about").unwrap_or_default().to_owned();
-    Ok((done.modified_count == 1 && status == "paid").then_some(Paid { about, amount }))
+    Ok(
+        (done.modified_count == 1 && status == "paid").then_some(Paid {
+            about,
+            amount,
+            payment: said("providerPaymentId").to_owned(),
+        }),
+    )
 }
 
 #[cfg(test)]

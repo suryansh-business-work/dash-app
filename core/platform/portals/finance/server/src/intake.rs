@@ -20,7 +20,7 @@ use portal_engine::records::{Actor, RecordView, Records};
 use serde_json::{Map, Value, json};
 
 /// What other portals say about money customers paid.
-pub const EVENTS: [&str; 10] = [
+pub const EVENTS: [&str; 12] = [
     "client.invoices.created",
     "client.invoices.updated",
     "client.payments.created",
@@ -31,6 +31,8 @@ pub const EVENTS: [&str; 10] = [
     "ecomm.returns.created",
     "ecomm.returns.updated",
     "ecomm.vendor-payouts.created",
+    "dine.payments.created",
+    "pos.sales.created",
 ];
 /// Who a payment belongs to, as its invoice or order says: a payment's own event carries only the id of it.
 const ABOUT: &str = "_intake_about";
@@ -59,6 +61,7 @@ pub async fn take(records: &Records, ev: &Envelope) -> ApiResult<()> {
             shop_refund(records, ev, id, v).await
         }
         "ecomm.payments.created" => shop_payment(records, ev, id, v).await,
+        "dine.payments.created" | "pos.sales.created" => at_the_table(records, ev, id, v).await,
         "ecomm.vendor-payouts.created" => seller_payout(records, ev, id, v).await,
         _ => {
             remember(records, ev, id, v).await?;
@@ -163,6 +166,34 @@ async fn put(
         Ok(())
     })
     .await
+}
+
+/// A restaurant's order or a counter's bill that was paid online. The gateway tells of the same money, so it is known by its
+/// id; everything else of these two portals comes by the reactions in `portal.json`.
+async fn at_the_table(
+    records: &Records,
+    ev: &Envelope,
+    id: &str,
+    v: &Map<String, Value>,
+) -> ApiResult<()> {
+    let Some(payment) = text(v, "gatewayPayment") else {
+        return Ok(());
+    };
+    let counter = ev.source == "pos";
+    let pick = |pos: &str, dine: &str| text(v, if counter { pos } else { dine });
+    let total = number(v, if counter { "total" } else { "amount" });
+    let values = obj(json!({
+        "reference": pick("number", "label"),
+        "customer": text(v, "customerName"),
+        "method": known_method(&pick("paymentType", "method").unwrap_or_default()),
+        "gatewayPaymentId": payment,
+        "total": major(minor(total)),
+        "status": "success",
+        "paidAt": pick("soldAt", "at"),
+        "notes": if counter { "Counter POS bill" } else { "Dine" },
+    }));
+    let source = format!("{}:{id}", ev.kind.trim_end_matches(".created"));
+    put(records, &ev.org_id, &source, values).await
 }
 
 /// A payment on a Client portal invoice: waiting while the team checks it, received once confirmed, failed when the

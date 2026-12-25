@@ -649,15 +649,18 @@ pub async fn paid_online(
     org: &str,
     id: &str,
     amount: f64,
+    payment: &str,
     who: &Actor,
 ) -> ApiResult<RecordView> {
     locked(records, org, &key(id), async {
         let o = must(records, org, "orders", id).await?;
-        let m = Money {
-            amount,
-            method: "online".into(),
-        };
-        book(records, org, &o, &m, "received", who).await?;
+        let mut v = vals(json!({
+            "label": o.s("number"), "order": id, "amount": rupees(amount), "method": "online", "status": "received", "at": stamp(now_ms()),
+        }));
+        if !payment.is_empty() {
+            v.insert("gatewayPayment".into(), json!(payment));
+        }
+        records.create(org, "payments", &v, None, who).await?;
         let paid = o.f("paid") + amount;
         count(records, org, id, json!({ "paid": paid }), who).await
     })

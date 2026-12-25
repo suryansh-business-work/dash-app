@@ -913,6 +913,26 @@ async fn one_payment_told_by_two_portals_is_one_payment() {
     )
     .await;
     assert_eq!(w.rows("payments").await.len(), 4);
+
+    // An order at a table and a bill at the counter, whoever tells first; cash has no gateway and is a payment of its own.
+    let order = json!({ "label": "D-1", "amount": 1000, "method": "online", "status": "received", "gatewayPayment": "pay_5", "at": "2026-12-01T10:00:00Z" });
+    let bill = json!({ "number": "B-1", "total": 1000, "paymentType": "upi", "status": "completed", "gatewayPayment": "pay_6", "soldAt": "2026-12-01T10:00:00Z" });
+    w.says(gateway("pay_5", "D-1")).await;
+    w.event("dine.payments.created", "dp1", order.clone(), &[])
+        .await;
+    w.event("pos.sales.created", "ps1", bill.clone(), &[]).await;
+    w.says(gateway("pay_6", "B-1")).await;
+    assert_eq!(w.rows("payments").await.len(), 6);
+    let (mut cash_order, mut cash_bill) = (order, bill);
+    for (v, method) in [(&mut cash_order, "method"), (&mut cash_bill, "paymentType")] {
+        v[method] = json!("cash");
+        v["gatewayPayment"] = Value::Null;
+    }
+    cash_bill["number"] = json!("B-2");
+    w.event("dine.payments.created", "dp2", cash_order, &[])
+        .await;
+    w.event("pos.sales.created", "ps2", cash_bill, &[]).await;
+    assert_eq!(w.rows("payments").await.len(), 8);
     w.h.drop().await;
 }
 

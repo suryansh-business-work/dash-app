@@ -748,12 +748,13 @@ async fn guests_order_from_the_table_qr() {
         w.tell(
             "integrations.payments.updated",
             source.clone(),
-            json!({ "status": "captured", "amount": 69_300, "currency": currency }),
+            json!({ "status": "captured", "amount": 69_300, "currency": currency, "providerPaymentId": "pay_1" }),
         )
         .await;
     }
     let o = w.one("orders", &order).await;
     assert_eq!((o.s("payment"), o.f("paid")), ("paid", 693.0));
+    assert_eq!(w.all("payments").await[0].s("gatewayPayment"), "pay_1");
 
     ok(w.public(
         Method::POST,

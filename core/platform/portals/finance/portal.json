@@ -982,6 +982,11 @@
       "on": "dine.payments.created",
       "when": [
         {
+          "field": "gatewayPayment",
+          "op": "eq",
+          "value": null
+        },
+        {
           "field": "status",
           "op": "eq",
           "value": "received"
@@ -1011,6 +1016,11 @@
       "on": "dine.payments.created",
       "when": [
         {
+          "field": "gatewayPayment",
+          "op": "eq",
+          "value": null
+        },
+        {
           "field": "status",
           "op": "eq",
           "value": "received"
@@ -1039,6 +1049,11 @@
       "on": "pos.sales.created",
       "when": [
         {
+          "field": "gatewayPayment",
+          "op": "eq",
+          "value": null
+        },
+        {
           "field": "status",
           "op": "eq",
           "value": "completed"
@@ -1062,13 +1077,17 @@
         "total": "$values.total",
         "status": "success",
         "paidAt": "$values.soldAt",
-        "gatewayPaymentId": "$values.gatewayPayment",
         "notes": "Counter POS bill"
       }
     },
     {
       "on": "pos.sales.created",
       "when": [
+        {
+          "field": "gatewayPayment",
+          "op": "eq",
+          "value": null
+        },
         {
           "field": "status",
           "op": "eq",
@@ -1099,7 +1118,6 @@
         "total": "$values.total",
         "status": "success",
         "paidAt": "$values.soldAt",
-        "gatewayPaymentId": "$values.gatewayPayment",
         "notes": "Counter POS bill"
       }
     }

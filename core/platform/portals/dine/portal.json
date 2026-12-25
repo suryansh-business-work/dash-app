@@ -408,6 +408,7 @@
           "filter": true,
           "defaultValue": "received"
         },
+        {"key": "gatewayPayment", "label": "Online payment", "type": "text", "help": "The gateway's id of money paid online."},
         {"key": "at", "label": "At", "type": "datetime", "required": true, "list": true}
       ]
     },
