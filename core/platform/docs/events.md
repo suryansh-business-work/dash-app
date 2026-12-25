@@ -908,7 +908,7 @@ And each portal hears these through the engine, but not those it sends itself:
 
 | Sends | What | Heard by |
 | --- | --- | --- |
-| `integrations.deliveries.*` | Deliveries | Admin, Analytics, Logs, AI, CRM, Marketing, Communications, Finance, Legal, Support, Tech, Ecomm, Workflows, Agents, Intel, Localization, Laundry, Customers |
+| `integrations.deliveries.*` | Deliveries | Admin, Analytics, Logs, AI, CRM, Marketing, Website, Communications, Finance, Legal, Support, Tech, Ecomm, Workflows, Agents, Intel, Localization, Laundry, Customers |
 | `integrations.templates.*` | WhatsApp templates | AI, CRM, Marketing, Communications, Agents |
 | `integrations.tests.*` | Test log |  |
 | `integrations.slots.*` | Status by kind | Ecomm |
@@ -918,7 +918,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `integrations.ai-models.*` | AI models | AI, Marketing |
 | `integrations.shipments.*` | Parcels | Ecomm |
 | `integrations.account-checks.updated` | Account checks | Finance |
-| `integrations.ai-answers.created` | AI answers | Admin, Analytics, AI, CRM, Marketing, Communications, Finance, Legal, Support, Tech, Ecomm, Workflows, Agents, Intel, Localization, Laundry, Customers |
+| `integrations.ai-answers.created` | AI answers | Admin, Analytics, AI, CRM, Marketing, Website, Communications, Finance, Legal, Support, Tech, Ecomm, Workflows, Agents, Intel, Localization, Laundry, Customers |
 | `integrations.checkouts.updated` | Checkouts | Ecomm, Bookings, Laundry, Counter POS, Dine |
 | `integrations.connection-answers.created` | Connection answers | Admin, AI, CRM, Marketing, Website, Finance, Support, Tech, Ecomm, Tests, Customers, Mobile Apps |
 | `integrations.inbound-calls.created` | Inbound calls | CRM |
@@ -1556,6 +1556,8 @@ And each portal hears these through the engine, but not those it sends itself:
 | `admin.partners.*` | Admin | Partners | own code |
 | `platform.snapshot.requested` | Every portal | A portal started and asks for what it missed | own code |
 | `integrations.connection-answers.created` | Integrations | Connection answers | own code |
+| `integrations.ai-answers.created` | Integrations | AI answers | own code |
+| `integrations.deliveries.created`, `.updated` | Integrations | Deliveries | own code |
 
 ## Workflows
 

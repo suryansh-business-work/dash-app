@@ -1,0 +1,4 @@
+.cms-languages{padding:12px 20px;display:flex;flex-wrap:wrap;gap:4px 16px;justify-content:center;font-size:.9375rem}
+.cms-languages a{color:inherit;min-height:44px;display:inline-flex;align-items:center;text-decoration:underline;text-underline-offset:3px}
+.cms-languages a[aria-current]{font-weight:700;text-decoration:none}
+.cms-languages a:focus-visible{outline:3px solid #2f80ed;outline-offset:2px}

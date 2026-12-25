@@ -1,6 +1,7 @@
 //! What search engines are told about a site: its sitemap and robots.txt, and for the people who run it which
 //! addresses are in the sitemap and which are left out, and why.
 
+use crate::languages::Languages;
 use crate::public::{open_org, site_by_key};
 use crate::routes::{live, member};
 use crate::rules::{self, text};
@@ -154,17 +155,29 @@ pub async fn addresses(
     Ok((found, left_out))
 }
 
-fn sitemap_xml(origin: &str, addresses: &[Address]) -> String {
+fn sitemap_xml(origin: &str, addresses: &[Address], l: &Languages) -> String {
     let mut out = String::from(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n",
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\" xmlns:xhtml=\"http://www.w3.org/1999/xhtml\">\n",
     );
     for a in addresses {
-        let _ = writeln!(
-            out,
-            "<url><loc>{}</loc><lastmod>{}</lastmod></url>",
-            escape(&format!("{origin}{}", a.path)),
-            escape(&a.updated_at)
-        );
+        let versions = l.versions(&a.path);
+        // Every version names all of them, itself included.
+        let mut others = String::new();
+        for (language, path) in versions.iter().filter(|_| versions.len() > 1) {
+            let _ = write!(
+                others,
+                "<xhtml:link rel=\"alternate\" hreflang=\"{language}\" href=\"{}\"/>",
+                escape(&format!("{origin}{path}"))
+            );
+        }
+        for (_, path) in &versions {
+            let _ = writeln!(
+                out,
+                "<url><loc>{}</loc><lastmod>{}</lastmod>{others}</url>",
+                escape(&format!("{origin}{path}")),
+                escape(&a.updated_at)
+            );
+        }
     }
     out.push_str("</urlset>\n");
     out
@@ -220,7 +233,7 @@ pub async fn sitemap_of(records: &Records, org: &str, key: &str) -> ApiResult<Re
     };
     Ok(plain(
         "application/xml; charset=utf-8",
-        sitemap_xml(&origin, &list),
+        sitemap_xml(&origin, &list, &Languages::of(&site.values)),
     ))
 }
 

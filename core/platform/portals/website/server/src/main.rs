@@ -19,6 +19,7 @@ mod gigs;
 mod guards;
 mod images;
 mod items;
+mod languages;
 mod links;
 mod live;
 mod mail;
@@ -46,6 +47,8 @@ mod tests_forms;
 #[cfg(test)]
 mod tests_gigs;
 #[cfg(test)]
+mod tests_languages;
+#[cfg(test)]
 mod tests_live;
 #[cfg(test)]
 mod tests_partner_pages;
@@ -59,10 +62,12 @@ mod usage;
 
 use axum::Router;
 use axum::routing::get;
+use portal_engine::ai::PromptDef;
 use portal_engine::error::ApiResult;
 use portal_engine::events::Envelope;
 use portal_engine::extension::{BoxFuture, Draft, Extension};
 use portal_engine::http::AppState;
+use portal_engine::jobs::JobKind;
 use portal_engine::mail::MailOutbox;
 use portal_engine::mcp::McpTool;
 use portal_engine::records::Records;
@@ -94,6 +99,7 @@ impl Extension for Website {
                 gigs::ensure_indexes(&records.db).await?;
                 partner_pages::ensure_indexes(&records.db).await?;
                 captions::ensure_indexes(&records.db).await?;
+                languages::kept::ensure_indexes(&records.db).await?;
                 banners::ensure_indexes(&records.db).await?;
                 consent::ensure_indexes(&records.db).await?;
                 forms::ensure_indexes(&records.db).await
@@ -172,7 +178,20 @@ impl Extension for Website {
                 Duration::from_secs(6 * 3600),
                 |records| async move { domains::check_all(&records).await },
             ),
+            Schedule::every(
+                "website.translate-new",
+                Duration::from_secs(3600),
+                |records| async move { languages::kept::due(&records).await },
+            ),
         ]
+    }
+
+    fn jobs(self: Arc<Self>) -> Vec<JobKind> {
+        vec![JobKind::new(languages::kept::JOB, languages::kept::step).shared()]
+    }
+
+    fn ai_prompts(&self) -> Vec<PromptDef> {
+        languages::kept::prompts()
     }
 
     fn mcp_tools(self: Arc<Self>) -> Vec<McpTool> {
@@ -181,6 +200,7 @@ impl Extension for Website {
             .chain(gigs::tools())
             .chain(partner_pages::tools())
             .chain(captions::tools())
+            .chain(languages::tools())
             .chain(replies::tools())
             .chain(banners::tools())
             .chain(consent::tools())

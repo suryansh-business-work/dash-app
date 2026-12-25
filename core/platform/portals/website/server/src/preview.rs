@@ -3,6 +3,7 @@
 //! components and design. It runs in a sandbox (a `Content-Security-Policy` without an origin), so a design's script
 //! works there but reaches nothing of the portal.
 
+use crate::languages::Languages;
 use crate::live as live_blocks;
 use crate::public::{self, open_org};
 use crate::routes::{design_module, live, member};
@@ -156,6 +157,8 @@ pub struct Document {
     pub head: String,
     pub body_end: String,
     pub stylesheets: Vec<String>,
+    /// Like `de-AT`.
+    pub language: String,
 }
 
 pub fn document(p: &Document) -> String {
@@ -168,7 +171,9 @@ pub fn document(p: &Document) -> String {
     let css = p.part.css.replace("</style", "<\\/style");
     let js = p.part.js.replace("</script", "<\\/script");
     format!(
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{title}</title>{links}<style>{css}</style>{head}</head><body>{note}{html}{end}<script>{js}</script></body></html>",
+        "<!doctype html><html lang=\"{language}\" dir=\"{direction}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{title}</title>{links}<style>{css}</style>{head}</head><body>{note}{html}{end}<script>{js}</script></body></html>",
+        language = escape(&p.language),
+        direction = crate::languages::direction(&p.language),
         title = escape(&p.title),
         note = p.note.as_deref().map(strip).unwrap_or_default(),
         head = p.head,
@@ -224,7 +229,9 @@ async fn render(records: &Records, org: &str, token: &str) -> ApiResult<String> 
         .into_iter()
         .collect();
     stylesheets.extend(s.design.font_urls.clone());
+    let language = site.map_or_else(|| "en".into(), |s| Languages::of(&s.values).main);
     Ok(document(&Document {
+        language,
         note: Some(format!(
             "Preview: {what} of “{title}”. Visitors do not see this."
         )),
@@ -293,7 +300,9 @@ mod unit {
             head: String::new(),
             body_end: String::new(),
             stylesheets: vec!["https://f.co/a?b&c".into()],
+            language: "ar".into(),
         });
+        assert!(html.contains("<html lang=\"ar\" dir=\"rtl\">"));
         assert!(html.contains("<title>A &lt;b&gt;</title>"));
         assert!(html.contains("a{}<\\/style><i>"));
         assert!(html.contains("<script>x('<\\/script>')</script>"));

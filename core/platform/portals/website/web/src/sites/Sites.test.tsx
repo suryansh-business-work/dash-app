@@ -58,7 +58,7 @@ describe('Sites', () => {
     expect(api.to(`POST ${M('sites')}`)[0]!.body).toEqual({ values: {
       name: 'Acme Store', key: 'acme-store', active: true, domains: ['store.acme.com'], faviconUrl: null, seoTitle: null, seoDescription: null,
       ogImageUrl: null, ogTitle: null, ogDescription: null, twitterCard: null, keywords: null, jsonLd: null,
-      headerFragment: null, footerFragment: null, hideFromSearch: false, blockedPaths: [],
+      headerFragment: null, footerFragment: null, hideFromSearch: false, blockedPaths: [], language: null, markets: [], autoTranslate: false,
       collections: ['newsroom'], newsroomPath: '/newsroom',
     } });
   });

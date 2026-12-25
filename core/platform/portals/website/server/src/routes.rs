@@ -33,6 +33,7 @@ pub fn router(_ext: Arc<Website>) -> Router<AppState> {
         .merge(crate::gigs::routes())
         .merge(crate::partner_pages::routes())
         .merge(crate::captions::routes())
+        .merge(crate::languages::router())
         .merge(crate::replies::routes())
         .route(
             "/o/{org}/careers/settings",

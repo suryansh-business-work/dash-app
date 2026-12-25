@@ -154,6 +154,11 @@ export const siteSchema = y.object({
   active: y.boolean(), faviconUrl: webLink(), seoDescription: rules.textOrNull(170), twitterCard: rules.textOrNull(),
   headerFragment: rules.textOrNull(), footerFragment: rules.textOrNull(), hideFromSearch: y.boolean(),
   blockedPaths: listed(listOf).test('paths', 'Start each path with /, like /thank-you', (all) => all.every((p) => p.startsWith('/'))),
+  language: rules.textOrNull().matches(/^[a-z]{2,3}$/, { message: 'Use the short code of a language, like en or hi', excludeEmptyString: true }),
+  markets: listed((s) => listOf(s.toLowerCase().replace(/_/g, '-')))
+    .test('markets', 'List languages like hi, or with a country like de-at', (all) => all.every((m) => /^[a-z]{2,3}(-[a-z]{2})?$/.test(m)))
+    .max(20, 'Use at most 20 languages and countries'),
+  autoTranslate: y.boolean(),
   collections: y.array(y.string().defined()).defined(),
   blogPath: rules.textOrNull(), careersPath: rules.textOrNull(), newsletterPath: rules.textOrNull(), caseStudiesPath: rules.textOrNull(),
   newsroomPath: rules.textOrNull(), productsPath: rules.textOrNull(),
