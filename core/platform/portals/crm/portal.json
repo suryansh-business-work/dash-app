@@ -678,6 +678,18 @@
           "list": true
         },
         {
+          "key": "stageSince",
+          "label": "In this stage since",
+          "type": "date",
+          "help": "Set by itself when the stage changes."
+        },
+        {
+          "key": "closedOn",
+          "label": "Closed on",
+          "type": "date",
+          "help": "Set by itself when the deal is won or lost."
+        },
+        {
           "key": "owner",
           "label": "Owner",
           "type": "text",
@@ -2551,6 +2563,12 @@
       "group": "Leads"
     },
     {
+      "id": "mail",
+      "label": "Mail",
+      "kind": "custom",
+      "group": "Leads"
+    },
+    {
       "id": "research",
       "label": "Lead research",
       "kind": "custom",
@@ -2678,6 +2696,12 @@
       "module": "deals",
       "group": "Sales",
       "waiting": "closing-overdue"
+    },
+    {
+      "id": "deal-forecast",
+      "label": "Deal forecast",
+      "kind": "custom",
+      "group": "Sales"
     },
     {
       "id": "contacts",

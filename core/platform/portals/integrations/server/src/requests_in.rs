@@ -4,7 +4,7 @@
 //! may ask; the keys stay here, and only what the provider says of its objects goes back.
 
 use crate::webhooks::{expires, expiry};
-use crate::{Integrations, dispatch, ops, store};
+use crate::{Integrations, dispatch, ops, store, webmail};
 use mongodb::bson::{Document, doc};
 use portal_engine::events::Envelope;
 use portal_engine::reactions::source_ref;
@@ -57,9 +57,11 @@ pub fn allowed(portal: &str, kind: &str) -> bool {
             "communications" => kind.starts_with("vobiz."),
             // The CRM's people call from their phone or browser, an AI agent calls leads, and a lead's neighbours are
             // measured by road.
+            "crm" if webmail::KINDS.contains(&kind) => true,
             "crm" => matches!(
                 kind,
                 "call.connections"
+                    | "call.route"
                     | "call.end"
                     | "maps.distance"
                     | "vobiz.browser-token"

@@ -492,7 +492,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `bookings.bookings.*` | Bookings | Bookings | own code |
 | `integrations.inbound-messages.created` | Integrations | Inbound messages | own code |
 | `integrations.templates.*` | Integrations | WhatsApp templates | own code |
-| `integrations.inbound-calls.created` | Integrations | Inbound calls | own code |
+| `integrations.inbound-calls.created`, `.updated` | Integrations | Inbound calls | own code |
 | `integrations.connection-answers.created` | Integrations | Connection answers | own code |
 | `crm.deals.*` | CRM | Deals | own code |
 | `support.tickets.*` | Support | Tickets | own code |
@@ -923,6 +923,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `integrations.checkouts.updated` | Checkouts | Ecomm, Bookings, Laundry, Counter POS, Dine |
 | `integrations.connection-answers.created` | Connection answers | Admin, AI, CRM, Marketing, Website, Finance, Support, Tech, Ecomm, Tests, Customers, Mobile Apps |
 | `integrations.inbound-calls.created` | Inbound calls | CRM |
+| `integrations.inbound-calls.updated` | Inbound calls | CRM |
 | `integrations.inbound-emails.created` | Inbound emails | AI, CRM, Support |
 | `integrations.inbound-messages.created` | Inbound messages | AI, CRM, Agents |
 | `integrations.lookup-answers.created` | Lookup answers | CRM, Marketing, Support |

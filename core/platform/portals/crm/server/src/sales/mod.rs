@@ -6,6 +6,7 @@
 //! other portals read it: an empty one is filled from the linked company, and a name without a link finds its company.
 
 pub mod convert;
+pub mod forecast;
 pub mod import;
 pub mod page;
 #[cfg(test)]
@@ -36,6 +37,7 @@ pub const DEAL_EVENTS: &str = "crm.deals.*";
 pub fn router() -> Router<AppState> {
     page::router()
         .merge(convert::router())
+        .merge(forecast::router())
         .merge(import::router())
 }
 
@@ -173,7 +175,8 @@ pub async fn before_write(records: &Records, draft: &mut Draft) -> ApiResult<()>
         draft.values.remove("company");
     }
     let (org, module) = (draft.org.clone(), draft.module.clone());
-    complete(records, &org, &module, &mut draft.values).await
+    complete(records, &org, &module, &mut draft.values).await?;
+    forecast::dates(records, draft).await
 }
 
 /// Saves some values of a record over what it has; a clash with somebody else's change is tried again.

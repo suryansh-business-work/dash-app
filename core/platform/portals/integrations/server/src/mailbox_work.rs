@@ -126,7 +126,9 @@ async fn sign_in(
     warmup: bool,
 ) -> Result<String, String> {
     let mut asking = conn.clone();
-    asking.config.insert(SETTING.into(), json!("yes"));
+    if !mailbox::on(&asking) {
+        asking.config.insert(SETTING.into(), json!("yes"));
+    }
     if warmup {
         asking.config.insert(warmup::SETTING.into(), json!("yes"));
     }
@@ -245,7 +247,9 @@ pub async fn twin(db: &Database, conn: &Conn) -> Option<String> {
 pub fn signed_in(before: &Document, conn: &Conn, pending: &Document) -> Document {
     let mut set = doc! { "status": Status::Connected.as_str(), "statusMessage": Bson::Null, "signedInAt": store::now() };
     if pending.get_str("from") == Ok(FROM) {
-        set.insert(format!("config.{SETTING}"), "yes");
+        let sorts = conn.cfg(SETTING) == mailbox::SORT;
+        let reads = if sorts { mailbox::SORT } else { "yes" };
+        set.insert(format!("config.{SETTING}"), reads);
     }
     if pending.get_bool("warmup") == Ok(true) {
         set.insert(format!("config.{}", warmup::SETTING), "yes");

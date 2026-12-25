@@ -42,6 +42,8 @@ pub const PROVIDERS: [&str; 3] = ["gmail", "microsoft365", SMTP];
 pub const SMTP: &str = "smtp";
 /// The setting that switches reading on.
 pub const SETTING: &str = "read_mail";
+/// Read, and people may also star, archive and bin its mail from a portal (`webmail.rs`).
+pub const SORT: &str = "yes, and sort it";
 /// Mails that were told, by the id of their event.
 const SEEN: &str = "_mail_seen";
 const SEEN_DAYS: u64 = 30;
@@ -73,7 +75,7 @@ pub fn supported(provider: &str) -> bool {
 }
 
 pub fn on(conn: &Conn) -> bool {
-    supported(&conn.provider.id) && conn.cfg(SETTING) == "yes"
+    supported(&conn.provider.id) && matches!(conn.cfg(SETTING).as_str(), "yes" | SORT)
 }
 
 /// The address of the mailbox: the account that signed in, or the one an SMTP connection sends as.
@@ -88,7 +90,10 @@ pub fn address(conn: &Conn) -> String {
 
 /// The permission a mailbox has to be authorized with to be read.
 pub fn scope(conn: &Conn) -> Option<&'static str> {
+    let sorts = conn.cfg(SETTING) == SORT;
     match conn.provider.id.as_str() {
+        "gmail" if sorts => Some("https://www.googleapis.com/auth/gmail.modify"),
+        "microsoft365" if sorts => Some("https://graph.microsoft.com/Mail.ReadWrite"),
         "gmail" if on(conn) => Some("https://www.googleapis.com/auth/gmail.readonly"),
         "microsoft365" if on(conn) => Some("https://graph.microsoft.com/Mail.Read"),
         _ => None,
@@ -117,7 +122,7 @@ pub struct Mail {
 }
 
 /// The addresses of a header: `"Rao, Asha" <asha@x.example>, ravi@x.example` as (name, address).
-fn people(header: &str) -> Vec<(String, String)> {
+pub(crate) fn people(header: &str) -> Vec<(String, String)> {
     let (mut parts, mut one, mut quoted) = (Vec::new(), String::new(), false);
     for c in header.chars() {
         match c {
@@ -231,8 +236,8 @@ async fn get(ctx: &Ctx, url: &str, token: &str, query: &[(&str, String)]) -> Res
     json_or_error(req.send().await.map_err(|e| e.to_string())?).await
 }
 
-const GMAIL: &str = "https://gmail.googleapis.com/gmail/v1/users/me/messages";
-const GRAPH: &str = "https://graph.microsoft.com/v1.0/me";
+pub(crate) const GMAIL: &str = "https://gmail.googleapis.com/gmail/v1/users/me/messages";
+pub(crate) const GRAPH: &str = "https://graph.microsoft.com/v1.0/me";
 
 /// The ids of what came to the inbox since then, oldest first.
 async fn list(ctx: &Ctx, conn: &Conn, token: &str, since: i64) -> Result<Vec<String>, String> {
@@ -323,6 +328,11 @@ fn from_gmail(v: &Value) -> Option<Mail> {
     {
         return None;
     }
+    gmail_mail(v)
+}
+
+/// A Gmail mail whichever folder it is in.
+pub(crate) fn gmail_mail(v: &Value) -> Option<Mail> {
     let h = &v["payload"]["headers"];
     let mut all = Vec::new();
     parts(&v["payload"], &mut all);
@@ -362,7 +372,7 @@ fn from_gmail(v: &Value) -> Option<Mail> {
     })
 }
 
-fn from_graph(v: &Value, files: &Value) -> Option<Mail> {
+pub(crate) fn from_graph(v: &Value, files: &Value) -> Option<Mail> {
     if v["isDraft"] == true {
         return None;
     }
@@ -696,7 +706,7 @@ async fn one(
 pub async fn sweep(ext: &Integrations, records: &Records) -> Result<(), String> {
     let due = doc! {
         "provider": { "$in": PROVIDERS.to_vec() }, "active": { "$ne": false }, "status": Status::Connected.as_str(),
-        format!("config.{SETTING}"): "yes",
+        format!("config.{SETTING}"): { "$in": ["yes", SORT] },
         "$or": [{ "mail.nextAt": { "$exists": false } }, { "mail.nextAt": { "$lte": DateTime::now() } }],
     };
     let all = store::waiting(&records.db, due, "mail.nextAt").await?;

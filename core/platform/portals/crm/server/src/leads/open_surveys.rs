@@ -12,6 +12,7 @@
 
 use crate::leads::comms::{iso, s};
 use crate::leads::inbound;
+use crate::leads::service;
 use crate::leads::surveys::{self, ANSWER_MAX, ENTRIES, Question, SURVEYS};
 use crate::{rules, store};
 use axum::http::StatusCode;
@@ -19,6 +20,7 @@ use futures::TryStreamExt;
 use mongodb::bson::{Bson, DateTime, Document, doc};
 use mongodb::options::IndexOptions;
 use mongodb::{Collection, IndexModel};
+use portal_engine::clock::Clock;
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::events::{Envelope, OUTBOX};
 use portal_engine::links::{NewLink, PageCtx, PublicPage, token_hash};
@@ -89,16 +91,21 @@ pub struct ShareInput {
     pub mode: String,
     /// What people read after sending (a short thank-you when empty).
     pub thanks: String,
+    /// The last day people can answer (YYYY-MM-DD, on the organization's clock), or empty.
+    pub closes_on: String,
+    /// The link closes after this many answers.
+    pub max_answers: Option<i64>,
 }
 
 /// The state of a survey's open link: `none` (never shared), `live` or `closed`.
 pub fn share_view(d: &Document) -> Value {
     let Ok(x) = d.get_document("share") else {
-        return json!({ "state": "none", "mode": "anonymous", "thanks": "", "url": null, "sharedAt": null, "closedAt": null });
+        return json!({ "state": "none", "mode": "anonymous", "thanks": "", "closesOn": "", "maxAnswers": null, "url": null, "sharedAt": null, "closedAt": null });
     };
     let live = s(x, "state") == "live";
     json!({
         "state": s(x, "state"), "mode": s(x, "mode"), "thanks": s(x, "thanks"),
+        "closesOn": s(x, "closesOn"), "maxAnswers": x.get_i64("maxAnswers").ok(),
         "url": live.then(|| s(x, "url")), "sharedAt": iso(x, "sharedAt"), "closedAt": iso(x, "closedAt"),
     })
 }
@@ -121,13 +128,30 @@ pub async fn share(
             "Keep the thank-you text under {THANKS_MAX} characters."
         )));
     }
+    let closes = input.closes_on.trim();
+    if !closes.is_empty() {
+        let clock = Clock::of(records, org).await?;
+        let day = clock.at(closes, "12:00").await?.is_some();
+        if !day || clock.now().await?.as_str() > last_minute(closes).as_str() {
+            return Err(wrong(
+                "closesOn",
+                "Pick today or a later day, or leave it empty.",
+            ));
+        }
+    }
+    if input
+        .max_answers
+        .is_some_and(|n| !(1..=1_000_000).contains(&n))
+    {
+        return Err(wrong("maxAnswers", "Enter 1 or more, or leave it empty."));
+    }
     if !d.get_bool("active").unwrap_or(true) {
         return Err(ApiError::bad_request(
             "This survey is off. Switch it on before you share it.",
         ));
     }
     let set = if live(&d) {
-        doc! { "share.mode": &input.mode, "share.thanks": thanks }
+        doc! { "share.mode": &input.mode, "share.thanks": thanks, "share.closesOn": closes, "share.maxAnswers": input.max_answers }
     } else {
         let link = records
             .links()
@@ -137,7 +161,8 @@ pub async fn share(
             )
             .await?;
         doc! { "share": {
-            "state": "live", "mode": &input.mode, "thanks": thanks, "link": link.id, "url": link.url,
+            "state": "live", "mode": &input.mode, "thanks": thanks, "closesOn": closes,
+            "maxAnswers": input.max_answers, "link": link.id, "url": link.url,
             "sharedAt": DateTime::now(), "sharedBy": by,
         } }
     };
@@ -147,6 +172,38 @@ pub async fn share(
     Ok(surveys::survey_view(
         &surveys::survey_doc(records, org, survey).await?,
     ))
+}
+
+fn wrong(field: &str, why: &str) -> ApiError {
+    service::invalid([(field.to_owned(), why.to_owned())].into())
+}
+
+/// The end of a day as `Clock::now` writes the time.
+fn last_minute(day: &str) -> String {
+    format!("{day} 23:59")
+}
+
+/// Ends a link whose last day is over or that has all the answers it was made for. Says whether it did.
+async fn ended(records: &Records, org: &str, survey: &Document) -> ApiResult<bool> {
+    let Ok(share) = survey.get_document("share") else {
+        return Ok(false);
+    };
+    let closes = s(share, "closesOn");
+    let mut over = false;
+    if !closes.is_empty() {
+        over = Clock::of(records, org).await?.now().await? > last_minute(&closes);
+    }
+    if let (false, Ok(most)) = (over, share.get_i64("maxAnswers")) {
+        let since = share.get_datetime("sharedAt").copied();
+        let since = since.unwrap_or(DateTime::from_millis(0));
+        let came = doc! { "org": org, "survey": s(survey, "_id"), "stage": "done", "doneAt": { "$gte": since } };
+        let came = coll(records, VISITS).count_documents(came).await?;
+        over = i64::try_from(came).unwrap_or(i64::MAX) >= most;
+    }
+    if over {
+        close(records, org, &s(survey, "_id")).await?;
+    }
+    Ok(over)
 }
 
 fn live(survey: &Document) -> bool {
@@ -326,6 +383,9 @@ impl Open {
         if !live(&survey) || !survey.get_bool("active").unwrap_or(true) {
             return Err(closed());
         }
+        if ended(&ctx.records, &ctx.org, &survey).await? {
+            return Err(closed());
+        }
         Ok(Self {
             questions: surveys::questions_of(&survey),
             records: ctx.records,
@@ -443,6 +503,7 @@ impl Open {
                 return Err(ApiError::bad_request("You have already sent your answers."));
             }
             answered(&self.records, &self.org, &self.title(), "anonymous", "").await;
+            self.full().await;
             return Ok(json!({ "state": "done" }));
         }
         let email = rules::email_key(&body.email).ok_or_else(|| {
@@ -462,6 +523,13 @@ impl Open {
             self.send_code(&body.visit, &email).await?;
         }
         Ok(json!({ "state": "waiting", "email": email }))
+    }
+
+    /// The answers that just came in may be the last ones the link was made for. They are in either way.
+    async fn full(&self) {
+        if let Err(e) = ended(&self.records, &self.org, &self.survey).await {
+            tracing::warn!(error = %e.message, "closing a full survey failed");
+        }
     }
 
     /// Seconds until another code may go out.
@@ -560,6 +628,7 @@ impl Open {
         // The answers are in: a copy that cannot go out is said, and loses nothing.
         let copied = self.copy(&row).await.is_ok();
         self.settle(&row).await?;
+        self.full().await;
         Ok(json!({ "state": "done", "copied": copied }))
     }
 

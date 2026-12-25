@@ -29,7 +29,11 @@ fn field_error(field: &str, message: &str) -> ApiError {
 }
 
 /// The phone that last rang for this person (their own calls, newest first).
-async fn last_agent_phone(records: &Records, org: &str, by: &str) -> ApiResult<Option<String>> {
+pub(super) async fn last_agent_phone(
+    records: &Records,
+    org: &str,
+    by: &str,
+) -> ApiResult<Option<String>> {
     let d: Vec<Document> = records
         .coll("calls")
         .find(doc! { "orgId": org, "createdBy": by, "deletedAt": mongodb::bson::Bson::Null })

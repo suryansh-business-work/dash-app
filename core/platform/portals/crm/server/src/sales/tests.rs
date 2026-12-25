@@ -433,3 +433,91 @@ async fn files_of_companies_contacts_and_deals_are_imported() {
         .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
 }
+
+#[tokio::test]
+async fn the_forecast_weighs_scores_and_says_what_stands_out() {
+    let c = Crew::new(false, false).await;
+    let deal = async |v: Value| {
+        let mut all = json!({ "company": "Blue Ltd", "owner": "Sam" });
+        all.as_object_mut()
+            .unwrap()
+            .extend(v.as_object().unwrap().clone());
+        make(&c, "deals", all).await
+    };
+    let big = deal(
+        json!({ "name": "Big", "value": 1000, "probability": 50, "expectedClose": "2020-05-10" }),
+    )
+    .await;
+    let since = big["values"]["stageSince"].as_str().unwrap().to_owned();
+    assert_eq!(since.len(), 10);
+    deal(json!({ "name": "Small", "value": 100, "stage": "proposal" })).await;
+    let gone = deal(json!({ "name": "Gone", "value": 7, "stage": "negotiation" })).await;
+    let gone = change(&c, "deals", &gone, json!({ "stage": "lost" })).await;
+    assert_eq!(gone["values"]["closedOn"], since);
+    let back = change(&c, "deals", &gone, json!({ "stage": "won" })).await;
+    assert_eq!(back["values"]["closedOn"], since);
+    // An old deal keeps its date while it does not move, and loses the closing day when it is opened again.
+    let old = change(&c, "deals", &big, json!({ "stageSince": "2020-01-01" })).await;
+    assert_eq!(old["values"]["stageSince"], "2020-01-01");
+    let id = id(&big).to_owned();
+    make(
+        &c,
+        "activities",
+        json!({ "title": "Call", "kind": "call", "deal": id }),
+    )
+    .await;
+    make(
+        &c,
+        "activities",
+        json!({ "title": "Send it", "kind": "task", "deal": id, "dueAt": "2020-01-01T10:00:00Z" }),
+    )
+    .await;
+
+    let v = c.ok(&c.member, Method::GET, "/sales/forecast", None).await;
+    assert_eq!(
+        v["totals"],
+        json!({ "open": 2, "value": 1100.0, "weighted": 540.0, "won": 7.0, "lost": 0 })
+    );
+    assert_eq!(v["months"][0]["month"], "");
+    assert_eq!(
+        v["months"][1],
+        json!({ "month": "2020-05", "value": 1000.0, "weighted": 500.0, "deals": 1 })
+    );
+    assert_eq!(
+        v["owners"],
+        json!([{ "owner": "Sam", "won": 7.0, "deals": 1, "open": 1100.0 }])
+    );
+    let mine = v["deals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["id"] == id.as_str())
+        .unwrap();
+    let why: Vec<&str> = mine["reasons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["text"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        (why[0], why[3]),
+        ("50% chance of winning", "1 overdue task")
+    );
+    assert!(why[2].starts_with("Last activity today"), "{why:?}");
+    let words: Vec<&str> = v["hints"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|h| h["text"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        words,
+        [
+            "1 deal has not moved for 30 days",
+            "1 open deal is past its close date",
+            "1 open deal has no close date",
+            "Sam has won the most: 1 deal"
+        ]
+    );
+    c.h.drop().await;
+}

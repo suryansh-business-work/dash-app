@@ -269,6 +269,10 @@ each new mail is one `integrations.inbound-emails.created`. Its id stays the sam
 whether it was longer), `messageId`, `threadId`, `inReplyTo`, `references`, `automated` (a newsletter, bounce or auto-reply: never
 answer one by itself), `attachments` (`name`, `type`, `size`; not their content) and `at`.
 
+With **yes, and sort it** (Gmail and Microsoft 365) the sign-in also asks to change mail (`gmail.modify`, `Mail.ReadWrite`), and
+the CRM's Mail page can star, archive and bin it. The page asks `webmail.accounts`, `webmail.threads`, `webmail.thread`,
+`webmail.file` and `webmail.change` (`webmail.rs`); with only **yes** it reads. Nothing of it is kept here.
+
 Nothing in the mailbox is changed, and no mail is kept here. Mails that were there before, that the mailbox sent itself, and
 drafts, spam and trash are not told. An SMTP connection is read over IMAP
 (`imap.rs`): the IMAP host with TLS from the start (port 993), and the same user name and password. The inbox is opened read only
@@ -452,6 +456,7 @@ dashboard.
 | `integrations.templates.created`, `.updated`, `.deleted` | The provider's WhatsApp templates changed; all again (as `.updated`) on `platform.snapshot.requested` from communications, marketing, workflows, agents, ai or crm | `name`, `templateId`, `language`, `category` (marketing, utility, authentication, other), `status` (approved, pending, rejected, paused, disabled, other), `reason`, `header` (none, text, image, video, document, location), `headerText`, `body`, `footer`, `buttons`, `variables` (how many), `variableNames`, `provider`, `connection`, `connectionName` |
 | `integrations.numbers.created`, `.updated`, `.deleted` | The organization's WhatsApp, SMS and calling numbers; all again (as `.updated`) on `platform.snapshot.requested` from agents or ai | `channel`, `number`, `label`, `connection`, `provider`, `active` |
 | `integrations.inbound-calls.created` | A call rings on the organization's number: Twilio, Plivo and Exotel post it to the connection's address ("Receive messages and reports"); the same carrier id is told once. Communications writes the call and routes it | `from` (the caller), `to` (the number called), `reference` (the carrier's call id), `provider`, `connection`, `contact` (the caller's name when the carrier knows it), `at` |
+| `integrations.inbound-calls.updated` | An incoming call that rang people ended (Twilio, Plivo, Vobiz with **Incoming calls ring people** on): the phones the CRM named with `call.route` ring one after the other, 20 seconds each, then the connection's shared phone, and then the caller hears its message (`pickup.rs`). `created` says so with `ringsPeople` | `from`, `to`, `reference`, `provider`, `connection`, `status` (`answered` or `missed`), `phone` (who took it), `seconds` |
 | `integrations.alerts.created` (the module `alerts`, kept as a list) | A working connection stopped working or works again, its sign-in ends within days, or its credit is low | `kind`, `title`, `message`, `connection`, `connectionName`, `provider`, `slot`, `isDefault`, `link` |
 | `integrations.ai-models.created`, `.updated`, `.deleted` | The models the AI connections can use; all again for the AI portal on `platform.snapshot.requested` | The fields of the module `ai-models` |
 | `integrations.message-rates.*` | The organization's message prices; all again (as `.updated`) for marketing on `platform.snapshot.requested` | `name`, `category`, `countryCode`, `price` |

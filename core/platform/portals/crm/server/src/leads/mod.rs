@@ -8,6 +8,7 @@ pub mod ai_calls;
 pub mod audience;
 mod audience_routes;
 pub mod broadcasts;
+pub mod call_routing;
 mod call_steps;
 pub mod call_workflows;
 pub mod calling;
@@ -39,6 +40,9 @@ pub mod inbound;
 mod inbound_tests;
 pub mod insights;
 pub mod joined;
+mod mailbox;
+#[cfg(test)]
+mod mailbox_tests;
 pub mod mcp;
 pub mod media;
 pub mod meetings;
@@ -118,6 +122,7 @@ pub fn router() -> Router<AppState> {
         .merge(audience_routes::router())
         .merge(import::router())
         .merge(calling_routes::router())
+        .merge(mailbox::router())
         .merge(meetings_api::router())
         .merge(phone::router())
         .merge(due::router())

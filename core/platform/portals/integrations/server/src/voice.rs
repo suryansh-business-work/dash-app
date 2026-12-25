@@ -107,6 +107,15 @@ pub fn browser_valid(connection: &str, key: &str) -> bool {
     ours("browser", connection, key)
 }
 
+/// Where the carrier asks whose phone rings next for an incoming call (`pickup.rs`).
+pub fn ring_url(connection: &str) -> Option<String> {
+    address("voice/ring", "ring", connection)
+}
+
+pub fn ring_valid(connection: &str, key: &str) -> bool {
+    ours("ring", connection, key)
+}
+
 /// Where the recording of one call can be heard (`recordings.rs`).
 pub fn recording_url(delivery: &str) -> Option<String> {
     address("voice/recording", "recording", delivery)

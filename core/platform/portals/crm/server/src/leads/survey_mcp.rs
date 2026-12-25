@@ -23,6 +23,12 @@ struct Share {
     /// What people read after sending.
     #[serde(default)]
     thanks: String,
+    /// The last day people can answer (YYYY-MM-DD); empty for no end.
+    #[serde(default)]
+    closes_on: String,
+    /// The link closes after this many answers.
+    #[serde(default)]
+    max_answers: Option<i64>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -70,7 +76,7 @@ pub fn tools() -> Vec<McpTool> {
             "crm_share_survey",
             "Opens a survey for everybody with its link (the address is in the answer), or changes how a live link asks: anonymous, or with an email address proven by a code. Ask the user first.",
             |call: ToolCall, a: Share| async move {
-                let input = ShareInput { mode: a.mode, thanks: a.thanks };
+                let input = ShareInput { mode: a.mode, thanks: a.thanks, closes_on: a.closes_on, max_answers: a.max_answers };
                 open_surveys::share(&call.state.records, &call.org, &a.survey, &input, &call.actor.email).await
             },
         )

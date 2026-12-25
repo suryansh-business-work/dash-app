@@ -59,7 +59,7 @@ const one = (org: string, id: string) => `${crmPath(org)}/surveys/${encodeURICom
 export const surveyDashboardPath = (org: string, p: Period) => `${crmPath(org)}/survey-dashboard${query(asked(p))}`;
 export const surveyInsightsPath = (org: string, id: string, p: Period) => `${one(org, id)}/insights${query(asked(p))}`;
 export const surveyResponsesPath = (org: string, id: string, f: { state: string; email: string; page: number }) => `${one(org, id)}/responses${query(f)}`;
-export const shareSurvey = (org: string, id: string, body: { mode: string; thanks: string }) => request<Survey>(`${one(org, id)}/share`, { method: 'PUT', body });
+export const shareSurvey = (org: string, id: string, body: { mode: string; thanks: string; closesOn: string; maxAnswers: number | null }) => request<Survey>(`${one(org, id)}/share`, { method: 'PUT', body });
 export const stopSurvey = (org: string, id: string) => request<Survey>(`${one(org, id)}/share`, { method: 'DELETE' });
 export const deleteSurveyResponse = (org: string, id: string) => request<{ ok: boolean }>(`${crmPath(org)}/survey-responses/${encodeURIComponent(id)}`, { method: 'DELETE' });
 

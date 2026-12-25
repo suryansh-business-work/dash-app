@@ -1063,10 +1063,11 @@
           "type": "select",
           "options": [
             "no",
-            "yes"
+            "yes",
+            "yes, and sort it"
           ],
           "default": "no",
-          "help": "New mail in the inbox is told to the portals that answer it. Press Authorize again after switching it on."
+          "help": "New mail in the inbox is told to the portals that answer it. With \"yes, and sort it\" people may also star, archive and bin it from the CRM's mail page. Press Authorize again after switching it on."
         },
         {
           "key": "warmup",
@@ -1157,10 +1158,11 @@
           "type": "select",
           "options": [
             "no",
-            "yes"
+            "yes",
+            "yes, and sort it"
           ],
           "default": "no",
-          "help": "New mail in the inbox is told to the portals that answer it. Press Authorize again after switching it on."
+          "help": "New mail in the inbox is told to the portals that answer it. With \"yes, and sort it\" people may also star, archive and bin it from the CRM's mail page. Press Authorize again after switching it on."
         }
       ],
       "setup": [
@@ -2247,6 +2249,34 @@
           "help": "The carrier keeps the recording and may charge for it. Tell people that they are recorded where the law asks for it."
         },
         {
+          "key": "ring_people",
+          "label": "Incoming calls ring people",
+          "secret": false,
+          "required": false,
+          "type": "select",
+          "options": [
+            "no",
+            "yes"
+          ],
+          "default": "no",
+          "help": "A lead's call rings the person who spoke to them last, then who looks after the lead, then the shared phone. Set this connection's address for reports as the number's answer address at the carrier."
+        },
+        {
+          "key": "ring_phone",
+          "label": "Shared phone",
+          "secret": false,
+          "required": false,
+          "type": "phone",
+          "help": "Rings last, and for callers nobody knows."
+        },
+        {
+          "key": "no_answer_message",
+          "label": "Message when nobody answers",
+          "secret": false,
+          "required": false,
+          "help": "Read out to the caller. Empty: “Sorry, nobody can take your call right now. We will call you back as soon as we can.”"
+        },
+        {
           "key": "low_balance",
           "label": "Warn when the credit is below",
           "secret": false,
@@ -2308,6 +2338,34 @@
           ],
           "default": "no",
           "help": "The carrier keeps the recording and may charge for it. Tell people that they are recorded where the law asks for it."
+        },
+        {
+          "key": "ring_people",
+          "label": "Incoming calls ring people",
+          "secret": false,
+          "required": false,
+          "type": "select",
+          "options": [
+            "no",
+            "yes"
+          ],
+          "default": "no",
+          "help": "A lead's call rings the person who spoke to them last, then who looks after the lead, then the shared phone. Set this connection's address for reports as the number's answer address at the carrier."
+        },
+        {
+          "key": "ring_phone",
+          "label": "Shared phone",
+          "secret": false,
+          "required": false,
+          "type": "phone",
+          "help": "Rings last, and for callers nobody knows."
+        },
+        {
+          "key": "no_answer_message",
+          "label": "Message when nobody answers",
+          "secret": false,
+          "required": false,
+          "help": "Read out to the caller. Empty: “Sorry, nobody can take your call right now. We will call you back as soon as we can.”"
         },
         {
           "key": "low_balance",
@@ -2433,6 +2491,34 @@
           ],
           "default": "no",
           "help": "The carrier keeps the recording and may charge for it. Tell people that they are recorded where the law asks for it."
+        },
+        {
+          "key": "ring_people",
+          "label": "Incoming calls ring people",
+          "secret": false,
+          "required": false,
+          "type": "select",
+          "options": [
+            "no",
+            "yes"
+          ],
+          "default": "no",
+          "help": "A lead's call rings the person who spoke to them last, then who looks after the lead, then the shared phone. Set this connection's address for reports as the number's answer address at the carrier."
+        },
+        {
+          "key": "ring_phone",
+          "label": "Shared phone",
+          "secret": false,
+          "required": false,
+          "type": "phone",
+          "help": "Rings last, and for callers nobody knows."
+        },
+        {
+          "key": "no_answer_message",
+          "label": "Message when nobody answers",
+          "secret": false,
+          "required": false,
+          "help": "Read out to the caller. Empty: “Sorry, nobody can take your call right now. We will call you back as soon as we can.”"
         },
         {
           "key": "low_balance",

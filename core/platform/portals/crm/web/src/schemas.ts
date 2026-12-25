@@ -378,6 +378,8 @@ export const surveySchema = y.object({
 export const surveyShareSchema = y.object({
   mode: y.string().oneOf(['anonymous', 'verified'], 'Pick how people answer.').default('anonymous'),
   thanks: under('thank-you text', 1000).trim(),
+  closesOn: y.string().default(''),
+  maxAnswers: bound().test('count', 'Enter 1 or more.', (n) => n === null || (Number.isInteger(n) && n >= 1)),
 });
 export const surveyEmailSchema = y.object({
   email: y.string().trim().required('Enter your email address.').email('Enter an email address like name@example.com.').default(''),

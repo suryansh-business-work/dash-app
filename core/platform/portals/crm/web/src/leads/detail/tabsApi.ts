@@ -128,7 +128,7 @@ export type StepperSection = { key: string; title: string; questions: Array<{ ke
 /** What is around the questions: the bar of how much is answered, and the page after sending. */
 export type SurveyFrame = { progress?: boolean; thanksTitle?: string; thanksButton?: string; thanksLink?: string };
 /** The survey's link for everybody. */
-export type SurveyShare = { state: 'none' | 'live' | 'closed'; mode: 'anonymous' | 'verified'; thanks: string; url: string | null; sharedAt: string | null; closedAt: string | null };
+export type SurveyShare = { state: 'none' | 'live' | 'closed'; mode: 'anonymous' | 'verified'; thanks: string; closesOn?: string; maxAnswers?: number | null; url: string | null; sharedAt: string | null; closedAt: string | null };
 export type Survey = { id: string; title: string; description: string; category: string; subCategory: string; active: boolean; cover?: string; questions: SurveyQuestionDef[]; sections: StepperSection[]; createdAt: string | null; updatedAt: string | null; share?: SurveyShare } & SurveyFrame;
 export type SurveyInput = { title: string; description: string; category: string; subCategory: string; active: boolean; cover: string; questions: SurveyQuestionDef[] } & Required<SurveyFrame>;
 export type SurveyEntry = {

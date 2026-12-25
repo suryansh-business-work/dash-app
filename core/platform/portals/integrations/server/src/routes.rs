@@ -382,7 +382,10 @@ async fn update(
         .map_err(|e| ApiError::internal(&e))?;
     set.insert("secret", store::binary(sealed));
     let mut change = doc! { "$set": set, "$inc": { "version": 1 } };
-    if config.get("read_mail").is_none_or(|v| v != "yes") {
+    if config
+        .get("read_mail")
+        .is_none_or(|v| v != "yes" && v != crate::mailbox::SORT)
+    {
         // Switched on again, only what comes from then on is told.
         change.insert("$unset", doc! { "mail": "" });
     }

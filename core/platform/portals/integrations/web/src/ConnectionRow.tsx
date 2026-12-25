@@ -57,7 +57,7 @@ const EXTRAS: { action: RowAction; label: string; needs: Ability[] }[] = [
 const NEEDS_ON: Partial<Record<RowAction, string[]>> = { mail: ['read_mail'], social: ['read_social', 'direct_messages', 'read_mentions'] };
 /** A LinkedIn member has no Page to choose. */
 const hasPages = (c: Connection) => c.provider !== 'linkedin' || c.config.post_as === 'page';
-const switchedOn = (c: Connection, action: RowAction) => (action !== 'pages' || hasPages(c)) && (!NEEDS_ON[action] || NEEDS_ON[action].some((k) => c.config[k] === 'yes'));
+const switchedOn = (c: Connection, action: RowAction) => (action !== 'pages' || hasPages(c)) && (!NEEDS_ON[action] || NEEDS_ON[action].some((k) => c.config[k]?.startsWith('yes')));
 
 const STATUS: Record<Connection['status'], { label: string; color: 'success' | 'warning' | 'error' }> = {
   connected: { label: 'Connected', color: 'success' },

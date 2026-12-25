@@ -11,7 +11,9 @@
 
 use crate::oauth::value_str;
 use crate::store::{self, Conn};
-use crate::{Integrations, calendar, calls, data, dispatch, dns, live_calls, pages, vobiz};
+use crate::{
+    Integrations, calendar, calls, data, dispatch, dns, live_calls, pages, pickup, vobiz, webmail,
+};
 use mongodb::bson::Document;
 use portal_engine::records::{Actor, Records};
 use serde_json::{Map, Value, json};
@@ -26,7 +28,7 @@ pub fn slot_for(kind: &str) -> Option<&'static str> {
         "mcp" => "mcp-server",
         "data" => "database",
         "vobiz" | "call" => "voice",
-        "gmail" => "email",
+        "gmail" | "webmail" => "email",
         "slack" => "chat",
         "github" => "code",
         "sonarqube" => "monitoring",
@@ -165,6 +167,9 @@ pub async fn run(
 ) -> Result<Value, String> {
     if kind == "call.connections" {
         return live_calls::connections(records, org, portal).await;
+    }
+    if kind == webmail::ACCOUNTS {
+        return webmail::accounts(records, org, portal).await;
     }
     if kind == calendar::ACCOUNTS {
         return calendar::accounts(records, org, portal).await;
@@ -357,6 +362,8 @@ async fn work(
         }
         pages::LIST | pages::CHOOSE => pages::work(ext, records, conn, kind, args).await,
         calendar::EVENTS => calendar::work(ctx, conn, kind, args).await,
+        _ if kind.starts_with("webmail.") => webmail::work(ctx, conn, kind, args).await,
+        "call.route" => pickup::route(records, conn, args).await,
         "call.end" => live_calls::end(ctx, conn, &text(args, "call")).await,
         _ if kind.starts_with("vobiz.") => vobiz::work(ext, records, conn, kind, args).await,
         _ if kind.starts_with("voice-agent.") => {

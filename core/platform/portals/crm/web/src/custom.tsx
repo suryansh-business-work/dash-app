@@ -17,6 +17,7 @@ import { LeadsDashboardPage } from './leads/reports/LeadsDashboardPage.tsx';
 import { LeadsFunnelPage } from './leads/reports/LeadsFunnelPage.tsx';
 import { SurveyResults } from './leads/surveys/SurveyResults.tsx';
 import { SurveySettings } from './leads/surveys/SurveySettings.tsx';
+import { MailPage } from './mail/MailPage.tsx';
 import { MoveLeads } from './MoveLeads.tsx';
 import { Pipeline } from './Pipeline.tsx';
 import { QualityAnalytics } from './QualityAnalytics.tsx';
@@ -25,6 +26,7 @@ import { Reminders } from './Reminders.tsx';
 import { Research } from './Research.tsx';
 import { EmailTemplateSettings } from './templates/settings/EmailTemplateSettings.tsx';
 import { TemplatesPage } from './templates/TemplatesPage.tsx';
+import { ForecastPage } from './sales/ForecastPage.tsx';
 import { salesPage } from './sales/SalesPage.tsx';
 import { ProfilePage, withCrmShell } from './shared/CrmShell.tsx';
 import { DueBell } from './shared/DueBell.tsx';
@@ -40,6 +42,7 @@ const pages: CustomSections = {
   notetaker: NoteTakerPage,
   quality: QualityAnalytics,
   research: Research,
+  mail: MailPage,
   reminders: Reminders,
   broadcasts: BulkSendsPage,
   'email-verifier': EmailVerifier,
@@ -57,6 +60,7 @@ const pages: CustomSections = {
   companies: salesPage('companies'),
   contacts: salesPage('contacts'),
   deals: salesPage('deals'),
+  'deal-forecast': ForecastPage,
   'services-offered': ServicesOffered,
   'option-lists': OptionLists,
   'lead-locations': LocationsPage,
