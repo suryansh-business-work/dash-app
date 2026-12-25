@@ -197,6 +197,8 @@ fn text_value(f: &Field, n: usize) -> String {
         format!("HDFC0{:06}", n),
         format!("ABCDE{:04}F", 1000 + n % 9000),
         format!("{}-{:02}", 2000 + n / 12, 1 + n % 12),
+        // The number of a known security hole.
+        format!("CVE-2026-{:04}", 1000 + n),
     ];
     typed
         .into_iter()
