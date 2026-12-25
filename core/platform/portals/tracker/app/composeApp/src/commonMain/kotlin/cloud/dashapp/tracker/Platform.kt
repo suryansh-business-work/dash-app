@@ -46,6 +46,15 @@ data class PhoneFacts(
     val timeZone: String,
 )
 
+/** A permission of the phone the app can use, for the permissions list in Settings. */
+data class PhonePermission(
+    val id: String,
+    val title: String,
+    /** What it is for, in the person's words. */
+    val why: String,
+    val granted: Boolean,
+)
+
 /** What the app needs from the device. Android and iOS implement it; tests use a fake. */
 interface Platform {
     val store: SecureStore
@@ -79,4 +88,34 @@ interface Platform {
 
     /** Tells the person about a capture the moment it happens, with the shutter sound when [sound]. */
     fun announceCapture(sound: Boolean)
+
+    /** Says [text] in a notification, for what the person should know while the app is not in front. */
+    fun remind(text: String)
+
+    /** Whether the app may know where the phone is; asks with the system's prompt when that is not decided yet. */
+    suspend fun allowPlace(): Boolean
+
+    /** Where the phone is now; null when it may not say, or does not know within a few seconds. Never asks anything. */
+    suspend fun place(): Place?
+
+    /** The permissions this phone knows, and whether each is given now. */
+    fun permissions(): List<PhonePermission>
+
+    /** Asks for the permission [id], or opens the phone's settings where the system asks no more. */
+    suspend fun grant(id: String)
+
+    /** The phone's own page of this app's permissions. */
+    fun openAppSettings()
+
+    /** Hands a file with [text] to the phone's share sheet. */
+    fun share(
+        name: String,
+        text: String,
+    )
+
+    /** The names of all time zones, like `Asia/Kolkata`. */
+    fun timeZones(): List<String>
+
+    /** How far the phone's clock is ahead of UTC at the moment [at], in milliseconds. */
+    fun utcOffsetMs(at: Long): Long
 }

@@ -6,6 +6,8 @@
 	<string>Time Tracker</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>To add your place to the attendance you mark, and to note places while you record when your organization asks for it.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>NSAppTransportSecurity</key>

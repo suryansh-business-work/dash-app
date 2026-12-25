@@ -14,6 +14,8 @@ include it).
 | Goes on with the app closed | yes: a foreground service with an ongoing notification | no: iOS stops apps that are not in front |
 | Idle pause after `idle.pauseMinutes` | yes | yes |
 | Screenshots | yes, after Android's screen-capture prompt, asked at the start of every session | no: iOS lets no app capture the screen |
+| Places while recording, when the organization notes them | yes, after the location permission | only while the app is open |
+| Attendance with a place, when the person adds it | yes | yes |
 | Camera picture in the screenshot's corner | yes, after the camera permission | no |
 | Key presses, taps, which app is in front | never | never |
 
@@ -28,11 +30,14 @@ recording pauses. Every screenshot shows a notification, with a sound unless the
 | --- | --- |
 | Sign-in | The organization's link (optional); the browser opens the organization's login page, the phone shows the code, the app polls for its token (device flow with PKCE, section 3). The phone never sees a password |
 | Consent | The organization's text, every fact, "What this phone records", the name when required; accept, decline, sign out |
-| Today | Recording state, project and task, start / stop / resume, presence (lunch, break, meeting, away pause recording), attendance when the organization asks for it, today's hours, notices |
-| Records | The sessions and screenshots of the day, delete while the organization allows it, the person's page in the portal |
-| Report | The days of a month against their target, the month's totals and earnings (when the organization uses rates) |
-| Messages | The conversation with managers, notices, off-computer time (claims with day, time, minutes, reason and note; withdraw while pending) |
-| Settings | What this phone records, time zone, theme, the phone's own capture-sound mute, updates, withdraw consent, sign out |
+| Today | What is left to do before starting, recording state, project and task, start / pause / stop / resume, what waits to be sent and when time last arrived, the day as a ring or bar with its figures, earnings and hours as a chart, presence (lunch, break, meeting, away pause recording), attendance (with the place when the organization offers it), the day's places on a plan, notices |
+| Records | The sessions and screenshots of any day: small pictures, one in full on a tap, delete while the organization allows it; the person's page in the portal |
+| Report | The last 7 or 30 days beside the days before, hours and activity as charts, a month as a calendar and a table (a tap opens the day), the month as a CSV in the share sheet, earnings (when the organization uses rates) |
+| Messages | The conversation with managers, the notices, and off-computer time (day and time from pickers, minutes, reason, project and task, note; withdraw while pending) |
+| Settings | What this phone records, the organization's rules, the phone's permissions, time zone from a list, light or dark, the theme colours, ring or bar, the phone's own capture-sound mute, updates, withdraw consent, sign out |
+
+Places leave the phone only for the portal. The app asks no map service: the plan is drawn from the places themselves, and the button
+"Map" opens OpenStreetMap in the browser. A minute before the automatic pause Android shows a reminder.
 
 Every form checks its fields first (`Forms.kt`, the same rules as the server) and shows the problem under the field; the
 server's own `fields` answer is shown the same way.
@@ -41,7 +46,7 @@ server's own `fields` answer is shown the same way.
 
 | Path | What it is |
 | --- | --- |
-| `composeApp/src/commonMain` | `Api.kt` (the device API with its headers), `Models.kt`, `Crypto.kt` (SHA-256, PKCE, ids), `Recorder.kt` (sessions, intervals, idle, screenshot moments, the queue kept in the store), `AppModel.kt` (every rule of the app), `Forms.kt` (field checks, dates, "What this phone records"), `App.kt` and `Tabs.kt` (Compose screens) |
+| `composeApp/src/commonMain` | `Api.kt` (the device API with its headers), `Models.kt`, `Crypto.kt` (SHA-256, PKCE, ids), `Recorder.kt` (sessions, intervals, idle, screenshot moments, the queue kept in the store), `AppModel.kt` (every rule of the app), `Forms.kt` (field checks, dates, "What this phone records"), `History.kt` (days, months, pictures), `Places.kt`, `Figures.kt` and `Calendar.kt` (what the charts, the CSV and the rules say), `App.kt`, one file per tab, `Visuals.kt` and `TabIcon.kt` (Compose screens, charts, pickers) |
 | `composeApp/src/androidMain` | `MainActivity` (system prompts, one model per process), the Keystore store, `KeepAliveService` (foreground service, notifications), `ScreenCapture` (MediaProjection), `FrontCamera` (Camera2 still), `Pictures` (size, blur, corner, JPEG) |
 | `composeApp/src/iosMain` | `MainViewController`, the Keychain store; no capture, no background |
 | `composeApp/src/commonTest`, `jvmTest` | Unit tests against Ktor's `MockEngine` (sign-in, consent, recording, heartbeat, every tab) and Compose UI tests on the JVM; Kover gate 85 % |

@@ -66,6 +66,9 @@ class KeepAliveService : Service() {
             // Android 11+ lets a service use the camera off screen only with this type, and only with the CAMERA grant.
             val camera = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && camera) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+            // Places while the app is not on screen: only with this type, and only once the person allowed them.
+            val place = PLACE.any { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && place) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
             ServiceCompat.startForeground(this, ONGOING_ID, ongoing(this, text.ifEmpty { "Tracking time" }), types)
             true
         } catch (e: RuntimeException) {
@@ -90,8 +93,10 @@ class KeepAliveService : Service() {
         private const val EXTRA_TEXT = "text"
         private const val EXTRA_CODE = "code"
         private const val EXTRA_DATA = "data"
+        private val PLACE = listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
         private const val ONGOING_ID = 7
         private const val CAPTURE_ID = 8
+        private const val REMIND_ID = 9
         private const val CHANNEL = "tracking"
         private const val CAPTURE_LOUD = "captures"
         private const val CAPTURE_QUIET = "captures-quiet"
@@ -126,17 +131,37 @@ class KeepAliveService : Service() {
             context: Context,
             sound: Boolean,
         ) {
+            val channel = if (sound) CAPTURE_LOUD else CAPTURE_QUIET
+            val icon = android.R.drawable.ic_menu_camera
+            say(context, CAPTURE_ID, channel, icon, "Screenshot taken", "Time Tracker took a screenshot for your organization.")
+        }
+
+        /** What the person should know now, like a pause that is about to come. */
+        fun remind(
+            context: Context,
+            text: String,
+        ) = say(context, REMIND_ID, CAPTURE_QUIET, android.R.drawable.ic_menu_recent_history, "Time Tracker", text)
+
+        @Suppress("LongParameterList")
+        private fun say(
+            context: Context,
+            id: Int,
+            channel: String,
+            icon: Int,
+            title: String,
+            text: String,
+        ) {
             channels(context)
             val n =
                 NotificationCompat
-                    .Builder(context, if (sound) CAPTURE_LOUD else CAPTURE_QUIET)
-                    .setSmallIcon(android.R.drawable.ic_menu_camera)
-                    .setContentTitle("Screenshot taken")
-                    .setContentText("Time Tracker took a screenshot for your organization.")
+                    .Builder(context, channel)
+                    .setSmallIcon(icon)
+                    .setContentTitle(title)
+                    .setContentText(text)
                     .setContentIntent(openApp(context))
                     .setAutoCancel(true)
                     .build()
-            context.getSystemService(NotificationManager::class.java).notify(CAPTURE_ID, n)
+            context.getSystemService(NotificationManager::class.java).notify(id, n)
         }
 
         private fun ongoing(
@@ -170,7 +195,7 @@ class KeepAliveService : Service() {
                 AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build(),
             )
             nm.createNotificationChannel(loud)
-            val quiet = NotificationChannel(CAPTURE_QUIET, "Screenshots without sound", NotificationManager.IMPORTANCE_DEFAULT)
+            val quiet = NotificationChannel(CAPTURE_QUIET, "Screenshots without sound, and reminders", NotificationManager.IMPORTANCE_DEFAULT)
             quiet.setSound(null, null)
             nm.createNotificationChannel(quiet)
         }

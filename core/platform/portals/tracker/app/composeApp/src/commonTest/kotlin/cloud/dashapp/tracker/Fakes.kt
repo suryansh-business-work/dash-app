@@ -128,6 +128,41 @@ class FakePlatform(
     override fun announceCapture(sound: Boolean) {
         announced += sound
     }
+
+    val reminders = mutableListOf<String>()
+    var mayPlace = true
+    var here: Place? = Place(38.72, -9.14, 40.0)
+    val shared = mutableListOf<Pair<String, String>>()
+    var settingsOpened = 0
+
+    override fun remind(text: String) {
+        reminders += text
+    }
+
+    override suspend fun allowPlace(): Boolean = mayPlace
+
+    override suspend fun place(): Place? = here.takeIf { mayPlace }
+
+    override fun permissions(): List<PhonePermission> = listOf(PhonePermission("location", "Location", "For attendance.", mayPlace))
+
+    override suspend fun grant(id: String) {
+        mayPlace = true
+    }
+
+    override fun openAppSettings() {
+        settingsOpened++
+    }
+
+    override fun share(
+        name: String,
+        text: String,
+    ) {
+        shared += name to text
+    }
+
+    override fun timeZones(): List<String> = listOf("Asia/Kolkata", "Europe/Lisbon")
+
+    override fun utcOffsetMs(at: Long): Long = 19_800_000
 }
 
 const val TODAY = "2026-09-21"
@@ -164,7 +199,7 @@ const val PROJECTS =
 
 const val ATTENDANCE =
     """{"asked":true,"day":"$TODAY","marked":false,"mark":null,
-    "statuses":[{"value":"present","label":"Present"},{"value":"remote","label":"Working remotely"}],"place":false}"""
+    "statuses":[{"value":"present","label":"Present"},{"value":"remote","label":"Working remotely"}],"place":true}"""
 
 const val DAY =
     """{"day":{"day":"$TODAY","status":"short","targetMs":28800000,"activeMs":7200000,"workedMs":7200000,"idleMs":0},
@@ -175,6 +210,13 @@ const val DAY =
 const val DAYS =
     """{"days":[{"day":"$TODAY","status":"short","targetMs":28800000,"activeMs":7200000,"workedMs":7200000,"idleMs":0,"activity":92,"name":null}],
     "total":{"targetMs":28800000,"workedMs":7200000,"missingMs":21600000,"activity":92}}"""
+
+/** The 60 days before the end of [TODAY]: the overview's own question. */
+const val RECENT = "GET /days?from=2026-07-24&to=2026-09-21"
+
+const val PLACES =
+    """{"day":"$TODAY","places":[{"id":"pl1","day":"$TODAY","at":1789990000000,"latitude":38.72,"longitude":-9.14,"accuracy":40,"kind":"attendance"},
+    {"id":"pl2","day":"$TODAY","at":1789993600000,"latitude":38.73,"longitude":-9.15,"accuracy":12,"kind":"track"}]}"""
 
 const val EARNINGS = """{"currency":"EUR","rate":20,"today":{"workedMs":3600000,"amount":20},"month":{"workedMs":36000000,"amount":200}}"""
 

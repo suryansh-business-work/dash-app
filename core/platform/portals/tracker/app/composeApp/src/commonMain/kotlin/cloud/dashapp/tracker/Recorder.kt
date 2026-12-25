@@ -27,6 +27,8 @@ data class Tick(
     val sync: Boolean = false,
     /** The phone was out of use for `idle.pauseMinutes`: the session ended and recording paused. */
     val autoPaused: Boolean = false,
+    /** A minute from now recording pauses by itself, unless the phone is used. */
+    val pauseSoon: Boolean = false,
 )
 
 /**
@@ -47,7 +49,7 @@ class Recorder(
     var state = RecState.Stopped
         private set
 
-    /** Why recording paused: `idle`, `presence`, `offline` or `schedule`; null unless paused. */
+    /** Why recording paused: `you`, `idle`, `presence`, `offline` or `schedule`; null unless paused. */
     var pauseReason: String? = null
         private set
 
@@ -175,6 +177,8 @@ class Recorder(
             pause(now, "idle", "idle")
             return Tick(sync = true, autoPaused = true)
         }
+        val left = maxOf(afterMs, pauseMs) - quietRun
+        val soon = pauseMs > 0 && !inUse && left <= MINUTE && left + dt > MINUTE
         var shot = false
         if (shotTimes.isNotEmpty() && shotTimes.first() <= now) {
             shotTimes.removeAt(0)
@@ -185,9 +189,9 @@ class Recorder(
         if (now - intervalStart >= intervalMs || dayOver) {
             closeInterval(if (dayOver) dayEndsAt else now)
             openInterval(if (dayOver) dayEndsAt else now)
-            if (now - lastSync >= settings.syncMinutes * MINUTE) return Tick(shot = shot, sync = true)
+            if (now - lastSync >= settings.syncMinutes * MINUTE) return Tick(shot = shot, sync = true, pauseSoon = soon)
         }
-        return Tick(shot = shot)
+        return Tick(shot = shot, pauseSoon = soon)
     }
 
     /** What to send now (at most 50 sessions and 200 intervals), or null when nothing waits. */

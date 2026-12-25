@@ -30,9 +30,13 @@ interface SecureStore {
         /** Sessions and intervals still to send (JSON), so nothing recorded offline is lost. */
         const val OUTBOX = "outbox"
         const val THEME = "theme"
+        const val LOOK = "look"
 
         /** "off" when the person muted the capture sound on this phone. */
         const val SOUND = "sound"
+
+        /** "bar" when the person wants the day's progress as a bar. */
+        const val PROGRESS = "progress"
     }
 }
 

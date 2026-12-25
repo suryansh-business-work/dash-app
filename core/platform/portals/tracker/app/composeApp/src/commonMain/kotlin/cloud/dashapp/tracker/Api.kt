@@ -3,9 +3,11 @@ package cloud.dashapp.tracker
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.header
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsBytes
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
@@ -75,6 +77,18 @@ class DeviceApi(
             }
         }
 
+    /** The headers every call carries. */
+    private fun HttpRequestBuilder.says(
+        accept: String,
+        signedIn: Boolean,
+    ) {
+        header(HttpHeaders.Accept, accept)
+        header("x-device-api", Config.API_VERSION)
+        header("x-tracker-version", appVersion)
+        header("x-tracker-platform", platform)
+        if (signedIn) store[SecureStore.TOKEN]?.let { header(HttpHeaders.Authorization, "Bearer $it") }
+    }
+
     /** One call. [body] is JSON text, or raw bytes for a screenshot piece. */
     @Suppress("TooGenericExceptionCaught")
     private suspend fun <T> call(
@@ -90,11 +104,7 @@ class DeviceApi(
             val res =
                 http.request(base.trimEnd('/') + path) {
                     this.method = method
-                    header(HttpHeaders.Accept, "application/json")
-                    header("x-device-api", Config.API_VERSION)
-                    header("x-tracker-version", appVersion)
-                    header("x-tracker-platform", platform)
-                    if (signedIn) store[SecureStore.TOKEN]?.let { header(HttpHeaders.Authorization, "Bearer $it") }
+                    says("application/json", signedIn)
                     when (body) {
                         is ByteArray -> setBody(ByteArrayContent(body, ContentType.Application.OctetStream))
                         is String -> setBody(TextContent(body, ContentType.Application.Json))
@@ -159,6 +169,26 @@ class DeviceApi(
     ): Res<ShotState> = call(HttpMethod.Post, "/api/device/screenshots/$id/parts/$n", serializer(), bytes)
 
     suspend fun deleteShot(id: String): Res<JsonObject> = postEmpty("/api/device/screenshots/$id/delete")
+
+    /** The bytes of one of the person's own screenshots, whole or [small]; null when it cannot be shown. */
+    @Suppress("TooGenericExceptionCaught")
+    suspend fun picture(
+        id: String,
+        small: Boolean,
+    ): ByteArray? =
+        try {
+            val res = http.request(base.trimEnd('/') + "/api/device/screenshots/$id" + if (small) "?size=thumb" else "") { says("image/*", true) }
+            if (res.status.value in OK_RANGE) res.bodyAsBytes() else null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+
+    suspend fun places(body: PlacesBody): Res<JsonObject> = post("/api/device/locations", body)
+
+    /** What is stored about the person's places today. */
+    suspend fun myPlaces(): Res<PlaceRows> = get("/api/device/locations")
 
     suspend fun projects(): Res<Projects> = get("/api/device/projects")
 

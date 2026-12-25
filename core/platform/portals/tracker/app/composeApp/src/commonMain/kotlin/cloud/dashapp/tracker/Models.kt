@@ -141,6 +141,13 @@ data class DeleteShots(
 )
 
 @Serializable
+data class LocationSettings(
+    val enabled: Boolean = false,
+    val everyMinutes: Int = 15,
+    val minMeters: Int = 200,
+)
+
+@Serializable
 data class Settings(
     val version: Int = 0,
     val intervalMinutes: Int = 10,
@@ -148,6 +155,7 @@ data class Settings(
     val screenshots: ScreenshotSettings = ScreenshotSettings(),
     val webcam: WebcamSettings = WebcamSettings(),
     val idle: IdleSettings = IdleSettings(),
+    val location: LocationSettings = LocationSettings(),
     val offComputer: OffComputer = OffComputer(),
     val deleteScreenshots: DeleteShots = DeleteShots(),
     val askAttendance: Boolean = false,
@@ -432,6 +440,8 @@ data class Claim(
     val note: String = "",
     val status: String = "",
     val decisionNote: String? = null,
+    val projectName: String? = null,
+    val taskTitle: String? = null,
 )
 
 @Serializable
@@ -460,12 +470,48 @@ data class Attendance(
     val marked: Boolean = false,
     val mark: AttendanceMark? = null,
     val statuses: List<Option> = emptyList(),
+    /** The app may offer to add the place. */
+    val place: Boolean = false,
 )
 
 @Serializable
 data class AttendanceBody(
     val status: String,
     val note: String? = null,
+    val place: Place? = null,
+)
+
+// Places (section 12)
+
+@Serializable
+data class PlaceItem(
+    val id: String,
+    val at: Long,
+    val latitude: Double,
+    val longitude: Double,
+    val accuracy: Double,
+)
+
+@Serializable
+data class PlacesBody(
+    val clientNow: Long,
+    val items: List<PlaceItem>,
+)
+
+/** A place the portal keeps about the person: noted while recording (`track`) or added to the attendance. */
+@Serializable
+data class PlaceRow(
+    val id: String = "",
+    val at: Long = 0,
+    val latitude: Double = 0.0,
+    val longitude: Double = 0.0,
+    val accuracy: Double = 0.0,
+    val kind: String = "",
+)
+
+@Serializable
+data class PlaceRows(
+    val places: List<PlaceRow> = emptyList(),
 )
 
 // Messages (section 13)
