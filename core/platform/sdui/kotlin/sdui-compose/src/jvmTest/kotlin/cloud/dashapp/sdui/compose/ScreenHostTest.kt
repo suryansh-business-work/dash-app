@@ -27,11 +27,11 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 private fun ComposeUiTest.waitForText(text: String) =
-    waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+    waitUntil(timeoutMillis = 30_000) { onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
 
 @OptIn(ExperimentalTestApi::class)
 private fun ComposeUiTest.waitForTag(tag: String) =
-    waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+    waitUntil(timeoutMillis = 30_000) { onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
 
 private const val S = "\$signal:"
 
@@ -113,7 +113,7 @@ class ScreenHostTest {
 
             onNodeWithTag("kpi:Open tickets").performScrollTo().performClick()
             onNodeWithText("All projects").performClick()
-            waitUntil(timeoutMillis = 5_000) { env.log.size == 2 }
+            waitUntil(timeoutMillis = 30_000) { env.log.size == 2 }
             assertEquals(listOf("navigate support", "navigate projects"), env.log)
         }
 
@@ -146,7 +146,7 @@ class ScreenHostTest {
             assertEquals("b", body["priority"]!!.jsonPrimitive.content)
             onNodeWithTag("field:form.amount").performScrollTo().performTextInput("12")
             onNodeWithTag("button:Send").performScrollTo().performClick()
-            waitUntil(timeoutMillis = 5_000) { env.log.contains("navigate ticket/7") }
+            waitUntil(timeoutMillis = 30_000) { env.log.contains("navigate ticket/7") }
             assertTrue(env.log.contains("toast success Opened"))
         }
 
@@ -164,11 +164,11 @@ class ScreenHostTest {
             onNodeWithTag("button:Delete").performScrollTo().performClick()
             waitForText("Delete it?")
             onNodeWithText("Yes, delete").performClick()
-            waitUntil(timeoutMillis = 5_000) { env.log.isNotEmpty() }
+            waitUntil(timeoutMillis = 30_000) { env.log.isNotEmpty() }
             assertEquals(listOf("toast neutral deleted"), env.log)
             onNodeWithText("Mark done").performScrollTo().performClick()
             onNodeWithTag("button:New").performScrollTo().performClick()
-            waitUntil(timeoutMillis = 5_000) { env.log.size == 3 }
+            waitUntil(timeoutMillis = 30_000) { env.log.size == 3 }
         }
 
     @Test
@@ -198,11 +198,11 @@ class ScreenHostTest {
             waitForText("Invoice copy")
             onAllNodesWithTag("thumb:/api/files/paper", useUnmergedTree = true).assertCountEquals(1)
             onNodeWithTag("item:t1").performScrollTo().performClick()
-            waitUntil(timeoutMillis = 5_000) { env.log == listOf("navigate ticket/t1") }
+            waitUntil(timeoutMillis = 30_000) { env.log == listOf("navigate ticket/t1") }
 
             val before = server.calls.size
             bus.emit("ticket.created")
-            waitUntil(timeoutMillis = 5_000) { server.calls.size > before }
+            waitUntil(timeoutMillis = 30_000) { server.calls.size > before }
 
             onNodeWithTag("filter:st").performScrollTo().performClick()
             onNodeWithText("Open").performClick()
@@ -234,7 +234,7 @@ class ScreenHostTest {
             waitForText("Version 1")
             // One that fails changes nothing; the next one brings the news.
             mainClock.advanceTimeBy(15_100)
-            waitUntil(timeoutMillis = 5_000) { n == 2 }
+            waitUntil(timeoutMillis = 30_000) { n == 2 }
             onNodeWithText("Version 1").assertExists()
             mainClock.advanceTimeBy(15_100)
             waitForText("Version 3")
@@ -268,7 +268,7 @@ class ScreenHostTest {
             onNodeWithTag("chat:send").assertIsNotEnabled()
             onNodeWithTag("field:msg").performTextInput("Thanks")
             onNodeWithTag("chat:send").performScrollTo().performClick()
-            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Thanks").fetchSemanticsNodes().size == 1 && server.calls.count { it == "GET /api/t/1/messages" } >= 2 }
+            waitUntil(timeoutMillis = 30_000) { onAllNodesWithText("Thanks").fetchSemanticsNodes().size == 1 && server.calls.count { it == "GET /api/t/1/messages" } >= 2 }
             assertEquals("""{"body":"Thanks"}""", server.bodies.last { it != null }.toString())
         }
 

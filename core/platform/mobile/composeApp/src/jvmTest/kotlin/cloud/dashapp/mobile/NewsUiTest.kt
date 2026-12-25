@@ -27,12 +27,12 @@ class NewsUiTest {
     private val model = AppModel(platform)
 
     private fun ComposeUiTest.shows(text: String) =
-        waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+        waitUntil(timeoutMillis = 30_000) { onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
 
     private fun ComposeUiTest.waits(
         tag: String,
         there: Boolean,
-    ) = waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() == there }
+    ) = waitUntil(timeoutMillis = 30_000) { onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() == there }
 
     @Test
     fun aLinkOpensAPageAndItStillOpensWithoutAConnection() =
@@ -73,7 +73,7 @@ class NewsUiTest {
             onNodeWithTag("popup:open").performClick()
             shows("Order 7")
             waits("popup:open", false)
-            waitUntil(timeoutMillis = 5_000) { portal.log.count { it == events } == 3 }
+            waitUntil(timeoutMillis = 30_000) { portal.log.count { it == events } == 3 }
         }
 
     @Test

@@ -21,13 +21,14 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+// Long, because the first test also loads Compose and Skia while the runner still builds the Android app.
 @OptIn(ExperimentalTestApi::class)
 internal fun ComposeUiTest.waitForText(text: String) =
-    waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+    waitUntil(timeoutMillis = 30_000) { onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
 
 @OptIn(ExperimentalTestApi::class)
 internal fun ComposeUiTest.waitForTag(tag: String) =
-    waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+    waitUntil(timeoutMillis = 30_000) { onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
 
 private const val VERIFY = "POST /api/public/customers/fresh/verify"
 
@@ -68,7 +69,7 @@ class AppUiTest {
             val scans = { portal.log.count { it == "GET /api/o/fresh/laundry/screens/scan" } }
             val before = scans()
             onNodeWithTag("refresh").performClick()
-            waitUntil(timeoutMillis = 5_000) { scans() > before }
+            waitUntil(timeoutMillis = 30_000) { scans() > before }
 
             onNodeWithTag("org").performClick()
             onNodeWithTag("org:sparkle").performClick()
@@ -273,13 +274,13 @@ class AppUiTest {
             waitForText("Hello Meera")
             // The button merges what is in it, so the number is looked for in the unmerged tree.
             val numbers = { onAllNodesWithTag("bell:count", useUnmergedTree = true).fetchSemanticsNodes().size }
-            waitUntil(timeoutMillis = 5_000) { numbers() == 1 }
+            waitUntil(timeoutMillis = 30_000) { numbers() == 1 }
             onNodeWithTag("bell").assertContentDescriptionEquals("Messages, 3 new").performClick()
             waitForText("Mark all as read")
             assertEquals(KEY, portal.last(count).headers["x-customer-session"])
             portal.on(count, """{"unread":0}""")
             onNodeWithText("Mark all as read").performClick()
-            waitUntil(timeoutMillis = 5_000) { numbers() == 0 }
+            waitUntil(timeoutMillis = 30_000) { numbers() == 0 }
 
             onNodeWithTag("account").performClick()
             onNodeWithTag("help").performClick()
@@ -335,7 +336,7 @@ class AppUiTest {
             onNodeWithTag("update:open").performClick()
             assertEquals(listOf("https://store.test/x"), platform.opened)
             onNodeWithTag("update:later").performClick()
-            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("update").fetchSemanticsNodes().isEmpty() }
+            waitUntil(timeoutMillis = 30_000) { onAllNodesWithTag("update").fetchSemanticsNodes().isEmpty() }
         }
 
     @Test
@@ -346,6 +347,6 @@ class AppUiTest {
             setContent { App(platform) }
             waitForText("This version is too old.")
             onNodeWithTag("message:action").performClick()
-            waitUntil(timeoutMillis = 5_000) { platform.opened.isNotEmpty() }
+            waitUntil(timeoutMillis = 30_000) { platform.opened.isNotEmpty() }
         }
 }

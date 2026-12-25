@@ -45,7 +45,7 @@ class MarketUiTest {
             onNodeWithTag("restaurants").performClick()
             waitForTag("market:query")
             onNodeWithTag("market:query").performTextInput("dosa")
-            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("restaurant:b1").fetchSemanticsNodes().isEmpty() }
+            waitUntil(timeoutMillis = 30_000) { onAllNodesWithTag("restaurant:b1").fetchSemanticsNodes().isEmpty() }
             onNodeWithTag("restaurant:b2").performClick()
             waitForText("Dosa and more")
 
