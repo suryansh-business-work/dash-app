@@ -15,6 +15,7 @@ import { Loading, networkName, Problem, Status, useRun } from '../common.tsx';
 import { handSchema, postedSchema } from '../schemas.ts';
 import { actOn, analysePost, byHand, checkPosts, markPosted, postPath, type Analysis, type Check, type Kept, type Planner, type PostAction, type PostDetail } from './api.ts';
 import { Shown } from './Composer.tsx';
+import { Insights } from './Insights.tsx';
 import { Labels } from './Labels.tsx';
 import { FORMATS, mediaOf, WEEKDAYS } from './rules.ts';
 
@@ -101,6 +102,7 @@ export function PostDrawer({ id, planner, onClose, onEdit, onChanged }: Props) {
             <Notes detail={d} before={before} />
             <Written values={v} colors={planner.settings.labelColors} />
             <Figures detail={d} />
+            {status === 'published' && <Insights path={`${postPath(org.slug, id)}/insights`} />}
             <Quality
               kept={d.check}
               busy={busy}

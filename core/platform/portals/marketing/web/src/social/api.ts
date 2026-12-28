@@ -8,7 +8,7 @@ export type Account = {
   webhooks: { possible: boolean; address: boolean; signed: boolean; lastAt: string | null };
 };
 export type Accounts = { accounts: Account[]; canManage: boolean };
-export type NetworkPost = { id: string; text: string; url: string; picture?: string; at: number; likes: number | null; comments: number | null; shares: number | null; views: number | null };
+export type NetworkPost = { id: string; /** Its id at the network. */ post?: string; text: string; url: string; picture?: string; at: number; likes: number | null; comments: number | null; shares: number | null; views: number | null };
 
 export type Action = {
   id: string; kind: string; state: string; source: string; ruleName: string; network: string; to: string; about: string; text: string; picture: string;
@@ -80,6 +80,7 @@ export const pagesOf = (org: string, id: string) => social(org, `accounts/${enc(
 export const choosePage = (org: string, id: string, page: string) => post<Account>(pagesOf(org, id), { page });
 export const syncAccount = (org: string, id: string) => post<unknown>(social(org, `accounts/${enc(id)}/sync`));
 export const accountPosts = (org: string, id: string) => social(org, `accounts/${enc(id)}/posts`);
+export const insightsPath = (org: string, id: string, post: string) => `${accountPosts(org, id)}/${enc(post)}/insights`;
 export const saveAutomation = (org: string, body: Automation) => request<AutomationView>(social(org, 'automation'), { method: 'PUT', body });
 export const saveRule = (org: string, rule: Rule | null, data: RuleInput) => post<Rule>(social(org, 'rules'), { id: rule?.id, rev: rule?.rev, data });
 export const saveReply = (org: string, reply: Saved | null, data: SavedInput) => post<Saved>(social(org, 'replies'), { id: reply?.id, rev: reply?.rev, data });

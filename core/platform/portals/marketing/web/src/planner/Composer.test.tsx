@@ -236,6 +236,31 @@ describe('Composer', () => {
     expect(await screen.findByRole('img', { name: 'Picture or video 2' })).toHaveAttribute('src', url);
   });
 
+  it('takes a video of the Uploads library', async () => {
+    const url = 'https://uploads.example/api/o/acme/library/files/v1/content';
+    const path = `GET ${API}/reels/library`;
+    const api = mockApi({ ...base, [path]: { status: 500, body: { error: 'Videos are away' } } });
+    open();
+    await userEvent.click(button('Pick a video from Uploads'));
+    expect(await screen.findByText('Videos are away')).toBeInTheDocument();
+    api.set(path, { items: [], total: 0, page: 1, pageSize: 48, told: false });
+    await userEvent.click(button('Try again'));
+    expect(await screen.findByText(/^No videos yet/)).toBeInTheDocument();
+    await userEvent.click(button('Close'));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Videos in Uploads' })).toBeNull());
+    api.set(path, { items: [{ id: 'v1', width: 1080, height: 1920, size: 1, source: { kind: 'upload', url, name: 'Pizza.mp4', mime: 'video/mp4', thumb: '', ms: 0 } }], total: 1, page: 1, pageSize: 48, told: true });
+    await userEvent.click(button('Pick a video from Uploads'));
+    await userEvent.click(await screen.findByRole('button', { name: 'Pizza.mp4' }));
+    await waitFor(() => expect(screen.getByLabelText('Image or video address')).toHaveValue(url));
+  });
+
+  it('links to the Uploads portal for people who have it', () => {
+    mockApi(base);
+    const apps = [{ id: 'uploads', name: 'Uploads', group: 'Tools', summary: '', url: 'https://uploads.example' }];
+    renderPage(<Composer planner={planner} start={{}} onClose={vi.fn()} onDone={vi.fn()} />, { definition, session: { ...owner, apps } });
+    expect(screen.getByRole('link', { name: 'Upload a video' })).toHaveAttribute('href', 'https://uploads.example/o/acme');
+  });
+
   it('says when a picture does not fit the network', () => {
     const show = (check?: (w: number, h: number) => string | null) => renderPage(<Shown address={`${window.location.origin}/a.png`} check={check} />);
     const first = show((w, h) => (w === h ? null : `${w} by ${h} is too wide`));

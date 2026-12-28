@@ -41,19 +41,31 @@ pub fn scopes(conn: &Conn) -> Vec<&'static str> {
         }
         let more: &[&str] = match (conn.provider.id.as_str(), setting) {
             ("facebook", SETTING) => &["pages_manage_engagement"],
-            ("facebook", READ) => &["pages_read_user_content", "pages_manage_metadata"],
+            ("facebook", READ) => &[
+                "pages_read_user_content",
+                "pages_manage_metadata",
+                "read_insights",
+            ],
             ("facebook", MESSAGES) => &["pages_messaging", "pages_manage_metadata"],
             ("facebook", MENTIONS) => &[
                 "instagram_basic",
                 "instagram_manage_comments",
                 "pages_read_user_content",
             ],
-            ("instagram", SETTING | READ) => &["instagram_business_manage_comments"],
+            ("instagram", SETTING) => &["instagram_business_manage_comments"],
+            ("instagram", READ) => &[
+                "instagram_business_manage_comments",
+                "instagram_business_manage_insights",
+            ],
             ("instagram", MESSAGES) => &["instagram_business_manage_messages"],
             ("threads", SETTING) => &["threads_manage_replies", "threads_delete"],
             ("threads", READ) => &["threads_read_replies", "threads_manage_insights"],
             ("threads", MENTIONS) => &["threads_manage_mentions"],
-            ("youtube", SETTING | READ) => &["https://www.googleapis.com/auth/youtube.force-ssl"],
+            ("youtube", SETTING) => &["https://www.googleapis.com/auth/youtube.force-ssl"],
+            ("youtube", READ) => &[
+                "https://www.googleapis.com/auth/youtube.force-ssl",
+                "https://www.googleapis.com/auth/yt-analytics.readonly",
+            ],
             ("linkedin", SETTING) => &["w_organization_social_feed"],
             ("linkedin", READ) => &["r_organization_social", "r_organization_social_feed"],
             ("x", SETTING) => &["tweet.moderate.write"],

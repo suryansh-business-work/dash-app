@@ -41,6 +41,11 @@ pub fn router() -> Router<AppState> {
         )
         .route("/o/{org}/social/accounts/{id}/posts", get(posts_route))
         .route(
+            "/o/{org}/social/accounts/{id}/posts/{post}/insights",
+            get(insights_route),
+        )
+        .route("/o/{org}/planner/posts/{id}/insights", get(record_route))
+        .route(
             "/o/{org}/social/automation",
             get(automation_route).put(save_automation_route),
         )
@@ -154,6 +159,22 @@ async fn choose_route(
 async fn posts_route(State(st): State<AppState>, h: HeaderMap, Path((org, id)): At) -> Res {
     viewer(&st, &h, &org).await?;
     Ok(Json(accounts::newest(&st.records, &org, &id).await?))
+}
+
+async fn insights_route(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path((org, id, post)): Path<(String, String, String)>,
+) -> Res {
+    let by = viewer(&st, &h, &org).await?.email;
+    let told = accounts::insights(&st.records, &org, &id, &post, &by).await?;
+    Ok(Json(told))
+}
+
+async fn record_route(State(st): State<AppState>, h: HeaderMap, Path((org, id)): At) -> Res {
+    let by = viewer(&st, &h, &org).await?.email;
+    let told = accounts::insights_of(&st.records, &org, &id, &by).await?;
+    Ok(Json(told))
 }
 
 // ---- What goes out by itself ----

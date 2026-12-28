@@ -21,8 +21,9 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useRef, useState, type ReactNode } from 'react';
 import { list, str, type Page } from '../api.ts';
-import { choices, FormRecord, localInput, useRun } from '../common.tsx';
+import { choices, Empty, FormRecord, Loading, localInput, Problem, useRun } from '../common.tsx';
 import { addFile } from '../media/api.ts';
+import { libraryPath, type Library as Videos } from '../reels/api.ts';
 import { composeSchema } from '../schemas.ts';
 import { checkPosts, compose, editPost, mediaAddress, timesPath, writeCaptions, type Compose, type NetworkRule, type Planner, type PostRow } from './api.ts';
 import { bulkText, FORMATS, formatOf, mediaOf, nextAt, places, shapeProblem, staysOut, stillNeeds, WEEKDAYS, withTags } from './rules.ts';
@@ -137,6 +138,7 @@ export function Composer({ planner, start, onClose, onDone, onChecked }: Readonl
         </Box>
       )}
       <Picture address={values.media} field={<FormText name="media" label="Image or video address" hint="A public address the network can read." />} onPicked={(address, shows) => { set('media', address); if (shows && !form.getValues('alt')) set('alt', shows); }} />
+      <VideoPicker onPicked={(address) => set('media', address)} />
       {values.media && <FormText name="alt" label="What the picture shows" hint="Alt text, for people who do not see the picture." multiline />}
       <MoreFields title={t('More pictures and videos')}>
         <Picture
@@ -280,6 +282,39 @@ export function Picture({ address, field, pick = 'Pick from the media library', 
           <DialogActions><Button onClick={() => setOpen(false)}>Close</Button></DialogActions>
         </Dialog>
       )}
+    </Stack>
+  );
+}
+
+/** A video of the Uploads library. It stays private to the team: the networks get an address of their own when the post goes out. */
+function VideoPicker({ onPicked }: Readonly<{ onPicked: (address: string) => void }>) {
+  const { org, session } = usePortal();
+  const [open, setOpen] = useState(false);
+  const uploads = session.apps.find((a) => a.id === 'uploads');
+  const close = () => setOpen(false);
+  return (
+    <Box sx={row}>
+      <Button onClick={() => setOpen(true)}>Pick a video from Uploads</Button>
+      {uploads && <Button component="a" href={`${uploads.url}/o/${org.slug}`} target="_blank" rel="noreferrer">Upload a video</Button>}
+      {open && (
+        <Dialog open onClose={close} maxWidth="sm" fullWidth aria-labelledby="videos-title">
+          <DialogTitle id="videos-title">Videos in Uploads</DialogTitle>
+          <DialogContent dividers><VideoList onSelect={(address) => { onPicked(address); close(); }} /></DialogContent>
+          <DialogActions><Button onClick={close}>Close</Button></DialogActions>
+        </Dialog>
+      )}
+    </Box>
+  );
+}
+
+function VideoList({ onSelect }: Readonly<{ onSelect: (address: string) => void }>) {
+  const { org } = usePortal();
+  const videos = useApi<Videos>(libraryPath(org.slug, 'video', '', 1));
+  if (!videos.data) return videos.error ? <Problem error={videos.error} retry={videos.reload} /> : <Loading />;
+  if (videos.data.items.length === 0) return <Empty>No videos yet. Upload one in the Uploads portal; it shows up here a moment later.</Empty>;
+  return (
+    <Stack spacing={1}>
+      {videos.data.items.map(({ id, source }) => <Button key={id} variant="outlined" sx={{ justifyContent: 'flex-start', overflowWrap: 'anywhere' }} onClick={() => onSelect(source.url)}>{source.name}</Button>)}
     </Stack>
   );
 }

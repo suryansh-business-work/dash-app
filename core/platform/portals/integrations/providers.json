@@ -2920,7 +2920,7 @@
             "yes"
           ],
           "default": "no",
-          "help": "Followers, posts and new comments reach Marketing every 15 minutes. Asks for pages_read_user_content and pages_manage_metadata. Press Authorize again after switching it on."
+          "help": "Followers, posts and new comments reach Marketing every 15 minutes. Asks for pages_read_user_content, pages_manage_metadata and read_insights. Press Authorize again after switching it on."
         },
         {
           "key": "direct_messages",
@@ -3015,7 +3015,7 @@
             "yes"
           ],
           "default": "no",
-          "help": "Followers, posts and new comments reach Marketing every 15 minutes. Asks for instagram_business_manage_comments. Press Authorize again after switching it on."
+          "help": "Followers, posts and new comments reach Marketing every 15 minutes. Asks for instagram_business_manage_comments and instagram_business_manage_insights. Press Authorize again after switching it on."
         },
         {
           "key": "direct_messages",
@@ -3296,7 +3296,7 @@
             "yes"
           ],
           "default": "no",
-          "help": "Subscribers, videos and new comments reach Marketing every 15 minutes. Asks for youtube.force-ssl. Press Authorize again after switching it on."
+          "help": "Subscribers, videos and new comments reach Marketing every 15 minutes, and a video's countries, ages and watch time when somebody looks. Asks for youtube.force-ssl and yt-analytics.readonly; the YouTube Analytics API has to be enabled in the Google project. Press Authorize again after switching it on."
         }
       ],
       "setup": [

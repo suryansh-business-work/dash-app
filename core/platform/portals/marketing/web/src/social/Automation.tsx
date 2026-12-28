@@ -20,8 +20,9 @@ import { useState } from 'react';
 import { QuietHours } from '../campaigns/CampaignSettings.tsx';
 import { choices, Empty, HOURS, Loading, networkName, Problem, Status, useRun } from '../common.tsx';
 import { automationSchema } from '../schemas.ts';
+import { Insights } from '../planner/Insights.tsx';
 import {
-  accountName, accountPosts, choosePage, decideAction, LANGUAGES, pagesOf, saveAutomation, social, syncAccount, when,
+  accountName, accountPosts, choosePage, decideAction, insightsPath, LANGUAGES, pagesOf, saveAutomation, social, syncAccount, when,
   type Account, type Accounts as AccountList, type Action, type Actions, type Automation as Settings, type AutomationView, type NetworkPage, type NetworkPost,
 } from './api.ts';
 import { Rules } from './Rules.tsx';
@@ -311,6 +312,7 @@ function Posts({ account }: Readonly<{ account: string }>) {
             {[when(p.at), figure(p.likes, 'likes'), figure(p.comments, 'comments'), figure(p.shares, 'shares'), figure(p.views, 'views')].filter(Boolean).join(' · ')}
           </Typography>
           {p.url && <Link href={p.url} target="_blank" rel="noopener noreferrer" sx={{ ml: 1 }}>Open</Link>}
+          {p.post && <Insights path={insightsPath(org.slug, account, p.post)} about={p.text || when(p.at)} />}
         </Box>
       ))}
     </Stack>
