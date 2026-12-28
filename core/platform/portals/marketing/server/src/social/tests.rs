@@ -1331,14 +1331,8 @@ async fn an_account_named_after_its_network_is_joined_and_its_posts_are_looked_a
     );
 
     let of_record = format!("/planner/posts/{post}/insights");
-    w.refused(
-        &w.member,
-        Method::GET,
-        &of_record,
-        None,
-        StatusCode::CONFLICT,
-    )
-    .await;
+    w.refused(&w.member, Method::GET, &of_record, None, BAD)
+        .await;
     let news = json!({ "connection": "c1", "network": "youtube", "posts": [
         { "id": "v1", "text": "Pizza", "url": "https://youtu.be/v1", "at": instant(now_ms()), "record": post }] });
     w.hear("posts.updated", news).await;
