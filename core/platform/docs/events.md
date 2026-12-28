@@ -950,7 +950,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `integrations.account-checks.updated` | Account checks | Finance |
 | `integrations.ai-answers.created` | AI answers | Admin, Analytics, AI, CRM, Marketing, Website, Communications, Finance, Legal, Support, Tech, Ecomm, Workflows, Agents, Intel, Localization, Laundry, Customers |
 | `integrations.checkouts.updated` | Checkouts | Finance, Ecomm, Bookings, Laundry, Counter POS, Dine |
-| `integrations.connection-answers.created` | Connection answers | Admin, AI, CRM, Marketing, Website, Finance, Support, Tech, Ecomm, Tests, Customers, Mobile Apps |
+| `integrations.connection-answers.created` | Connection answers | Admin, AI, CRM, Marketing, Website, Finance, Support, Tech, Ecomm, Uploads, Tests, Customers, Mobile Apps |
 | `integrations.inbound-calls.created` | Inbound calls | CRM |
 | `integrations.inbound-calls.updated` | Inbound calls | CRM |
 | `integrations.inbound-emails.created` | Inbound emails | AI, CRM, Marketing, Support |
@@ -1552,6 +1552,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | Hears | From | What | Then |
 | --- | --- | --- | --- |
 | `*.files.*` | Every portal | Files | own code |
+| `integrations.connection-answers.created` | Integrations | Connection answers | own code |
 
 ## Website
 

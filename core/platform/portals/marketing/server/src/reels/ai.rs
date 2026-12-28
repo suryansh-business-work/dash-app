@@ -69,6 +69,45 @@ struct Edit {
     ops: Vec<Op>,
 }
 
+/// One scene of a plan somebody else made: a person's own AI app, working through the tools.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "portal_engine::mcp::schemars")]
+#[serde(deny_unknown_fields)]
+pub struct PlannedScene {
+    /// What the picture shows, in plain words.
+    pub label: String,
+    /// The words on the screen, at most 60 characters; empty for none.
+    #[serde(default)]
+    pub text: String,
+    /// The sentence a voice says; its subtitles are made from it. Empty for none.
+    #[serde(default)]
+    pub narration: String,
+    /// How long it lasts, 1 to 15.
+    pub seconds: f64,
+    /// The https address of its picture or video: best the `url` of a file from list_reel_library, because the renderer
+    /// takes files of this platform only. Empty: add it later.
+    #[serde(default)]
+    pub media_url: String,
+}
+
+/// A whole plan of a reel, ready to become one. No AI of the organization is asked.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "portal_engine::mcp::schemars")]
+#[serde(deny_unknown_fields)]
+pub struct PlanIn {
+    /// Up to 60 characters.
+    pub name: String,
+    #[serde(default)]
+    pub caption: String,
+    /// 1 to 12 scenes, in order.
+    pub scenes: Vec<PlannedScene>,
+    /// 9:16 (when left out), 1:1, 4:5 or 16:9.
+    #[serde(default)]
+    pub aspect: Option<String>,
+    #[serde(default)]
+    pub platform: String,
+}
+
 /// What somebody asks for.
 pub struct Wish<'a> {
     pub prompt: &'a str,
@@ -114,6 +153,65 @@ fn plan(made: &Made) -> (Timeline, Vec<String>) {
     }
     t.voice.script = said.join(" ");
     (t, said)
+}
+
+/// A new reel from a plan that is there already: the same timeline [`create`] makes of an AI's answer, with the media
+/// the scenes name. It needs no AI key, because whoever wrote the plan did the thinking.
+pub async fn from_plan(records: &Records, org: &str, p: PlanIn, by: &str) -> ApiResult<Reel> {
+    let shape = p.aspect.as_deref().unwrap_or("9:16");
+    if p.scenes.is_empty() || p.scenes.len() > MOST_SCENES {
+        return Err(fields(&[("scenes", "Give 1 to 12 scenes")]));
+    }
+    if p.scenes.iter().any(|s| !(1.0..=15.0).contains(&s.seconds)) {
+        return Err(fields(&[("scenes", "A scene lasts 1 to 15 seconds")]));
+    }
+    let mut media = Vec::new();
+    for s in &p.scenes {
+        let source = match s.media_url.trim() {
+            "" => None,
+            url => Some(super::library::from_url(url, &s.label)?),
+        };
+        if source
+            .as_ref()
+            .is_some_and(|m| m.mime.starts_with("audio/"))
+        {
+            return Err(fields(&[(
+                "scenes",
+                "A scene shows a picture or a video, not a sound",
+            )]));
+        }
+        media.push(source);
+    }
+    let scenes = p.scenes.into_iter().map(|s| Scene {
+        label: s.label,
+        text: s.text,
+        narration: s.narration,
+        seconds: s.seconds,
+    });
+    let made = Made {
+        name: p.name,
+        caption: p.caption,
+        scenes: scenes.collect(),
+    };
+    let (mut t, _) = plan(&made);
+    for (clip, source) in t.tracks[0].clips.iter_mut().zip(media) {
+        if source
+            .as_ref()
+            .is_some_and(|m| m.mime.starts_with("image/"))
+        {
+            clip.kind = "image".into();
+        }
+        clip.source = source;
+    }
+    let b = Begin {
+        name: &made.name,
+        aspect: shape,
+        platform: &p.platform,
+        caption: &made.caption,
+        origin: "ai-create",
+        note: "Made from a plan of an AI app",
+    };
+    begin(records, org, &b, t, Map::new(), by).await
 }
 
 /// A new reel from a prompt, or a new version of `into`.

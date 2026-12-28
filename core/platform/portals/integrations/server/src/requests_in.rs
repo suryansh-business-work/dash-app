@@ -51,6 +51,8 @@ pub fn allowed(portal: &str, kind: &str) -> bool {
         "slack.post" => portal == "ai",
         // The note taker joins the meetings of the calendars.
         crate::calendar::ACCOUNTS | crate::calendar::EVENTS => portal == "ai",
+        // Uploads keeps copies of its files in the Drive.
+        crate::drive::STORE => portal == "uploads",
         // Marketing browses the Drive, shares its files and takes them into the media library.
         k if crate::drive::is_drive(k) => portal == "marketing",
         // Customers reads the reviews of its places and answers them.

@@ -2,6 +2,7 @@
 //! (public files) for everyone else.
 
 use crate::content::{self, Open};
+use crate::drive;
 use crate::folders::{self, Tree};
 use crate::import::Importer;
 use crate::library::{self, Bulk, Change, Query as Find};
@@ -87,6 +88,7 @@ pub fn router(importer: Importer) -> Router<AppState> {
         .route("/u/{id}/parts/{n}", put(outside_part))
         .route("/u/{id}/finish", post(outside_finish))
         .route("/f/{key}", get(public_file))
+        .route("/drive-copies/{pass}", get(drive_copy))
 }
 
 async fn viewer(s: &AppState, headers: &HeaderMap, org: &str) -> ApiResult<Viewer> {
@@ -715,6 +717,18 @@ async fn outside_cancel(
     let session = outside_session(&s, &headers, &id).await?;
     upload::cancel(&s.records, &session).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// The bytes of a file that is being copied to Google Drive, for Integrations.
+async fn drive_copy(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(pass): Path<String>,
+) -> ApiResult<Response> {
+    let ip = client_ip(&headers);
+    s.limiter
+        .check("drive-copy", ip.as_deref(), "-", PUBLIC_FILES)?;
+    drive::read(&s.records, &pass).await
 }
 
 async fn public_file(

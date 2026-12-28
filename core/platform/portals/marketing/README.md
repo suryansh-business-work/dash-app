@@ -372,6 +372,10 @@ mirror of the Uploads library (`_reel_library`) are collections of their own, no
 - **AI.** `reel-create` plans scenes, words and narration from a prompt (a new reel, or a new version of one); `reel-edit` answers a chat
   message with a list of operations (`add_clip`, `update_clip`, `remove_clip`, `set_aspect`, `set_script`) that is shown as a diff and applied only on
   accept, against the version it was made for.
+- **With a key, or with a subscription.** "Make with AI" asks which one makes the reel. *The AI key*: this portal asks the provider connected in
+  Integrations (`reel-create`). *Your own AI app*: the person connects Claude or another app that speaks MCP to `https://<this portal>/mcp`, signs in there,
+  and asks for the reel in the app; the app writes the plan itself and hands it over with `create_reel_from_plan`, so no key is needed. Pictures made here
+  and voices read aloud (`make_reel_picture`, `read_reel_voiceover_aloud`) still go through a provider and its key.
 - **Checks.** Length against the network (Instagram, Facebook and YouTube 180, 90 and 180 seconds in 9:16; Threads 300, LinkedIn 600, X 140), a network
   without reels, empty reel, missing media, media shorter than the clip, overlaps, subtitles, and the caption against the network's limit. Errors stop an export.
 - **Results.** A reel linked to a `posts` record shows that post's views, likes, comments and shares (kept up to date by the social insight events), the
@@ -386,7 +390,7 @@ mirror of the Uploads library (`_reel_library`) are collections of their own, no
   `marketing.reel-exports.updated` tells the rest of every change.
 
 Tools: `list_reels`, `get_reel`, `list_reel_library`, `make_reel_source_from_url`, `check_reel`, `get_reel_results` and `list_reel_exports` read;
-`create_reel`, `search_reel_stock` (it can cost money), `update_reel`, `save_reel_timeline`, `duplicate_reel_as_variant`, `restore_reel_version`, `write_reel_voiceover`, `read_reel_voiceover_aloud`, `make_reel_picture`, `create_reel_with_ai`,
+`create_reel`, `search_reel_stock` (it can cost money), `update_reel`, `save_reel_timeline`, `duplicate_reel_as_variant`, `restore_reel_version`, `write_reel_voiceover`, `read_reel_voiceover_aloud`, `make_reel_picture`, `create_reel_from_plan`, `create_reel_with_ai`,
 `suggest_reel_edit` (AI, nothing saved), `apply_reel_edit`, `export_reel` and `update_reel_export` write.
 
 

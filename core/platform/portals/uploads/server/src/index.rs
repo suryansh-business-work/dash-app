@@ -154,6 +154,7 @@ async fn apply(
         deleted_by: None,
         delete_reason: None,
         downloads: 0,
+        drive: None,
     };
     files
         .replace_one(doc! { "_id": &id, "org": org }, &new)

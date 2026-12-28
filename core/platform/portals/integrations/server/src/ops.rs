@@ -60,6 +60,7 @@ pub fn changes(kind: &str) -> bool {
             | "github.workflow-dispatch"
             | "drive.share"
             | "drive.unshare"
+            | crate::drive::STORE
             | pages::CHOOSE
             | "googlebusiness.reply"
             | "appstore.availability-set"
@@ -112,6 +113,7 @@ async fn note(
         ),
         "dns.delete" => format!("DNS: delete a record of {}", text(args, "domain")),
         pages::CHOOSE => format!("Page {}", text(args, "page")),
+        crate::drive::STORE => format!("Copy of {}", text(args, "name")),
         "googlebusiness.reply" => "Answer to a Google review".to_owned(),
         "mcp.call" => format!("Tool {}", text(args, "tool")),
         "github.workflow-dispatch" => format!("Workflow {}", text(args, "workflow")),

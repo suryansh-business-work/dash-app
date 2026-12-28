@@ -11,8 +11,10 @@ use crate::ops::text;
 use crate::store::Conn;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use portal_engine::config::portal_url;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 pub const KINDS: [&str; 7] = [
     "drive.status",
@@ -24,6 +26,8 @@ pub const KINDS: [&str; 7] = [
     "drive.fetch",
 ];
 pub const SCAN: &str = "drive.scan";
+/// Keeps a copy of a file of the Uploads library in the Drive.
+pub const STORE: &str = "drive.store";
 const API: &str = "https://www.googleapis.com/drive/v3";
 const FOLDER: &str = "application/vnd.google-apps.folder";
 /// The largest file that goes back inside an answer.
@@ -35,7 +39,7 @@ webViewLink,thumbnailLink,shared,capabilities(canShare),imageMediaMetadata(width
 videoMediaMetadata(width,height,durationMillis)";
 
 pub fn is_drive(kind: &str) -> bool {
-    KINDS.contains(&kind) || kind == SCAN
+    KINDS.contains(&kind) || kind == SCAN || kind == STORE
 }
 
 /// What the connection was set to reach.
@@ -253,6 +257,7 @@ pub async fn work(ctx: &Ctx, conn: &mut Conn, kind: &str, args: &Value) -> Resul
             Ok(json!({ "file": id, "permission": p, "removed": true }))
         }
         "drive.fetch" => fetch(ctx, &token, args).await,
+        STORE => store(ctx, conn, &token, args).await,
         SCAN => scan(ctx, &token, args).await,
         _ => Err("Integrations does not know this kind of work.".into()),
     }
@@ -352,6 +357,77 @@ async fn fetch(ctx: &Ctx, token: &str, args: &Value) -> Result<Value, String> {
     Ok(json!({ "file": {
         "id": id, "name": f["name"], "mime": mime, "size": bytes.len(), "data": STANDARD.encode(&bytes),
     } }))
+}
+
+/// How long the bytes of one file may travel.
+const COPYING: Duration = Duration::from_secs(14 * 60);
+const UPLOAD: &str = "https://www.googleapis.com/upload/drive/v3/files";
+
+/// Puts a file of the Uploads library in the Drive, as a new file in the connection's folder (and `folder` inside it).
+/// The bytes go through part by part, so a video does not have to fit in memory. Only an address of Uploads is read.
+async fn store(ctx: &Ctx, conn: &Conn, token: &str, args: &Value) -> Result<Value, String> {
+    let (from, name) = (text(args, "url"), text(args, "name"));
+    if !from.starts_with(&format!("{}/", portal_url("uploads"))) {
+        return Err("Only files of Uploads are copied to the Drive.".into());
+    }
+    if name.is_empty() {
+        return Err("Give the file a name.".into());
+    }
+    let src = ctx
+        .http
+        .get(ctx.url(&from))
+        .timeout(COPYING)
+        .send()
+        .await
+        .map_err(|e| format!("Uploads: {e}"))?;
+    if !src.status().is_success() {
+        return Err(format!(
+            "Uploads: {} while reading the file",
+            src.status().as_u16()
+        ));
+    }
+    let size = src
+        .content_length()
+        .ok_or("Uploads did not say how large the file is.")?;
+    let mime = src
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("application/octet-stream")
+        .to_owned();
+    let under =
+        crate::storage::drive_path(ctx, token, &conn.cfg("folder"), &text(args, "folder")).await?;
+    let start = ctx
+        .http
+        .post(ctx.url(UPLOAD))
+        .query(&[("uploadType", "resumable"), ("fields", "id,webViewLink")])
+        .bearer_auth(token)
+        .header("X-Upload-Content-Type", &mime)
+        .header("X-Upload-Content-Length", size.to_string())
+        .json(&json!({ "name": name, "parents": [under] }))
+        .send()
+        .await
+        .map_err(|e| format!("Google Drive: {e}"))?;
+    let session = start
+        .headers()
+        .get("location")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
+    json_or_error(start)
+        .await
+        .map_err(|e| format!("Google Drive: {e}"))?;
+    let session = session
+        .filter(|s| s.starts_with("https://www.googleapis.com/"))
+        .ok_or("Google Drive did not open an upload.")?;
+    let put = ctx
+        .http
+        .put(ctx.url(&session))
+        .header("Content-Type", mime)
+        .header("Content-Length", size.to_string())
+        .body(reqwest::Body::wrap_stream(src.bytes_stream()))
+        .timeout(COPYING);
+    let f = call(put).await?;
+    Ok(json!({ "file": f["id"], "link": f["webViewLink"], "size": size }))
 }
 
 /// Counts what is in the Drive (or one folder) by kind and finds the files it holds more than once.

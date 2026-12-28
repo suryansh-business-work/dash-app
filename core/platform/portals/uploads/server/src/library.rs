@@ -334,6 +334,9 @@ pub async fn detail(records: &Records, org: &str, id: &str, who: &Viewer) -> Api
     let mut v = shown(&f, &tree, who);
     v["publicUrl"] = json!(public_url(&f));
     v["publicOpens"] = json!(f.public_opens);
+    v["drive"] = f.drive.as_ref().map_or(Value::Null, |d| {
+        json!({ "current": d.version == f.version, "link": d.link, "at": d.at.and_then(iso), "error": d.error })
+    });
     v["versions"] = json!(versions);
     v["copies"] = json!(copies);
     v["history"] = json!(history);

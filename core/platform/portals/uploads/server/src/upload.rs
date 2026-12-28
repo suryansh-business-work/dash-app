@@ -370,6 +370,7 @@ fn row(s: &Session, b: Stored) -> FileRow {
         deleted_by: None,
         delete_reason: None,
         downloads: 0,
+        drive: None,
     }
 }
 

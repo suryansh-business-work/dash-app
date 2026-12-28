@@ -2684,3 +2684,96 @@ async fn a_service_of_the_platform_uploads_as_the_person_it_works_for() {
     );
     w.h.drop().await;
 }
+
+/// With the switch on, what the team may see gets a copy in Google Drive through Integrations, once a version.
+#[tokio::test]
+async fn files_are_copied_to_the_drive_when_the_rules_say_so() {
+    use crate::drive::{LINE, copy_org};
+    use portal_engine::asks::serve;
+    let w = world().await;
+    let plan = w.text(&w.max, "plan.txt", "the plan", json!({})).await;
+    let secret = w
+        .text(
+            &w.max,
+            "secret.txt",
+            "nobody",
+            json!({ "visibility": "private" }),
+        )
+        .await;
+    let soon = || tokio::time::Instant::now() + std::time::Duration::from_secs(60);
+    let run = || copy_org(&w.h.records, ORG, soon());
+    let there = |_: &Value| Ok(json!({ "file": "d1", "link": "https://drive.google.com/d1" }));
+
+    let (done, asked) = serve(&LINE, &w.h, ORG, run(), there).await;
+    done.unwrap();
+    assert!(asked.is_empty(), "off until an admin switches it on");
+    w.rules("portals", json!({ "driveCopies": true })).await;
+
+    let full = |_: &Value| Err("Google Drive is full.".to_owned());
+    let (done, asked) = serve(&LINE, &w.h, ORG, run(), full).await;
+    done.unwrap();
+    assert_eq!(asked.len(), 1, "the private file stays here");
+    assert_eq!(asked[0]["kind"], "drive.store");
+    assert_eq!(
+        (&asked[0]["args"]["name"], &asked[0]["args"]["folder"]),
+        (&json!("plan.txt"), &json!("Documents"))
+    );
+    let v = w.get(&w.max, &format!("/files/{plan}")).await;
+    assert_eq!(v["drive"]["error"], "Google Drive is full.");
+    let (_, asked) = serve(&LINE, &w.h, ORG, run(), there).await;
+    assert!(asked.is_empty(), "not tried again at once");
+    crate::store::files(&w.h.records.db)
+        .update_one(
+            doc! { "_id": &plan },
+            doc! { "$unset": { "drive.nextAt": "" } },
+        )
+        .await
+        .unwrap();
+
+    // While a copy is under way its address opens that file, for nobody but who was given it.
+    let path = std::sync::Mutex::new(String::new());
+    let (_, _) = serve(&LINE, &w.h, ORG, run(), |v| {
+        let url = v["args"]["url"].as_str().unwrap();
+        let at = url.strip_prefix(&portal_url("uploads")).unwrap();
+        path.lock().unwrap().push_str(at);
+        there(v)
+    })
+    .await;
+    let path = path.into_inner().unwrap();
+    assert_eq!(
+        w.bytes(None, &path).await.0,
+        StatusCode::NOT_FOUND,
+        "the address ends with the copy"
+    );
+    let passes = crate::store::coll(&w.h.records.db, "drive_passes");
+    let later = DateTime::from_millis(DateTime::now().timestamp_millis() + 60_000);
+    for (pass, file) in [("open", &plan), ("private", &secret)] {
+        passes
+            .insert_one(
+                doc! { "_id": pass, "org": ORG, "file": file, "version": 1_i64, "until": later },
+            )
+            .await
+            .unwrap();
+    }
+    let (s, b) = w.bytes(None, "/api/drive-copies/open").await;
+    assert_eq!((s, b), (StatusCode::OK, b"the plan".to_vec()));
+    let (s, _) = w.bytes(None, "/api/drive-copies/private").await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
+    let v = w.get(&w.max, &format!("/files/{plan}")).await;
+    assert_eq!(
+        (
+            &v["drive"]["current"],
+            &v["drive"]["link"],
+            &v["drive"]["error"]
+        ),
+        (
+            &json!(true),
+            &json!("https://drive.google.com/d1"),
+            &json!("")
+        )
+    );
+    let (_, asked) = serve(&LINE, &w.h, ORG, run(), there).await;
+    assert!(asked.is_empty(), "the Drive has it");
+    w.h.drop().await;
+}

@@ -14,7 +14,8 @@ import { num, str } from '../api.ts';
 import { Empty, Loading, networkName, Problem, Status } from '../common.tsx';
 import { allResultsPath, listPath, type AllResults, type Reel } from './api.ts';
 import { clock } from './model.ts';
-import { AiReelDialog, NewReelDialog } from './ReelDialogs.tsx';
+import { MakeWithAi } from './MakeWithAi.tsx';
+import { NewReelDialog } from './ReelDialogs.tsx';
 import { Studio } from './Studio.tsx';
 
 const STATUSES = [['draft', 'Draft'], ['ready', 'Ready'], ['exported', 'Exported'], ['archived', 'Archived']] as const;
@@ -70,7 +71,7 @@ function ReelList({ title, open }: Readonly<{ title: string; open: (id: string) 
       )}
       {tab === 'results' && <AllReelResults state={results} />}
       {dialog === 'new' && <NewReelDialog onClose={() => setDialog(null)} onDone={begun} />}
-      {dialog === 'ai' && <AiReelDialog onClose={() => setDialog(null)} onDone={begun} />}
+      {dialog === 'ai' && <MakeWithAi onClose={() => setDialog(null)} onDone={begun} />}
     </Stack>
   );
 }

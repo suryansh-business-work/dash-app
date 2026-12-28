@@ -5,6 +5,7 @@
 
 mod content;
 mod dashboard;
+mod drive;
 mod folders;
 mod import;
 mod index;
@@ -21,6 +22,7 @@ mod tools;
 mod upload;
 
 use import::Importer;
+use portal_engine::asks::HEARD;
 use portal_engine::error::ApiError;
 use portal_engine::events::Envelope;
 use portal_engine::extension::{BoxFuture, Extension};
@@ -76,6 +78,7 @@ impl Extension for Uploads {
             store::ensure_indexes(&records.db)
                 .await
                 .map_err(|e| e.to_string())?;
+            drive::init(&records.db).await.map_err(|e| e.to_string())?;
             library::date_public(records).await.map_err(|e| e.message)?;
             for org in schedule::orgs(records).await? {
                 welcome(records, &org).await;
@@ -85,7 +88,7 @@ impl Extension for Uploads {
     }
 
     fn bindings(&self) -> Vec<String> {
-        vec![index::BINDING.to_owned()]
+        vec![index::BINDING.to_owned(), HEARD.to_owned()]
     }
 
     fn on_event<'a>(
@@ -97,6 +100,9 @@ impl Extension for Uploads {
             if ev.kind == "superadmin.org.upserted" {
                 welcome(records, &ev.org_id).await;
                 return Ok(());
+            }
+            if ev.kind == HEARD {
+                return drive::LINE.heard(records, ev).await;
             }
             index::on_event(records, ev).await
         })
@@ -115,7 +121,10 @@ impl Extension for Uploads {
     }
 
     fn schedules(self: Arc<Self>) -> Vec<Schedule> {
-        vec![Schedule::every("uploads-clean", HOUR, clean)]
+        vec![
+            Schedule::every("uploads-clean", HOUR, clean),
+            Schedule::every("uploads-drive", drive::EVERY, drive::copy_all).lease(drive::LEASE),
+        ]
     }
 
     fn public_pages(self: Arc<Self>) -> Vec<PublicPage> {

@@ -41,6 +41,12 @@ The bytes are in this portal's own collection (`file_chunks`, parts of 240 KB), 
 
 The type of a file is read from its bytes, not from its name. The rules of `portals` hold for signed-in uploads and imports, those of `website` for upload links.
 
+## Copies in Google Drive
+
+The library is kept on the platform's own server (this portal's database). With `driveCopies` on in the rules of `portals` (off at first), every file of the library also gets a copy in the organization's Google Drive (`server/src/drive.rs`): every two minutes the files whose newest version is not there yet, oldest first, 10 per organization, those from before it was switched on too. Private files are never copied, and what is renamed or deleted here stays in the Drive as it was.
+
+This portal has no key: it asks Integrations (`drive.store`), which reads the file at `GET /api/drive-copies/:pass` and puts it in the connection's folder, under Images, Videos, Audio, Documents or Archives. A pass is random, opens one version of one file, and ends with the copy, after 15 minutes at the latest. A copy that fails is tried again after 10 minutes, then twice as long each time, a day at most; the file's details say why.
+
 ## API (`/api/o/:org/library/...`)
 
 | Route | What it does |
@@ -65,7 +71,7 @@ The platform's own services (the reel renderer) start, send and finish uploads a
 `Authorization: Bearer <INTERNAL_TOKEN>` with `x-internal-service` and `x-internal-actor`. They get exactly that person's access here
 (`portal_engine::internal`), and a wrong token is refused.
 
-Without a session: `GET /api/t/:token` (an upload link's page), `POST /api/u/start` and `/api/u/:id/...` (sending through it, with the key the start gave in `x-upload-key`), `GET /api/f/:key` (a public file).
+Without a session: `GET /api/t/:token` (an upload link's page), `POST /api/u/start` and `/api/u/:id/...` (sending through it, with the key the start gave in `x-upload-key`), `GET /api/f/:key` (a public file), `GET /api/drive-copies/:pass` (a file while it is copied to the Drive).
 
 ## Events
 
@@ -73,11 +79,13 @@ Out:
 
 - `uploads.files.created`, `.updated`, `.deleted`: the library's files, in the same shape as every portal's. Private files are not told.
 - `uploads.upload-rules.created`, `.updated` and `uploads.crop-presets.*`: follow these to hold uploads elsewhere to the same rules. `values.surface` says which place they are for.
+- `uploads.connection-requests.created`: asks Integrations to copy a file to the Drive.
 - `uploads.sync-requests.created` with `{ portal? }`: once per organization at first start, and from "Sync files".
 
 In:
 
 - `*.files.created`, `.updated`, `.deleted` of every other portal. The same file may be told more than once: it is kept by portal and file id, and an older event never replaces a newer one.
+- `integrations.connection-answers.created`: how a copy to the Drive went.
 - `superadmin.org.upserted`: a new organization gets its first rules, crop presets and sync.
 
 ## MCP tools

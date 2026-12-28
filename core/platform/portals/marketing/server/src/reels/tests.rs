@@ -1210,3 +1210,68 @@ async fn the_script_is_read_aloud_and_pictures_are_made_through_integrations() {
     assert_eq!(v.unwrap()["timeline"]["voice"]["voice"], "echo");
     w.h.drop().await;
 }
+
+/// A person's own AI app plans the reel: no AI provider is asked, so an organization without a key can do it.
+#[tokio::test]
+async fn an_ai_app_hands_over_its_own_plan() {
+    let w = world_of(true).await;
+    let mut mcp = w.h.mcp().await;
+    let args = |more: Value| {
+        let mut v = json!({ "org": ORG, "reason": "Asked by the owner", "name": "What is MCP", "caption": "One plug for every tool", "platform": "instagram" });
+        for (k, x) in more.as_object().unwrap() {
+            v[k] = x.clone();
+        }
+        v
+    };
+    let scene = |more: Value| {
+        let mut v = json!({ "label": "A plug", "seconds": 3 });
+        for (k, x) in more.as_object().unwrap() {
+            v[k] = x.clone();
+        }
+        v
+    };
+    let scenes = json!([
+        scene(
+            json!({ "text": "One plug", "narration": "MCP is one plug for every tool.", "media_url": "https://uploads.dashapp.cloud/plug.png" })
+        ),
+        scene(json!({ "label": "A film", "seconds": 4, "media_url": MOVIE })),
+        scene(json!({ "label": "Still to film" })),
+    ]);
+    let made = mcp
+        .call("create_reel_from_plan", args(json!({ "scenes": scenes })))
+        .await
+        .unwrap();
+    let clips = made["timeline"]["tracks"][0]["clips"].as_array().unwrap();
+    let kinds: Vec<_> = clips.iter().map(|c| c["kind"].as_str().unwrap()).collect();
+    assert_eq!(kinds, ["image", "video", "video"]);
+    assert_eq!(clips[1]["source"]["url"], MOVIE);
+    assert_eq!(
+        (clips[1]["start"].clone(), clips[2]["source"].clone()),
+        (json!(3000), Value::Null)
+    );
+    assert_eq!(
+        made["timeline"]["tracks"][2]["clips"][0]["text"],
+        "One plug"
+    );
+    assert_eq!(
+        made["timeline"]["voice"]["script"],
+        "MCP is one plug for every tool."
+    );
+    assert_eq!(made["reel"]["values"]["caption"], "One plug for every tool");
+    for bad in [
+        json!({ "scenes": [] }),
+        json!({ "scenes": [scene(json!({ "seconds": 40 }))] }),
+        json!({ "scenes": [scene(json!({ "media_url": "http://example.com/a.png" }))] }),
+        json!({ "scenes": [scene(json!({ "media_url": "https://example.com/a.mp3" }))] }),
+        json!({ "scenes": [scene(json!({}))], "aspect": "2:1" }),
+        json!({ "scenes": [scene(json!({}))], "platform": "nowhere" }),
+    ] {
+        assert!(
+            mcp.call("create_reel_from_plan", args(bad.clone()))
+                .await
+                .is_err(),
+            "{bad}"
+        );
+    }
+    w.h.drop().await;
+}

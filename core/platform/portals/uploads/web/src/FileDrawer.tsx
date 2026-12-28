@@ -11,7 +11,7 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useRef, useState } from 'react';
 import {
-  contentUrl, fileApi, kindLabel, LIBRARY, libraryApi, listName, nameOf, openUrl, portalName, sidesOf, useLibrary, visibilityLabel, type FileDetail, type Folders,
+  contentUrl, fileApi, kindLabel, LIBRARY, libraryApi, listName, nameOf, openUrl, portalName, sidesOf, useLibrary, visibilityLabel, type DriveCopy, type FileDetail, type Folders,
 } from './api.ts';
 import { CopyLine, DaysField, FolderSelect, publicDays, ReasonDialog, visibility, VisibilitySelect } from './FormBits.tsx';
 import { ImageEditor } from './ImageEditor.tsx';
@@ -134,6 +134,16 @@ function Actions({ file, folders, onChanged, onGone }: BodyProps) {
   );
 }
 
+/** Its copy in Google Drive, or why there is none yet. */
+function DriveLine({ copy }: Readonly<{ copy: DriveCopy }>) {
+  return (
+    <Box sx={{ mt: 1 }}>
+      {copy.link && <Typography variant="body2"><Link href={copy.link} target="_blank" rel="noopener">Copy in Google Drive</Link>{copy.at && `, ${formatDateTime(copy.at)}`}{!copy.current && '. It is of an older version; the newest one follows.'}</Typography>}
+      {copy.error && <Alert severity="warning">Not copied to Google Drive: {copy.error} It is tried again by itself.</Alert>}
+    </Box>
+  );
+}
+
 function Body(props: BodyProps) {
   const { file, onChanged, onOpen } = props;
   const { org, session } = useLibrary();
@@ -180,6 +190,7 @@ function Body(props: BodyProps) {
       </PanelSection>
       <PanelSection title="Where it is used">
         <KeyValues items={used} />
+        {file.drive && <DriveLine copy={file.drive} />}
         {file.publicUrl && (
           <>
             <CopyLine label="Public link" value={file.publicUrl} helperText={`Anyone with this link can open the file until ${formatDateTime(file.publicUntil!)}. Opened ${file.publicOpens} ${file.publicOpens === 1 ? 'time' : 'times'}.`} />
