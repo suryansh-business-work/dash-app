@@ -376,6 +376,8 @@ mirror of the Uploads library (`_reel_library`) are collections of their own, no
   Integrations (`reel-create`). *Your own AI app*: the person connects Claude or another app that speaks MCP to `https://<this portal>/mcp`, signs in there,
   and asks for the reel in the app; the app writes the plan itself and hands it over with `create_reel_from_plan`, so no key is needed. Pictures made here
   and voices read aloud (`make_reel_picture`, `read_reel_voiceover_aloud`) still go through a provider and its key.
+- **Posting it.** Put the address of a finished export (`fileUrl`) in a post. Files of the Uploads library open only for people who are signed in, so when
+  the post is queued they get an address the networks can fetch for a week (`post_files.rs`); nobody has to make the file public.
 - **Checks.** Length against the network (Instagram, Facebook and YouTube 180, 90 and 180 seconds in 9:16; Threads 300, LinkedIn 600, X 140), a network
   without reels, empty reel, missing media, media shorter than the clip, overlaps, subtitles, and the caption against the network's limit. Errors stop an export.
 - **Results.** A reel linked to a `posts` record shows that post's views, likes, comments and shares (kept up to date by the social insight events), the

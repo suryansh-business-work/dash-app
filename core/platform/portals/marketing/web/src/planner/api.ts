@@ -25,7 +25,7 @@ export type PlannerSettings = {
 };
 /**
  * What one network takes: `media` is "any", "video" or "" (none needed); `most` pictures in a carousel, pictures only or not;
- * `drops` is what it leaves out when published from here ("all" pictures and videos, "video" or "").
+ * `drops` is what it leaves out when published from here ("all" pictures and videos, or "").
  */
 export type NetworkRule = {
   id: string; name: string; max: number; media: string; text: boolean; formats: string[]; most: number; pictures: boolean; drops: string; comment: boolean; removable: boolean;

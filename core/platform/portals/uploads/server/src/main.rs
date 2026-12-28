@@ -12,6 +12,7 @@ mod index;
 mod library;
 mod model;
 mod organizer;
+mod posting;
 mod routes;
 mod rules;
 mod share;
@@ -79,6 +80,9 @@ impl Extension for Uploads {
                 .await
                 .map_err(|e| e.to_string())?;
             drive::init(&records.db).await.map_err(|e| e.to_string())?;
+            posting::init(&records.db)
+                .await
+                .map_err(|e| e.to_string())?;
             library::date_public(records).await.map_err(|e| e.message)?;
             for org in schedule::orgs(records).await? {
                 welcome(records, &org).await;

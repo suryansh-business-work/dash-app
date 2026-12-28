@@ -47,6 +47,10 @@ The library is kept on the platform's own server (this portal's database). With 
 
 This portal has no key: it asks Integrations (`drive.store`), which reads the file at `GET /api/drive-copies/:pass` and puts it in the connection's folder, under Images, Videos, Audio, Documents or Archives. A pass is random, opens one version of one file, and ends with the copy, after 15 minutes at the latest. A copy that fails is tried again after 10 minutes, then twice as long each time, a day at most; the file's details say why.
 
+## Addresses for posts
+
+A social network fetches the picture or video of a post itself, without signing in. When a post with a file of the library goes out, Marketing asks `POST /api/internal/posting-address/:org` `{ url }` (inside the platform only, with `INTERNAL_TOKEN`) and gets `/api/posted-files/:pass/:name` (`server/src/posting.rs`): random, for that one file, for a week, ending like the file. The file itself stays as it is; private files get no address.
+
 ## API (`/api/o/:org/library/...`)
 
 | Route | What it does |
@@ -71,7 +75,7 @@ The platform's own services (the reel renderer) start, send and finish uploads a
 `Authorization: Bearer <INTERNAL_TOKEN>` with `x-internal-service` and `x-internal-actor`. They get exactly that person's access here
 (`portal_engine::internal`), and a wrong token is refused.
 
-Without a session: `GET /api/t/:token` (an upload link's page), `POST /api/u/start` and `/api/u/:id/...` (sending through it, with the key the start gave in `x-upload-key`), `GET /api/f/:key` (a public file), `GET /api/drive-copies/:pass` (a file while it is copied to the Drive).
+Without a session: `GET /api/t/:token` (an upload link's page), `POST /api/u/start` and `/api/u/:id/...` (sending through it, with the key the start gave in `x-upload-key`), `GET /api/f/:key` (a public file), `GET /api/drive-copies/:pass` (a file while it is copied to the Drive), `GET /api/posted-files/:pass/:name` (a file of a post).
 
 ## Events
 

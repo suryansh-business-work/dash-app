@@ -94,13 +94,13 @@ What each network takes (`social.rs`); anything else fails with the reason befor
 | Facebook Page | post (text, picture, video), carousel of 2 to 10 pictures, reel, story | yes | yes |
 | Instagram | post, carousel of 2 to 10, reel, story | yes | no: only in its app |
 | Threads | post, carousel of 2 to 20 | yes, as a reply | yes |
-| LinkedIn | post with a picture, carousel of 2 to 20 pictures | yes | yes |
+| LinkedIn | post with a picture or a video, carousel of 2 to 20 pictures | yes | yes |
 | X | text | yes, as a reply | yes |
 | YouTube | a video, uploaded as private | no | yes |
 
 Comments (Facebook, Instagram, Threads) and deleting (Threads, YouTube) need more permissions: set the connection's field
 **Comment on posts** (or **Delete videos**) to yes and authorize again. Videos, carousels, reels and stories are published on
-the side, as the network reads them for minutes. When only the first comment fails, or X and LinkedIn leave a picture or video
+the side, as the network reads them for minutes. When only the first comment fails, or X leaves a picture or video
 out, the delivery is `published` and `error` says so.
 
 **Which Page (`pages.rs`).** One sign-in at Facebook or LinkedIn may reach several Pages. The connection posts as the one in its

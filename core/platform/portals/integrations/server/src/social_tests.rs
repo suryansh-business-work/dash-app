@@ -696,3 +696,76 @@ async fn a_post_stays_published_without_its_first_comment() {
     );
     h.drop().await;
 }
+
+/// LinkedIn taking a video of eight bytes in two parts. `named` is where the video is.
+fn linkedin_film(named: &'static str, state: Value) -> Vec<(&'static str, Reply)> {
+    let part = |n: u32, first: u32, last: u32| json!({ "uploadUrl": format!("https://www.linkedin.com/dms-uploads/v{n}"), "firstByte": first, "lastByte": last });
+    let mut all = linkedin();
+    all.extend([
+        (
+            named,
+            crate::mock_tests::text(200, "THE FILM", "video/mp4"),
+        ),
+        (
+            "/rest/videos",
+            ok(json!({ "value": { "video": "urn:li:video:7", "uploadToken": "", "uploadInstructions": [part(1, 0, 4), part(2, 5, 7)] } })),
+        ),
+        (
+            "/dms-uploads/v1",
+            (200, json!({}), vec![("etag", "/ambry/one.bin")]),
+        ),
+        (
+            "/dms-uploads/v2",
+            (200, json!({}), vec![("etag", "/ambry/two.bin")]),
+        ),
+        ("/rest/videos/urn%3Ali%3Avideo%3A7", ok(state)),
+    ]);
+    all
+}
+
+#[tokio::test]
+async fn linkedin_gets_a_video_in_parts() {
+    // One address says that it is a video, the other does not.
+    for named in ["/reel.mp4", "/api/f/key"] {
+        let (ctx, seen, _) =
+            mock_live(linkedin_film(named, json!({ "status": "AVAILABLE" }))).await;
+        let film = format!("{}{named}", ctx.base.clone().unwrap());
+        let mut c = account("linkedin");
+        let done = adapters::send(&ctx, &mut c, &post("", &[&film], ""))
+            .await
+            .unwrap();
+        assert_eq!(done.detail, None, "nothing is left out");
+        let seen = seen.lock().unwrap().clone();
+        let at = |path: &str| seen.iter().filter(|s| s.path == path).collect::<Vec<_>>();
+        let (start, end) = (at("/rest/videos")[0], at("/rest/videos")[1]);
+        assert_eq!(start.json()["initializeUploadRequest"]["fileSizeBytes"], 8);
+        assert_eq!(start.query, "action=initializeUpload");
+        assert_eq!(at("/dms-uploads/v1")[0].body, "THE F");
+        assert_eq!(at("/dms-uploads/v2")[0].body, "ILM");
+        assert!(at("/dms-uploads/v1")[0].auth.is_empty());
+        assert_eq!(
+            end.json()["finalizeUploadRequest"],
+            json!({ "video": "urn:li:video:7", "uploadToken": "", "uploadedPartIds": ["/ambry/one.bin", "/ambry/two.bin"] })
+        );
+        let out = at("/rest/posts")[0].json();
+        assert_eq!(out["content"]["media"]["id"], "urn:li:video:7");
+    }
+}
+
+#[tokio::test]
+async fn a_video_linkedin_cannot_use_is_not_posted() {
+    let broken = json!({ "status": "PROCESSING_FAILED", "processingFailureReason": "TOO_SHORT" });
+    let (ctx, seen, replies) = mock_live(linkedin_film("/reel.mp4", broken)).await;
+    let film = format!("{}/reel.mp4", ctx.base.clone().unwrap());
+    let mut c = account("linkedin");
+    let out = post("", &[&film], "");
+    let why = adapters::send(&ctx, &mut c, &out).await.unwrap_err();
+    assert!(why.contains("TOO_SHORT"), "{why}");
+    crate::mock_tests::answer(&replies, "/dms-uploads/v2", (500, json!({}), vec![]));
+    let why = adapters::send(&ctx, &mut c, &out).await.unwrap_err();
+    assert!(why.contains("did not take the video"), "{why}");
+    crate::mock_tests::answer(&replies, "/rest/videos", ok(json!({ "value": {} })));
+    let why = adapters::send(&ctx, &mut c, &out).await.unwrap_err();
+    assert!(why.contains("did not open an upload"), "{why}");
+    assert!(seen.lock().unwrap().iter().all(|s| s.path != "/rest/posts"));
+}

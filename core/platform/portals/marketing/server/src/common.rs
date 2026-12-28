@@ -145,9 +145,14 @@ pub async fn save(
     set: Map<String, Value>,
     actor: &str,
 ) -> ApiResult<RecordView> {
+    // A post on its way out needs pictures and videos its network can fetch.
+    let leaves = module == "posts" && set.get("status").is_some_and(|s| s == "queued");
     let mut values = current.values.clone();
     for (k, v) in set {
         values.insert(k, v);
+    }
+    if leaves {
+        crate::post_files::open(&mut values, org, actor).await?;
     }
     match records
         .update(

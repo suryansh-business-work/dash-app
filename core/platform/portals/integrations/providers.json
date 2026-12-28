@@ -3259,6 +3259,20 @@
           "help": "Same OAuth client."
         },
         {
+          "key": "visibility",
+          "label": "Who sees a new video",
+          "secret": false,
+          "required": false,
+          "type": "select",
+          "options": [
+            "private",
+            "unlisted",
+            "public"
+          ],
+          "default": "private",
+          "help": "public: everyone, at once. unlisted: whoever has the link. YouTube keeps videos private, whatever is set here, until Google has audited the API project."
+        },
+        {
           "key": "manage_posts",
           "label": "Reply, and delete videos",
           "secret": false,
@@ -3286,7 +3300,7 @@
         }
       ],
       "setup": [
-        "A post needs a public video URL; it is uploaded as private.",
+        "A post needs the address of a video. Who sees it on YouTube is set here; it is private at first.",
         "Uploads from unaudited API projects stay private until Google audits the project."
       ]
     },

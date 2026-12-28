@@ -2777,3 +2777,68 @@ async fn files_are_copied_to_the_drive_when_the_rules_say_so() {
     assert!(asked.is_empty(), "the Drive has it");
     w.h.drop().await;
 }
+
+/// A post's file opens for its network at an address of its own, which only the platform's own services can ask for.
+#[tokio::test]
+async fn a_file_of_a_post_gets_an_address_for_its_network() {
+    use portal_engine::internal::{ACTOR, SERVICE, TEST_TOKEN};
+    let w = world().await;
+    let plan = w.text(&w.max, "The plan.txt", "the plan", json!({})).await;
+    let secret = w
+        .text(
+            &w.max,
+            "secret.txt",
+            "nobody",
+            json!({ "visibility": "private" }),
+        )
+        .await;
+    let content = |id: &str| {
+        format!(
+            "{}/api/o/{ORG}/library/files/{id}/content",
+            portal_url("uploads")
+        )
+    };
+    let bearer = format!("Bearer {TEST_TOKEN}");
+    let signed = [
+        ("authorization", bearer.as_str()),
+        (SERVICE, "marketing"),
+        (ACTOR, "max@acme.com"),
+    ];
+    let route = format!("/api/internal/posting-address/{ORG}");
+    let ask = |url: String| {
+        let body = Some(json!({ "url": url }));
+        w.h.call_with(Method::POST, &route, body, None, &signed)
+    };
+    let (s, v) = ask(content(&plan)).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let url = v["url"].as_str().unwrap().to_owned();
+    assert!(url.ends_with("/The-plan.txt"), "{url}");
+    let path = url.strip_prefix(&portal_url("uploads")).unwrap();
+    assert_eq!(
+        w.bytes(None, path).await,
+        (StatusCode::OK, b"the plan".to_vec())
+    );
+    // Sent again: the same address, by the file or by the address itself.
+    assert_eq!(ask(content(&plan)).await.1["url"], url);
+    assert_eq!(ask(url.clone()).await.1["url"], url);
+
+    for gone in [
+        content(&secret),
+        content("nope"),
+        "https://example.com/a.mp4".into(),
+        format!("{}/api/posted-files/nope/a.mp4", portal_url("uploads")),
+    ] {
+        assert_eq!(ask(gone).await.0, StatusCode::NOT_FOUND);
+    }
+    let body = Some(json!({ "url": content(&plan) }));
+    let (s, _) =
+        w.h.call_with(Method::POST, &route, body, Some(&w.max), &[])
+            .await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "not there for people");
+    crate::store::coll(&w.h.records.db, "posting_passes")
+        .update_many(doc! {}, doc! { "$set": { "until": DateTime::now() } })
+        .await
+        .unwrap();
+    assert_eq!(w.bytes(None, path).await.0, StatusCode::NOT_FOUND);
+    w.h.drop().await;
+}

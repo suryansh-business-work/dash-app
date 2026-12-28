@@ -13,7 +13,7 @@ export const planner: Planner = {
   },
   rules: [
     { id: 'instagram', name: 'Instagram', max: 2200, media: 'any', text: false, formats: ['post', 'carousel', 'reel', 'story'], most: 3, pictures: false, drops: '', comment: true, removable: false },
-    { id: 'linkedin', name: 'LinkedIn', max: 3000, media: '', text: true, formats: ['post', 'carousel'], most: 20, pictures: true, drops: 'video', comment: true, removable: true },
+    { id: 'linkedin', name: 'LinkedIn', max: 3000, media: '', text: true, formats: ['post', 'carousel'], most: 20, pictures: true, drops: '', comment: true, removable: true },
     { id: 'x', name: 'X', max: 20, media: '', text: false, formats: ['post'], most: 1, pictures: false, drops: 'all', comment: true, removable: true },
   ],
   guard: { paused: false, reason: '', by: '', at: '' },
