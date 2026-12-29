@@ -297,6 +297,12 @@
           "label": "Space for the library (MB, 0 = no limit)",
           "type": "number",
           "defaultValue": 0
+        },
+        {
+          "key": "driveCopies",
+          "label": "Keep a copy of every file in Google Drive",
+          "type": "boolean",
+          "defaultValue": false
         }
       ]
     },

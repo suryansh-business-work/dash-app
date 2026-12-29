@@ -13,6 +13,7 @@ use crate::oauth::{META, access_token, value_str};
 use crate::ops::text;
 use crate::routes::slot_of;
 use crate::social::linked;
+use crate::social_insights;
 use crate::store::{self, Conn};
 use mongodb::bson::doc;
 use portal_engine::records::Records;
@@ -216,18 +217,29 @@ pub async fn work(
     }
 }
 
-/// The slot of a connection with Pages, by the id a portal names.
-pub async fn slot(records: &Records, org: &str, id: &str) -> Result<String, String> {
+/// The slot of a social connection that can do this kind of work, by the id a portal names.
+pub async fn slot(records: &Records, org: &str, id: &str, kind: &str) -> Result<String, String> {
     let named = doc! { "_id": id, "org": org };
     let found = store::coll(&records.db)
         .find_one(named)
         .await
         .map_err(|e| e.to_string())?;
     let slot = found.map(|d| slot_of(&d)).unwrap_or_default();
-    if fits(&slot) {
+    if does(&slot, kind) {
         Ok(slot)
+    } else if kind == social_insights::KIND {
+        Err("Name a YouTube, Instagram, Facebook or LinkedIn connection.".into())
     } else {
         Err("Name a Facebook or LinkedIn connection.".into())
+    }
+}
+
+/// Can a connection of this slot do this `social.*` work?
+pub fn does(slot: &str, kind: &str) -> bool {
+    if kind == social_insights::KIND {
+        social_insights::fits(slot)
+    } else {
+        fits(slot)
     }
 }
 

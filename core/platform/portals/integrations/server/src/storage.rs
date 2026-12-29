@@ -128,6 +128,18 @@ async fn drive_folder(ctx: &Ctx, token: &str, name: &str, under: &str) -> Result
     Ok(value_str(&drive(make.json(&about)).await?["id"]))
 }
 
+/// The folder at `folder` (parts with slashes between them) inside the connection's own folder `top`, made where it is
+/// not there yet.
+pub async fn drive_path(ctx: &Ctx, token: &str, top: &str, folder: &str) -> Result<String, String> {
+    let mut under = "root".to_owned();
+    for part in std::iter::once(top).chain(folder.split('/')) {
+        if !part.trim().is_empty() {
+            under = drive_folder(ctx, token, part.trim(), &under).await?;
+        }
+    }
+    Ok(under)
+}
+
 async fn drive_upload(
     ctx: &Ctx,
     conn: &mut Conn,
@@ -136,14 +148,8 @@ async fn drive_upload(
     bytes: &[u8],
 ) -> Result<Uploaded, String> {
     let (token, _) = crate::oauth::access_token(ctx, conn).await?;
-    let top = conn.cfg("folder");
     let (folder, name) = split_path(path);
-    let mut under = "root".to_owned();
-    for part in std::iter::once(top.as_str()).chain(folder.split('/')) {
-        if !part.trim().is_empty() {
-            under = drive_folder(ctx, &token, part.trim(), &under).await?;
-        }
-    }
+    let under = drive_path(ctx, &token, &conn.cfg("folder"), folder).await?;
     let boundary = boundary();
     let about = serde_json::json!({ "name": name, "parents": [under] });
     let mut body = format!(

@@ -974,6 +974,7 @@ async fn youtube_gets_the_video_in_an_upload_session() {
         .await
         .unwrap();
     assert_eq!(sent.link.as_deref(), Some("https://youtu.be/yt-1"));
+    let seen_of = seen.clone();
     let seen = seen.lock().unwrap().clone();
     assert_eq!(
         (
@@ -991,6 +992,27 @@ async fn youtube_gets_the_video_in_an_upload_session() {
         (seen[2].method.as_str(), seen[2].body.as_str()),
         ("PUT", "MOVIE")
     );
+    // The connection may say who sees it, and what YouTube makes of it is told.
+    let mut open = account("youtube");
+    for (set, asked) in [
+        ("public", "public"),
+        ("unlisted", "unlisted"),
+        ("odd", "private"),
+    ] {
+        open.config.insert("visibility".into(), json!(set));
+        let made = json!({ "id": "yt-2", "status": { "privacyStatus": "private" } });
+        answer(&replies, "/session", ok(made));
+        let sent = adapters::send(&ctx, &mut open, &out).await.unwrap();
+        let told = sent.detail.unwrap_or_default();
+        assert_eq!(
+            told.contains("made this video private"),
+            asked != "private",
+            "{set}: {told}"
+        );
+        let last = seen_of.lock().unwrap();
+        let start = last.iter().rfind(|s| s.path == OPEN).unwrap().json();
+        assert_eq!(start["status"]["privacyStatus"], asked);
+    }
     // No session, or no video: said, and nothing more is asked.
     answer(&replies, OPEN, ok(json!({})));
     let why = adapters::send(&ctx, &mut account("youtube"), &out)

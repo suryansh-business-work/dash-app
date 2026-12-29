@@ -19,7 +19,7 @@ const HINTS: Record<string, string> = {
   mobile: 'For the mobile app. This portal only keeps and announces them.',
   website: 'For people outside: the upload links here, and the website if it follows these rules.',
 };
-const COPIED = ['title', 'surface', 'storageLimitMb', 'trashDays', 'keepVersions'];
+const COPIED = ['title', 'surface', 'storageLimitMb', 'trashDays', 'keepVersions', 'driveCopies'];
 
 /** The options a field of the rules has in the portal's definition. */
 function useOptions(key: string) {
@@ -36,7 +36,7 @@ const schemaOf = (surface: string, ceilings: RulesView['ceilings']) => y.object(
   shrinkTo: between(320, 8192, ' pixels'),
   maxSide: between(320, 20_000, ' pixels'),
   convertTo: y.string(),
-  ...(surface === 'portals' && { keepVersions: between(0, 20, ''), trashDays: between(1, 365, ' days'), storageLimitMb: between(0, 1_000_000, ' MB') }),
+  ...(surface === 'portals' && { keepVersions: between(0, 20, ''), trashDays: between(1, 365, ' days'), storageLimitMb: between(0, 1_000_000, ' MB'), driveCopies: y.boolean() }),
 });
 
 function Formats({ kind, label, disabled }: Readonly<{ kind: string; label: string; disabled: boolean }>) {
@@ -94,6 +94,9 @@ function SurfaceForm({ rules, view, onSaved }: Readonly<{ rules: SurfaceRules; v
               {number('trashDays', 'Days in the trash', 'Then a file is deleted for good.')}
               {number('storageLimitMb', 'Space for the library (MB)', '0 means no limit.')}
             </Stack>
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>Files are kept on DashApp's own server. A copy can go to your Google Drive too: connect it in Integrations first.</Typography>
+            <FormSwitch name="driveCopies" label="Keep a copy of every file in Google Drive" disabled={!admin} />
+            <Typography variant="body2" color="text.secondary">Files that are here already are copied as well, a few at a time. Private files are not. What you delete here stays in the Drive.</Typography>
           </Card>
         )}
         {admin

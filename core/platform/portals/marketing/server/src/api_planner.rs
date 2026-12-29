@@ -518,6 +518,7 @@ pub async fn compose(records: &Records, org: &str, i: &Compose, who: &Viewer) ->
     for mut v in rows {
         v.insert("status".into(), json!(plan.status));
         v.insert("scheduledAt".into(), json!(plan.at.map(instant)));
+        crate::post_files::open(&mut v, org, &who.email).await?;
         let mut p = records.create(org, "posts", &v, None, &actor).await?;
         if i.action == "approval" {
             p = crate::api_social::ask_approval(records, org, p, None, None, &who.email)

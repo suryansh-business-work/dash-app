@@ -88,7 +88,7 @@ pub fn own(conn: &Conn, id: &str, name: &str) -> bool {
 }
 
 /// The figures of LinkedIn posts by their id. Shares and posts of the older kind are asked for apart.
-async fn linkedin_figures(
+pub async fn linkedin_figures(
     ctx: &Ctx,
     conn: &Conn,
     token: &str,
@@ -204,7 +204,7 @@ pub async fn profile(ctx: &Ctx, conn: &Conn, token: &str) -> Result<Value, Strin
 }
 
 /// An insight: one value, or the total of several.
-fn figure(v: &Value) -> Option<i64> {
+pub fn figure(v: &Value) -> Option<i64> {
     count(&v["total_value"]["value"]).or_else(|| count(&v["values"][0]["value"]))
 }
 

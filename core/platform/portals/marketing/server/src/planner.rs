@@ -24,7 +24,7 @@ pub struct Rule {
     pub most: usize,
     /// A carousel takes pictures only.
     pub pictures: bool,
-    /// What it leaves out when it is published from here: "all" pictures and videos, "video" or "" (nothing).
+    /// What it leaves out when it is published from here: "all" pictures and videos or "" (nothing).
     pub drops: &'static str,
     /// A first comment can be written under the post.
     pub comment: bool,
@@ -96,7 +96,7 @@ pub const RULES: [Rule; 6] = [
         formats: &["post", "carousel"],
         most: 20,
         pictures: true,
-        drops: "video",
+        drops: "",
         comment: true,
         removable: true,
     },
@@ -231,7 +231,6 @@ pub fn left_out(v: &Map<String, Value>) -> Option<String> {
     let media = media(v);
     let what = match r.drops {
         "all" if !media.is_empty() => "picture or video",
-        "video" if media.iter().any(|m| is_video(m)) => "video",
         _ => return None,
     };
     Some(format!(
@@ -935,7 +934,7 @@ mod tests {
         assert_eq!(media(&p), [clip, "https://a.b/0.jpg"]);
         assert!(left_out(&p).unwrap().contains("picture or video"));
         p.insert("network".into(), json!("linkedin"));
-        assert!(left_out(&p).unwrap().contains("takes no video"));
+        assert!(left_out(&p).is_none(), "LinkedIn takes videos");
         p.insert("network".into(), json!("facebook"));
         assert!(left_out(&p).is_none() && left_out(&Map::new()).is_none());
         let mark = content_mark(&p);

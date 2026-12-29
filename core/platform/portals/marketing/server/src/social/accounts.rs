@@ -171,12 +171,16 @@ async fn channel(
     let known = every(records, org, "channels").await?;
     let is = |c: &RecordView, k: &str| s(c.values.get(k).unwrap_or(&Value::Null));
     let same = |c: &&RecordView| {
+        // Somebody who writes "Acme YouTube" means the account Acme there.
+        let name = plain(&is(c, "name"));
+        let short = name.strip_suffix(&a.network).map_or("", str::trim_end);
         is(c, "network") == a.network
             && !taken.contains(&c.id.as_str())
             && [&a.handle, &a.name]
                 .into_iter()
                 .filter(|x| !x.is_empty())
-                .any(|x| plain(&is(c, "handle")) == plain(x) || plain(&is(c, "name")) == plain(x))
+                .map(|x| plain(x))
+                .any(|x| plain(&is(c, "handle")) == x || name == x || short == x)
     };
     let mine = known
         .iter()
@@ -380,6 +384,33 @@ pub async fn newest(records: &Records, org: &str, connection: &str) -> ApiResult
     let filter = doc! { "data.connection": connection };
     let rows = store::some::<Post>(records, org, filter, doc! { "data.at": -1 }, 0, 50).await?;
     Ok(json!({ "posts": rows.iter().map(Row::json).collect::<Vec<_>>() }))
+}
+
+/// Everything its network tells about one post, asked for now: figures, days, places, ages and where people found it.
+pub async fn insights(
+    records: &Records,
+    org: &str,
+    connection: &str,
+    post: &str,
+    by: &str,
+) -> ApiResult<Value> {
+    of(records, org, connection).await?;
+    let args = json!({ "post": post });
+    let ask = LINE.ask(records, org, "social.insights", connection, args, by);
+    Ok(ask.await?)
+}
+
+/// The same for a post this portal published, by its record.
+pub async fn insights_of(records: &Records, org: &str, id: &str, by: &str) -> ApiResult<Value> {
+    live(records, org, "posts", id).await?;
+    let which = doc! { "data.record": id };
+    let rows = store::some::<Post>(records, org, which, doc! { "data.at": -1 }, 0, 1).await?;
+    let Some(p) = rows.first().map(|r| &r.data) else {
+        return Err(refuse(
+            "This post was not read at its network yet. Set \"Read figures and comments\" of the account's connection to yes in Integrations, and look again in 15 minutes.",
+        ));
+    };
+    insights(records, org, &p.connection, &p.post, by).await
 }
 
 pub async fn list(records: &Records, org: &str) -> ApiResult<Vec<Value>> {

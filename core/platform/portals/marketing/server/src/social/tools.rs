@@ -31,6 +31,13 @@ args! {
         /// As the list gives it.
         id: String,
     }
+    InsightsArgs {
+        /// The account's `connection`, from list_social_accounts. Leave it out for a `posts` record.
+        #[serde(default)]
+        account: String,
+        /// The post's `post` from list_account_posts, or the id of a `posts` record.
+        post: String,
+    }
     AccountId {
         /// The account's `connection`, from list_social_accounts.
         account: String,
@@ -168,6 +175,18 @@ fn reads() -> Vec<McpTool> {
             "The newest 50 posts of a connected account as they stand at the network: text, link, likes, comments, shares and views.",
             |c: ToolCall, a: AccountId| async move {
                 accounts::newest(&c.state.records, &c.org, &a.account).await
+            },
+        ),
+        McpTool::read(
+            "get_post_insights",
+            "Everything the network tells about one post, read now: views, reach, likes, comments, shares, saves, watch time, the last 28 days, countries and cities, ages, how people found it and their devices. YouTube tells likes by country; Facebook minutes by region; Instagram the places of the account's people, not of one post; LinkedIn no places. `notes` says what is missing and why.",
+            |c: ToolCall, a: InsightsArgs| async move {
+                let (r, org, by) = (&c.state.records, &c.org, &c.actor.email);
+                if a.account.is_empty() {
+                    accounts::insights_of(r, org, &a.post, by).await
+                } else {
+                    accounts::insights(r, org, &a.account, &a.post, by).await
+                }
             },
         ),
         McpTool::read(

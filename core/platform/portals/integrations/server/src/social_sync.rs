@@ -10,6 +10,7 @@ use crate::health::tester;
 use crate::http::truncate;
 use crate::inbound::queue;
 use crate::oauth::{self, value_str};
+use crate::providers::{self, Category};
 use crate::routes::{Ext, One, opened};
 use crate::social::{MENTIONS, MESSAGES, READ, on};
 use crate::social_read::{self as read, each, instant, iso, own, supported};
@@ -423,11 +424,10 @@ async fn tell_account(
     values["can"] = can(conn);
     values["webhooks"] = json!({ "possible": posts(&conn.provider.id), "address": inbound::token_of(d).is_some(),
         "signed": signatures::configured(conn), "lastAt": heard.and_then(|t| t.try_to_rfc3339_string().ok()) });
-    values["expiresAt"] = json!(
-        d.get_datetime("tokenExpiresAt")
-            .ok()
-            .and_then(|t| t.try_to_rfc3339_string().ok())
-    );
+    // A sign-in that renews itself does not end for the people who use it.
+    let ends = d.get_datetime("tokenExpiresAt").ok();
+    let ends = ends.filter(|_| conn.secret("refresh_token").is_empty());
+    values["expiresAt"] = json!(ends.and_then(|t| t.try_to_rfc3339_string().ok()));
     let day = DateTime::now().timestamp_millis() / 86_400_000;
     let hash = hex::encode(&Sha256::digest(format!("{day}|{values}"))[..16]);
     let before = d.get_document("social").ok();
@@ -525,28 +525,47 @@ pub async fn sweep(ext: &Integrations, records: &Records) -> Result<(), String> 
             }
         })
         .await;
+    introduce_new(ext, records).await
+}
+
+/// Accounts that are only posted to are not read, but Marketing has to know they are there to post to: each is told
+/// once, and again when something about it changes (`changed`).
+async fn introduce_new(ext: &Integrations, records: &Records) -> Result<(), String> {
+    let networks: Vec<&str> = providers::registry()
+        .providers
+        .iter()
+        .filter(|p| p.category == Category::Social)
+        .map(|p| p.id.as_str())
+        .collect();
+    let new = doc! { "provider": { "$in": networks }, "active": { "$ne": false }, "status": Status::Connected.as_str(),
+    "social.hash": { "$exists": false } };
+    for d in store::waiting(&records.db, new, "createdAt").await? {
+        changed(ext, records, &d, "updated").await;
+    }
     Ok(())
 }
 
-/// A connection was changed, stopped or removed: an account that was told is told as switched off.
+/// A connection was added, changed, stopped or removed. An account that is read tells itself with the next reading; one
+/// that is only posted to is told here, by its name; and one that was told and does not work any more, as switched off.
 pub async fn changed(ext: &Integrations, records: &Records, d: &Document, action: &str) {
-    if d.get_document("social").is_err() {
-        return;
-    }
     let Ok(conn) = store::open(&ext.vault, d) else {
         return;
     };
-    let works = d.get_str("status") == Ok(Status::Connected.as_str());
-    if action != "deleted" && works && d.get_bool("active").unwrap_or(true) && wanted(&conn) {
+    let connected = d.get_str("status") == Ok(Status::Connected.as_str());
+    let works = action != "deleted" && connected && d.get_bool("active").unwrap_or(true);
+    if conn.provider.category != Category::Social
+        || works && wanted(&conn)
+        || !works && d.get_document("social").is_err()
+    {
         return;
     }
-    let status = if action != "deleted" && !works {
-        "reconnect"
-    } else {
-        "off"
+    let status = match (works, action != "deleted" && !connected) {
+        (true, _) => "connected",
+        (_, true) => "reconnect",
+        _ => "off",
     };
-    let values =
-        json!({ "status": status, "error": d.get_str("statusMessage").unwrap_or_default() });
+    let why = d.get_str("statusMessage").unwrap_or_default();
+    let values = json!({ "status": status, "error": why, "name": conn.account("name") });
     if let Err(e) = tell_account(records, d, &conn, values).await {
         tracing::warn!(org = %conn.org, error = %e, "telling about a social account failed");
     }

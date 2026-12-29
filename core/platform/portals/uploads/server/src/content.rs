@@ -189,6 +189,21 @@ pub async fn whole(
     Ok((f, bytes))
 }
 
+/// The bytes of one version of a file, for the copy in the Drive.
+pub async fn copied(records: &Records, f: &FileRow, blob: &str) -> ApiResult<Response> {
+    send(records, &latest(f, blob), None, true, "no-store").await
+}
+
+/// A file at an address that a social network fetches it at; a player or network may ask for a part.
+pub async fn fetched(
+    records: &Records,
+    f: &FileRow,
+    blob: &str,
+    asked: Option<&str>,
+) -> ApiResult<Response> {
+    send(records, &latest(f, blob), asked, false, "no-store").await
+}
+
 /// A public file, by the key in its address, until the day that address ends.
 pub async fn public(records: &Records, key: &str, asked: Option<&str>) -> ApiResult<Response> {
     let f = store::files(&records.db)

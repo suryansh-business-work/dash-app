@@ -89,6 +89,9 @@ pub async fn tick(records: &Records, origin: &str, now: i64) -> ApiResult<()> {
     Ok(())
 }
 
+/// How long a post that cannot be sent off stays scheduled.
+const GIVE_UP_MS: i64 = 30 * 60_000;
+
 /// Scheduled posts whose time has come go to the queue, where the Integrations portal publishes them.
 pub async fn publish_due(records: &Records, org: &str, now: i64) -> ApiResult<()> {
     // While publishing is stopped the posts stay scheduled; they go out once it is on again.
@@ -99,13 +102,12 @@ pub async fn publish_due(records: &Records, org: &str, now: i64) -> ApiResult<()
     m.insert("status".into(), json!("scheduled"));
     let mut steps = Vec::new();
     for p in records.all(org, "posts", &m).await? {
-        if !text(&p.values, "scheduledAt")
+        let planned = text(&p.values, "scheduledAt")
             .as_deref()
-            .and_then(parse_instant)
-            .is_some_and(|t| t <= now)
-        {
+            .and_then(parse_instant);
+        let Some(planned) = planned.filter(|t| *t <= now) else {
             continue;
-        }
+        };
         let mut set = Map::new();
         set.insert("status".into(), json!("queued"));
         let title = text(&p.values, "title").unwrap_or_default();
@@ -115,11 +117,21 @@ pub async fn publish_due(records: &Records, org: &str, now: i64) -> ApiResult<()
                 ok: true,
                 detail: "Sent to the publishing queue".into(),
             },
-            Err(e) => RunStep {
-                label: title,
-                ok: false,
-                detail: e.message,
-            },
+            Err(e) => {
+                // It is tried again every minute; after half an hour somebody has to look at it.
+                if now - planned > GIVE_UP_MS {
+                    let failed = Map::from_iter([
+                        ("status".to_owned(), json!("failed")),
+                        ("error".to_owned(), json!(e.message)),
+                    ]);
+                    save(records, org, "posts", &p, failed, SYSTEM).await?;
+                }
+                RunStep {
+                    label: title,
+                    ok: false,
+                    detail: e.message,
+                }
+            }
         });
     }
     log_run(

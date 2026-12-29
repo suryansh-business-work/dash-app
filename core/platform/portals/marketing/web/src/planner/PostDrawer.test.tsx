@@ -99,12 +99,14 @@ describe('Post drawer', () => {
       problems: { text: 'ignored' },
       facts: { comparedWith: 4, weekday: 2, hour: 18, characters: 40, hashtags: 2, figures: [{ key: 'likes', value: 12, average: 8 }, { key: 'views', value: 90, average: null }] },
       check: { ...kept, report: { score: 90, points: [], summary: 'Fine.', betterText: '', low: false } },
-    }), { [`POST ${P}/analysis`]: {}, [`POST ${P}/do/copy`]: { post: {} } });
+    }), { [`POST ${P}/analysis`]: {}, [`POST ${P}/do/copy`]: { post: {} }, [`GET ${P}/insights`]: { network: 'youtube', figures: [], notes: ['Not enough viewers yet.'] } });
     expect(await screen.findByText(/Out on a Tuesday around 18:00/)).toBeInTheDocument();
     expect(within(screen.getByRole('table', { name: 'Figures' })).getByText('—')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Open it on the network' })).toHaveAttribute('href', 'https://x.example/1');
     expect(screen.queryByText(/Before it can go out/)).toBeNull();
     expect(screen.queryByText(/A better text/)).toBeNull();
+    await press('Detailed insights');
+    expect(await screen.findByText('Not enough viewers yet.')).toBeInTheDocument();
     api.set(`GET ${P}`, detail({ status: 'published' }, {
       check: { ...kept, report: { score: 90, points: [], summary: 'Fine.', betterText: 'Shorter', low: false } },
       analysis: { ...kept, report: { score: 80, summary: 'Above average.', worked: ['The picture'], improve: [], tryNext: ['A question'] } },

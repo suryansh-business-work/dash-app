@@ -42,7 +42,6 @@ export function stillNeeds(rule: NetworkRule, d: Draft): string[] {
 export function staysOut(rule: NetworkRule, d: Draft): string[] {
   const out: string[] = [];
   if (rule.drops === 'all' && d.media.length > 0) out.push('the pictures and videos');
-  if (rule.drops === 'video' && d.media.some(isVideo)) out.push('the video');
   if (d.comment && (!rule.comment || formatOf(rule, d) === 'story')) out.push('the first comment');
   return out;
 }

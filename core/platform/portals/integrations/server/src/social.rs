@@ -29,7 +29,7 @@ pub const SETTING: &str = "manage_posts";
 pub const READ: &str = "read_social";
 pub const MESSAGES: &str = "direct_messages";
 pub const MENTIONS: &str = "read_mentions";
-/// LinkedIn takes pictures as files.
+/// LinkedIn takes pictures and videos as files.
 const PICTURE_BYTES: usize = 10 * 1024 * 1024;
 
 /// The permissions a connection needs for what is switched on in it, each once.
@@ -41,19 +41,31 @@ pub fn scopes(conn: &Conn) -> Vec<&'static str> {
         }
         let more: &[&str] = match (conn.provider.id.as_str(), setting) {
             ("facebook", SETTING) => &["pages_manage_engagement"],
-            ("facebook", READ) => &["pages_read_user_content", "pages_manage_metadata"],
+            ("facebook", READ) => &[
+                "pages_read_user_content",
+                "pages_manage_metadata",
+                "read_insights",
+            ],
             ("facebook", MESSAGES) => &["pages_messaging", "pages_manage_metadata"],
             ("facebook", MENTIONS) => &[
                 "instagram_basic",
                 "instagram_manage_comments",
                 "pages_read_user_content",
             ],
-            ("instagram", SETTING | READ) => &["instagram_business_manage_comments"],
+            ("instagram", SETTING) => &["instagram_business_manage_comments"],
+            ("instagram", READ) => &[
+                "instagram_business_manage_comments",
+                "instagram_business_manage_insights",
+            ],
             ("instagram", MESSAGES) => &["instagram_business_manage_messages"],
             ("threads", SETTING) => &["threads_manage_replies", "threads_delete"],
             ("threads", READ) => &["threads_read_replies", "threads_manage_insights"],
             ("threads", MENTIONS) => &["threads_manage_mentions"],
-            ("youtube", SETTING | READ) => &["https://www.googleapis.com/auth/youtube.force-ssl"],
+            ("youtube", SETTING) => &["https://www.googleapis.com/auth/youtube.force-ssl"],
+            ("youtube", READ) => &[
+                "https://www.googleapis.com/auth/youtube.force-ssl",
+                "https://www.googleapis.com/auth/yt-analytics.readonly",
+            ],
             ("linkedin", SETTING) => &["w_organization_social_feed"],
             ("linkedin", READ) => &["r_organization_social", "r_organization_social_feed"],
             ("x", SETTING) => &["tweet.moderate.write"],
@@ -329,8 +341,8 @@ pub async fn publish(ctx: &Ctx, conn: &mut Conn, out: &Outbound) -> Result<Sent,
         "youtube" => youtube(ctx, conn, &post).await,
         other => Err(format!("{other} cannot publish posts.")),
     }?;
-    let mut notes = Vec::new();
-    if network == "x" && !post.media.is_empty() || network == "linkedin" && post.video() {
+    let mut notes: Vec<String> = sent.detail.take().into_iter().collect();
+    if network == "x" && !post.media.is_empty() {
         notes.push("The post is out without its picture or video, which this network takes only in its app.".to_owned());
     }
     if !comment.is_empty()
@@ -618,6 +630,119 @@ async fn linkedin_picture(
     Ok(value_str(&v["value"]["image"]))
 }
 
+/// The largest video LinkedIn takes.
+const VIDEO_BYTES: u64 = 500 * 1024 * 1024;
+/// How long a video may travel, from where it is to LinkedIn.
+const MOVING: Duration = Duration::from_secs(1800);
+
+/// Is this address a video? One whose name does not say so is asked for its type.
+async fn is_video(ctx: &Ctx, address: &str) -> bool {
+    match kind(address) {
+        Kind::Video => true,
+        Kind::Picture => false,
+        Kind::Unknown => ctx.http.get(address).send().await.is_ok_and(|r| {
+            r.headers()
+                .get("content-type")
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|t| t.starts_with("video/"))
+        }),
+    }
+}
+
+/// Hands LinkedIn a video as a file: its id there, once LinkedIn can play it. LinkedIn says which bytes go where; they
+/// are read and sent one part (4 MB) after another, so the whole video is never in memory.
+async fn linkedin_video(
+    ctx: &Ctx,
+    conn: &Conn,
+    token: &str,
+    video: &str,
+) -> Result<String, String> {
+    let src = ctx
+        .http
+        .get(video)
+        .timeout(MOVING)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !src.status().is_success() {
+        return Err(format!("Could not download the video ({}).", src.status()));
+    }
+    let size = src
+        .content_length()
+        .ok_or("The video URL must report its size (Content-Length).")?;
+    if size > VIDEO_BYTES {
+        return Err("LinkedIn takes videos of at most 500 MB.".into());
+    }
+    let ask = json!({ "initializeUploadRequest": {
+        "owner": author(conn), "fileSizeBytes": size, "uploadCaptions": false, "uploadThumbnail": false,
+    } });
+    let url = ctx.url("https://api.linkedin.com/rest/videos?action=initializeUpload");
+    let v = sent(linked(conn, ctx.http.post(url), token).json(&ask)).await?;
+    let id = value_str(&v["value"]["video"]);
+    let parts = v["value"]["uploadInstructions"].as_array();
+    let parts = parts
+        .filter(|p| !p.is_empty() && !id.is_empty())
+        .ok_or("LinkedIn did not open an upload.")?;
+    let mut body = src.bytes_stream();
+    let mut waiting: Vec<u8> = Vec::new();
+    let mut done = Vec::new();
+    for part in parts {
+        let to = value_str(&part["uploadUrl"]);
+        let (first, last) = (part["firstByte"].as_u64(), part["lastByte"].as_u64());
+        let length = first
+            .zip(last)
+            .and_then(|(a, b)| usize::try_from((b + 1).checked_sub(a)?).ok())
+            .filter(|_| to.starts_with("https://www.linkedin.com/"))
+            .ok_or("LinkedIn did not open an upload.")?;
+        while waiting.len() < length {
+            let Some(chunk) = body.next().await else {
+                return Err("The video ended before all of it was read.".into());
+            };
+            waiting
+                .extend_from_slice(&chunk.map_err(|_| "The video broke off while it was read.")?);
+        }
+        let rest = waiting.split_off(length);
+        let bytes = std::mem::replace(&mut waiting, rest);
+        let put = ctx.http.put(ctx.url(&to)).timeout(MOVING);
+        let put = put.header("Content-Type", "application/octet-stream");
+        let took = put.body(bytes).send().await.map_err(|e| e.to_string())?;
+        let mark = took.headers().get("etag").and_then(|v| v.to_str().ok());
+        match mark.filter(|_| took.status().is_success()) {
+            Some(mark) => done.push(mark.to_owned()),
+            None => {
+                return Err(format!(
+                    "LinkedIn did not take the video ({}).",
+                    took.status()
+                ));
+            }
+        }
+    }
+    let ask = json!({ "finalizeUploadRequest": {
+        "video": id, "uploadToken": value_str(&v["value"]["uploadToken"]), "uploadedPartIds": done,
+    } });
+    let url = ctx.url("https://api.linkedin.com/rest/videos?action=finalizeUpload");
+    sent(linked(conn, ctx.http.post(url), token).json(&ask)).await?;
+    let at = ctx.url(&format!(
+        "https://api.linkedin.com/rest/videos/{}",
+        crate::storage::encode(&id)
+    ));
+    for attempt in 0..tries(true) {
+        let s = sent(linked(conn, ctx.http.get(&at), token)).await?;
+        match s["status"].as_str() {
+            Some("AVAILABLE") => return Ok(id),
+            Some("PROCESSING_FAILED") => {
+                return Err(format!(
+                    "LinkedIn could not process the video: {}",
+                    value_str(&s["processingFailureReason"])
+                ));
+            }
+            _ => {}
+        }
+        tokio::time::sleep(Duration::from_millis(if attempt == 0 { 500 } else { 3000 })).await;
+    }
+    Err("LinkedIn was still processing the video after some minutes.".into())
+}
+
 /// A picture at LinkedIn, with what it shows.
 fn described(id: String, alt: Option<(&'static str, String)>) -> Value {
     let mut picture = json!({ "id": id });
@@ -641,7 +766,12 @@ async fn linkedin(ctx: &Ctx, conn: &mut Conn, p: &Post<'_>) -> Result<Sent, Stri
             pictures.push(described(id, p.alt_of(n, "altText")));
         }
         body["content"] = json!({ "multiImage": { "images": pictures } });
-    } else if let Some(m) = p.first().filter(|m| kind(m) != Kind::Video) {
+    } else if let Some(m) = p.first()
+        && is_video(ctx, m).await
+    {
+        let id = linkedin_video(ctx, conn, &token, m).await?;
+        body["content"] = json!({ "media": { "id": id, "title": truncate(p.title, 200) } });
+    } else if let Some(m) = p.first() {
         let id = linkedin_picture(ctx, conn, &token, m).await?;
         body["content"] = json!({ "media": described(id, p.alt_of(0, "altText")) });
     }
@@ -671,7 +801,17 @@ pub async fn tweet(ctx: &Ctx, conn: &mut Conn, body: &Value) -> Result<Sent, Str
     Ok(published(id, link))
 }
 
+/// Who sees a new video on YouTube: what the connection says, and nobody else unless it says so.
+fn visibility(conn: &Conn) -> &'static str {
+    match conn.cfg("visibility").as_str() {
+        "public" => "public",
+        "unlisted" => "unlisted",
+        _ => "private",
+    }
+}
+
 async fn youtube(ctx: &Ctx, conn: &mut Conn, p: &Post<'_>) -> Result<Sent, String> {
+    let wanted = visibility(conn);
     let video = p.media[0];
     let (token, _) = oauth::access_token(ctx, conn).await?;
     let src = ctx
@@ -699,7 +839,7 @@ async fn youtube(ctx: &Ctx, conn: &mut Conn, p: &Post<'_>) -> Result<Sent, Strin
     };
     let init = ctx.http.post(ctx.url("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status"))
         .bearer_auth(&token).header("X-Upload-Content-Length", len.to_string()).header("X-Upload-Content-Type", &mime)
-        .json(&json!({ "snippet": { "title": title, "description": p.words(), "categoryId": "22" }, "status": { "privacyStatus": "private" } }))
+        .json(&json!({ "snippet": { "title": title, "description": p.words(), "categoryId": "22" }, "status": { "privacyStatus": wanted } }))
         .send().await.map_err(|e| e.to_string())?;
     let session = init
         .headers()
@@ -715,9 +855,19 @@ async fn youtube(ctx: &Ctx, conn: &mut Conn, p: &Post<'_>) -> Result<Sent, Strin
         .header("Content-Length", len.to_string())
         .body(reqwest::Body::wrap_stream(src.bytes_stream()))
         .timeout(Duration::from_secs(3600));
-    let id = value_str(&sent(put).await?["id"]);
+    let made = sent(put).await?;
+    let id = value_str(&made["id"]);
     let link = Some(format!("https://youtu.be/{id}"));
-    Ok(published(id, link))
+    let mut out = published(id, link);
+    // YouTube says what it made of it: a project Google has not audited gets private videos only.
+    if let Some(got) = made["status"]["privacyStatus"].as_str()
+        && got != wanted
+    {
+        out.detail = Some(format!(
+            "YouTube made this video {got}, not {wanted}. Until Google has audited the API project, its videos stay private."
+        ));
+    }
+    Ok(out)
 }
 
 /* ------------------------------- first comment ------------------------------ */

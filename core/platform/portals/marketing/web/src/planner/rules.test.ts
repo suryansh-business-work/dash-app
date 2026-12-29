@@ -30,7 +30,7 @@ describe('planner rules', () => {
     expect(stillNeeds(x, draft({ media: jpg(2) }))).toEqual([]);
 
     expect(staysOut(x, draft({ media: jpg(1), comment: 'First' }))).toEqual(['the pictures and videos']);
-    expect(staysOut(linkedin, draft({ media: [clip] }))).toEqual(['the video']);
+    expect(staysOut(linkedin, draft({ media: [clip] }))).toEqual([]);
     expect(staysOut(linkedin, draft({ media: jpg(1) }))).toEqual([]);
     expect(staysOut(instagram, draft({ format: 'story', comment: 'First' }))).toEqual(['the first comment']);
     expect(staysOut({ ...x, comment: false }, draft({ comment: 'First' }))).toEqual(['the first comment']);

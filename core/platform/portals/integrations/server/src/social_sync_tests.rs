@@ -152,7 +152,10 @@ fn each_switch_asks_for_its_own_permission_once() {
     assert!(all("instagram", &[]).is_empty());
     assert_eq!(
         all("instagram", &["manage_posts", "read_social"]),
-        ["instagram_business_manage_comments"]
+        [
+            "instagram_business_manage_comments",
+            "instagram_business_manage_insights"
+        ]
     );
     assert_eq!(
         all(
@@ -162,6 +165,7 @@ fn each_switch_asks_for_its_own_permission_once() {
         [
             "pages_read_user_content",
             "pages_manage_metadata",
+            "read_insights",
             "pages_messaging",
             "instagram_basic",
             "instagram_manage_comments"
@@ -340,6 +344,37 @@ async fn an_account_is_read_and_everything_is_told_once() {
     assert_eq!(count(ACCOUNTS).await, 4, "nothing changed for it");
     social_sync::changed(&ext, &h.records, &d, "deleted").await;
     assert_eq!(values(&h, ACCOUNTS).await[4]["status"], "off");
+    h.drop().await;
+}
+
+#[tokio::test]
+async fn an_account_that_is_only_posted_to_is_told_once() {
+    let (h, ext, seen, _) = world(vec![]).await;
+    let off = json!({ "read_social": "no", "manage_posts": "no" });
+    let id = account(&h, &ext, "youtube", off).await;
+    let coll = store::coll(&h.records.db);
+    let lasts = doc! { "$set": { "tokenExpiresAt": DateTime::now() } };
+    coll.update_one(doc! { "_id": &id }, lasts).await.unwrap();
+    run(&h, &ext).await;
+    run(&h, &ext).await;
+    let told = values(&h, ACCOUNTS).await;
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(
+        (&told[0]["status"], &told[0]["name"], &told[0]["network"]),
+        (&json!("connected"), &json!("acme"), &json!("youtube"))
+    );
+    assert!(told[0]["expiresAt"].is_string(), "it cannot renew itself");
+    assert!(paths(&seen).is_empty(), "nothing is asked of the network");
+    // It stops working: Marketing hears that too.
+    let set = doc! { "$set": { "status": "error", "statusMessage": "Sign in again" } };
+    coll.update_one(doc! { "_id": &id }, set).await.unwrap();
+    let d = coll.find_one(doc! { "_id": &id }).await.unwrap().unwrap();
+    social_sync::changed(&ext, &h.records, &d, "updated").await;
+    let told = values(&h, ACCOUNTS).await;
+    assert_eq!(
+        (&told[1]["status"], &told[1]["error"]),
+        (&json!("reconnect"), &json!("Sign in again"))
+    );
     h.drop().await;
 }
 

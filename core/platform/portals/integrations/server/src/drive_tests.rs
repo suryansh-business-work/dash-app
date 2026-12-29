@@ -38,6 +38,7 @@ fn only_marketing_asks_and_the_access_decides_the_scope() {
     for kind in drive::KINDS.iter().chain([&drive::SCAN]) {
         assert!(allowed("marketing", kind), "{kind}");
         assert!(!allowed("tech", kind) && !allowed("crm", kind), "{kind}");
+        assert!(!allowed("uploads", kind), "{kind}");
         assert_eq!(crate::ops::slot_for(kind), Some("drive"));
     }
     assert!(crate::ops::changes("drive.share") && crate::ops::changes("drive.unshare"));
@@ -421,4 +422,80 @@ async fn a_count_by_kind_with_the_copies() {
     assert_eq!(s.unwrap()["truncated"], true);
     assert_eq!(seen.len(), 5);
     assert_eq!(param(&seen[4], "pageToken"), "more");
+}
+
+#[tokio::test]
+async fn a_file_of_uploads_is_copied_into_a_folder() {
+    use portal_engine::config::portal_url;
+    const FILES: &str = "/drive/v3/files";
+    const SESSION: &str = "https://www.googleapis.com/upload/session/s1";
+    assert!(allowed("uploads", drive::STORE) && !allowed("marketing", drive::STORE));
+    assert!(crate::ops::changes(drive::STORE));
+    let from = format!("{}/api/drive-copies/pass1", portal_url("uploads"));
+    let film = || crate::mock_tests::text(200, "the film", "video/mp4");
+    let found = || ok(json!({ "files": [{ "id": "dir1" }] }));
+    let open = |location: &'static str| (200, json!({}), vec![("location", location)]);
+    let args = json!({ "url": from, "name": "Reel.mp4", "folder": "Videos" });
+    let mut c = drive_conn("own");
+    let replies = vec![
+        ("/api/drive-copies/pass1", film()),
+        (FILES, found()),
+        ("/upload/drive/v3/files", open(SESSION)),
+        (
+            "/upload/session/s1",
+            ok(json!({ "id": "f9", "webViewLink": "https://drive.google.com/f9" })),
+        ),
+    ];
+    let (s, seen) = run(&mut c, replies, drive::STORE, args.clone()).await;
+    assert_eq!(
+        s.unwrap(),
+        json!({ "file": "f9", "link": "https://drive.google.com/f9", "size": 8 })
+    );
+    let at = |path: &str| seen.iter().filter(|s| s.path == path).collect::<Vec<_>>();
+    assert!(
+        at("/api/drive-copies/pass1")[0].auth.is_empty(),
+        "Uploads never gets the Drive's token"
+    );
+    assert_eq!(at(FILES).len(), 2, "the connection's folder, then Videos");
+    assert!(param(at(FILES)[1], "q").contains("'dir1' in parents"));
+    let start = at("/upload/drive/v3/files")[0];
+    assert_eq!(param(start, "uploadType"), "resumable");
+    assert_eq!(
+        start.json(),
+        json!({ "name": "Reel.mp4", "parents": ["dir1"] })
+    );
+    let put = at("/upload/session/s1")[0];
+    assert_eq!(
+        (put.method.as_str(), put.body.as_str()),
+        ("PUT", "the film")
+    );
+    assert_eq!(put.header("content-type"), "video/mp4");
+
+    for (url, name, why) in [
+        (
+            "https://example.com/a.mp4",
+            "a.mp4",
+            "Only files of Uploads",
+        ),
+        (
+            "https://uploads.dashapp.cloud.example.com/a",
+            "a.mp4",
+            "Only files of Uploads",
+        ),
+        (from.as_str(), "", "a name"),
+    ] {
+        let args = json!({ "url": url, "name": name });
+        let (e, seen) = run(&mut c, vec![], drive::STORE, args).await;
+        assert!(e.unwrap_err().contains(why), "{why}");
+        assert!(seen.is_empty());
+    }
+    let (e, _) = run(&mut c, vec![], drive::STORE, args.clone()).await;
+    assert!(e.unwrap_err().contains("Uploads: 404"));
+    let astray = vec![
+        ("/api/drive-copies/pass1", film()),
+        (FILES, found()),
+        ("/upload/drive/v3/files", open("https://example.com/s1")),
+    ];
+    let (e, _) = run(&mut c, astray, drive::STORE, args).await;
+    assert!(e.unwrap_err().contains("did not open an upload"));
 }

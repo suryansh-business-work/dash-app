@@ -1311,3 +1311,40 @@ async fn a_linkedin_page_is_read_answered_and_exchanged_for_another() {
     w.refused(&w.owner, Method::GET, other, None, BAD).await;
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn an_account_named_after_its_network_is_joined_and_its_posts_are_looked_at_closely() {
+    use crate::reels::made::LINE;
+    use portal_engine::asks::serve;
+    let w = world_of(true).await;
+    let hand = json!({ "name": "Acme YouTube", "network": "youtube", "status": "reconnect" });
+    let hand = w.seed("channels", hand).await;
+    let post =
+        json!({ "title": "Pizza", "network": "youtube", "text": "Look", "status": "published" });
+    let post = w.seed("posts", post).await;
+    let bare = json!({ "name": "Acme", "handle": "", "url": "", "followers": null, "posts": null });
+    w.account("c1", "youtube", bare).await;
+    let v = w.values("channels", &hand).await;
+    assert_eq!(
+        (&v["name"], &v["status"]),
+        (&json!("Acme YouTube"), &json!("connected"))
+    );
+
+    let of_record = format!("/planner/posts/{post}/insights");
+    w.refused(&w.member, Method::GET, &of_record, None, BAD)
+        .await;
+    let news = json!({ "connection": "c1", "network": "youtube", "posts": [
+        { "id": "v1", "text": "Pizza", "url": "https://youtu.be/v1", "at": instant(now_ms()), "record": post }] });
+    w.hear("posts.updated", news).await;
+    let told = json!({ "network": "youtube", "countries": [{ "name": "IN", "likes": 12 }] });
+    for path in [of_record.as_str(), "/social/accounts/c1/posts/v1/insights"] {
+        let ask = w.ok(&w.member, Method::GET, path, None);
+        let (seen, asked) = serve(&LINE, &w.h, ORG, ask, |_| Ok(told.clone())).await;
+        assert_eq!(seen, told);
+        assert_eq!(
+            (&asked[0]["kind"], &asked[0]["args"]),
+            (&json!("social.insights"), &json!({ "post": "v1" }))
+        );
+    }
+    w.h.drop().await;
+}

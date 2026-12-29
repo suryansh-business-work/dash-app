@@ -28,6 +28,7 @@ test('changes the rules of the portals', async () => {
   fireEvent.change(screen.getByRole('slider', { name: 'Picture quality' }), { target: { value: 60 } });
   await pick('Save pictures as', 'WebP');
   type('Days in the trash', '10');
+  fireEvent.click(screen.getByRole('switch', { name: 'Keep a copy of every file in Google Drive' }));
   click('Save rules');
   fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
   await closed();
@@ -39,7 +40,7 @@ test('changes the rules of the portals', async () => {
   await said('Upload rules saved.');
   const sent = api.to(`${PUT}/portals`)[1]!.body as { version: number; values: object };
   expect(sent.version).toBe(2);
-  expect(sent.values).toMatchObject({ imageMaxMb: 20, videoMaxMb: 150, archiveFormats: ['zip'], compressImages: false, imageQuality: 60, convertTo: 'webp', trashDays: 10 });
+  expect(sent.values).toMatchObject({ imageMaxMb: 20, videoMaxMb: 150, archiveFormats: ['zip'], compressImages: false, imageQuality: 60, convertTo: 'webp', trashDays: 10, driveCopies: true });
   expect(api.to(`GET ${LIB}/rules`)).toHaveLength(2);
 });
 
@@ -50,6 +51,7 @@ test('each place has its own rules, which can be copied', async () => {
   const mobile = await screen.findByRole('region', { name: 'Rules for Mobile app' });
   expect(within(mobile).getByLabelText('Images: largest file (MB)')).toHaveValue(5);
   expect(within(mobile).queryByLabelText('Days in the trash')).toBeNull();
+  expect(within(mobile).queryByRole('switch', { name: /Google Drive/ })).toBeNull();
   click('Copy from Portals');
   expect(within(mobile).getByLabelText('Images: largest file (MB)')).toHaveValue(15);
   click('Save rules');

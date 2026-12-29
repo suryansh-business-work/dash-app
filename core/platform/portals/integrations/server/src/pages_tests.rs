@@ -212,6 +212,35 @@ async fn marketing_and_people_choose_the_page() {
     h.drop().await;
 }
 
+#[tokio::test]
+async fn marketing_looks_at_a_video_closely() {
+    let columns = json!([{ "name": "country" }, { "name": "likes" }]);
+    let report = json!({ "columnHeaders": columns, "rows": [["IN", 12]] });
+    let (h, ext, _, _) = world(vec![("/v2/reports", ok(report))]).await;
+    let keys = json!({ "client_id": "c", "client_secret": "shh" });
+    let me = json!({ "id": "UC1", "name": "Acme" });
+    let id = signed_in(&h, &ext, "youtube", keys.clone(), me).await;
+    let ask_for = async |n: &str, args: Value, on: &str| {
+        let kind = crate::social_insights::KIND;
+        h.send(please("marketing", n, "demo", kind, &args, on))
+            .await;
+        answered(&h, "marketing", "demo", n).await
+    };
+    let v = ask_for("i1", json!({ "post": "v1" }), &id).await;
+    let first = &v["data"]["countries"][0];
+    assert_eq!(
+        (&first["name"], &first["likes"]),
+        (&json!("IN"), &json!(12)),
+        "{v}"
+    );
+    let v = ask_for("i2", json!({ "post": "v1;other==2" }), &id).await;
+    assert!(v["error"].as_str().unwrap().contains("Name the post"));
+    let v = ask_for("i3", json!({ "post": "v1" }), "nothing").await;
+    assert!(v["error"].as_str().unwrap().contains("Name a YouTube"));
+    assert!(allowed("marketing", crate::social_insights::KIND));
+    h.drop().await;
+}
+
 fn page_world() -> Vec<(&'static str, Reply)> {
     let now = DateTime::now().timestamp_millis();
     let comment = |n: u32, actor: &str, text: &str| {

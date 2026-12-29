@@ -222,3 +222,10 @@ test('a file that cannot be loaded can be tried again', async () => {
   click(/retry|try again/i);
   expect(await screen.findByText('Uploaded by')).toBeInTheDocument();
 });
+
+test('says where its copy in Google Drive is, or why there is none', async () => {
+  open(detail(file({ version: 2 }), { drive: { current: false, link: 'https://drive.google.com/f9', at: '2026-12-02T10:00:00Z', error: 'Google Drive is full.' } }));
+  expect(await screen.findByRole('link', { name: 'Copy in Google Drive' })).toHaveAttribute('href', 'https://drive.google.com/f9');
+  expect(screen.getByText(/It is of an older version/)).toBeInTheDocument();
+  expect(screen.getByText('Not copied to Google Drive: Google Drive is full. It is tried again by itself.')).toBeInTheDocument();
+});

@@ -148,6 +148,7 @@ mod slot_status;
 #[cfg(test)]
 mod slot_tests;
 mod social;
+mod social_insights;
 mod social_read;
 mod social_sync;
 #[cfg(test)]

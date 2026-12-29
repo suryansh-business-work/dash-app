@@ -256,10 +256,10 @@ describe('Accounts', () => {
   const L = `${SOCIAL}/accounts`;
   const all = (...accounts: Account[]) => ({ accounts, canManage: true });
   it('shows figures, what each can do, its webhooks and its newest posts', async () => {
-    const post = { id: 'p1', text: 'Winter menu', url: 'https://x.y/p1', at: AT, likes: 10, comments: null, shares: 2, views: null };
+    const post = { id: 'p1', post: 'n:1', text: 'Winter menu', url: 'https://x.y/p1', at: AT, likes: 10, comments: null, shares: 2, views: null };
     const api = mockApi({
       [`GET ${L}`]: all(account(), plain, account({ connection: 'k3', name: '', handle: '', status: 'new', error: 'Connect it again' })), [`POST ${L}/k1/sync`]: {},
-      [`GET ${L}/k1/posts`]: { posts: [post, { ...post, id: 'p2', text: '', url: '' }] }, [`GET ${L}/k2/posts`]: { posts: [] }, [`GET ${L}/k3/posts`]: down,
+      [`GET ${L}/k1/posts`]: { posts: [post, { ...post, id: 'p2', text: '', url: '' }, { ...post, id: 'p3', post: undefined, text: 'Old menu', url: '' }] }, [`GET ${L}/k1/posts/n%3A1/insights`]: { network: 'youtube', figures: [{ key: 'likes', value: 7 }], notes: [] }, [`GET ${L}/k2/posts`]: { posts: [] }, [`GET ${L}/k3/posts`]: down,
     });
     show('accounts');
     const main = within(await screen.findByRole('region', { name: 'Acme Café' }));
@@ -276,8 +276,11 @@ describe('Accounts', () => {
     await press('Posts of Acme Café');
     expect(await screen.findByText('Winter menu')).toBeInTheDocument();
     expect(screen.getByText('A post without words')).toBeInTheDocument();
-    expect(screen.getAllByText(/10 likes · 2 shares$/)).toHaveLength(2);
+    expect(screen.getAllByText(/10 likes · 2 shares$/)).toHaveLength(3);
     expect(screen.getAllByRole('link', { name: 'Open' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: /^Detailed insights of/ })).toHaveLength(2);
+    await press('Detailed insights of Winter menu');
+    expect(await screen.findByRole('table', { name: 'Insights' })).toBeInTheDocument();
     await press('Posts of acme.t');
     expect(await screen.findByText('No posts were read yet.')).toBeInTheDocument();
     await press('Posts of Main page');

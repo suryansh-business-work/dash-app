@@ -43,7 +43,9 @@ export type FilePage = { rows: FileRow[]; total: number; people: Names };
 export type FileVersion = { n: number; mime: string; size: number; width: number | null; height: number | null; at: string; by: string };
 export type HistoryEntry = { action: string; by: string; detail: string | null; reason: string | null; at: string };
 /** `publicUntil`: the day the public address stops; `publicOpens`: how often that address was opened. */
-export type FileDetail = FileRow & { publicUrl: string | null; publicOpens: number; versions: FileVersion[]; copies: FileRow[]; history: HistoryEntry[]; people: Names };
+/** `drive`: its copy in Google Drive, null when it has none and none was tried; `current` is false while the newest version is not there. */
+export type DriveCopy = { current: boolean; link: string; at: string | null; error: string };
+export type FileDetail = FileRow & { drive?: DriveCopy | null; publicUrl: string | null; publicOpens: number; versions: FileVersion[]; copies: FileRow[]; history: HistoryEntry[]; people: Names };
 export type SavedFile = FileRow & { sameAs: { id: string; name: string } | null };
 
 export type Folder = { id: string; name: string; parent: string | null; createdBy: string; createdAt: string; files: number; canChange: boolean };

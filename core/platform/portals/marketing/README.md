@@ -75,6 +75,7 @@ portal's own origin. Public routes (`/r/...`, `/p/...`) need no session.
 | `GET/PUT planner`, `GET planner/times`, `POST planner/guard` | The post planner: settings, goals, best and next free times; stop or start all publishing (managers change). |
 | `GET/POST planner/posts`, `GET/PUT planner/posts/:id`, `POST planner/bulk` | Every post with its quality score; write one for several networks; one post in full; change one; change up to 100. |
 | `POST planner/posts/:id/do/{publish,draft,approval,take-down,copy,delete}`, `.../by-hand`, `.../posted` | Publish now or again, take back, send for approval, delete at the network, copy, delete the entry; ask somebody to publish it by hand; note that it is out, with its link. |
+| `GET planner/posts/:id/insights`, `GET social/accounts/:id/posts/:post/insights` | Everything the network tells about one post, read now (`social.insights` of Integrations): figures, the last 28 days, places, ages, sources, devices, and `notes` with what it does not tell. |
 | `POST planner/captions`, `planner/ideas`, `planner/check`, `planner/posts/:id/analysis` | AI: captions per network, content ideas, a quality check, why a post did well or not. |
 | `GET planner/quality` | How good the posts are that are not out yet: averages by what AI looks at and by network, and the ones to improve first. |
 | `POST media/:id/address`, `GET /p/:org/{media,banners}/:id/:sig/:name` | A signed public address of a picture in the media library or of a banner, so a network can read it. |
@@ -372,6 +373,12 @@ mirror of the Uploads library (`_reel_library`) are collections of their own, no
 - **AI.** `reel-create` plans scenes, words and narration from a prompt (a new reel, or a new version of one); `reel-edit` answers a chat
   message with a list of operations (`add_clip`, `update_clip`, `remove_clip`, `set_aspect`, `set_script`) that is shown as a diff and applied only on
   accept, against the version it was made for.
+- **With a key, or with a subscription.** "Make with AI" asks which one makes the reel. *The AI key*: this portal asks the provider connected in
+  Integrations (`reel-create`). *Your own AI app*: the person connects Claude or another app that speaks MCP to `https://<this portal>/mcp`, signs in there,
+  and asks for the reel in the app; the app writes the plan itself and hands it over with `create_reel_from_plan`, so no key is needed. Pictures made here
+  and voices read aloud (`make_reel_picture`, `read_reel_voiceover_aloud`) still go through a provider and its key.
+- **Posting it.** Put the address of a finished export (`fileUrl`) in a post. Files of the Uploads library open only for people who are signed in, so when
+  the post is queued they get an address the networks can fetch for a week (`post_files.rs`); nobody has to make the file public.
 - **Checks.** Length against the network (Instagram, Facebook and YouTube 180, 90 and 180 seconds in 9:16; Threads 300, LinkedIn 600, X 140), a network
   without reels, empty reel, missing media, media shorter than the clip, overlaps, subtitles, and the caption against the network's limit. Errors stop an export.
 - **Results.** A reel linked to a `posts` record shows that post's views, likes, comments and shares (kept up to date by the social insight events), the
@@ -386,7 +393,7 @@ mirror of the Uploads library (`_reel_library`) are collections of their own, no
   `marketing.reel-exports.updated` tells the rest of every change.
 
 Tools: `list_reels`, `get_reel`, `list_reel_library`, `make_reel_source_from_url`, `check_reel`, `get_reel_results` and `list_reel_exports` read;
-`create_reel`, `search_reel_stock` (it can cost money), `update_reel`, `save_reel_timeline`, `duplicate_reel_as_variant`, `restore_reel_version`, `write_reel_voiceover`, `read_reel_voiceover_aloud`, `make_reel_picture`, `create_reel_with_ai`,
+`create_reel`, `search_reel_stock` (it can cost money), `update_reel`, `save_reel_timeline`, `duplicate_reel_as_variant`, `restore_reel_version`, `write_reel_voiceover`, `read_reel_voiceover_aloud`, `make_reel_picture`, `create_reel_from_plan`, `create_reel_with_ai`,
 `suggest_reel_edit` (AI, nothing saved), `apply_reel_edit`, `export_reel` and `update_reel_export` write.
 
 
@@ -495,7 +502,7 @@ Next to the generic tools of every module: `check_campaign_audience`, `preview_c
 `list_campaign_followups`, `list_competitors`, `get_competitor`, `list_competitor_suggestions`, `get_competitor_settings`,
 `list_web_campaigns`, `get_web_campaign`, `list_web_leads`, `get_website_safety`, `get_link_journeys`, `list_marketing_alerts`,
 `list_whatsapp_templates`, `estimate_campaign_cost`, `get_campaign_series`, `list_campaign_conversions`, `get_whatsapp_default_media`,
-`simulate_website_visit`, `list_website_issues`, `list_social_accounts`, `list_account_posts`, `get_comment_context`,
+`simulate_website_visit`, `list_website_issues`, `list_social_accounts`, `list_account_posts`, `get_post_insights`, `get_comment_context`,
 `get_social_automation`, `list_auto_reply_rules`, `list_automatic_answers`, `get_chat_overview`, `list_chats`, `read_chat`, `list_saved_replies`, `list_mentions`, `list_hashtags`, `browse_media_library`, `get_media_file`, `get_banner`, `get_chat_person`, `list_chat_reviews`, `get_approval_rules`, `get_social_campaign`, `list_personal_fields`, `get_email_theme`, `preview_email_design`, `list_inactive_customers` and `get_team_workload` read; `write_captions`, `suggest_content_ideas`, `check_post_quality`, `analyse_post_results`,
 `ask_to_publish_by_hand`, `mark_post_published`, `get_media_address`, `remove_campaign_followup`, `set_campaign_people`, `submit_campaign_for_approval`, `submit_web_campaign_for_approval`, `withdraw_approval`, `duplicate_campaign`, `set_social_campaign_posts`, `plan_social_campaign`,
 `suggest_banner_design` (AI, nothing saved), `look_up_public_profile` (a web search that costs money, so it writes with a reason), `save_campaign_audience`, `save_competitor`, `record_competitor_figures`, `refresh_competitor`, `analyse_competitor`, `check_competitor_website`, `find_competitors`,

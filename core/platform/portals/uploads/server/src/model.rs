@@ -141,6 +141,21 @@ pub struct Version {
     pub by: String,
 }
 
+/// The copy of a file in the organization's Google Drive, or why there is none yet.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DriveCopy {
+    /// The version the Drive has; 0 before the first copy.
+    pub version: i64,
+    /// Its page in the Drive.
+    pub link: String,
+    pub at: Option<DateTime>,
+    /// Times in a row it did not work, the last reason, and when it is tried again.
+    pub tries: i64,
+    pub error: String,
+    pub next_at: Option<DateTime>,
+}
+
 /// One file: of the library (`portal` is `uploads`), or the note another portal's events left about one of its own.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -198,6 +213,8 @@ pub struct FileRow {
     pub deleted_by: Option<String>,
     pub delete_reason: Option<String>,
     pub downloads: i64,
+    #[serde(default)]
+    pub drive: Option<DriveCopy>,
 }
 
 pub fn iso(d: DateTime) -> Option<String> {

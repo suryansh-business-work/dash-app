@@ -63,6 +63,8 @@ describe('The reels', () => {
   it('makes a reel with AI', async () => {
     const api = show({ [`POST ${R}/ai-create`]: { reel: reel('r1'), timeline: timeline() } });
     await press('Make with AI');
+    await userEvent.click(await screen.findByRole('radio', { name: 'The AI key in Integrations' }));
+    await press('Continue');
     const d = await screen.findByRole('dialog', { name: 'Make a reel with AI' });
     await press('Plan it', d);
     expect(await within(d).findByText('Say what the reel is about')).toBeInTheDocument();
@@ -70,6 +72,25 @@ describe('The reels', () => {
     await press('Plan it', d);
     expect(await screen.findByRole('button', { name: 'All reels' })).toBeInTheDocument();
     expect(api.to(`POST ${R}/ai-create`)[0]?.body).toEqual({ prompt: 'Our tea', aspect: '9:16', platform: '', seconds: 30 });
+  });
+
+  it('shows how the own AI app makes one, without a key', async () => {
+    const api = show();
+    await press('Make with AI');
+    const d = await screen.findByRole('dialog', { name: 'Who makes the reel?' });
+    expect(within(d).getByRole('radio', { name: 'My own AI app, with my subscription (MCP)' })).toBeChecked();
+    expect(within(d).getByLabelText('Connector address')).toHaveValue(`${window.location.origin}/mcp`);
+    expect((within(d).getByLabelText('Then ask your app') as HTMLInputElement).value).toContain('create_reel_from_plan');
+    expect(within(d).queryByRole('button', { name: 'Continue' })).toBeNull();
+    const user = userEvent.setup();
+    await user.click(within(d).getByRole('button', { name: 'Copy: Connector address' }));
+    expect(await screen.findByText('Copied.')).toBeInTheDocument();
+    vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('no'));
+    await user.click(within(d).getByRole('button', { name: 'Copy: Then ask your app' }));
+    expect(await screen.findByText('It could not be copied. Select it and copy it yourself.')).toBeInTheDocument();
+    await press('Done', d);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(api.to(`POST ${R}/ai-create`)).toHaveLength(0);
   });
 
   it('opens a reel and comes back', async () => {
@@ -121,6 +142,8 @@ describe('Closing the dialogs', () => {
     await press('Cancel', await screen.findByRole('dialog', { name: 'New reel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await press('Make with AI');
+    await userEvent.click(await screen.findByRole('radio', { name: 'The AI key in Integrations' }));
+    await press('Continue');
     await press('Cancel', await screen.findByRole('dialog', { name: 'Make a reel with AI' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
