@@ -24,8 +24,6 @@ pub struct Rule {
     pub most: usize,
     /// A carousel takes pictures only.
     pub pictures: bool,
-    /// What it leaves out when it is published from here: "all" pictures and videos or "" (nothing).
-    pub drops: &'static str,
     /// A first comment can be written under the post.
     pub comment: bool,
     /// A published post can be deleted from here.
@@ -44,7 +42,6 @@ pub const RULES: [Rule; 6] = [
         formats: &ALL,
         most: 10,
         pictures: false,
-        drops: "",
         comment: true,
         removable: false,
     },
@@ -57,7 +54,6 @@ pub const RULES: [Rule; 6] = [
         formats: &ALL,
         most: 10,
         pictures: true,
-        drops: "",
         comment: true,
         removable: true,
     },
@@ -70,7 +66,6 @@ pub const RULES: [Rule; 6] = [
         formats: &["post", "carousel"],
         most: 20,
         pictures: false,
-        drops: "",
         comment: true,
         removable: true,
     },
@@ -83,7 +78,6 @@ pub const RULES: [Rule; 6] = [
         formats: &["post", "reel"],
         most: 1,
         pictures: false,
-        drops: "",
         comment: false,
         removable: true,
     },
@@ -96,7 +90,6 @@ pub const RULES: [Rule; 6] = [
         formats: &["post", "carousel"],
         most: 20,
         pictures: true,
-        drops: "",
         comment: true,
         removable: true,
     },
@@ -106,10 +99,9 @@ pub const RULES: [Rule; 6] = [
         max: 280,
         media: "",
         text: false,
-        formats: &["post"],
-        most: 1,
-        pictures: false,
-        drops: "all",
+        formats: &["post", "carousel", "reel"],
+        most: 4,
+        pictures: true,
         comment: true,
         removable: true,
     },
@@ -126,7 +118,7 @@ pub fn rules_json() -> Value {
         .map(|r| {
             json!({
                 "id": r.id, "name": r.name, "max": r.max, "media": r.media, "text": r.text, "formats": r.formats,
-                "most": r.most, "pictures": r.pictures, "drops": r.drops, "comment": r.comment, "removable": r.removable,
+                "most": r.most, "pictures": r.pictures, "comment": r.comment, "removable": r.removable,
             })
         })
         .collect()
@@ -210,7 +202,7 @@ fn shape(r: &Rule, v: &Map<String, Value>, media: &[String]) -> Vec<(&'static st
             "firstComment",
             "A story has no comments: leave the first comment out".into(),
         )),
-        "post" | "reel" | "story" if media.len() > 1 && r.drops != "all" => out.push((
+        "post" | "reel" | "story" if media.len() > 1 => out.push((
             "mediaUrls",
             format!("A {format} on {} takes one picture or video", r.name),
         )),
@@ -223,20 +215,6 @@ fn shape(r: &Rule, v: &Map<String, Value>, media: &[String]) -> Vec<(&'static st
         ));
     }
     out
-}
-
-/// What the network leaves out of a post that can go out otherwise.
-pub fn left_out(v: &Map<String, Value>) -> Option<String> {
-    let r = rule(&text(v, "network").unwrap_or_default())?;
-    let media = media(v);
-    let what = match r.drops {
-        "all" if !media.is_empty() => "picture or video",
-        _ => return None,
-    };
-    Some(format!(
-        "{} takes no {what} from here: the post goes out without it",
-        r.name
-    ))
 }
 
 /// The statuses of a post that is on its way out; a draft may still be wrong.
@@ -932,11 +910,7 @@ mod tests {
             json!({ "network": "x", "mediaUrl": clip, "mediaUrls": format!(" {clip} \n\n{}", jpg(1)) }),
         );
         assert_eq!(media(&p), [clip, "https://a.b/0.jpg"]);
-        assert!(left_out(&p).unwrap().contains("picture or video"));
-        p.insert("network".into(), json!("linkedin"));
-        assert!(left_out(&p).is_none(), "LinkedIn takes videos");
         p.insert("network".into(), json!("facebook"));
-        assert!(left_out(&p).is_none() && left_out(&Map::new()).is_none());
         let mark = content_mark(&p);
         p.insert("firstComment".into(), json!("First"));
         assert_ne!(mark, content_mark(&p));

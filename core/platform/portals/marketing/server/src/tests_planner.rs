@@ -584,10 +584,18 @@ async fn library_pictures_get_a_public_address() {
     let guess = format!("/api/p/{ORG}/media/{photo}/{}/x.png", "0".repeat(64));
     let (s, _, _) = w.public(&guess, &[]).await;
     assert_eq!(s, S::NOT_FOUND);
+    // A PDF gets one too, to hand over in a message; it is saved, never shown as a page of this origin.
     let paper = upload("a.pdf", b"%PDF-1.4\n").await;
-    let path = format!("/media/{paper}/address");
-    w.no(&w.member, &path, json!({}), S::UNPROCESSABLE_ENTITY)
+    let a = w
+        .post(&w.member, &format!("/media/{paper}/address"), json!({}))
         .await;
+    let url = a["url"].as_str().unwrap();
+    let (s, h, _) = w.public(&url[url.find("/api/").unwrap()..], &[]).await;
+    assert_eq!(
+        (s, h["content-type"].to_str().unwrap()),
+        (S::OK, "application/pdf")
+    );
+    assert_eq!(h["content-disposition"], "attachment");
     w.h.drop().await;
 }
 
@@ -990,9 +998,6 @@ async fn each_network_gets_its_own_format_and_media() {
     );
     assert!(at(1).get("collaborators").is_none_or(Value::is_null));
     assert!(at(0).get("format").is_none_or(Value::is_null));
-    let id = made["posts"][1]["id"].as_str().unwrap();
-    let d = w.get(&w.member, &format!("{path}/{id}")).await;
-    assert!(d["note"].as_str().unwrap().contains("X takes no"), "{d}");
 
     // Each network says what does not fit; YouTube and stories go out without the comment.
     let wrong = json!({ "targets": all(&["facebook", "linkedin", "x"]), "media_urls": [clip], "formats": { "facebook": "reel", "x": "story" } });

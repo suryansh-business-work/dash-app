@@ -167,7 +167,7 @@ describe('Keyword rules', () => {
     await userEvent.click(await screen.findByRole('checkbox', { name: 'acme.t (Threads)' }));
     await press('Save');
     await closed();
-    const data = { name: 'Prices', on: true, trigger: 'comment', words: ['price'], exact: false, action: 'reply', text: 'See our list', accounts: ['k2'], approve: false };
+    const data = { name: 'Prices', on: true, trigger: 'comment', words: ['price'], any: false, posts: [], exact: false, action: 'reply', text: 'See our list', link: '', public: '', accounts: ['k2'], approve: false };
     expect(api.to(`POST ${R}`)[0]?.body).toEqual({ data });
     await press('Add a rule');
     await press('Cancel');
@@ -203,6 +203,39 @@ describe('Keyword rules', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Remove' }));
     expect(await screen.findByText('Rule removed.')).toBeInTheDocument();
     expect(api.to(`DELETE ${R}/r1`)).toHaveLength(1);
+  });
+
+  it('hands a file to every commenter under chosen posts', async () => {
+    const post = { id: 'n1', network: 'instagram', post: 'p9', text: 'Comment GUIDE for the PDF', url: '', at: AT, likes: 3, comments: 1, shares: 0, views: 9 };
+    const api = mockApi({
+      [`GET ${R}`]: { rules: [rule({ id: 'r4', name: 'Guide', any: true, words: [], posts: ['p9'], action: 'message', link: 'https://x.test/g.pdf', public: 'Sent!' })] },
+      [`GET ${SOCIAL}/accounts`]: { accounts: [account()], canManage: true },
+      [`GET ${SOCIAL}/automation`]: { settings, accounts: [], canManage: true, reading: { error: '', at: 0 } },
+      [`GET ${SOCIAL}/totals`]: { total: {}, followers: 0, accounts: [], newest: [post, { ...post, id: 'n2', post: 'p10', text: '' }], top: [] },
+      ['GET /api/o/acme/media/library']: { files: [{ id: 'm1', used: 0, values: { file: { id: 'f', name: 'guide.pdf', mime: 'application/pdf' } } }] },
+      ['POST /api/o/acme/media/m1/address']: { url: 'https://files.test/guide.pdf' }, [`POST ${R}`]: rule(),
+    });
+    show('rules');
+    expect(await screen.findByText('Every comment · only under 1 post')).toBeInTheDocument();
+    expect(screen.getByText('Sends: https://x.test/g.pdf')).toBeInTheDocument();
+    expect(screen.getByText('Then under the post: Sent!')).toBeInTheDocument();
+    expect(await screen.findByText(/^Keyword rules are switched off/)).toBeInTheDocument();
+    await press('Add a rule');
+    await userEvent.type(await screen.findByRole('textbox', { name: /^Name/ }), 'Free guide');
+    await userEvent.click(screen.getByRole('switch', { name: 'Every comment counts, whatever it says' }));
+    expect(screen.queryByRole('combobox', { name: 'Words' })).toBeNull();
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Instagram: Comment GUIDE for the PDF' }));
+    await userEvent.click(screen.getByRole('radio', { name: 'Send a direct message' }));
+    await userEvent.type(screen.getByRole('textbox', { name: /^Answer/ }), 'Here it is');
+    await userEvent.click(await screen.findByRole('combobox', { name: /media library/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'guide.pdf' }));
+    await waitFor(() => expect(screen.getByRole('textbox', { name: /^File or page to send/ })).toHaveValue('https://files.test/guide.pdf'));
+    await userEvent.type(screen.getByRole('textbox', { name: /^Then say under the post/ }), 'Check your messages');
+    await press('Save');
+    await closed();
+    expect(api.to(`POST ${R}`)[0]?.body).toMatchObject({
+      data: { any: true, words: [], posts: ['p9'], action: 'message', link: 'https://files.test/guide.pdf', public: 'Check your messages' },
+    });
   });
 
   it('only lists them for a member, also after a failure', async () => {
@@ -303,5 +336,27 @@ describe('Accounts', () => {
     expect(hooksText({ ...w, signed: false })[1]).toMatch(/^Events are refused/);
     expect(hooksText(w)[1]).toMatch(/^The address is ready/);
     expect(hooksText({ ...w, lastAt: '2026-12-01T09:00:00Z' })[0]).toBe('good');
+  });
+});
+
+describe('All accounts together', () => {
+  it('adds up the figures and shows what boosting cost', async () => {
+    mockApi({
+      [`GET ${SOCIAL}/accounts`]: { accounts: [], canManage: true },
+      [`GET ${SOCIAL}/totals`]: {
+        total: { posts: 2, likes: 1200, comments: 30, shares: 4, views: 9000 }, followers: 500, accounts: [], newest: [], top: [],
+        boost: {
+          total: [{ currency: 'INR', spend: 1250.5, impressions: 900, clicks: 12, ads: 2 }],
+          ads: [{ id: 'a1', name: 'Boosted menu', status: 'ACTIVE', currency: 'INR', spend: 1250.5, reach: 700, clicks: 12, url: 'https://x.y/p' }, { id: 'a2', name: '', status: 'PAUSED', currency: 'INR', spend: 0, reach: 0, clicks: 0, url: '' }],
+        },
+      },
+    });
+    show('accounts');
+    const card = await screen.findByRole('region', { name: 'All accounts together' });
+    expect(card).toHaveTextContent('1,200 likes');
+    expect(card).toHaveTextContent('Spent on boosts and ads: INR 1,250.5');
+    expect(card).toHaveTextContent('Boosted menu: INR 1,250.5, reached 700, active');
+    expect(card).toHaveTextContent('An ad: INR 0');
+    expect(within(card).getByRole('link', { name: 'Open' })).toHaveAttribute('href', 'https://x.y/p');
   });
 });

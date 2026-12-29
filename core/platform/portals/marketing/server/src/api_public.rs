@@ -297,7 +297,7 @@ pub async fn serve_file(
     let Some(meta) = files::lookup(db, org, std::slice::from_ref(&file_id))
         .await?
         .remove(&file_id)
-        .filter(|m| m.mime.starts_with("image/"))
+        .filter(|m| m.mime.starts_with("image/") || m.mime == "application/pdf")
     else {
         return Ok(None);
     };
@@ -320,6 +320,13 @@ pub async fn serve_file(
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),
     );
+    // A document is saved, never shown as a page of this origin.
+    if meta.mime == "application/pdf" {
+        h.insert(
+            header::CONTENT_DISPOSITION,
+            HeaderValue::from_static("attachment"),
+        );
+    }
     Ok(Some(res))
 }
 

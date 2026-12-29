@@ -29,7 +29,7 @@ describe('planner rules', () => {
     expect(stillNeeds(instagram, draft({ media: jpg(2), format: 'post' }))).toEqual(['only one picture or video']);
     expect(stillNeeds(x, draft({ media: jpg(2) }))).toEqual([]);
 
-    expect(staysOut(x, draft({ media: jpg(1), comment: 'First' }))).toEqual(['the pictures and videos']);
+    expect(staysOut(x, draft({ media: jpg(1), comment: 'First' }))).toEqual([]);
     expect(staysOut(linkedin, draft({ media: [clip] }))).toEqual([]);
     expect(staysOut(linkedin, draft({ media: jpg(1) }))).toEqual([]);
     expect(staysOut(instagram, draft({ format: 'story', comment: 'First' }))).toEqual(['the first comment']);

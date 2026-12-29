@@ -1,5 +1,6 @@
 //! What happens on the social accounts, told to the portals: `integrations.social-accounts.updated`,
-//! `…social-posts.updated`, `…social-comments.created`, `…social-messages.created` and `…social-mentions.created`.
+//! `…social-posts.updated`, `…social-comments.created`, `…social-messages.created`, `…social-mentions.created` and
+//! `…social-ads.updated` (what was spent on boosted posts and ads).
 //!
 //! An account is read every 15 minutes (X every 6 hours, as it bills each read) when its settings say so, and Meta's
 //! webhooks bring the same sooner. Both make the same event of the same comment or message, with an id that never
@@ -12,7 +13,7 @@ use crate::inbound::queue;
 use crate::oauth::{self, value_str};
 use crate::providers::{self, Category};
 use crate::routes::{Ext, One, opened};
-use crate::social::{MENTIONS, MESSAGES, READ, on};
+use crate::social::{ADS, MENTIONS, MESSAGES, READ, on};
 use crate::social_read::{self as read, each, instant, iso, own, supported};
 use crate::store::{self, Conn, Status};
 use crate::webhooks::{expires, expiry};
@@ -39,6 +40,7 @@ const POSTS: &str = "integrations.social-posts.updated";
 const COMMENTS: &str = "integrations.social-comments.created";
 const CHATS: &str = "integrations.social-messages.created";
 const NAMED: &str = "integrations.social-mentions.created";
+const SPENT: &str = "integrations.social-ads.updated";
 
 /// What was told, by the id of its event.
 const SEEN: &str = "_social_seen";
@@ -80,7 +82,7 @@ pub fn posts(provider: &str) -> bool {
 }
 
 fn wanted(conn: &Conn) -> bool {
-    [READ, MESSAGES, MENTIONS].iter().any(|s| on(conn, s))
+    [READ, MESSAGES, MENTIONS, ADS].iter().any(|s| on(conn, s))
 }
 
 /// The token an account is read and written with; a new one is kept.
@@ -338,6 +340,32 @@ async fn read_posts(
     failed.map_or(Ok(told), Err)
 }
 
+/// What was spent on ads, told when anything changed.
+async fn read_ads(ext: &Integrations, records: &Records, conn: &Conn) -> Result<usize, String> {
+    let all = read::ads(&ext.ctx, &conn.secret("access_token")).await?;
+    let hash = hex::encode(&Sha256::digest(json!(all).to_string())[..16]);
+    let known = records.db.collection::<Document>(KNOWN);
+    let key = key_of(conn, "ads", "all");
+    let before = known
+        .find_one(doc! { "_id": &key })
+        .await
+        .map_err(|e| e.to_string())?;
+    if before.is_some_and(|d| d.get_str("hash") == Ok(hash.as_str())) {
+        return Ok(0);
+    }
+    let told = all.len();
+    let id = uuid::Uuid::new_v4().simple().to_string();
+    tell(records, conn, SPENT, &id, &conn.name, json!({ "ads": all })).await?;
+    let row = doc! { "_id": &key, "org": &conn.org, "connection": &conn.id, "hash": &hash,
+    "expireAt": expiry(Duration::from_secs(SEEN_DAYS * DAY)) };
+    known
+        .replace_one(doc! { "_id": &key }, row)
+        .upsert(true)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(told)
+}
+
 async fn read_all(
     ext: &Integrations,
     records: &Records,
@@ -379,6 +407,10 @@ async fn read_all(
         }
         .await;
         f.keep("Direct messages", r);
+    }
+    if on(conn, ADS) {
+        let r = read_ads(ext, records, conn).await;
+        f.keep("Ad spend", r);
     }
     if on(conn, MENTIONS) {
         let r = async {
@@ -507,7 +539,7 @@ pub async fn one(
 
 /// The schedule: every account that is due.
 pub async fn sweep(ext: &Integrations, records: &Records) -> Result<(), String> {
-    let on: Vec<Document> = [READ, MESSAGES, MENTIONS]
+    let on: Vec<Document> = [READ, MESSAGES, MENTIONS, ADS]
         .iter()
         .map(|s| doc! { format!("config.{s}"): "yes" })
         .collect();

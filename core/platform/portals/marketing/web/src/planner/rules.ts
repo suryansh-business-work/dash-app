@@ -24,7 +24,7 @@ function shapeNeeds(rule: NetworkRule, d: Draft): string[] {
   }
   if (format === 'reel' && (!first || isPicture(first))) return ['a video for a reel'];
   if (format === 'story' && !first) return ['a picture or video for a story'];
-  return d.media.length > 1 && rule.drops !== 'all' ? ['only one picture or video'] : [];
+  return d.media.length > 1 ? ['only one picture or video'] : [];
 }
 
 /** What stands between this post and its network; the server checks the same before it goes out. */
@@ -41,7 +41,6 @@ export function stillNeeds(rule: NetworkRule, d: Draft): string[] {
 /** What the network leaves out of the post. */
 export function staysOut(rule: NetworkRule, d: Draft): string[] {
   const out: string[] = [];
-  if (rule.drops === 'all' && d.media.length > 0) out.push('the pictures and videos');
   if (d.comment && (!rule.comment || formatOf(rule, d) === 'story')) out.push('the first comment');
   return out;
 }

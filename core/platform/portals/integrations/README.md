@@ -95,13 +95,17 @@ What each network takes (`social.rs`); anything else fails with the reason befor
 | Instagram | post, carousel of 2 to 10, reel, story | yes | no: only in its app |
 | Threads | post, carousel of 2 to 20 | yes, as a reply | yes |
 | LinkedIn | post with a picture or a video, carousel of 2 to 20 pictures | yes | yes |
-| X | text | yes, as a reply | yes |
+| X | post (text, one picture or video), carousel of 2 to 4 pictures, reel | yes, as a reply | yes |
 | YouTube | a video, seen by whom the connection says (private at first) | no | yes |
 
 Comments (Facebook, Instagram, Threads) and deleting (Threads, YouTube) need more permissions: set the connection's field
 **Comment on posts** (or **Delete videos**) to yes and authorize again. Videos, carousels, reels and stories are published on
-the side, as the network reads them for minutes. When only the first comment fails, or X leaves a picture or video
-out, the delivery is `published` and `error` says so.
+the side, as the network reads them for minutes. When only the first comment fails, the delivery is `published` and `error`
+says so.
+
+X takes files before the post, in pieces (pictures up to 5 MB, GIFs 15 MB, videos 512 MB; MP4 or MOV). It needs the `media`
+permission: a connection made before this has to be authorized again, and until then a post with a picture or video fails
+with that reason instead of going out without it.
 
 **Which Page (`pages.rs`).** One sign-in at Facebook or LinkedIn may reach several Pages. The connection posts as the one in its
 field Page ID, else the first; **Choose the Page** in its menu (or `social.pages` and `social.choose-page` below) changes it without
@@ -120,13 +124,16 @@ takes no CC, BCC or files (such an email fails with that reason) and no reply-to
 
 ### Social accounts (`social_read.rs`, `social_sync.rs`, `social_work.rs`)
 
-Three switches of a connection say what it tells of; each asks for its own permissions, so press Authorize again after a change.
+Switches of a connection say what it tells of; each asks for its own permissions, so press Authorize again after a change.
 
 | Switch | Networks | What comes |
 | --- | --- | --- |
 | Read figures and comments | Facebook, Instagram, Threads, YouTube, X, a LinkedIn Page | Followers, the latest 25 posts with their figures, new comments |
 | Direct messages | Facebook, Instagram | Chats: what people write and what is answered, also from Meta's own inbox |
 | Mentions and tags | Facebook (with the Instagram account linked to the Page), Threads; X tells them with its replies | Posts that name or tag the account, and the top posts of a hashtag |
+| Read ad spend | Facebook | Every ad of the first 5 ad accounts of who authorized (boosted posts among them), with spend, impressions, reach and clicks since it began |
+
+Ad spend asks for `ads_read` and uses the person's own token, which Meta ends after about 60 days: authorize again then.
 
 Accounts are read every 15 minutes (X every 6 hours, as it bills each read; **Read the account now** does it at once). The first time
 the last seven days are read. LinkedIn opens neither figures nor comments of a member's profile to apps, so there only a company Page is read, and it does not say
@@ -142,6 +149,7 @@ alone. Reading and webhooks make the same event of the same comment or message, 
 | `integrations.social-comments.created` | `comment`, `post`, `postText`, `postUrl`, `parent`, `text`, `author`, `authorId`, `url`, `at`. The account's own are not told |
 | `integrations.social-messages.created` | `message`, `person`, `name`, `handle`, `picture`, `text`, `files` (`kind`, `url`), `out` (written by the account), `at` |
 | `integrations.social-mentions.created` | `id`, `kind` (mention, tagged), `text`, `author`, `url`, `picture`, `likes`, `comments`, `at` |
+| `integrations.social-ads.updated` | `ads`: `id`, `name`, `status`, `adAccount`, `currency`, `spend`, `impressions`, `reach`, `clicks`, `url`. When anything changed |
 
 Marketing asks with `marketing.social-requests.created`: `{ "status": "queued", "kind", "connection", … }`. Kinds: `sync`; `reply`
 (`target` comment, `post`, `text`); `hide`, `unhide` and `delete` (`target`; Threads and X only hide, YouTube refuses the

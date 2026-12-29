@@ -12,9 +12,9 @@ export const planner: Planner = {
     hashtagGroups: [{ name: 'Brand', tags: ['acme', 'new'] }], goals: { instagram: 3 }, voice: 'Friendly', version: 2,
   },
   rules: [
-    { id: 'instagram', name: 'Instagram', max: 2200, media: 'any', text: false, formats: ['post', 'carousel', 'reel', 'story'], most: 3, pictures: false, drops: '', comment: true, removable: false },
-    { id: 'linkedin', name: 'LinkedIn', max: 3000, media: '', text: true, formats: ['post', 'carousel'], most: 20, pictures: true, drops: '', comment: true, removable: true },
-    { id: 'x', name: 'X', max: 20, media: '', text: false, formats: ['post'], most: 1, pictures: false, drops: 'all', comment: true, removable: true },
+    { id: 'instagram', name: 'Instagram', max: 2200, media: 'any', text: false, formats: ['post', 'carousel', 'reel', 'story'], most: 3, pictures: false, comment: true, removable: false },
+    { id: 'linkedin', name: 'LinkedIn', max: 3000, media: '', text: true, formats: ['post', 'carousel'], most: 20, pictures: true, comment: true, removable: true },
+    { id: 'x', name: 'X', max: 20, media: '', text: false, formats: ['post', 'carousel'], most: 4, pictures: false, comment: true, removable: true },
   ],
   guard: { paused: false, reason: '', by: '', at: '' },
   accounts: [{ id: 'a1', name: 'Acme shop', network: 'instagram', status: 'connected' }, { id: 'a2', name: null, network: 'instagram', status: 'connected' }],

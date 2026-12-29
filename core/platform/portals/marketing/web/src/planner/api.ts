@@ -24,11 +24,10 @@ export type PlannerSettings = {
   version: number;
 };
 /**
- * What one network takes: `media` is "any", "video" or "" (none needed); `most` pictures in a carousel, pictures only or not;
- * `drops` is what it leaves out when published from here ("all" pictures and videos, or "").
+ * What one network takes: `media` is "any", "video" or "" (none needed); `most` pictures in a carousel, pictures only or not.
  */
 export type NetworkRule = {
-  id: string; name: string; max: number; media: string; text: boolean; formats: string[]; most: number; pictures: boolean; drops: string; comment: boolean; removable: boolean;
+  id: string; name: string; max: number; media: string; text: boolean; formats: string[]; most: number; pictures: boolean; comment: boolean; removable: boolean;
 };
 export type Account = { id: string; name: string | null; network: string; status: string | null };
 export type Planner = {
@@ -78,8 +77,6 @@ export type Kept<T> = { report: T; by: string; at: string; stale: boolean };
 export type PostDetail = {
   post: PortalRecord;
   problems: Record<string, string>;
-  /** What the network leaves out of it. */
-  note?: string | null;
   facts: { comparedWith: number; weekday: number | null; hour: number | null; characters: number; hashtags: number; figures: Array<{ key: string; value: number | null; average: number | null }> };
   check: Kept<Check> | null;
   analysis: Kept<Analysis> | null;

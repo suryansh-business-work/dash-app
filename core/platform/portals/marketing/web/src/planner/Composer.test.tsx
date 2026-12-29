@@ -91,9 +91,7 @@ describe('Composer', () => {
     await userEvent.click(button('More options'));
     await userEvent.click(screen.getByRole('checkbox', { name: 'X' }));
     await userEvent.click(screen.getByRole('checkbox', { name: 'Instagram: Acme shop' }));
-    expect(screen.queryByLabelText('Format on X')).toBeNull();
     await userEvent.type(screen.getByLabelText('Image or video address'), 'https://cdn.example/a.mp4');
-    expect(screen.getByText('X takes this without the pictures and videos.')).toBeInTheDocument();
     expect(screen.getByLabelText('Format on Instagram')).toHaveTextContent('By itself: Post');
     await userEvent.type(screen.getByLabelText('More images and videos'), 'https://cdn.example/b.jpg{Enter}https://cdn.example/c.jpg');
     expect(screen.getByLabelText('Format on Instagram')).toHaveTextContent('By itself: Carousel');

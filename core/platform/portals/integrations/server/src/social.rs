@@ -29,18 +29,21 @@ pub const SETTING: &str = "manage_posts";
 pub const READ: &str = "read_social";
 pub const MESSAGES: &str = "direct_messages";
 pub const MENTIONS: &str = "read_mentions";
+/// The setting that asks to read what was spent on boosted posts and ads.
+pub const ADS: &str = "read_ads";
 /// LinkedIn takes pictures and videos as files.
 const PICTURE_BYTES: usize = 10 * 1024 * 1024;
 
 /// The permissions a connection needs for what is switched on in it, each once.
 pub fn scopes(conn: &Conn) -> Vec<&'static str> {
     let mut all = Vec::new();
-    for setting in [SETTING, READ, MESSAGES, MENTIONS] {
+    for setting in [SETTING, READ, MESSAGES, MENTIONS, ADS] {
         if !on(conn, setting) {
             continue;
         }
         let more: &[&str] = match (conn.provider.id.as_str(), setting) {
             ("facebook", SETTING) => &["pages_manage_engagement"],
+            ("facebook", ADS) => &["ads_read"],
             ("facebook", READ) => &[
                 "pages_read_user_content",
                 "pages_manage_metadata",
@@ -205,6 +208,7 @@ fn takes(network: &str) -> &'static [&'static str] {
         "facebook" | "instagram" => &["post", "carousel", "reel", "story"],
         "threads" | "linkedin" => &["post", "carousel"],
         "youtube" => &["post", "reel"],
+        "x" => &["post", "carousel", "reel"],
         _ => &["post"],
     }
 }
@@ -240,17 +244,17 @@ fn check(network: &str, name: &str, p: &Post<'_>, comment: &str) -> Result<(), S
     if !takes.contains(&p.format) {
         return Err(format!("{name} takes no {} from here.", p.format));
     }
-    let most = if matches!(network, "threads" | "linkedin") {
-        20
-    } else {
-        10
+    let most = match network {
+        "threads" | "linkedin" => 20,
+        "x" => 4,
+        _ => 10,
     };
     match p.format {
         "carousel" if !(2..=most).contains(&p.media.len()) => {
             return Err(format!("A carousel has 2 to {most} pictures."));
         }
         "carousel"
-            if matches!(network, "facebook" | "linkedin")
+            if matches!(network, "facebook" | "linkedin" | "x")
                 && p.media.iter().any(|m| kind(m) == Kind::Video) =>
         {
             return Err(format!("A carousel on {name} takes pictures only."));
@@ -337,14 +341,11 @@ pub async fn publish(ctx: &Ctx, conn: &mut Conn, out: &Outbound) -> Result<Sent,
             threads(ctx, conn, &token, &post).await
         }
         "linkedin" => linkedin(ctx, conn, &post).await,
-        "x" => tweet(ctx, conn, &json!({ "text": post.words() })).await,
+        "x" => x_post(ctx, conn, &post).await,
         "youtube" => youtube(ctx, conn, &post).await,
         other => Err(format!("{other} cannot publish posts.")),
     }?;
     let mut notes: Vec<String> = sent.detail.take().into_iter().collect();
-    if network == "x" && !post.media.is_empty() {
-        notes.push("The post is out without its picture or video, which this network takes only in its app.".to_owned());
-    }
     if !comment.is_empty()
         && let Err(e) = say_first(ctx, conn, &sent.reference, comment).await
     {
@@ -808,6 +809,178 @@ fn visibility(conn: &Conn) -> &'static str {
         "unlisted" => "unlisted",
         _ => "private",
     }
+}
+
+/// X takes a file in pieces of this size.
+const X_PIECE: usize = 4 * 1024 * 1024;
+/// What X takes from an account without a subscription.
+const X_PICTURE: u64 = 5 * 1024 * 1024;
+const X_VIDEO: u64 = 512 * 1024 * 1024;
+const X_UPLOAD: &str = "https://api.x.com/2/media/upload";
+
+/// A post on X, with its pictures or its video handed over first.
+async fn x_post(ctx: &Ctx, conn: &mut Conn, p: &Post<'_>) -> Result<Sent, String> {
+    let mut body = json!({ "text": p.words() });
+    if !p.media.is_empty() {
+        let (token, _) = oauth::access_token(ctx, conn).await?;
+        let mut ids = Vec::new();
+        for address in &p.media {
+            ids.push(x_upload(ctx, &token, address).await?);
+        }
+        body["media"] = json!({ "media_ids": ids });
+    }
+    tweet(ctx, conn, &body).await
+}
+
+/// Reads the file at an address and gives it to X piece by piece: its id there, once X has read it.
+async fn x_upload(ctx: &Ctx, token: &str, address: &str) -> Result<String, String> {
+    let src = ctx
+        .http
+        .get(address)
+        .timeout(Duration::from_secs(3600))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !src.status().is_success() {
+        return Err(format!("Could not download the media ({}).", src.status()));
+    }
+    let len = src
+        .content_length()
+        .ok_or("The address of the media must report its size (Content-Length).")?;
+    let said = src
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default();
+    let mime = x_mime(said, address).ok_or("X takes JPEG, PNG, WebP, GIF, MP4 and MOV files.")?;
+    let (category, most) = match mime {
+        "image/gif" => ("tweet_gif", X_PICTURE * 3),
+        m if m.starts_with("image/") => ("tweet_image", X_PICTURE),
+        _ => ("tweet_video", X_VIDEO),
+    };
+    if len > most {
+        return Err(format!(
+            "X takes a file of this kind of at most {} MB.",
+            most / 1024 / 1024
+        ));
+    }
+    let start = json!({ "media_type": mime, "total_bytes": len, "media_category": category });
+    let url = ctx.url(&format!("{X_UPLOAD}/initialize"));
+    let v = sent(ctx.http.post(url).bearer_auth(token).json(&start))
+        .await
+        .map_err(|e| {
+            if e.starts_with("403") {
+                format!("{e} When this account was connected before pictures and videos could be sent to X, press Authorize on it in Integrations again.")
+            } else {
+                e
+            }
+        })?;
+    let id = value_str(&v["data"]["id"]);
+    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
+        return Err("X did not open an upload.".into());
+    }
+    let mut body = src.bytes_stream();
+    let (mut held, mut piece) = (Vec::new(), 0u32);
+    loop {
+        let next = body.next().await;
+        let last = next.is_none();
+        if let Some(chunk) = next {
+            held.extend_from_slice(&chunk.map_err(|_| "The media broke off while it was read.")?);
+        }
+        while held.len() >= X_PIECE || (last && !held.is_empty()) {
+            let rest = held.split_off(held.len().min(X_PIECE));
+            x_append(ctx, token, &id, piece, std::mem::replace(&mut held, rest)).await?;
+            piece += 1;
+        }
+        if last {
+            break;
+        }
+    }
+    let url = ctx.url(&format!("{X_UPLOAD}/{id}/finalize"));
+    let mut v = sent(
+        ctx.http
+            .post(url)
+            .bearer_auth(token)
+            .header("Content-Length", "0"),
+    )
+    .await?;
+    // A video is read at X for a while; it can be posted once that succeeded.
+    for _ in 0..120 {
+        let info = &v["data"]["processing_info"];
+        match info["state"].as_str() {
+            None | Some("succeeded") => return Ok(id),
+            Some("failed") => return Err("X could not process the media.".into()),
+            _ => {}
+        }
+        let wait = info["check_after_secs"].as_u64().unwrap_or(5).min(30);
+        tokio::time::sleep(Duration::from_secs(wait)).await;
+        let q = [("command", "STATUS"), ("media_id", id.as_str())];
+        let url = ctx.url(X_UPLOAD);
+        v = sent(ctx.http.get(url).query(&q).bearer_auth(token)).await?;
+    }
+    Err("The media was still processing at X after some minutes.".into())
+}
+
+/// One piece of a file, as the form X wants it in.
+async fn x_append(
+    ctx: &Ctx,
+    token: &str,
+    id: &str,
+    piece: u32,
+    bytes: Vec<u8>,
+) -> Result<(), String> {
+    let edge = format!("dashapp{}", uuid::Uuid::new_v4().simple());
+    let mut form = format!(
+        "--{edge}\r\nContent-Disposition: form-data; name=\"segment_index\"\r\n\r\n{piece}\r\n\
+         --{edge}\r\nContent-Disposition: form-data; name=\"media\"; filename=\"piece\"\r\n\
+         Content-Type: application/octet-stream\r\n\r\n"
+    )
+    .into_bytes();
+    form.extend(bytes);
+    form.extend(format!("\r\n--{edge}--\r\n").into_bytes());
+    let url = ctx.url(&format!("{X_UPLOAD}/{id}/append"));
+    let req = ctx
+        .http
+        .post(url)
+        .bearer_auth(token)
+        .header(
+            "Content-Type",
+            format!("multipart/form-data; boundary={edge}"),
+        )
+        .body(form)
+        .timeout(Duration::from_secs(600));
+    let res = req.send().await.map_err(|e| e.to_string())?;
+    if res.status().is_success() {
+        return Ok(());
+    }
+    json_or_error(res).await.map(|_| ())
+}
+
+/// The kind of file as X names it, from what the server says, else from the address.
+fn x_mime(said: &str, address: &str) -> Option<&'static str> {
+    const TAKEN: [&str; 6] = [
+        "image/jpeg",
+        "image/png",
+        "image/webp",
+        "image/gif",
+        "video/mp4",
+        "video/quicktime",
+    ];
+    let said = said.split(';').next().unwrap_or_default().trim();
+    if let Some(m) = TAKEN.iter().find(|m| m.eq_ignore_ascii_case(said)) {
+        return Some(m);
+    }
+    let path = url::Url::parse(address).ok()?.path().to_ascii_lowercase();
+    let ending = path.rsplit_once('.')?.1;
+    Some(match ending {
+        "jpg" | "jpeg" => TAKEN[0],
+        "png" => TAKEN[1],
+        "webp" => TAKEN[2],
+        "gif" => TAKEN[3],
+        "mp4" | "m4v" => TAKEN[4],
+        "mov" => TAKEN[5],
+        _ => return None,
+    })
 }
 
 async fn youtube(ctx: &Ctx, conn: &mut Conn, p: &Post<'_>) -> Result<Sent, String> {

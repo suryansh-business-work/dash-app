@@ -434,7 +434,8 @@ by webhook) and tells what is new in `integrations.social-{accounts,posts,commen
 there (reply, hide, delete, send, look up, read now) is a `marketing.social-requests.created` event, and the answer comes back as
 `integrations.social-answers.created`. An event that comes twice changes nothing: every comment, message and mention has one key.
 
-- **Accounts** join the `channels` records by network and name; followers, posts and the figures of posts that went out from here follow.
+- **Accounts** join the `channels` records by network and name; followers, posts and the figures of posts that went out from here follow. Ad spend comes as
+  `integrations.social-ads.updated` from a Facebook connection with **Read ad spend** (`_social_ads`).
 - **The Page.** One sign-in at Facebook or LinkedIn may reach several Pages. An owner or admin picks which one the account posts as
   (`social.pages` and `social.choose-page` of Integrations); that Page is an account of its own from then on.
 - **LinkedIn** is read and answered for a company Page. It does not say who wrote a comment, so the comment is from "A LinkedIn member", no
@@ -445,6 +446,16 @@ there (reply, hide, delete, send, look up, read now) is a `marketing.social-requ
   the account's own comments, what came before the switch, what is older than the limit, what a person took care of, and what holds
   a word left to people. Limits: answers a day per account, hours before the same person gets another, quiet hours (it goes out in the morning).
   Who writes only a stop word gets no automatic message any more. An AI answer with a link, a number or an address always waits for a person.
+- **"Comment GUIDE and get the PDF"** is a comment rule with a direct message: `words` (or `any` for every comment),
+  `posts` (only under these; network post ids or `posts` record ids), `link` (an https address, in place of `{link}` or after the
+  text) and `public` (said under the post once the message is out, and only then). The PDF itself can be a file of the media
+  library: its public address is made there and saved as a download. The rule that fits most narrowly answers first. Such a
+  message was asked for: no quiet hours, not counted in the day's limit, at most 500 an hour per account (more wait), and one
+  per person, rule and post within the hours between two answers. The network takes a private answer only within 7 days of the
+  comment, once per comment.
+- **Figures.** `GET social/totals` (MCP `get_social_totals`, and on top of the Accounts tab) adds up likes, comments, shares and
+  views of every post read, by account, with the newest and most liked posts, and what boosted posts and ads cost in each
+  currency. Older posts than the 25 a network hands out keep their last figures.
 - **AI in direct messages** (off until switched on) answers what no rule fits, and leaves complaints and what it cannot know to people. The
   settings say when it answers (always, between or outside two hours), how it sounds, its language, what it knows, and a line that says it is
   an assistant, which stands above its first message in a chat. A chat it left to people stays without AI until somebody lets it go on;
@@ -502,7 +513,7 @@ Next to the generic tools of every module: `check_campaign_audience`, `preview_c
 `list_campaign_followups`, `list_competitors`, `get_competitor`, `list_competitor_suggestions`, `get_competitor_settings`,
 `list_web_campaigns`, `get_web_campaign`, `list_web_leads`, `get_website_safety`, `get_link_journeys`, `list_marketing_alerts`,
 `list_whatsapp_templates`, `estimate_campaign_cost`, `get_campaign_series`, `list_campaign_conversions`, `get_whatsapp_default_media`,
-`simulate_website_visit`, `list_website_issues`, `list_social_accounts`, `list_account_posts`, `get_post_insights`, `get_comment_context`,
+`simulate_website_visit`, `list_website_issues`, `list_social_accounts`, `list_account_posts`, `get_post_insights`, `get_social_totals`, `get_comment_context`,
 `get_social_automation`, `list_auto_reply_rules`, `list_automatic_answers`, `get_chat_overview`, `list_chats`, `read_chat`, `list_saved_replies`, `list_mentions`, `list_hashtags`, `browse_media_library`, `get_media_file`, `get_banner`, `get_chat_person`, `list_chat_reviews`, `get_approval_rules`, `get_social_campaign`, `list_personal_fields`, `get_email_theme`, `preview_email_design`, `list_inactive_customers` and `get_team_workload` read; `write_captions`, `suggest_content_ideas`, `check_post_quality`, `analyse_post_results`,
 `ask_to_publish_by_hand`, `mark_post_published`, `get_media_address`, `remove_campaign_followup`, `set_campaign_people`, `submit_campaign_for_approval`, `submit_web_campaign_for_approval`, `withdraw_approval`, `duplicate_campaign`, `set_social_campaign_posts`, `plan_social_campaign`,
 `suggest_banner_design` (AI, nothing saved), `look_up_public_profile` (a web search that costs money, so it writes with a reason), `save_campaign_audience`, `save_competitor`, `record_competitor_figures`, `refresh_competitor`, `analyse_competitor`, `check_competitor_website`, `find_competitors`,

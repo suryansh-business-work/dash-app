@@ -59,6 +59,10 @@ pub struct Action {
     pub decided_by: String,
     /// The `approvals` record of a member's answer that had to be asked for.
     pub approval: String,
+    /// The person asked for it by commenting: no quiet hours, and one for each rule and post.
+    pub asked: bool,
+    /// The words under the post that follow a rule's direct message; they wait until that one is out.
+    pub also: bool,
 }
 
 impl Kept for Action {
@@ -297,7 +301,7 @@ pub async fn decide(
     }
     if a.kind == "message" {
         chats::open(records, org, &a.chat, false).await?;
-    } else if a.kind != "hide" && !comments::waits(records, org, &a.item).await? {
+    } else if a.kind != "hide" && !a.also && !comments::waits(records, org, &a.item).await? {
         return Err(conflict("Somebody took care of this comment already."));
     }
     Ok(start(records, row, &who.email).await?.json())
@@ -340,6 +344,7 @@ pub async fn plan(records: &Records, org: &str, a: Action) -> ApiResult<()> {
     let about = match (a.source.as_str(), a.item.as_str()) {
         ("follow-up", _) => format!("follow-up:{}:{}", a.chat, a.about_at),
         (_, "") => format!("auto:{}", a.target),
+        (_, item) if a.also => format!("also:{item}"),
         (_, item) => format!("auto:{item}"),
     };
     store::once(records, org, &about, a, SYSTEM).await?;

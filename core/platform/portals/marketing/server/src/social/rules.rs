@@ -1,5 +1,7 @@
 //! Fixed answers: a word in a comment or a direct message, or somebody's first message, brings a text the
-//! organization wrote. The oldest rule that fits answers; [`super::automation::check`] holds the limits.
+//! organization wrote. A rule may hand over a file or a page ("comment GUIDE and get the PDF"): under chosen posts
+//! only, for every comment if wanted, and with a few words under the post once the message is out. The rule that fits
+//! most narrowly answers, the oldest among equals; [`super::automation::check`] holds the limits.
 
 use super::queue::Action;
 use super::replies::fill;
@@ -25,8 +27,16 @@ pub struct Rule {
     pub on: bool,
     /// comment, message (a direct message) or welcome (somebody's first direct message).
     pub trigger: String,
-    /// Up to 20 words or short phrases; none for welcome.
+    /// Up to 20 words or short phrases; none for welcome, or when every comment counts.
     pub words: Vec<String>,
+    /// Every comment counts, whatever it says (only for comments).
+    pub any: bool,
+    /// Only comments under these posts: what the network calls them, or the ids of `posts` records; none for all.
+    pub posts: Vec<String>,
+    /// An https address the message hands over, such as a PDF: it takes the place of {link}, or follows the text.
+    pub link: String,
+    /// With a direct message: also said under the post, once the message is out. Empty for nothing.
+    pub public: String,
     /// The whole text has to be the word, instead of only containing it.
     pub exact: bool,
     /// reply (under the post; only for comments) or message (a direct message).
@@ -75,9 +85,24 @@ impl Rule {
             && (self.accounts.is_empty() || self.accounts.iter().any(|a| a == connection))
             && match (trigger, self.exact) {
                 ("welcome", _) => true,
+                _ if self.any => true,
                 (_, true) => only(&self.words, text),
                 _ => found(&self.words, text).is_some(),
             }
+    }
+
+    /// Does it work under this post? `names` is what the post is called: at the network, and here.
+    pub fn under(&self, names: &[&str]) -> bool {
+        self.posts.is_empty() || self.posts.iter().any(|p| names.contains(&p.as_str()))
+    }
+
+    /// The text with the link in it.
+    fn with_link(&self) -> String {
+        match self.link.as_str() {
+            "" => self.text.clone(),
+            link if self.text.contains("{link}") => self.text.replace("{link}", link),
+            link => format!("{}\n{link}", self.text),
+        }
     }
 
     fn problems(&self) -> Vec<(&'static str, &'static str)> {
@@ -111,9 +136,40 @@ impl Rule {
         );
         let some = !self.words.is_empty() && self.words.iter().all(|w| !words(w).is_empty());
         check(
-            self.trigger != "welcome" && !some,
+            self.trigger != "welcome" && !self.any && !some,
             "words",
             "Write at least one word, with letters or digits",
+        );
+        check(
+            self.any && self.trigger != "comment",
+            "any",
+            "Only comments can all be answered",
+        );
+        check(
+            self.trigger != "comment" && !self.posts.is_empty(),
+            "posts",
+            "Only comments belong to a post",
+        );
+        check(self.posts.len() > 50, "posts", "Pick at most 50 posts");
+        let link = &self.link;
+        let bad = !link.is_empty()
+            && (!link.starts_with("https://")
+                || link.len() > 500
+                || link.contains(|c: char| c.is_whitespace() || c == '{' || c == '}'));
+        check(
+            bad,
+            "link",
+            "Give an https address of at most 500 characters",
+        );
+        check(
+            !self.public.is_empty() && (self.trigger != "comment" || self.action != "message"),
+            "public",
+            "Only a direct message to a commenter comes with words under the post",
+        );
+        check(
+            self.public.chars().count() > 500,
+            "public",
+            "Use at most 500 characters",
         );
         let long = self.words.len() > 20 || self.words.iter().any(|w| w.chars().count() > 40);
         check(long, "words", "Use at most 20 words of 40 characters");
@@ -134,7 +190,7 @@ pub async fn answer(
     who: &[(&str, &str)],
     a: &mut Action,
 ) -> ApiResult<Result<(), String>> {
-    a.text = match fill(records, &rule.org, &rule.data.text, who).await? {
+    a.text = match fill(records, &rule.org, &rule.data.with_link(), who).await? {
         Ok(t) => t,
         Err(why) => return Ok(Err(why)),
     };
@@ -155,12 +211,41 @@ pub async fn answer(
         "scheduled"
     }
     .into();
+    // Somebody who comments for something asked for it: it goes out at night too.
+    a.asked = rule.data.trigger == "comment" && rule.data.action == "message";
     Ok(Ok(()))
 }
 
+/// The words under the post that follow a rule's direct message, when the rule has some and the network takes them.
+pub async fn also(
+    records: &Records,
+    rule: &Row<Rule>,
+    who: &[(&str, &str)],
+    a: &mut Action,
+) -> ApiResult<bool> {
+    if rule.data.public.is_empty() {
+        return Ok(false);
+    }
+    let Ok(text) = fill(records, &rule.org, &rule.data.public, who).await? else {
+        return Ok(false);
+    };
+    if crate::api_social::check_reply(&a.network, &text).is_err() {
+        return Ok(false);
+    }
+    a.text = text;
+    a.source = "rule".into();
+    a.rule.clone_from(&rule.id);
+    a.rule_name.clone_from(&rule.data.name);
+    a.state = "scheduled".into();
+    a.also = true;
+    Ok(true)
+}
+
+/// The rules that work, in the order they are asked: those of chosen posts first, those for every comment last.
 pub async fn active(records: &Records, org: &str) -> ApiResult<Vec<Row<Rule>>> {
     let mut rows = store::find::<Rule>(records, org, doc! { "data.on": true }).await?;
     rows.reverse();
+    rows.sort_by_key(|r| (r.data.any, r.data.posts.is_empty()));
     Ok(rows)
 }
 
@@ -170,7 +255,7 @@ pub async fn list(records: &Records, org: &str) -> ApiResult<Value> {
     let mut out = Vec::new();
     for r in rows {
         let sent = doc! { "data.source": "rule", "data.rule": &r.id, "data.state": "sent",
-        "at": { "$gte": now_ms() - 7 * super::DAY } };
+        "data.also": { "$ne": true }, "at": { "$gte": now_ms() - 7 * super::DAY } };
         let mut v = r.json();
         v["sentThisWeek"] = json!(store::count::<Action>(records, org, sent).await?);
         out.push(v);
@@ -190,15 +275,22 @@ pub async fn store(
     r.name = r.name.trim().to_owned();
     r.text = r.text.trim().to_owned();
     r.words = r.words.iter().map(|w| w.trim().to_owned()).collect();
-    if r.trigger == "welcome" {
+    r.link = r.link.trim().to_owned();
+    r.public = r.public.trim().to_owned();
+    r.posts.retain(|p| !p.trim().is_empty());
+    if r.trigger == "welcome" || r.any {
         r.words.clear();
         r.exact = false;
     }
     let mut problems = r.problems();
     let words: Vec<(&str, &str)> = vec![("name", "Asha"), ("handle", "asha")];
-    let filled = fill(records, org, &r.text, &words).await?;
+    let filled = fill(records, org, &r.with_link(), &words).await?;
     if let Err(why) = &filled {
         problems.push(("text", why));
+    }
+    let under = fill(records, org, &r.public, &words).await?;
+    if let Err(why) = &under {
+        problems.push(("public", why));
     }
     if !problems.is_empty() {
         return Err(fields(&problems));
@@ -248,6 +340,25 @@ mod tests {
         };
         assert!(r.fits("comment", "a", "price?"));
         assert!(!r.fits("comment", "b", "price?") && !r.fits("message", "a", "price?"));
+    }
+
+    #[test]
+    fn hands_over_a_link_under_chosen_posts() {
+        let mut r = Rule {
+            trigger: "comment".into(),
+            any: true,
+            text: "Here".into(),
+            ..Rule::default()
+        };
+        assert!(r.fits("comment", "a", "anything at all") && !r.fits("message", "a", "x"));
+        assert!(r.under(&["p1", ""]));
+        r.posts = vec!["p2".into()];
+        assert!(!r.under(&["p1", ""]) && r.under(&["p1", "p2"]));
+        assert_eq!(r.with_link(), "Here");
+        r.link = "https://x.test/a.pdf".into();
+        assert_eq!(r.with_link(), "Here\nhttps://x.test/a.pdf");
+        r.text = "Get {link} now".into();
+        assert_eq!(r.with_link(), "Get https://x.test/a.pdf now");
     }
 
     #[test]

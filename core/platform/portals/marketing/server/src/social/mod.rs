@@ -6,6 +6,7 @@
 //! passes [`automation::check`] right before it leaves.
 
 mod accounts;
+mod ads;
 mod api;
 mod automation;
 pub mod chats;
@@ -43,9 +44,9 @@ pub const SYSTEM: &str = "automation@dashapp.cloud";
 pub const HOUR: i64 = 3_600_000;
 pub const DAY: i64 = 24 * HOUR;
 
-pub fn bindings() -> [String; 6] {
+pub fn bindings() -> [String; 7] {
     [
-        "accounts", "posts", "comments", "messages", "mentions", "answers",
+        "accounts", "posts", "comments", "messages", "mentions", "answers", "ads",
     ]
     .map(|m| format!("integrations.social-{m}.#"))
 }
@@ -115,6 +116,7 @@ pub async fn on_event(records: &Records, ev: &Envelope) -> ApiResult<bool> {
         "comments" => comments::on_comment(records, org, v).await?,
         "messages" => chats::on_message(records, org, v).await?,
         "mentions" => mentions::on_mention(records, org, v).await?,
+        "ads" => ads::on_ads(records, org, v).await?,
         "answers" => queue::on_answer(records, ev).await?,
         _ => {}
     }

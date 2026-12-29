@@ -402,7 +402,17 @@ pub async fn check(
     if a.about_at < now - s.max_age * HOUR {
         return skip("It is too old for an automatic answer by now.");
     }
-    if a.chat.is_empty() {
+    if a.also {
+        // "Look in your messages" is only said once the message is there.
+        let message =
+            doc! { "data.item": &a.item, "data.kind": "private-reply", "data.rule": &a.rule };
+        let first = store::find::<Action>(records, org, message).await?;
+        match first.first().map(|r| r.data.state.as_str()) {
+            Some("sent") => {}
+            Some("waiting" | "scheduled" | "sending") => return Ok(Verdict::Wait),
+            _ => return skip("The message did not go out."),
+        }
+    } else if a.chat.is_empty() {
         if !comments::waits(records, org, &a.item).await? {
             return skip("Somebody took care of it.");
         }
@@ -428,7 +438,16 @@ pub async fn check(
     let auto = |from: i64| {
         doc! { "data.source": { "$ne": "person" }, "data.connection": &a.connection, "data.sent": { "$gt": from } }
     };
-    if store::count::<Action>(records, org, auto(now - DAY)).await? >= s.daily {
+    if a.also {
+        return Ok(Verdict::Go);
+    }
+    if a.asked {
+        return asked(records, org, s, a, now).await;
+    }
+    let mut unasked = auto(now - DAY);
+    unasked.insert("data.asked", doc! { "$ne": true });
+    unasked.insert("data.also", doc! { "$ne": true });
+    if store::count::<Action>(records, org, unasked).await? >= s.daily {
         return skip("The day's limit of automatic answers was reached.");
     }
     if a.kind == "hide" {
@@ -439,6 +458,8 @@ pub async fn check(
     }
     let mut same = auto(now - s.gap * HOUR);
     same.insert("data.person", &a.person);
+    same.insert("data.asked", doc! { "$ne": true });
+    same.insert("data.also", doc! { "$ne": true });
     same.insert("data.kind", doc! { "$ne": "hide" });
     if a.source == "follow-up" {
         // It comes after an answer, which may have been automatic; only a second follow-up is too much.
@@ -450,6 +471,38 @@ pub async fn check(
     // Hours of their own for AI's messages come before the quiet ones.
     let own_hours = a.source == "ai" && !a.chat.is_empty() && s.chat_hours != "always";
     if s.quiet_on && !own_hours && in_quiet_hours(now, s.quiet_from, s.quiet_to, s.offset) {
+        return Ok(Verdict::Wait);
+    }
+    Ok(Verdict::Go)
+}
+
+/// What Meta lets an account send to commenters in an hour is higher; this stays well below it.
+const ASKED_AN_HOUR: i64 = 500;
+
+/// Something a person asked for by commenting. Nobody is dropped for being one of many: what is over the hour's
+/// limit waits. The same rule under the same post sends a person one message, however often they comment.
+async fn asked(
+    records: &Records,
+    org: &str,
+    s: &Automation,
+    a: &Action,
+    now: i64,
+) -> ApiResult<Verdict> {
+    if a.person.is_empty() {
+        return Ok(Verdict::Skip("The network does not say who wrote it."));
+    }
+    let gone = |from: i64| {
+        doc! { "data.asked": true, "data.connection": &a.connection, "data.sent": { "$gt": from } }
+    };
+    let mut had = gone(now - s.gap * HOUR);
+    had.insert("data.person", &a.person);
+    had.insert("data.rule", &a.rule);
+    had.insert("data.post", &a.post);
+    had.insert("data.state", doc! { "$ne": "failed" });
+    if store::count::<Action>(records, org, had).await? > 0 {
+        return Ok(Verdict::Skip("This person got it not long ago."));
+    }
+    if store::count::<Action>(records, org, gone(now - HOUR)).await? >= ASKED_AN_HOUR {
         return Ok(Verdict::Wait);
     }
     Ok(Verdict::Go)
@@ -697,9 +750,12 @@ async fn comment(
     if let Some(word) = rules::found(&s.hold, &c.text) {
         return Ok(Some(format!("Left to people: it says “{word}”.")));
     }
+    let here = accounts::post(records, org, &c.connection, &c.post).await?;
+    let record = here.and_then(|p| p.record).unwrap_or_default();
+    let names = [c.post.as_str(), record.as_str()];
     let rule = rules
         .iter()
-        .find(|r| r.data.fits("comment", &c.connection, &c.text));
+        .find(|r| r.data.fits("comment", &c.connection, &c.text) && r.data.under(&names));
     let a = if let Some(r) = rule {
         let kind = if r.data.action == "reply" {
             "reply"
@@ -709,6 +765,10 @@ async fn comment(
         let mut a = comments::action(c, kind, "");
         if let Err(why) = rules::answer(records, r, &c.who(), &mut a).await? {
             return Ok(Some(why));
+        }
+        let mut under = comments::action(c, "reply", "");
+        if kind == "private-reply" && rules::also(records, r, &c.who(), &mut under).await? {
+            plan(records, org, s, under, now).await?;
         }
         a
     } else if !s.answer {

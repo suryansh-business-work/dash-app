@@ -305,7 +305,7 @@ fn post_writes() -> Vec<McpTool> {
         .confirmed(),
         McpTool::write(
             "get_media_address",
-            "A public address of a picture in the media library, to use as a post's picture. Anyone with the address can see it.",
+            "A public address of a picture or a PDF in the media library: a picture for a post, a PDF to hand over with a keyword rule. Anyone with the address can see it.",
             |c: ToolCall, a: MediaArgs| async move {
                 planner::media_address(&c.state.records, &c.org, &c.state.cfg.public_origin, &a.media_id).await
             },

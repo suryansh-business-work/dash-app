@@ -1,5 +1,6 @@
 //! Social work end to end against MongoDB, with the events Integrations sends and the answers it gives.
 
+mod asked;
 mod asks;
 mod followers;
 mod people;
@@ -251,6 +252,37 @@ async fn real_figures_come_by_themselves() {
         (&seen["posts"][0]["likes"], &seen["posts"][1]["url"]),
         (&json!(7), &json!(""))
     );
+
+    let ads = |spend: f64| {
+        json!({ "connection": "c2", "network": "facebook", "ads": [
+            { "id": "a1", "name": "Boosted menu", "status": "ACTIVE", "adAccount": "Acme ads", "currency": "INR", "spend": spend,
+              "impressions": 900, "reach": 700, "clicks": 12, "url": "https://social.test/p1" },
+            { "id": "a2", "currency": "INR", "spend": 0.5 }, { "id": "" } ] })
+    };
+    w.hear("ads.updated", ads(100.0)).await;
+    w.hear("ads.updated", ads(250.25)).await;
+    let sums = w.see("/social/totals").await;
+    assert_eq!(
+        sums["boost"]["total"],
+        json!([{ "currency": "INR", "spend": 250.75, "impressions": 900, "clicks": 12, "ads": 2 }])
+    );
+    assert_eq!(sums["boost"]["ads"][0]["name"], "Boosted menu");
+    assert_eq!(
+        (
+            &sums["total"]["posts"],
+            &sums["total"]["likes"],
+            &sums["total"]["views"]
+        ),
+        (&json!(2), &json!(8), &json!(90))
+    );
+    assert_eq!(sums["top"][0]["post"], "p1");
+    let mine = sums["accounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["connection"] == "c1")
+        .unwrap();
+    assert_eq!(mine["sum"]["comments"], 2);
 
     // Reading now: asked once a minute at most.
     w.act("/social/accounts/c1/sync", json!({})).await;
@@ -551,7 +583,7 @@ async fn rules_answer_within_their_limits() {
         assert!(v["fields"]["accounts"].is_string());
     }
     w.set(
-        json!({ "rules": true, "accounts": ["c1", " "], "delay": 0, "quietOn": false, "daily": 3 }),
+        json!({ "rules": true, "accounts": ["c1", " "], "delay": 0, "quietOn": false, "daily": 2 }),
     )
     .await;
     let old = Some(json!({ "version": 0 }));
@@ -632,7 +664,11 @@ async fn rules_answer_within_their_limits() {
     w.message("d4", "u4", "which hours?", false, now + 2060)
         .await;
     w.minute().await;
-    assert_eq!(w.h.told(REQUEST).await.len(), 3, "the day's limit of three");
+    assert_eq!(
+        w.h.told(REQUEST).await.len(),
+        3,
+        "the day's limit of two, without what was asked for"
+    );
     let list = w.see("/social/actions").await;
     let why = list["actions"].to_string();
     assert!(
@@ -1109,6 +1145,7 @@ async fn ai_clients_do_the_same_work() {
     let mut mcp = w.h.mcp().await;
     for (tool, args) in [
         ("list_social_accounts", json!({})),
+        ("get_social_totals", json!({})),
         ("list_account_posts", json!({ "account": "c1" })),
         ("get_comment_context", json!({ "id": item })),
         ("get_social_automation", json!({})),

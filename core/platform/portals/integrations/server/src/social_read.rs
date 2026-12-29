@@ -703,6 +703,45 @@ pub async fn mentions(ctx: &Ctx, conn: &Conn, token: &str) -> Result<Vec<Value>,
 }
 
 /// The top posts of a hashtag on Instagram, through the account linked to a Page.
+/// How many ad accounts of a person are read, and how many ads of each.
+const AD_ACCOUNTS: usize = 5;
+const ADS_EACH: &str = "200";
+
+/// Every ad of the ad accounts of who authorised, boosted posts among them, with what was spent since it began.
+/// Meta asks for the person's own token here, not the Page's.
+pub async fn ads(ctx: &Ctx, token: &str) -> Result<Vec<Value>, String> {
+    let mine = [("fields", "account_id,name,currency"), ("limit", "25")];
+    let accounts = get(ctx, &graph("me/adaccounts"), token, &mine).await?;
+    let fields = "name,effective_status,creative{effective_instagram_media_id,instagram_permalink_url,effective_object_story_id},insights.date_preset(maximum){spend,impressions,reach,clicks}";
+    let mut all = Vec::new();
+    for a in each(&accounts["data"]).iter().take(AD_ACCOUNTS) {
+        let id = value_str(&a["account_id"]);
+        if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
+            continue;
+        }
+        let q = [("fields", fields), ("limit", ADS_EACH)];
+        let found = get(ctx, &graph(&format!("act_{id}/ads")), token, &q).await?;
+        for ad in each(&found["data"]) {
+            let got = &ad["insights"]["data"][0];
+            let creative = &ad["creative"];
+            let story = value_str(&creative["effective_object_story_id"]);
+            let link = Some(value_str(&creative["instagram_permalink_url"]))
+                .filter(|l| !l.is_empty())
+                .or_else(|| {
+                    (!story.is_empty()).then(|| format!("https://www.facebook.com/{story}"))
+                });
+            let spend = value_str(&got["spend"]).parse::<f64>().unwrap_or(0.0);
+            all.push(json!({
+                "id": value_str(&ad["id"]), "name": cut(&ad["name"]), "status": value_str(&ad["effective_status"]),
+                "adAccount": cut(&a["name"]), "currency": value_str(&a["currency"]), "spend": spend,
+                "impressions": count(&got["impressions"]).unwrap_or(0), "reach": count(&got["reach"]).unwrap_or(0),
+                "clicks": count(&got["clicks"]).unwrap_or(0), "url": link,
+            }));
+        }
+    }
+    Ok(all)
+}
+
 pub async fn hashtag(ctx: &Ctx, conn: &Conn, token: &str, tag: &str) -> Result<Vec<Value>, String> {
     if conn.provider.id != "facebook" {
         return Err(
