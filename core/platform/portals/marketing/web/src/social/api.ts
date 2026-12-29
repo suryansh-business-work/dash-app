@@ -8,7 +8,7 @@ export type Account = {
   webhooks: { possible: boolean; address: boolean; signed: boolean; lastAt: string | null };
 };
 export type Accounts = { accounts: Account[]; canManage: boolean };
-export type NetworkPost = { id: string; /** Its id at the network. */ post?: string; text: string; url: string; picture?: string; at: number; likes: number | null; comments: number | null; shares: number | null; views: number | null };
+export type NetworkPost = { network: string; id: string; /** Its id at the network. */ post: string; text: string; url: string; picture?: string; at: number; likes: number | null; comments: number | null; shares: number | null; views: number | null };
 
 export type Action = {
   id: string; kind: string; state: string; source: string; ruleName: string; network: string; to: string; about: string; text: string; picture: string;
@@ -26,7 +26,7 @@ export type Automation = {
   hold: string[]; stop: string[]; guidelines: string; /** always, between or outside chatFrom and chatTo. */ chatHours: string; chatFrom: number; chatTo: number; tone: string; language: string; knowledge: string; assistantLine: string; pauseChats: boolean; late: boolean; since: number; version: number;
 };
 export type AutomationView = { settings: Automation; accounts: Account[]; canManage: boolean; reading: { error: string; at: number } };
-export type RuleInput = { name: string; on: boolean; trigger: string; words: string[]; exact: boolean; action: string; text: string; accounts: string[]; approve: boolean };
+export type RuleInput = { name: string; on: boolean; trigger: string; words: string[]; any: boolean; posts: string[]; exact: boolean; action: string; text: string; link: string; public: string; accounts: string[]; approve: boolean };
 export type Rule = RuleInput & { id: string; rev: number; sentThisWeek: number };
 export type SavedInput = { title: string; text: string; picture: string };
 export type Saved = SavedInput & { id: string; rev: number };
@@ -84,6 +84,17 @@ export const insightsPath = (org: string, id: string, post: string) => `${accoun
 export const saveAutomation = (org: string, body: Automation) => request<AutomationView>(social(org, 'automation'), { method: 'PUT', body });
 export const saveRule = (org: string, rule: Rule | null, data: RuleInput) => post<Rule>(social(org, 'rules'), { id: rule?.id, rev: rule?.rev, data });
 export const saveReply = (org: string, reply: Saved | null, data: SavedInput) => post<Saved>(social(org, 'replies'), { id: reply?.id, rev: reply?.rev, data });
+export type Sum = { posts: number; likes: number; comments: number; shares: number; views: number };
+export type Totals = {
+  total: Sum; followers: number; accounts: Array<{ connection: string; network: string; name: string; followers: number | null; sum: Sum }>;
+  newest: NetworkPost[]; top: NetworkPost[];
+  boost: {
+    total: Array<{ currency: string; spend: number; impressions: number; clicks: number; ads: number }>;
+    ads: Array<{ id: string; name: string; status: string; currency: string; spend: number; reach: number; clicks: number; url: string }>;
+  };
+};
+/** The public address of a file of the media library, to hand over in a message. */
+export const fileAddress = (org: string, id: string) => post<{ url: string }>(`${orgApi(org)}/media/${enc(id)}/address`, {});
 export const removeFrom = (org: string, list: 'rules' | 'replies', id: string) => request<unknown>(social(org, `${list}/${enc(id)}`), { method: 'DELETE' });
 export const decideAction = (org: string, id: string, yes: boolean, text?: string) => post<Action>(social(org, `actions/${enc(id)}/decide`), { yes, text });
 

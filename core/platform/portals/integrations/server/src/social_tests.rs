@@ -281,12 +281,79 @@ async fn linkedin_gets_pictures_as_files() {
 }
 
 #[tokio::test]
-async fn what_did_not_come_along_is_told_with_the_post() {
-    let taken = || vec![("/2/tweets", ok(json!({ "data": { "id": "77" } })))];
-    let (done, seen) = go("x", &post("", &[A], COMMENT), taken()).await;
-    assert!(done.detail.unwrap().contains("without its picture"));
-    assert_eq!(seen[1].json()["reply"]["in_reply_to_tweet_id"], "77");
+async fn x_gets_the_video_in_pieces_before_the_post() {
+    let file = |mime: &'static str| crate::mock_tests::text(200, "MOVIE", mime);
+    let replies = vec![
+        ("/c.mp4", file("application/octet-stream")),
+        (
+            "/2/media/upload/initialize",
+            ok(json!({ "data": { "id": "501" } })),
+        ),
+        ("/2/media/upload/501/append", ok(json!({ "data": {} }))),
+        (
+            "/2/media/upload/501/finalize",
+            ok(
+                json!({ "data": { "processing_info": { "state": "pending", "check_after_secs": 0 } } }),
+            ),
+        ),
+        (
+            "/2/media/upload",
+            ok(json!({ "data": { "processing_info": { "state": "succeeded" } } })),
+        ),
+        ("/2/tweets", ok(json!({ "data": { "id": "77" } }))),
+    ];
+    let (ctx, seen, live) = mock_live(replies).await;
+    let clip = format!("{}/c.mp4", ctx.base.clone().unwrap());
+    let mut c = account("x");
+    let done = adapters::send(&ctx, &mut c, &post("reel", &[&clip], COMMENT)).await;
+    let done = done.unwrap();
+    assert_eq!((done.reference.as_str(), done.detail), ("77", None));
+    let all = seen.lock().unwrap().clone();
+    assert_eq!(
+        all[1].json(),
+        json!({ "media_type": "video/mp4", "total_bytes": 5, "media_category": "tweet_video" })
+    );
+    assert!(
+        all[2]
+            .header("content-type")
+            .starts_with("multipart/form-data; boundary=")
+    );
+    assert!(
+        all[2].body.contains("name=\"segment_index\"\r\n\r\n0\r\n")
+            && all[2].body.contains("MOVIE")
+    );
+    assert!(all[4].query.contains("media_id=501"));
+    assert_eq!(all[5].json()["media"], json!({ "media_ids": ["501"] }));
+    assert_eq!(all[6].json()["reply"]["in_reply_to_tweet_id"], "77");
 
+    // An account from before the upload permission is told what to do, and nothing is posted.
+    answer(
+        &live,
+        "/2/media/upload/initialize",
+        (403, json!({ "detail": "Forbidden" }), vec![]),
+    );
+    let before = seen.lock().unwrap().len();
+    let no = adapters::send(&ctx, &mut c, &post("", &[&clip], "")).await;
+    assert!(no.unwrap_err().contains("Authorize"));
+    assert_eq!(seen.lock().unwrap().len(), before + 2);
+
+    // A video X cannot read stops the post too.
+    answer(
+        &live,
+        "/2/media/upload/initialize",
+        ok(json!({ "data": { "id": "501" } })),
+    );
+    answer(
+        &live,
+        "/2/media/upload/501/finalize",
+        ok(json!({ "data": { "processing_info": { "state": "failed" } } })),
+    );
+    let no = adapters::send(&ctx, &mut c, &post("", &[&clip], "")).await;
+    assert!(no.unwrap_err().contains("could not process"));
+}
+
+#[tokio::test]
+async fn what_did_not_come_along_is_told_with_the_post() {
     let replies = vec![
         (
             "/v27.0/9/photos",
@@ -316,7 +383,9 @@ async fn a_format_a_network_lacks_is_refused_before_anything_is_sent() {
     let eleven = [A; 11];
     let same = ["https://x.example/a.jpg"];
     for (network, out, says) in [
-        ("x", post("carousel", &[A, B], ""), "takes no carousel"),
+        ("x", post("carousel", &[A, CLIP], ""), "pictures only"),
+        ("x", post("carousel", &[A; 5], ""), "2 to 4"),
+        ("x", post("story", &[A], ""), "takes no story"),
         ("threads", post("story", &[A], ""), "takes no story"),
         ("linkedin", post("reel", &[CLIP], ""), "takes no reel"),
         ("facebook", post("poll", &[A], ""), "Unknown format"),

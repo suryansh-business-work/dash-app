@@ -34,6 +34,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .merge(super::followers::router())
         .route("/o/{org}/social/accounts", get(accounts_route))
+        .route("/o/{org}/social/totals", get(totals_route))
         .route("/o/{org}/social/accounts/{id}/sync", post(sync_route))
         .route(
             "/o/{org}/social/accounts/{id}/pages",
@@ -204,6 +205,11 @@ struct Keep<T> {
     id: Option<String>,
     rev: Option<i64>,
     data: T,
+}
+
+async fn totals_route(State(st): State<AppState>, h: HeaderMap, Path(org): Path<String>) -> Res {
+    viewer(&st, &h, &org).await?;
+    Ok(Json(accounts::totals(&st.records, &org).await?))
 }
 
 async fn rules_route(State(st): State<AppState>, h: HeaderMap, Path(org): Path<String>) -> Res {

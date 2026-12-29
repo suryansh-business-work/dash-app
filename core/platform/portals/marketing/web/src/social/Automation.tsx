@@ -23,7 +23,7 @@ import { automationSchema } from '../schemas.ts';
 import { Insights } from '../planner/Insights.tsx';
 import {
   accountName, accountPosts, choosePage, decideAction, insightsPath, LANGUAGES, pagesOf, saveAutomation, social, syncAccount, when,
-  type Account, type Accounts as AccountList, type Action, type Actions, type Automation as Settings, type AutomationView, type NetworkPage, type NetworkPost,
+  type Account, type Accounts as AccountList, type Action, type Actions, type Automation as Settings, type AutomationView, type NetworkPage, type NetworkPost, type Totals,
 } from './api.ts';
 import { Rules } from './Rules.tsx';
 
@@ -223,6 +223,7 @@ function Accounts() {
   if (!list.data) return list.error ? <Problem error={list.error} retry={list.reload} /> : <Loading />;
   return (
     <Stack spacing={2}>
+      <AllTogether />
       {list.data.accounts.length === 0 && (
         <Empty>No account is connected. Connect one in the Integrations portal and switch on “Read figures and comments” there; followers, posts and comments come here by themselves.</Empty>
       )}
@@ -230,6 +231,35 @@ function Accounts() {
     </Stack>
   );
 }
+
+/** Likes, comments, shares and views of every post that was read, on all accounts together. */
+function AllTogether() {
+  const { org } = usePortal();
+  const totals = useApi<Totals>(social(org.slug, 'totals'));
+  const t = totals.data?.total;
+  const boost = totals.data?.boost;
+  if (!t || !boost || t.posts + boost.ads.length === 0) return null;
+  const line = [figure(totals.data!.followers, 'followers'), figure(t.likes, 'likes'), figure(t.comments, 'comments'), figure(t.shares, 'shares'), figure(t.views, 'views')];
+  return (
+    <Paper variant="outlined" component="section" aria-label="All accounts together" sx={{ p: 2 }}>
+      <Typography sx={{ fontWeight: 600 }}>All accounts together, {formatValue(t.posts, 'number')} posts</Typography>
+      <Typography variant="body2">{line.filter(Boolean).join(' · ')}</Typography>
+      {boost.total.map((b) => (
+        <Typography key={b.currency} variant="body2" sx={{ fontWeight: 600, mt: 1 }}>
+          Spent on boosts and ads: {money(b.spend, b.currency)} · {formatValue(b.impressions, 'number')} times shown · {formatValue(b.clicks, 'number')} clicks
+        </Typography>
+      ))}
+      {boost.ads.slice(0, 5).map((a) => (
+        <Typography key={a.id} variant="caption" component="p" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
+          {a.name || 'An ad'}: {money(a.spend, a.currency)}, reached {formatValue(a.reach, 'number')}, {a.status.toLowerCase()}
+          {a.url && <Link href={a.url} target="_blank" rel="noopener noreferrer" sx={{ ml: 1 }}>Open</Link>}
+        </Typography>
+      ))}
+    </Paper>
+  );
+}
+
+const money = (n: number, currency: string) => `${currency} ${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
 
 function AccountCard({ account: a, canManage, reload }: Readonly<{ account: Account; canManage: boolean; reload: () => void }>) {
   const [choosing, setChoosing] = useState(false);

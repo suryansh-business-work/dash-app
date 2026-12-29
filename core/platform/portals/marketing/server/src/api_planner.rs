@@ -876,7 +876,6 @@ pub async fn detail(records: &Records, org: &str, id: &str) -> ApiResult<Value> 
     Ok(json!({
         "post": p.json(),
         "problems": problems,
-        "note": planner::left_out(&p.values),
         "facts": planner::facts(&p.values, &others, clock(records, org).await?),
         "check": check,
         "analysis": analysis,
@@ -1078,8 +1077,8 @@ pub async fn picture_address(
     let id = &m.id;
     let file = picture_of(module, m).cloned().unwrap_or_default();
     let mime = file["mime"].as_str().unwrap_or_default();
-    if !mime.starts_with("image/") {
-        return Err(refuse("Pick a picture."));
+    if !(mime.starts_with("image/") || module == "media" && mime == "application/pdf") {
+        return Err(refuse("Pick a picture or a PDF."));
     }
     let sig = rules::sign(
         &signing_key(&records.db).await?,

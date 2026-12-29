@@ -413,6 +413,66 @@ pub async fn insights_of(records: &Records, org: &str, id: &str, by: &str) -> Ap
     insights(records, org, &p.connection, &p.post, by).await
 }
 
+/// What people did with a set of posts.
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Sum {
+    posts: i64,
+    likes: i64,
+    comments: i64,
+    shares: i64,
+    views: i64,
+}
+
+impl Sum {
+    fn add(&mut self, p: &Post) {
+        self.posts += 1;
+        self.likes += p.likes.unwrap_or(0);
+        self.comments += p.comments.unwrap_or(0);
+        self.shares += p.shares.unwrap_or(0);
+        self.views += p.views.unwrap_or(0);
+    }
+}
+
+/// How many posts are listed.
+const SHOWN: usize = 50;
+
+/// The likes, comments, shares and views of every post that was read, in all and by account, with the newest posts
+/// and those people liked most. A network hands out its latest 25 posts, so older ones keep their last figures.
+pub async fn totals(records: &Records, org: &str) -> ApiResult<Value> {
+    let mut posts = store::find::<Post>(records, org, doc! {}).await?;
+    posts.sort_by_key(|p| std::cmp::Reverse(p.data.at));
+    let mut total = Sum::default();
+    let mut followers = 0;
+    let mut accounts = Vec::new();
+    for a in all(records, org).await? {
+        let a = a.data;
+        let mut sum = Sum::default();
+        for p in posts.iter().filter(|p| p.data.connection == a.connection) {
+            sum.add(&p.data);
+            total.add(&p.data);
+        }
+        followers += a.followers.unwrap_or(0);
+        accounts.push(
+            json!({ "connection": a.connection, "network": a.network, "name": a.title(),
+            "followers": a.followers, "sum": sum }),
+        );
+    }
+    // Posts of an account that was taken away are history, not part of what the organization has now.
+    let here: Vec<&str> = accounts
+        .iter()
+        .filter_map(|a| a["connection"].as_str())
+        .collect();
+    posts.retain(|p| here.contains(&p.data.connection.as_str()));
+    let newest: Vec<Value> = posts.iter().take(SHOWN).map(Row::json).collect();
+    posts.sort_by_key(|p| std::cmp::Reverse(p.data.likes.unwrap_or(0)));
+    let top: Vec<Value> = posts.iter().take(10).map(Row::json).collect();
+    let boost = super::ads::spent(records, org).await?;
+    Ok(
+        json!({ "total": total, "followers": followers, "accounts": accounts, "newest": newest, "top": top, "boost": boost }),
+    )
+}
+
 pub async fn list(records: &Records, org: &str) -> ApiResult<Vec<Value>> {
     Ok(all(records, org).await?.iter().map(Row::json).collect())
 }

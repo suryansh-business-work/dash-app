@@ -190,6 +190,11 @@ fn reads() -> Vec<McpTool> {
             },
         ),
         McpTool::read(
+            "get_social_totals",
+            "Likes, comments, shares and views of every post that was read, in all and for each account, with followers, the newest 50 posts and the 10 most liked; under `boost` the money spent on boosted posts and ads in each currency with the 50 dearest ads.",
+            |c: ToolCall, _: Nothing| async move { accounts::totals(&c.state.records, &c.org).await },
+        ),
+        McpTool::read(
             "get_comment_context",
             "One comment of the `inbox` module with its whole text, the post it is under, what may be done with it and every answer so far.",
             |c: ToolCall, a: ById| async move {

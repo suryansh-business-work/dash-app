@@ -125,10 +125,9 @@ describe('Post drawer', () => {
 
   it('deletes a published post at its network, and says what the network answered', async () => {
     const out = { status: 'published', network: 'x', error: 'The post is out, its first comment is not: Not allowed', mediaUrl: 'https://cdn.example/a.jpg', mediaUrls: 'https://cdn.example/b.jpg', format: 'carousel', firstComment: 'Book now', altText: 'Our door', collaborators: ['ben', 'cafe.one'] };
-    const { api, onChanged } = open(detail(out, { note: 'X takes no picture' }), { [`POST ${P}/do/take-down`]: { post: {} } });
+    const { api, onChanged } = open(detail(out), { [`POST ${P}/do/take-down`]: { post: {} } });
     expect((await screen.findByText(out.error)).closest('.MuiAlert-root')).toHaveClass('MuiAlert-colorWarning');
     for (const text of ['Carousel', 'Book now', 'Our door', '@ben, @cafe.one', 'Open picture or video 1', 'Open picture or video 2']) expect(screen.getByText(text)).toBeInTheDocument();
-    expect(screen.queryByText(/takes no picture/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Publish by hand' })).toBeNull();
     await press('Delete at the network');
     expect(await screen.findByRole('dialog', { name: 'Delete this post on X?' })).toBeInTheDocument();
@@ -144,17 +143,16 @@ describe('Post drawer', () => {
     expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
   });
 
-  it('offers nothing where the network cannot delete, and says before what it leaves out', async () => {
+  it('offers nothing where the network cannot delete', async () => {
     const first = open(detail({ status: 'published', network: 'instagram' }));
     expect(await screen.findByRole('button', { name: 'Copy' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Delete at the network' })).toBeNull();
     expect(first.api.to(`GET ${P}`)).toHaveLength(1);
   });
 
-  it('says before a post goes out what its network leaves out', async () => {
-    open(detail({ network: 'x', mediaUrl: 'https://cdn.example/a.jpg' }, { note: 'X takes no picture or video from here: the post goes out without it' }));
-    expect(await screen.findByText('X takes no picture or video from here: the post goes out without it.')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Open the picture or video' })).toBeInTheDocument();
+  it('shows the one picture or video of a post', async () => {
+    open(detail({ network: 'x', mediaUrl: 'https://cdn.example/a.jpg' }));
+    expect(await screen.findByRole('link', { name: 'Open the picture or video' })).toBeInTheDocument();
   });
 
   it('gives a task to publish by hand', async () => {

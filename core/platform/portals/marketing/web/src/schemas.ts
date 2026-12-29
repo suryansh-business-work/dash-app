@@ -269,8 +269,10 @@ export const savedReplySchema = y.object({
 const fewWords = () => y.array().of(y.string().required().max(40, 'Keep a word under 40 characters')).default([]);
 export const ruleSchema = y.object({
   name: rules.text(80).required('Give the rule a name'), on: y.boolean(), trigger: y.string().required(),
-  words: fewWords().max(20, 'Use at most 20 words').when('trigger', ([t], s) => (t === 'welcome' ? s : s.min(1, 'Write at least one word'))),
+  any: y.boolean(), posts: y.array().of(y.string().required()).default([]),
+  words: fewWords().max(20, 'Use at most 20 words').when(['trigger', 'any'], ([t, any], s) => (t === 'welcome' || (t === 'comment' && any) ? s : s.min(1, 'Write at least one word'))),
   exact: y.boolean(), action: y.string().required(), text: message(1000).required('Write the answer'),
+  link: y.string().default('').max(500, 'Keep the address under 500 characters').matches(/^(https:\/\/[^\s{}]+)?$/, 'Give an https address'), public: rules.text(500),
   accounts: y.array().of(y.string().required()).default([]), approve: y.boolean(),
 });
 export const automationSchema = y.object({

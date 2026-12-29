@@ -2910,6 +2910,19 @@
           "help": "For first comments under posts, replies, and hiding or deleting comments. Asks for pages_manage_engagement. Press Authorize again after switching it on."
         },
         {
+          "key": "read_ads",
+          "label": "Read ad spend",
+          "secret": false,
+          "required": false,
+          "type": "select",
+          "options": [
+            "no",
+            "yes"
+          ],
+          "default": "no",
+          "help": "What boosted posts and ads cost, with their reach and clicks, reaches Marketing every 15 minutes. Asks for ads_read, which your Meta app needs for the ad account. Press Authorize again after switching it on, and again when Meta ends the sign-in (about every 60 days)."
+        },
+        {
           "key": "read_social",
           "label": "Read figures and comments",
           "secret": false,
@@ -3321,6 +3334,7 @@
           "tweet.read",
           "tweet.write",
           "users.read",
+          "media",
           "offline.access"
         ],
         "params": {},

@@ -124,14 +124,13 @@ export function PostDrawer({ id, planner, onClose, onEdit, onChanged }: Props) {
   );
 }
 
-/** What somebody has to know first: what went wrong, what is missing and what the network leaves out. */
-function Notes({ detail: { post: { values: v }, problems, note }, before }: Readonly<{ detail: PostDetail; before: boolean }>) {
+/** What somebody has to know first: what went wrong and what is missing. */
+function Notes({ detail: { post: { values: v }, problems }, before }: Readonly<{ detail: PostDetail; before: boolean }>) {
   const missing = Object.values(problems);
   return (
     <>
       {str(v.error) && <Alert severity={v.status === 'published' ? 'warning' : 'error'}>{str(v.error)}</Alert>}
       {before && missing.length > 0 && <Alert severity="warning">Before it can go out: {missing.join('. ')}.</Alert>}
-      {before && note && <Alert severity="info">{note}.</Alert>}
       {v.status === 'removing' && <Alert severity="info">The network is asked to delete it. Open the post again in a moment to see the answer.</Alert>}
     </>
   );

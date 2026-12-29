@@ -970,3 +970,49 @@ async fn an_ai_app_reads_an_account_and_subscribes_after_a_yes() {
     );
     h.drop().await;
 }
+
+#[tokio::test]
+async fn what_boosted_posts_cost_is_told_when_it_changes() {
+    let ads = |spend: &str| {
+        ok(
+            json!({ "data": [{ "id": "a1", "name": "Boost", "effective_status": "ACTIVE",
+            "creative": { "effective_object_story_id": "9_7" },
+            "insights": { "data": [{ "spend": spend, "impressions": "900", "reach": "700", "clicks": "12" }] } }] }),
+        )
+    };
+    let replies = vec![
+        (
+            "/v27.0/9",
+            ok(json!({ "name": "Acme", "followers_count": 4 })),
+        ),
+        (
+            "/v27.0/me/adaccounts",
+            ok(
+                json!({ "data": [{ "account_id": "5", "name": "Acme ads", "currency": "INR" }, { "account_id": "../x" }] }),
+            ),
+        ),
+        ("/v27.0/act_5/ads", ads("120.50")),
+    ];
+    let (h, ext, seen, live) = world(replies).await;
+    let off = json!({ "manage_posts": "no", "read_social": "no", "direct_messages": "no", "read_mentions": "no", "read_ads": "yes" });
+    account(&h, &ext, "facebook", off).await;
+    run(&h, &ext).await;
+    run(&h, &ext).await;
+    let told = values(&h, "integrations.social-ads.updated").await;
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(
+        told[0]["ads"],
+        json!([{ "id": "a1", "name": "Boost", "status": "ACTIVE", "adAccount": "Acme ads", "currency": "INR",
+            "spend": 120.5, "impressions": 900, "reach": 700, "clicks": 12, "url": "https://www.facebook.com/9_7" }])
+    );
+    // The person's token is used, not the Page's.
+    let all = seen.lock().unwrap().clone();
+    let asked = all.iter().find(|s| s.path == "/v27.0/act_5/ads").unwrap();
+    assert_eq!(asked.auth, "Bearer tok-secret");
+    answer(&live, "/v27.0/act_5/ads", ads("300"));
+    run(&h, &ext).await;
+    let told = values(&h, "integrations.social-ads.updated").await;
+    assert_eq!(told.len(), 2);
+    assert_eq!(told[1]["ads"][0]["spend"], 300.0);
+    h.drop().await;
+}

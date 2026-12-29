@@ -971,6 +971,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `integrations.settlements.created` | Settlements | Finance |
 | `integrations.shipping-answers.created` | Shipping answers | Ecomm |
 | `integrations.social-accounts.updated` | Social accounts | Marketing |
+| `integrations.social-ads.updated` | Social ads | Marketing |
 | `integrations.social-answers.created` | Social answers | Marketing |
 | `integrations.social-comments.created` | Social comments | Marketing |
 | `integrations.social-mentions.created` | Social mentions | Marketing |
@@ -1231,6 +1232,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `integrations.social-messages.#` | Integrations | Social messages | own code |
 | `integrations.social-mentions.#` | Integrations | Social mentions | own code |
 | `integrations.social-answers.#` | Integrations | Social answers | own code |
+| `integrations.social-ads.#` | Integrations | Social ads | own code |
 | `ecomm.reviews.*` | Ecomm | Reviews | own code |
 | `bookings.bookings.*` | Bookings | Bookings | own code |
 | `uploads.files.created`, `.updated`, `.deleted` | Uploads | Files, A file was added | own code |
