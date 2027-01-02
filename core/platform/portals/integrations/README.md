@@ -107,6 +107,12 @@ X takes files before the post, in pieces (pictures up to 5 MB, GIFs 15 MB, video
 permission: a connection made before this has to be authorized again, and until then a post with a picture or video fails
 with that reason instead of going out without it.
 
+**Instagram's two logins.** With the connection's **Login configuration ID** empty, Instagram's own login is used
+(`graph.instagram.com`). Newer Meta apps offer only Unified login: with the ID filled, Authorize opens Facebook's dialog with that
+configuration, the app's ID and secret are the Meta ones, the first account shared with it (or the one in **Instagram username**)
+is connected, and every call goes to `graph.facebook.com`. Its system-user token is not refreshed here. Tried only against a
+stand-in for Meta; webhooks and direct messages with it are the least certain.
+
 **Which Page (`pages.rs`).** One sign-in at Facebook or LinkedIn may reach several Pages. The connection posts as the one in its
 field Page ID, else the first; **Choose the Page** in its menu (or `social.pages` and `social.choose-page` below) changes it without
 signing in again. A LinkedIn connection posts as the member who signs in, or as a company Page with **Post as** set to page: that

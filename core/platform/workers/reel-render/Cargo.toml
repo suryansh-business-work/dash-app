@@ -10,6 +10,7 @@ name = "worker-reel-render"
 path = "src/main.rs"
 
 [dependencies]
+futures = "0.3.34"
 portal-engine = { path = "../../engine" }
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls"] }
 serde = { version = "1.0.230", features = ["derive"] }

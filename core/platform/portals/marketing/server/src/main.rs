@@ -520,6 +520,15 @@ impl Extension for Marketing {
                 },
             ),
             Schedule::every(
+                "marketing.publishing",
+                Duration::from_secs(60),
+                |records: Records| async move {
+                    jobs::publishing(&records, util::now_ms())
+                        .await
+                        .map_err(|e| e.message)
+                },
+            ),
+            Schedule::every(
                 "marketing.social",
                 Duration::from_secs(60),
                 |records: Records| async move {

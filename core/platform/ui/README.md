@@ -143,6 +143,7 @@ function NewTeam({ org, onClose, onSaved }: Readonly<{ org: string; onClose: () 
 | Fields | `FormText, FormNumber, FormMoney, FormPassword, FormSelect, FormAutocomplete, FormTags, FormCheckbox, FormCheckboxes, FormSwitch, FormRadio, FormDate, FormDateTime, FormTime, FormPhone, FormColor, FormStaff, FormFile, FormRecordInput` | Each takes `name`, `label`, `hint`, `required` (the mark; the schema decides) and shows its message under itself. `FormText` takes what MUI's `TextField` takes |
 | Any other input | `FormField, useFormField` | `<FormField<string> name="body">{({ value, onChange, onBlur, inputRef, error }) => …}</FormField>` |
 | Rows | `FormRows` | A list in the form: add, remove, `reorderable`, `min`, `max`, `rowTitle`; `nameOf('email')` names a field of the row |
+| Dates and times | `DatePickerLayer` | `PortalApp` mounts it: a press on any date, date-and-time, time or month input opens the MUI calendar or clock instead of the browser's. The input and its value stay as they are, so a page does nothing for it |
 | Schemas | `y, rules` | Yup with plain messages, and what many forms share: `rules.text, textOrNull, email, phone, url, day, whole, money`. A message is a plain string (it goes through `t()`), or a function when it has values in it |
 | A module's fields | `recordSchema` | The schema the generic record form uses: the server's rules for each field type |
 

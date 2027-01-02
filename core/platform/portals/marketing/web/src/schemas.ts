@@ -4,6 +4,7 @@
  */
 import { rules, y } from '@dashapp/platform-ui';
 import type { Group } from './api.ts';
+import type { PostSettings } from './planner/api.ts';
 import { groupsProblem } from './filters.ts';
 
 // ---- Campaigns ----
@@ -325,6 +326,7 @@ export const composeSchema = y.object({
   media: rules.text(2000), more: y.string().default(''), alt: rules.text(1000), collaborators: y.array().of(y.string().required()).default([]).max(3, 'Name at most 3 accounts'), comment: rules.text(10_000), link: rules.url(), campaign: y.string().default(''), action: y.string().default(''),
   at: y.string().default('').when('action', ([action], plain) => (action === 'schedule' ? plain.required('Pick a day and time') : plain)),
   captions: y.mixed<Record<string, string>>().default({}), formats: y.mixed<Record<string, string>>().default({}),
+  settings: y.mixed<PostSettings>().required(),
 });
 
 // ---- Competitors ----
@@ -369,7 +371,7 @@ export const bannerSchema = y.object({
   name: rules.text(80).required('Give the banner a name.'), headline: rules.text(60).required('Write the headline.'), ctaText: rules.textOrNull(18),
   size: y.string().required(), style: y.string().required(), status: y.string().required(),
   background: rules.textOrNull(), photo: rules.textOrNull(), logo: rules.textOrNull(), logo2: rules.textOrNull(), logo3: rules.textOrNull(), sticker: rules.textOrNull(),
-  placement: y.string().required(), textAt: y.string().required(), campaign: rules.textOrNull(),
+  placement: y.string().required(), textAt: y.string().required(), campaign: rules.textOrNull(), everySize: y.boolean().required(),
 });
 
 // ---- Preferences and notifications ----

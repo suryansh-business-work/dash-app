@@ -60,6 +60,8 @@ impl Uploads {
             .post(format!("{}/api/internal/posting-address/{org}", self.at))
             .bearer_auth(&self.token)
             .header(SERVICE, "marketing")
+            // Every write of a portal asks for it (`http::write_guard`).
+            .header("x-portal-request", "1")
             .header(ACTOR, actor)
             .header("content-type", "application/json")
             .body(json!({ "url": url }).to_string())
@@ -125,6 +127,10 @@ mod tests {
     async fn stand_in() -> Uploads {
         let answer = |Path(org): Path<String>, h: HeaderMap, Json(b): Json<Value>| async move {
             assert_eq!(h["authorization"], "Bearer secret");
+            assert_eq!(
+                h["x-portal-request"], "1",
+                "Uploads refuses a write without it"
+            );
             assert_eq!(
                 (&h[SERVICE], &h[ACTOR]),
                 (&"marketing".parse().unwrap(), &NOBODY.parse().unwrap())

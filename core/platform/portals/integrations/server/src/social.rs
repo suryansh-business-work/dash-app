@@ -3,12 +3,13 @@
 //! What a network cannot do is refused before anything is sent. A first comment is written after the post is out: when
 //! that fails, the post stays published and the reason is told with it.
 
-use crate::adapters::{Outbound, PostExtra, Sent};
+use crate::adapters::{Outbound, PostExtra, PostSettings, Sent};
 use crate::dispatch::MODULE;
 use crate::http::{Ctx, json_or_error, truncate};
 use crate::oauth::{self, META, value_str};
 use crate::pages::{author, company};
 use crate::providers::Category;
+use crate::social_read as read;
 use crate::store::{self, Conn};
 use crate::{Integrations, calls, dispatch};
 use futures::StreamExt;
@@ -176,6 +177,7 @@ struct Post<'a> {
     alt: &'a str,
     /// Instagram accounts the post is shared with.
     with: &'a [String],
+    set: &'a PostSettings,
 }
 
 impl Post<'_> {
@@ -308,6 +310,7 @@ pub async fn publish(ctx: &Ctx, conn: &mut Conn, out: &Outbound) -> Result<Sent,
         first_comment,
         alt_text,
         collaborators,
+        settings,
     } = extra.as_ref();
     let mut all: Vec<&str> = media.iter().map(String::as_str).collect();
     // The picture of the post leads, unless it is in the list already.
@@ -330,6 +333,7 @@ pub async fn publish(ctx: &Ctx, conn: &mut Conn, out: &Outbound) -> Result<Sent,
         },
         alt: alt_text.trim(),
         with: collaborators,
+        set: settings,
     };
     let comment = first_comment.trim();
     check(&network, &conn.provider.name, &post, comment)?;
@@ -410,12 +414,15 @@ async fn facebook(ctx: &Ctx, conn: &Conn, p: &Post<'_>) -> Result<Sent, String> 
             .header("Authorization", format!("OAuth {token}"))
             .header("file_url", p.media[0]);
         sent(load).await?;
-        let end = [
+        let mut end = vec![
             ("upload_phase", "finish".to_owned()),
             ("video_id", id.clone()),
             ("video_state", "PUBLISHED".to_owned()),
             ("description", p.words()),
         ];
+        if p.set.ai_generated {
+            end.push(("is_ai_generated", "true".to_owned()));
+        }
         let v = form(ctx, &edge, &token, &end).await?;
         let post = of(&v);
         let link = (p.format == "reel").then(|| format!("https://www.facebook.com/reel/{id}"));
@@ -457,10 +464,10 @@ async fn facebook(ctx: &Ctx, conn: &Conn, p: &Post<'_>) -> Result<Sent, String> 
 
 async fn instagram(ctx: &Ctx, conn: &mut Conn, p: &Post<'_>) -> Result<Sent, String> {
     let (token, _) = oauth::access_token(ctx, conn).await?;
-    let base = format!("https://graph.instagram.com/{META}");
-    let user = format!("{base}/{}", conn.account("id"));
+    let user = read::insta(conn, &conn.account("id"));
+    let at_network = |id: &str| read::insta(conn, id);
     let ready = async |id: &str, video: bool| {
-        let url = format!("{base}/{id}?fields=status_code");
+        let url = format!("{}?fields=status_code", at_network(id));
         wait_ready(ctx, &url, &token, "status_code", tries(video)).await
     };
     let make = async |fields: &[(&str, String)]| {
@@ -476,6 +483,12 @@ async fn instagram(ctx: &Ctx, conn: &mut Conn, p: &Post<'_>) -> Result<Sent, Str
     };
     // The accounts named here are asked by Instagram whether the post is theirs too.
     let mut shown = vec![("caption", p.words())];
+    // On the post's own container: never on the pictures inside a carousel.
+    let label = p
+        .set
+        .ai_generated
+        .then(|| ("is_ai_generated", "true".to_owned()));
+    shown.extend(label.clone());
     if !p.with.is_empty() {
         shown.push(("collaborators", json!(p.with).to_string()));
     }
@@ -496,10 +509,17 @@ async fn instagram(ctx: &Ctx, conn: &mut Conn, p: &Post<'_>) -> Result<Sent, Str
             shown.push(("children", children.join(",")));
             make(&shown).await?
         }
-        "story" => make(&[("media_type", "STORIES".to_owned()), at(p.media[0])]).await?,
+        "story" => {
+            let mut fields = vec![("media_type", "STORIES".to_owned()), at(p.media[0])];
+            fields.extend(label);
+            make(&fields).await?
+        }
         _ if p.format == "reel" || p.video() => {
             shown.push(("media_type", "REELS".to_owned()));
             shown.push(("video_url", p.media[0].to_owned()));
+            if p.set.reels_tab_only {
+                shown.push(("share_to_feed", "false".to_owned()));
+            }
             make(&shown).await?
         }
         _ => {
@@ -576,6 +596,22 @@ async fn threads(ctx: &Ctx, conn: &Conn, token: &str, p: &Post<'_>) -> Result<Se
             None => fields.push(("media_type", "TEXT".to_owned())),
         }
     }
+    if p.set.ai_generated {
+        fields.push(("is_made_with_ai", "true".to_owned()));
+    }
+    if p.set.spoiler && !p.media.is_empty() {
+        fields.push(("is_spoiler_media", "true".to_owned()));
+    }
+    if !p.set.topic.is_empty() {
+        fields.push(("topic_tag", p.set.topic.clone()));
+    }
+    let may = match p.set.who_can_reply.as_str() {
+        "everyone" => Some("everyone"),
+        "following" => Some("accounts_you_follow"),
+        "mentioned" => Some("mentioned_only"),
+        _ => None,
+    };
+    fields.extend(may.map(|m| ("reply_control", m.to_owned())));
     let id = thread(ctx, conn, token, &fields, p.video()).await?;
     Ok(published(id, None))
 }
@@ -755,10 +791,15 @@ fn described(id: String, alt: Option<(&'static str, String)>) -> Value {
 
 async fn linkedin(ctx: &Ctx, conn: &mut Conn, p: &Post<'_>) -> Result<Sent, String> {
     let (token, _) = oauth::access_token(ctx, conn).await?;
+    let seen = if p.set.linkedin_visibility == "connections" {
+        "CONNECTIONS"
+    } else {
+        "PUBLIC"
+    };
     let mut body = json!({
-        "author": author(conn), "commentary": p.words(), "visibility": "PUBLIC",
+        "author": author(conn), "commentary": p.words(), "visibility": seen,
         "distribution": { "feedDistribution": "MAIN_FEED", "targetEntities": [], "thirdPartyDistributionChannels": [] },
-        "lifecycleState": "PUBLISHED", "isReshareDisabledByAuthor": false
+        "lifecycleState": "PUBLISHED", "isReshareDisabledByAuthor": p.set.no_reshare
     });
     if p.format == "carousel" {
         let mut pictures = Vec::new();
@@ -828,6 +869,17 @@ async fn x_post(ctx: &Ctx, conn: &mut Conn, p: &Post<'_>) -> Result<Sent, String
             ids.push(x_upload(ctx, &token, address).await?);
         }
         body["media"] = json!({ "media_ids": ids });
+    }
+    if p.set.ai_generated {
+        body["made_with_ai"] = json!(true);
+    }
+    if p.set.paid_partnership {
+        body["paid_partnership"] = json!(true);
+    }
+    match p.set.who_can_reply.as_str() {
+        "following" => body["reply_settings"] = json!("following"),
+        "mentioned" => body["reply_settings"] = json!("mentionedUsers"),
+        _ => {}
     }
     tweet(ctx, conn, &body).await
 }
@@ -984,7 +1036,12 @@ fn x_mime(said: &str, address: &str) -> Option<&'static str> {
 }
 
 async fn youtube(ctx: &Ctx, conn: &mut Conn, p: &Post<'_>) -> Result<Sent, String> {
-    let wanted = visibility(conn);
+    let wanted = match p.set.youtube_visibility.as_str() {
+        "public" => "public",
+        "unlisted" => "unlisted",
+        "private" => "private",
+        _ => visibility(conn),
+    };
     let video = p.media[0];
     let (token, _) = oauth::access_token(ctx, conn).await?;
     let src = ctx
@@ -1010,10 +1067,40 @@ async fn youtube(ctx: &Ctx, conn: &mut Conn, p: &Post<'_>) -> Result<Sent, Strin
     } else {
         p.title.to_owned()
     };
-    let init = ctx.http.post(ctx.url("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status"))
-        .bearer_auth(&token).header("X-Upload-Content-Length", len.to_string()).header("X-Upload-Content-Type", &mime)
-        .json(&json!({ "snippet": { "title": title, "description": p.words(), "categoryId": "22" }, "status": { "privacyStatus": wanted } }))
-        .send().await.map_err(|e| e.to_string())?;
+    let mut about = json!({
+        "snippet": { "title": title, "description": p.words(), "categoryId": "22" },
+        "status": { "privacyStatus": wanted }
+    });
+    let mut url =
+        "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status"
+            .to_owned();
+    // What was not ticked is not declared: the channel's own defaults stand.
+    if p.set.paid_partnership {
+        url.push_str(",paidProductPlacementDetails");
+        about["paidProductPlacementDetails"] = json!({ "hasPaidProductPlacement": true });
+    }
+    if p.set.quiet_upload {
+        url.push_str("&notifySubscribers=false");
+    }
+    if p.set.ai_generated {
+        about["status"]["containsSyntheticMedia"] = json!(true);
+    }
+    if p.set.made_for_kids {
+        about["status"]["selfDeclaredMadeForKids"] = json!(true);
+    }
+    if !p.set.video_tags.is_empty() {
+        about["snippet"]["tags"] = json!(p.set.video_tags);
+    }
+    let init = ctx
+        .http
+        .post(ctx.url(&url))
+        .bearer_auth(&token)
+        .header("X-Upload-Content-Length", len.to_string())
+        .header("X-Upload-Content-Type", &mime)
+        .json(&about)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
     let session = init
         .headers()
         .get("location")
@@ -1054,7 +1141,7 @@ async fn say_first(ctx: &Ctx, conn: &mut Conn, post: &str, text: &str) -> Result
         }
         "instagram" => {
             let (token, _) = oauth::access_token(ctx, conn).await?;
-            let url = format!("https://graph.instagram.com/{META}/{post}/comments");
+            let url = read::insta(conn, &format!("{post}/comments"));
             form(ctx, &url, &token, &message).await?;
         }
         "threads" => {

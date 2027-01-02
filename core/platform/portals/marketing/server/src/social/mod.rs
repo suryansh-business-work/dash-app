@@ -8,6 +8,7 @@
 mod accounts;
 mod ads;
 mod api;
+mod audit;
 mod automation;
 pub mod chats;
 pub mod comments;
@@ -24,6 +25,8 @@ mod tests;
 mod tools;
 mod tracked;
 mod triage;
+
+pub use ads::spent as ad_spend;
 
 pub use api::router;
 pub use people::LEAD;

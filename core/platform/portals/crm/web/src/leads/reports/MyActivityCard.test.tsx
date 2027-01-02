@@ -86,6 +86,8 @@ describe('Your recent activity', () => {
   });
 
   it('draws a chart per day for a month and per month for a year', async () => {
+    // In January a month and a year so far are the same days, which are asked only once: so this runs in November.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 10, 18, 12) });
     const days = [{ period: '2026-11-01', calls: 1, statusChanges: 0, manualLogs: 2 }, { period: '2026-11-02', calls: 2, statusChanges: 1, manualLogs: 2 }];
     const api = mockApi({ [KEY]: answer({ trend: days }) });
     show();
@@ -96,6 +98,7 @@ describe('Your recent activity', () => {
     await choose('Year');
     expect((await screen.findAllByText('Month by month')).length).toBeGreaterThan(0);
     expect(screen.getByRole('status')).toHaveTextContent(String(new Date().getFullYear()));
+    vi.useRealTimers();
   });
 
   it('asks for both custom days, and says when nothing happened', async () => {

@@ -88,6 +88,28 @@ pub struct PostExtra {
     pub alt_text: String,
     /// Instagram accounts the post is shared with.
     pub collaborators: Vec<String>,
+    pub settings: PostSettings,
+}
+
+/// What a post is set to at its network; each network reads what it has.
+#[derive(Debug, Clone, Default, PartialEq, serde::Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PostSettings {
+    pub ai_generated: bool,
+    /// "everyone", "following" or "mentioned"; empty for the network's own.
+    pub who_can_reply: String,
+    pub topic: String,
+    pub spoiler: bool,
+    pub paid_partnership: bool,
+    pub reels_tab_only: bool,
+    /// "public" or "connections".
+    pub linkedin_visibility: String,
+    pub no_reshare: bool,
+    /// "public", "unlisted" or "private"; empty for what the connection says.
+    pub youtube_visibility: String,
+    pub made_for_kids: bool,
+    pub video_tags: Vec<String>,
+    pub quiet_upload: bool,
 }
 
 /// What a portal asked to send.
@@ -333,12 +355,8 @@ pub async fn test(ctx: &Ctx, conn: &mut Conn) -> Result<String, String> {
         }
         "instagram" => {
             let (token, _) = oauth::access_token(ctx, conn).await?;
-            let me = get(
-                ctx,
-                &format!("https://graph.instagram.com/{META}/me?fields=user_id,username"),
-                &token,
-            )
-            .await?;
+            let url = format!("{}?fields=username", crate::social_read::insta(conn, "me"));
+            let me = get(ctx, &url, &token).await?;
             Ok(format!("Connected as @{}.", value_str(&me["username"])))
         }
         "threads" => {

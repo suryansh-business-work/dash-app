@@ -4,12 +4,15 @@ import Alert from '@mui/material/Alert';
 import Link from '@mui/material/Link';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
+import { useEffect, useRef } from 'react';
 import { Empty, Status } from '../common.tsx';
 import { exportsPath, startExport, type Job, type Reel } from './api.ts';
 import { exportSchema } from './schemas.ts';
 
 const FORMATS = [{ value: 'mp4', label: 'MP4 video' }, { value: 'webm', label: 'WebM video' }];
 const SIZES = [{ value: '1080p', label: '1080p, full size' }, { value: '720p', label: '720p, lighter' }];
+/** How often a waiting or rendering job is read again. */
+const EVERY_MS = 4000;
 
 export function Exports({ reel, locked, reload }: Readonly<{ reel: Reel; locked: boolean; reload: () => void }>) {
   const { org } = usePortal();
@@ -23,6 +26,20 @@ export function Exports({ reel, locked, reload }: Readonly<{ reel: Reel; locked:
     },
   });
   const items = jobs.data?.items ?? [];
+  // Follows the jobs by itself while one is under way; when the last one ends, the reel is read again too.
+  const waiting = items.some((j) => j.status === 'queued' || j.status === 'rendering');
+  const followed = useRef(false);
+  const again = jobs.reload;
+  useEffect(() => {
+    if (!waiting) {
+      if (followed.current) reload();
+      followed.current = false;
+      return undefined;
+    }
+    followed.current = true;
+    const tick = setInterval(again, EVERY_MS);
+    return () => clearInterval(tick);
+  }, [waiting, again, reload]);
   return (
     <Stack spacing={2}>
       <Alert severity="info">Exporting adds a job to the queue. The reel renderer makes the video file and keeps it in Uploads; when it has finished, the file shows here.</Alert>

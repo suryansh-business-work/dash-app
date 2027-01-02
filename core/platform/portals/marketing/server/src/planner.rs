@@ -5,6 +5,7 @@
 use crate::util::{
     DAY_MS, HOUR_MS, MINUTE_MS, hour_of, instant, list, num, parse_instant, round1, text,
 };
+use portal_engine::mcp::schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -135,7 +136,7 @@ fn ends(url: &str, with: &[&str]) -> bool {
         .is_some_and(|(_, e)| with.contains(&e.to_lowercase().as_str()))
 }
 
-fn is_picture(url: &str) -> bool {
+pub fn is_picture(url: &str) -> bool {
     ends(url, &IMAGES)
 }
 
@@ -255,7 +256,8 @@ pub fn problems(v: &Map<String, Value>) -> Vec<(&'static str, String)> {
         )),
         _ => {}
     }
-    for (k, m) in shape(r, v, &all).into_iter().chain(extras(r, v)) {
+    let more = extras(r, v).into_iter().chain(settings(v));
+    for (k, m) in shape(r, v, &all).into_iter().chain(more) {
         // One reason for a field is enough.
         if !out.iter().any(|(had, _)| *had == k) {
             out.push((k, m));
@@ -276,6 +278,127 @@ pub fn handles(all: &[String]) -> Vec<String> {
 /// Instagram shows several accounts on one post; a story has no such thing.
 pub fn takes_collaborators(network: &str, format: &str) -> bool {
     network == "instagram" && format != "story"
+}
+
+/// What a post may be set to beyond its words. Each setting goes only to the networks that have it.
+#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+#[schemars(crate = "portal_engine::mcp::schemars")]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+pub struct Settings {
+    /// Label it as made with AI: Instagram, Threads, X and YouTube; on Facebook reels and video stories only.
+    pub ai_generated: bool,
+    /// Who may answer on Threads and X: "everyone", "following" or "mentioned".
+    pub who_can_reply: String,
+    /// The topic on Threads: up to 50 characters, without dots or "&".
+    pub topic: String,
+    /// Threads hides the picture or video behind a spoiler warning.
+    pub spoiler: bool,
+    /// X and YouTube say it is a paid promotion.
+    pub paid_partnership: bool,
+    /// An Instagram reel stays on the Reels tab and out of the feed.
+    pub reels_tab_only: bool,
+    /// LinkedIn: "public" or "connections".
+    pub linkedin_visibility: String,
+    /// LinkedIn lets nobody repost it.
+    pub no_reshare: bool,
+    /// YouTube: "public", "unlisted" or "private". Left out: what the connection says.
+    pub youtube_visibility: String,
+    /// The YouTube video is made for children.
+    pub made_for_kids: bool,
+    /// The tags of the YouTube video.
+    pub video_tags: Vec<String>,
+    /// YouTube does not tell subscribers about the video.
+    pub quiet_upload: bool,
+}
+
+impl Settings {
+    /// The fields of one network's post: what the network does not take is left empty.
+    pub fn fields(&self, network: &str, format: &str, picture: bool) -> Vec<(&'static str, Value)> {
+        let has = |on: &[&str]| on.contains(&network);
+        let flag = |on: &[&str], set: bool| {
+            if set && has(on) {
+                json!(true)
+            } else {
+                Value::Null
+            }
+        };
+        let word = |on: &[&str], set: &str| match set.trim() {
+            "" => Value::Null,
+            w if has(on) => json!(w),
+            _ => Value::Null,
+        };
+        // Facebook has the label on the video calls of reels and stories only.
+        let label = has(&["instagram", "threads", "x", "youtube"])
+            || network == "facebook" && (format == "reel" || format == "story" && !picture);
+        let tags: Vec<&str> = self
+            .video_tags
+            .iter()
+            .map(|t| t.trim())
+            .filter(|t| !t.is_empty() && network == "youtube")
+            .collect();
+        vec![
+            (
+                "aiGenerated",
+                if self.ai_generated && label {
+                    json!(true)
+                } else {
+                    Value::Null
+                },
+            ),
+            ("whoCanReply", word(&["threads", "x"], &self.who_can_reply)),
+            ("topic", word(&["threads"], &self.topic)),
+            ("spoiler", flag(&["threads"], self.spoiler)),
+            (
+                "paidPartnership",
+                flag(&["x", "youtube"], self.paid_partnership),
+            ),
+            ("reelsTabOnly", flag(&["instagram"], self.reels_tab_only)),
+            (
+                "linkedinVisibility",
+                word(&["linkedin"], &self.linkedin_visibility),
+            ),
+            ("noReshare", flag(&["linkedin"], self.no_reshare)),
+            (
+                "youtubeVisibility",
+                word(&["youtube"], &self.youtube_visibility),
+            ),
+            ("madeForKids", flag(&["youtube"], self.made_for_kids)),
+            ("videoTags", json!(tags)),
+            ("quietUpload", flag(&["youtube"], self.quiet_upload)),
+        ]
+    }
+}
+
+/// What is wrong with a post's settings.
+fn settings(v: &Map<String, Value>) -> Vec<(&'static str, String)> {
+    let mut out = Vec::new();
+    if text(v, "topic").is_some_and(|t| t.chars().count() > 50 || t.contains(['.', '&'])) {
+        out.push((
+            "topic",
+            "Keep the topic to 50 characters, without dots or \"&\"".into(),
+        ));
+    }
+    let tags: usize = list(v, "videoTags")
+        .iter()
+        .map(|t| t.chars().count() + 1)
+        .sum();
+    if tags > 500 {
+        out.push((
+            "videoTags",
+            "YouTube takes up to 500 characters of tags".into(),
+        ));
+    }
+    let picks: [(&str, [&str; 3]); 3] = [
+        ("whoCanReply", ["everyone", "following", "mentioned"]),
+        ("linkedinVisibility", ["public", "connections", "public"]),
+        ("youtubeVisibility", ["public", "unlisted", "private"]),
+    ];
+    for (key, all) in picks {
+        if text(v, key).is_some_and(|w| !all.contains(&w.as_str())) {
+            out.push((key, "Pick one of the choices".into()));
+        }
+    }
+    out
 }
 
 /// What is wrong with the words about the picture and the accounts a post is made with.
@@ -687,6 +810,90 @@ pub fn spread(first: i64, gap_hours: i64, n: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_network_gets_only_the_settings_it_has() {
+        let all = Settings {
+            ai_generated: true,
+            who_can_reply: "following".into(),
+            topic: "Cars".into(),
+            spoiler: true,
+            paid_partnership: true,
+            reels_tab_only: true,
+            linkedin_visibility: "connections".into(),
+            no_reshare: true,
+            youtube_visibility: "unlisted".into(),
+            made_for_kids: true,
+            video_tags: vec![" ev ".into(), String::new()],
+            quiet_upload: true,
+        };
+        let set = |network: &str, format: &str, picture: bool| -> Vec<&'static str> {
+            all.fields(network, format, picture)
+                .into_iter()
+                .filter(|(_, v)| !v.is_null() && *v != json!([]))
+                .map(|(k, _)| k)
+                .collect()
+        };
+        assert_eq!(
+            set("threads", "", false),
+            ["aiGenerated", "whoCanReply", "topic", "spoiler"]
+        );
+        assert_eq!(
+            set("x", "", false),
+            ["aiGenerated", "whoCanReply", "paidPartnership"]
+        );
+        assert_eq!(
+            set("instagram", "reel", false),
+            ["aiGenerated", "reelsTabOnly"]
+        );
+        assert_eq!(
+            set("linkedin", "", false),
+            ["linkedinVisibility", "noReshare"]
+        );
+        assert_eq!(
+            set("youtube", "", false),
+            [
+                "aiGenerated",
+                "paidPartnership",
+                "youtubeVisibility",
+                "madeForKids",
+                "videoTags",
+                "quietUpload"
+            ]
+        );
+        assert_eq!(set("facebook", "reel", false), ["aiGenerated"]);
+        assert_eq!(set("facebook", "story", false), ["aiGenerated"]);
+        assert!(set("facebook", "story", true).is_empty());
+        assert!(set("facebook", "post", false).is_empty());
+        assert!(
+            Settings::default()
+                .fields("youtube", "", false)
+                .iter()
+                .all(|(_, v)| v.is_null() || *v == json!([]))
+        );
+    }
+
+    #[test]
+    fn a_setting_the_network_would_refuse_is_said() {
+        let bad = json!({ "topic": "A.B", "videoTags": ["a".repeat(501)], "whoCanReply": "nobody",
+            "linkedinVisibility": "team", "youtubeVisibility": "friends" });
+        let keys: Vec<&str> = settings(bad.as_object().unwrap())
+            .iter()
+            .map(|(k, _)| *k)
+            .collect();
+        assert_eq!(
+            keys,
+            [
+                "topic",
+                "videoTags",
+                "whoCanReply",
+                "linkedinVisibility",
+                "youtubeVisibility"
+            ]
+        );
+        let good = json!({ "topic": "Cars", "whoCanReply": "mentioned" });
+        assert!(settings(good.as_object().unwrap()).is_empty());
+    }
 
     fn v(j: Value) -> Map<String, Value> {
         j.as_object().unwrap().clone()

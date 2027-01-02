@@ -51,6 +51,11 @@ export const postsPath = (org: string) => `${base(org)}/posts`;
 const one = (org: string, id: string) => `${postsPath(org)}/${enc(id)}`;
 
 export type Target = { network: string; account: string };
+/** What a post may be set to beyond its words; each network takes the ones it has. */
+export type PostSettings = {
+  aiGenerated: boolean; whoCanReply: string; topic: string; spoiler: boolean; paidPartnership: boolean; reelsTabOnly: boolean;
+  linkedinVisibility: string; noReshare: boolean; youtubeVisibility: string; madeForKids: boolean; videoTags: string[]; quietUpload: boolean;
+};
 export type Compose = {
   title: string;
   text: string;
@@ -67,6 +72,7 @@ export type Compose = {
   labels: string[];
   action: string;
   at: string;
+  settings: PostSettings;
 };
 export const compose = (org: string, body: Compose) => post<{ posts: PortalRecord[] }>(postsPath(org), body);
 export const editPost = (org: string, id: string, body: Compose) => request<{ post: PortalRecord }>(one(org, id), { method: 'PUT', body });

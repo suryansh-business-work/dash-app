@@ -28,6 +28,7 @@
     "@lezer/highlight": "1.2.5",
     "@mui/icons-material": "9.6.0",
     "@mui/material": "9.6.0",
+    "@mui/x-date-pickers": "9.18.0",
     "@tiptap/core": "3.35.2",
     "@tiptap/extension-mention": "3.35.2",
     "@tiptap/extensions": "3.35.2",

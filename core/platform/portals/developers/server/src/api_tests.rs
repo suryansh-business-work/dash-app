@@ -194,12 +194,14 @@ async fn the_feed_keeps_events_for_organizations_that_read_it() {
     w.h.send(lead(ORG, "l1", "created")).await; // told twice: kept once
 
     // They arrived a moment ago; a reader gets them once a second has passed.
+    // Recent, and not a fixed day: the database drops what is older than the feed keeps.
+    let lately = DateTime::now().timestamp_millis() - 10_000;
     for (id, ms) in [
         ("ev-l1-created", 1),
         ("ev-l2-created", 1),
         ("ev-l1-deleted", 2),
     ] {
-        let at = DateTime::from_millis(1_790_000_000_000 + ms);
+        let at = DateTime::from_millis(lately + ms);
         let row = doc! { "_id": format!("{ORG}|{id}") };
         let set = doc! { "$set": { "at": at } };
         table().update_one(row, set).await.unwrap();

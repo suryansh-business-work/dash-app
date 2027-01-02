@@ -381,6 +381,8 @@ pub struct Compose {
     pub alt_text: String,
     /// Up to three accounts the post is made with, as their names on the network, with or without `@`.
     pub collaborators: Vec<String>,
+    /// The AI label, who may reply, who sees it and the like.
+    pub settings: planner::Settings,
     pub link: String,
     /// A `campaigns` record's id.
     pub campaign: String,
@@ -437,7 +439,8 @@ fn one(i: &Compose, t: &Target, labels: &[String]) -> Map<String, Value> {
         Vec::new()
     };
     let more: Vec<&str> = i.media_urls.iter().map(|m| m.trim()).collect();
-    set(vec![
+    let picture = planner::is_picture(i.media_url.trim());
+    let mut values = vec![
         ("title", json!(i.title.trim())),
         ("network", json!(t.network)),
         ("account", json!(opt(&json!(t.account)))),
@@ -451,7 +454,9 @@ fn one(i: &Compose, t: &Target, labels: &[String]) -> Map<String, Value> {
         ("link", json!(opt(&json!(i.link)))),
         ("campaign", json!(opt(&json!(i.campaign)))),
         ("labels", json!(labels)),
-    ])
+    ];
+    values.extend(i.settings.fields(&t.network, format, picture));
+    set(values)
 }
 
 /// Checks the whole post for every network before anything is saved. A network's own problem is named `x.text`.

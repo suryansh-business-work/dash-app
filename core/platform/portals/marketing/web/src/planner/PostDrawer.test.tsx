@@ -155,6 +155,11 @@ describe('Post drawer', () => {
     expect(await screen.findByRole('link', { name: 'Open the picture or video' })).toBeInTheDocument();
   });
 
+  it('says a post was made with AI', async () => {
+    open(detail({ network: 'instagram', aiGenerated: true }));
+    expect(await screen.findByText('Made with AI')).toBeInTheDocument();
+  });
+
   it('gives a task to publish by hand', async () => {
     const { api, onChanged } = open(detail({}), {
       [`GET ${API}/staff`]: { items: [{ email: 'sam@acme.com', name: 'Sam', role: 'member' }], total: 1 },

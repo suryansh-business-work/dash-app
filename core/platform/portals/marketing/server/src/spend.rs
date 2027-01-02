@@ -4,9 +4,9 @@
 
 use crate::agents::Agent;
 use crate::analytics::window;
-use crate::common::refuse;
+use crate::common::{every, refuse};
 use crate::store;
-use crate::util::{DAY_MS, day_start, now_ms, num, text};
+use crate::util::{DAY_MS, day_key, day_start, now_ms, num, parse_instant, round2, text};
 use crate::{runs, whatsapp};
 use futures::TryStreamExt;
 use mongodb::bson::{DateTime, Document, doc};
@@ -259,18 +259,96 @@ struct Days {
     to: String,
 }
 
+/// The first day of the month `back` months before the month of `day` (both yyyy-MM-dd).
+fn month_start(day: &str, back: i32) -> String {
+    let part = |r: std::ops::Range<usize>| day.get(r).and_then(|p| p.parse::<i32>().ok());
+    let months = part(0..4).unwrap_or(1970) * 12 + part(5..7).unwrap_or(1) - 1 - back;
+    format!(
+        "{:04}-{:02}-01",
+        months.div_euclid(12),
+        months.rem_euclid(12) + 1
+    )
+}
+
+/// What marketing cost in each of the last `months` calendar months, this one included: what campaigns say they
+/// spent (by their start, in rupees) and what AI took (in dollars). The two are never added together.
+pub async fn costs(records: &Records, org: &str, months: i32, now: i64) -> ApiResult<Value> {
+    let months = months.clamp(1, 12);
+    let offset = crate::api_planner::clock(records, org).await?;
+    let today = day_key(now, offset);
+    let campaigns = every(records, org, "campaigns").await?;
+    let mut rows = Vec::new();
+    let (mut spent, mut usd) = (0.0, 0.0);
+    for back in (0..months).rev() {
+        let (first, next) = (month_start(&today, back), month_start(&today, back - 1));
+        let at = |day: &str| day_start(day, offset).unwrap_or_default();
+        let ai = report(records, org, at(&first), at(&next)).await?;
+        let month = &first[..7];
+        let of_month: Vec<_> = campaigns
+            .iter()
+            .filter(|c| {
+                let day = text(&c.values, "startDate").or_else(|| {
+                    let sent = text(&c.values, "sentAt")?;
+                    Some(day_key(parse_instant(&sent)?, offset))
+                });
+                day.is_some_and(|d| d.starts_with(month))
+            })
+            .collect();
+        let sum = |k: &str| {
+            of_month
+                .iter()
+                .filter_map(|c| num(&c.values, k))
+                .sum::<f64>()
+        };
+        spent += sum("spend");
+        usd += ai["usd"].as_f64().unwrap_or(0.0);
+        rows.push(json!({ "month": month, "campaigns": of_month.len(), "campaignSpendInr": round2(sum("spend")),
+            "campaignBudgetInr": round2(sum("budget")), "aiUsd": ai["usd"], "aiQuestionsWithoutPrice": ai["unpriced"] }));
+    }
+    Ok(json!({
+        "months": rows,
+        "totalCampaignSpendInr": round2(spent),
+        "totalAiUsd": (usd * 1e6).round() / 1e6,
+        "boostsAndAds": crate::social::ad_spend(records, org).await?,
+        "notes": [
+            "Campaign spend is what is written on each campaign; money paid outside and not written there is missing.",
+            "Meta tells the cost of boosts and ads as a total since each ad began, so it is not split by month.",
+        ],
+    }))
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "portal_engine::mcp::schemars")]
+#[serde(deny_unknown_fields)]
+struct Months {
+    /// How many months back, this one included: 1 to 12; 5 when left out.
+    #[serde(default)]
+    months: Option<i32>,
+}
+
 pub fn tools() -> Vec<McpTool> {
-    vec![McpTool::read(
-        "get_ai_spending",
-        "What Marketing's AI took in a range of days: questions, tokens and dollars, together and by feature, agent, person and model. `unpriced` questions went to a model without a price in Integrations, so the dollars leave them out.",
-        |c: ToolCall, d: Days| async move {
-            window(&d.from, &d.to).map_err(refuse)?;
-            let records = &c.state.records;
-            let offset = crate::api_planner::clock(records, &c.org).await?;
-            let at = |day: &str| day_start(day, offset).unwrap_or_default();
-            report(records, &c.org, at(&d.from), at(&add_days(&d.to, 1))).await
+    let costs = McpTool::read(
+        "get_marketing_costs",
+        "What marketing cost in each of the last months: campaign spend and budget in rupees, AI in dollars, and the money spent on boosted posts and ads in all.",
+        |c: ToolCall, a: Months| async move {
+            let months = a.months.unwrap_or(5);
+            costs(&c.state.records, &c.org, months, now_ms()).await
         },
-    )]
+    );
+    vec![
+        costs,
+        McpTool::read(
+            "get_ai_spending",
+            "What Marketing's AI took in a range of days: questions, tokens and dollars, together and by feature, agent, person and model. `unpriced` questions went to a model without a price in Integrations, so the dollars leave them out.",
+            |c: ToolCall, d: Days| async move {
+                window(&d.from, &d.to).map_err(refuse)?;
+                let records = &c.state.records;
+                let offset = crate::api_planner::clock(records, &c.org).await?;
+                let at = |day: &str| day_start(day, offset).unwrap_or_default();
+                report(records, &c.org, at(&d.from), at(&add_days(&d.to, 1))).await
+            },
+        ),
+    ]
 }
 
 /// The name of an agent that may be gone.
@@ -286,6 +364,13 @@ pub async fn agent_name(records: &Records, org: &str, id: &str) -> ApiResult<Opt
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn months_are_counted_back_over_new_year() {
+        assert_eq!(month_start("2027-01-02", 0), "2027-01-01");
+        assert_eq!(month_start("2027-01-02", 4), "2026-09-01");
+        assert_eq!(month_start("2026-12-31", -1), "2027-01-01");
+    }
 
     #[test]
     fn a_dated_model_costs_what_its_model_does() {
