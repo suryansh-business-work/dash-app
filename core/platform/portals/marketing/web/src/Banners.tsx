@@ -5,7 +5,7 @@
  * sits at the top, in the middle or at the bottom, or every part is placed by hand; AI drafts the words and the look.
  */
 import {
-  fileUrl, FormDialog, FormSelect, FormText, listQuery, moduleApi, SectionHeader, uploadFile, useApi, useParam, usePortal, useSchemaForm, withQuery,
+  fileUrl, FormDialog, FormSelect, FormSwitch, FormText, listQuery, moduleApi, SectionHeader, uploadFile, useApi, useParam, usePortal, useSchemaForm, withQuery,
   type FileValue, type PortalRecord, MoreFields, t,
 } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
@@ -13,7 +13,7 @@ import Button from '@mui/material/Button';
 import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useMemo, useRef, useState } from 'react';
 import { createRecord, deleteRecord, str, updateRecord, type Page } from './api.ts';
 import { BannerDrawer } from './BannerDrawer.tsx';
 import { choices, Empty, Loading, Problem, Status } from './common.tsx';
@@ -125,12 +125,12 @@ export function wrap(text: string, maxWidth: number, measure: (s: string) => num
 
 type Form = {
   name: string; size: Size; style: Look; headline: string; ctaText: string; background: string; photo: string; logo: string; logo2: string; logo3: string; sticker: string;
-  placement: 'auto' | 'free'; textAt: TextAt; status: string; campaign: string;
+  placement: 'auto' | 'free'; textAt: TextAt; status: string; campaign: string; everySize: boolean;
 };
 type Pics = { background: string | null; photo: string | null; logo: string | null; logo2: string | null; logo3: string | null; sticker: string | null };
 type Media = { id: string; name: string; kind: string; file: FileValue | null };
 
-const blank: Form = { name: '', size: 'portrait', style: 'bold', headline: '', ctaText: '', background: '', photo: '', logo: '', logo2: '', logo3: '', sticker: '', placement: 'auto', textAt: 'top', status: 'draft', campaign: '' };
+const blank: Form = { name: '', size: 'portrait', style: 'bold', headline: '', ctaText: '', background: '', photo: '', logo: '', logo2: '', logo3: '', sticker: '', placement: 'auto', textAt: 'top', status: 'draft', campaign: '', everySize: false };
 
 const fromRecord = (r: PortalRecord): Form => ({
   name: str(r.values.name),
@@ -148,7 +148,11 @@ const fromRecord = (r: PortalRecord): Form => ({
   textAt: (['top', 'middle', 'bottom'].includes(str(r.values.textAt)) ? str(r.values.textAt) : 'top') as TextAt,
   status: str(r.values.status) || 'draft',
   campaign: str(r.values.campaign),
+  everySize: false,
 });
+
+/** A new banner that starts as another one looks. */
+const copyOf = (r: PortalRecord): Form => ({ ...fromRecord(r), name: `${str(r.values.name)} copy`.slice(0, 80), status: 'draft' });
 
 /** Where the parts were put by hand, from the layout kept with the banner. */
 const freeOf = (r: PortalRecord): Free => {
@@ -173,7 +177,7 @@ export function Banners({ title }: Readonly<{ title: string }>) {
     [mediaList.data],
   );
   const [opened, setOpened] = useParam('banner');
-  const [editing, setEditing] = useState<PortalRecord | 'new' | null>(null);
+  const [editing, setEditing] = useState<PortalRecord | 'new' | { copy: PortalRecord } | null>(null);
   const [removing, setRemoving] = useState<PortalRecord | null>(null);
 
   const b = banners.data;
@@ -207,6 +211,7 @@ export function Banners({ title }: Readonly<{ title: string }>) {
                 <Stack direction="row" sx={{ mt: 1, flexWrap: 'wrap' }}>
                   <Button size="small" aria-label={`Open ${str(r.values.name)}`} onClick={() => setOpened(r.id)}>Open</Button>
                   <Button size="small" onClick={() => setEditing(r)}>Edit</Button>
+                  <Button size="small" onClick={() => setEditing({ copy: r })}>Copy</Button>
                   {image && <Button size="small" component="a" href={fileUrl(org.slug, image.id)} download={`${str(r.values.name) || 'banner'}.png`}>Download</Button>}
                   <Button size="small" color="error" onClick={() => setRemoving(r)}>Delete</Button>
                 </Stack>
@@ -218,7 +223,8 @@ export function Banners({ title }: Readonly<{ title: string }>) {
       {opened && !editing && <BannerDrawer id={opened} onClose={() => setOpened(null)} onEdit={setEditing} />}
       {editing && (
         <Editor
-          banner={editing === 'new' ? null : editing}
+          banner={editing === 'new' || 'copy' in editing ? null : editing}
+          from={editing !== 'new' && 'copy' in editing ? editing.copy : null}
           media={media}
           mediaProblem={mediaList.error}
           onClose={() => setEditing(null)}
@@ -249,9 +255,14 @@ export function Banners({ title }: Readonly<{ title: string }>) {
   );
 }
 
-function Editor({ banner, media, mediaProblem, onClose, onSaved }: Readonly<{ banner: PortalRecord | null; media: Media[]; mediaProblem: Error | null; onClose: () => void; onSaved: () => void }>) {
+function Editor({ banner, from, media, mediaProblem, onClose, onSaved }: Readonly<{ banner: PortalRecord | null; from: PortalRecord | null; media: Media[]; mediaProblem: Error | null; onClose: () => void; onSaved: () => void }>) {
   const { org } = usePortal();
-  const [placed, setPlaced] = useState<Free>(banner ? freeOf(banner) : {});
+  const [placed, setPlaced] = useState<Free>(() => {
+    const start = banner ?? from;
+    return start ? freeOf(start) : {};
+  });
+  // The sizes already saved, so pressing Save again after a failure makes none of them twice.
+  const done = useRef(new Set<string>());
   const pick = (id: string | null) => media.find((m) => m.id === id);
   const url = (id: string | null) => {
     const file = pick(id)?.file;
@@ -259,14 +270,21 @@ function Editor({ banner, media, mediaProblem, onClose, onSaved }: Readonly<{ ba
   };
   const picturesOf = (f: Form): Pics => ({ background: url(f.background), photo: url(f.photo), logo: url(f.logo), logo2: url(f.logo2), logo3: url(f.logo3), sticker: url(f.sticker) });
   const form = useSchemaForm(bannerSchema, {
-    defaultValues: banner ? fromRecord(banner) : blank,
-    onSubmit: async ({ status, campaign, name, ...look }) => {
+    defaultValues: banner ? fromRecord(banner) : from ? copyOf(from) : blank,
+    onSubmit: async ({ status, campaign, name, everySize, ...look }) => {
       const free = look.placement === 'free' ? hand : undefined;
-      const png = await render(shown, picturesOf(shown), free);
-      const image = png ? await uploadFile(org.slug, new File([png], `${name}.png`, { type: 'image/png' }), { module: 'banners', field: 'image' }) : undefined;
-      const values = { name, status, campaign, ...look, design: JSON.stringify({ version: 1, ...look, ctaText: look.ctaText ?? '', free }), ...(image ? { image } : {}) };
-      if (banner) await updateRecord(org.slug, 'banners', banner, values);
-      else await createRecord(org.slug, 'banners', values);
+      // The chosen size first, under the name as typed; the others carry their size in the name.
+      const sizes = everySize ? [look.size, ...Object.keys(SIZES).filter((s) => s !== look.size)] : [look.size];
+      for (const size of sizes.filter((s) => !done.current.has(s))) {
+        const called = size === look.size ? name : `${name.slice(0, 66)} · ${SIZES[size]!.label}`;
+        const png = await render({ ...shown, size: size as Size }, picturesOf(shown), free);
+        const image = png ? await uploadFile(org.slug, new File([png], `${called}.png`, { type: 'image/png' }), { module: 'banners', field: 'image' }) : undefined;
+        const its = { ...look, size };
+        const values = { name: called, status, campaign, ...its, design: JSON.stringify({ version: 1, ...its, ctaText: look.ctaText ?? '', free }), ...(image ? { image } : {}) };
+        if (banner && size === look.size) await updateRecord(org.slug, 'banners', banner, values);
+        else await createRecord(org.slug, 'banners', values);
+        done.current.add(size);
+      }
       onSaved();
     },
   });
@@ -296,6 +314,7 @@ function Editor({ banner, media, mediaProblem, onClose, onSaved }: Readonly<{ ba
           <FormText name="name" label="Name" required />
           <AiBanner size={shown.size} onSuggest={suggested} />
           <FormSelect name="size" label="Size" hint={SIZES[shown.size]!.hint} options={Object.entries(SIZES).map(([value, s]) => ({ value, label: `${s.label} ${s.width}×${s.height}` }))} />
+          {!banner && <FormSwitch name="everySize" label="Also make the other sizes" />}
           <FormSelect name="style" label="Look" options={Object.entries(LOOKS).map(([value, { label }]) => ({ value, label }))} />
           <FormText name="headline" label="Headline" hint={`${shown.headline.length}/60`} required />
           {mediaProblem && <Typography variant="body2" color="error">Could not load the media library: {mediaProblem.message}</Typography>}

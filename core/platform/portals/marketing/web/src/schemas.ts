@@ -371,7 +371,7 @@ export const bannerSchema = y.object({
   name: rules.text(80).required('Give the banner a name.'), headline: rules.text(60).required('Write the headline.'), ctaText: rules.textOrNull(18),
   size: y.string().required(), style: y.string().required(), status: y.string().required(),
   background: rules.textOrNull(), photo: rules.textOrNull(), logo: rules.textOrNull(), logo2: rules.textOrNull(), logo3: rules.textOrNull(), sticker: rules.textOrNull(),
-  placement: y.string().required(), textAt: y.string().required(), campaign: rules.textOrNull(),
+  placement: y.string().required(), textAt: y.string().required(), campaign: rules.textOrNull(), everySize: y.boolean().required(),
 });
 
 // ---- Preferences and notifications ----

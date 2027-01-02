@@ -240,3 +240,49 @@ describe('Odd reels', () => {
     await dismiss('Select a clip and put the playhead inside it to cut it.');
   });
 });
+
+describe("The studio's keys", () => {
+  const key = (k: string, more: KeyboardEventInit = {}, at: Element = document.body) => fireEvent.keyDown(at, { key: k, ...more });
+
+  it('plays, edits, saves and goes back and forth by key', async () => {
+    const saved = detail({ timeline: brief() });
+    const { api } = open({ timeline: brief() }, { [`PUT ${R}/r1/timeline`]: saved });
+    await loaded();
+    // Nothing to do yet: no clip picked, nothing changed.
+    key('Delete');
+    key('s', { ctrlKey: true });
+    key('z', { ctrlKey: true });
+    key('y', { ctrlKey: true });
+    expect(api.to(`PUT ${R}/r1/timeline`)).toHaveLength(0);
+    key(' ');
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeInTheDocument();
+    key(' ');
+    expect(screen.getByRole('button', { name: 'Play' })).toBeInTheDocument();
+    await userEvent.click(block('Walk'));
+    (document.activeElement as HTMLElement).blur();
+    key('Backspace');
+    expect(screen.queryByRole('button', { name: 'Clip Walk' })).toBeNull();
+    key('z', { metaKey: true });
+    expect(await loaded()).toBeInTheDocument();
+    key('z', { ctrlKey: true, shiftKey: true });
+    expect(screen.queryByRole('button', { name: 'Clip Walk' })).toBeNull();
+    key('z', { ctrlKey: true });
+    key('y', { ctrlKey: true });
+    expect(screen.queryByRole('button', { name: 'Clip Walk' })).toBeNull();
+    // Saving works even from a field.
+    key('s', { ctrlKey: true }, screen.getByRole('combobox', { name: 'Status' }));
+    await waitFor(() => expect(api.to(`PUT ${R}/r1/timeline`)).toHaveLength(1));
+  });
+
+  it('splits at the playhead, and leaves keys to what they were pressed in', async () => {
+    open({ timeline: brief() });
+    await loaded();
+    key('s');
+    expect(await screen.findByText('Select a clip and put the playhead inside it to cut it.')).toBeInTheDocument();
+    key(' ', {}, screen.getByRole('button', { name: 'Play' }));
+    key(' ', { altKey: true });
+    key('q');
+    key('q', { ctrlKey: true });
+    expect(screen.getByRole('button', { name: 'Play' })).toBeInTheDocument();
+  });
+});

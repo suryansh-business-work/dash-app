@@ -308,3 +308,35 @@ describe('Banners, drawing and managing', () => {
     expect(api.to(`GET ${API}/m/banners`).length).toBeGreaterThanOrEqual(2);
   });
 });
+
+describe('Banners, made faster', () => {
+  const posted = (api: ReturnType<typeof mockApi>) => api.to(`POST ${API}/m/banners`).map((c) => (c.body as { values: Record<string, unknown> }).values);
+
+  it('saves every size from one form', async () => {
+    const api = mockApi({ [`GET ${API}/m/banners`]: page([]), [`GET ${API}/m/media`]: page([]), [`POST ${API}/m/banners`]: sale });
+    renderPage(<Banners title="Banners" />, { definition, session: member });
+    await userEvent.click(await screen.findByRole('button', { name: 'New banner' }));
+    const dialog = screen.getByRole('dialog');
+    await userEvent.type(within(dialog).getByLabelText(/^Name/), 'Sale');
+    await userEvent.type(within(dialog).getByLabelText(/^Headline/), 'Sale is on');
+    await userEvent.click(within(dialog).getByLabelText('Also make the other sizes'));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save banner' }));
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(posted(api).map((v) => [v.name, v.size])).toEqual([['Sale', 'portrait'], ['Sale · Square', 'square'], ['Sale · Story', 'story'], ['Sale · Landscape', 'landscape']]);
+    expect(posted(api).every((v) => JSON.parse(v.design as string).size === v.size && !('everySize' in v))).toBe(true);
+  });
+
+  it('starts a new banner from a copy of another', async () => {
+    const placed = record({ ...sale.values, placement: 'free', design: JSON.stringify({ free: { headline: { x: 11, y: 22 } } }) }, { id: 'b4' });
+    const api = mockApi({ [`GET ${API}/m/banners`]: page([placed]), [`GET ${API}/m/media`]: page([]), [`POST ${API}/m/banners`]: sale });
+    renderPage(<Banners title="Banners" />, { definition, session: member });
+    await userEvent.click(await screen.findByRole('button', { name: 'Copy' }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByLabelText(/^Name/)).toHaveValue('Spring sale copy');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save banner' }));
+    await vi.waitFor(() => expect(posted(api)).toHaveLength(1));
+    expect(posted(api)[0]).toMatchObject({ name: 'Spring sale copy', size: 'square', style: 'night', status: 'draft' });
+    expect(JSON.parse(posted(api)[0]!.design as string).free.headline).toEqual({ x: 11, y: 22 });
+    expect(api.to(`PUT ${API}/m/banners/b4`)).toHaveLength(0);
+  });
+});

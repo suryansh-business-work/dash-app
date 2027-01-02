@@ -23,6 +23,7 @@ import { addSource, addText, changeClip, findClip, lengthOf, removeClip, split }
 import { Preview } from './Preview.tsx';
 import { Assistant } from './Assistant.tsx';
 import { RenameDialog, VariantDialog } from './ReelDialogs.tsx';
+import { useShortcuts } from './shortcuts.ts';
 import { Sources } from './Sources.tsx';
 import { TimelineEditor } from './TimelineEditor.tsx';
 import { Voice } from './Voice.tsx';
@@ -45,6 +46,7 @@ export function Studio({ id, onClose, onOpen }: Readonly<{ id: string; onClose: 
   const [tab, setTab] = useState<Tab>('Sources');
   const [dialog, setDialog] = useState<'rename' | 'variant' | null>(null);
   const [busy, run] = useRun();
+  const keys = useShortcuts();
 
   const first = detail.data;
   useEffect(() => {
@@ -115,6 +117,26 @@ export function Studio({ id, onClose, onOpen }: Readonly<{ id: string; onClose: 
     setDialog(null);
     onOpen(to);
   };
+  const remove = () => {
+    change(removeClip(tl, clip!.id));
+    setSelected(null);
+  };
+  keys.current = {
+    play,
+    split: cut,
+    save: () => {
+      if (dirty && !busy) void save();
+    },
+    undo: () => {
+      if (past.length > 0) undo();
+    },
+    redo: () => {
+      if (future.length > 0) redo();
+    },
+    remove: () => {
+      if (clip) remove();
+    },
+  };
 
   return (
     <Stack spacing={2}>
@@ -156,7 +178,8 @@ export function Studio({ id, onClose, onOpen }: Readonly<{ id: string; onClose: 
         <Button variant="outlined" onClick={play}>{playing ? 'Pause' : 'Play'}</Button>
         <Button onClick={() => pick(addText(tl, 'Your words', time))}>Add text</Button>
         <Button onClick={cut}>Split at playhead</Button>
-        <Button color="error" disabled={!clip} onClick={() => { change(removeClip(tl, clip!.id)); setSelected(null); }}>Delete clip</Button>
+        <Button color="error" disabled={!clip} onClick={remove}>Delete clip</Button>
+        <Typography variant="caption" color="text.secondary" sx={{ alignSelf: 'center' }}>Keys: Space plays, S splits, Delete removes the clip, Ctrl+S saves, Ctrl+Z undoes, Ctrl+Y redoes.</Typography>
       </Stack>
       <TimelineEditor
         timeline={tl} time={time} selected={selected}
