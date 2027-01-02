@@ -811,6 +811,90 @@ pub fn spread(first: i64, gap_hours: i64, n: usize) -> String {
 mod tests {
     use super::*;
 
+    #[test]
+    fn each_network_gets_only_the_settings_it_has() {
+        let all = Settings {
+            ai_generated: true,
+            who_can_reply: "following".into(),
+            topic: "Cars".into(),
+            spoiler: true,
+            paid_partnership: true,
+            reels_tab_only: true,
+            linkedin_visibility: "connections".into(),
+            no_reshare: true,
+            youtube_visibility: "unlisted".into(),
+            made_for_kids: true,
+            video_tags: vec![" ev ".into(), String::new()],
+            quiet_upload: true,
+        };
+        let set = |network: &str, format: &str, picture: bool| -> Vec<&'static str> {
+            all.fields(network, format, picture)
+                .into_iter()
+                .filter(|(_, v)| !v.is_null() && *v != json!([]))
+                .map(|(k, _)| k)
+                .collect()
+        };
+        assert_eq!(
+            set("threads", "", false),
+            ["aiGenerated", "whoCanReply", "topic", "spoiler"]
+        );
+        assert_eq!(
+            set("x", "", false),
+            ["aiGenerated", "whoCanReply", "paidPartnership"]
+        );
+        assert_eq!(
+            set("instagram", "reel", false),
+            ["aiGenerated", "reelsTabOnly"]
+        );
+        assert_eq!(
+            set("linkedin", "", false),
+            ["linkedinVisibility", "noReshare"]
+        );
+        assert_eq!(
+            set("youtube", "", false),
+            [
+                "aiGenerated",
+                "paidPartnership",
+                "youtubeVisibility",
+                "madeForKids",
+                "videoTags",
+                "quietUpload"
+            ]
+        );
+        assert_eq!(set("facebook", "reel", false), ["aiGenerated"]);
+        assert_eq!(set("facebook", "story", false), ["aiGenerated"]);
+        assert!(set("facebook", "story", true).is_empty());
+        assert!(set("facebook", "post", false).is_empty());
+        assert!(
+            Settings::default()
+                .fields("youtube", "", false)
+                .iter()
+                .all(|(_, v)| v.is_null() || *v == json!([]))
+        );
+    }
+
+    #[test]
+    fn a_setting_the_network_would_refuse_is_said() {
+        let bad = json!({ "topic": "A.B", "videoTags": ["a".repeat(501)], "whoCanReply": "nobody",
+            "linkedinVisibility": "team", "youtubeVisibility": "friends" });
+        let keys: Vec<&str> = settings(bad.as_object().unwrap())
+            .iter()
+            .map(|(k, _)| *k)
+            .collect();
+        assert_eq!(
+            keys,
+            [
+                "topic",
+                "videoTags",
+                "whoCanReply",
+                "linkedinVisibility",
+                "youtubeVisibility"
+            ]
+        );
+        let good = json!({ "topic": "Cars", "whoCanReply": "mentioned" });
+        assert!(settings(good.as_object().unwrap()).is_empty());
+    }
+
     fn v(j: Value) -> Map<String, Value> {
         j.as_object().unwrap().clone()
     }

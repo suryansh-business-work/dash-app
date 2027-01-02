@@ -1,6 +1,6 @@
 //! Formats, first comments and removals of posts, against a local mock of the networks.
 
-use crate::adapters::{Outbound, PostExtra, Sent};
+use crate::adapters::{Outbound, PostExtra, PostSettings, Sent};
 use crate::dispatch;
 use crate::health_tests::{ORG, OWNER, by, company};
 use crate::inbound_tests::{harness_with, sent};
@@ -837,4 +837,123 @@ async fn a_video_linkedin_cannot_use_is_not_posted() {
     let why = adapters::send(&ctx, &mut c, &out).await.unwrap_err();
     assert!(why.contains("did not open an upload"), "{why}");
     assert!(seen.lock().unwrap().iter().all(|s| s.path != "/rest/posts"));
+}
+
+fn set(mut out: Outbound) -> Outbound {
+    if let Outbound::Post { extra, .. } = &mut out {
+        extra.settings = PostSettings {
+            ai_generated: true,
+            who_can_reply: "following".into(),
+            topic: "Cars".into(),
+            spoiler: true,
+            paid_partnership: true,
+            reels_tab_only: true,
+            linkedin_visibility: "connections".into(),
+            no_reshare: true,
+            youtube_visibility: "unlisted".into(),
+            made_for_kids: true,
+            video_tags: vec!["ev".into()],
+            quiet_upload: true,
+        };
+    }
+    out
+}
+
+#[tokio::test]
+async fn each_network_is_told_the_settings_of_the_post() {
+    let reel = vec![
+        (
+            "/v27.0/9/video_reels",
+            ok(json!({ "video_id": "v1", "upload_url": "https://rupload.facebook.com/up/v1" })),
+        ),
+        ("/up/v1", ok(json!({ "success": true }))),
+    ];
+    let (_, seen) = go("facebook", &set(post("reel", &[CLIP], "")), reel).await;
+    assert_eq!(form(seen.last().unwrap())["is_ai_generated"], "true");
+
+    let instagram = || {
+        vec![
+            ("/v27.0/9/media", ok(json!({ "id": "box" }))),
+            ("/v27.0/box", ok(json!({ "status_code": "FINISHED" }))),
+            ("/v27.0/9/media_publish", ok(json!({ "id": "ig1" }))),
+        ]
+    };
+    for (format, media, off_feed) in [("reel", CLIP, json!("false")), ("story", A, Value::Null)] {
+        let (_, seen) = go("instagram", &set(post(format, &[media], "")), instagram()).await;
+        let made = form(&seen[0]);
+        assert_eq!(made["is_ai_generated"], "true", "{format}");
+        assert_eq!(made["share_to_feed"], off_feed, "{format}");
+    }
+
+    let threads = vec![
+        ("/v1.0/9/threads", ok(json!({ "id": "box" }))),
+        ("/v1.0/box", ok(json!({ "status": "FINISHED" }))),
+        ("/v1.0/9/threads_publish", ok(json!({ "id": "th1" }))),
+    ];
+    let (_, seen) = go("threads", &set(post("", &[A], "")), threads).await;
+    let made = form(&seen[0]);
+    for (key, is) in [
+        ("is_made_with_ai", "true"),
+        ("is_spoiler_media", "true"),
+        ("topic_tag", "Cars"),
+        ("reply_control", "accounts_you_follow"),
+    ] {
+        assert_eq!(made[key], is, "{key}");
+    }
+
+    let (ctx, seen, _) = mock_live(linkedin()).await;
+    adapters::send(&ctx, &mut account("linkedin"), &set(post("", &[], "")))
+        .await
+        .unwrap();
+    let body = seen.lock().unwrap().last().unwrap().json();
+    assert_eq!(
+        (&body["visibility"], &body["isReshareDisabledByAuthor"]),
+        (&json!("CONNECTIONS"), &json!(true))
+    );
+
+    let tweets = vec![("/2/tweets", ok(json!({ "data": { "id": "77" } })))];
+    let (_, seen) = go("x", &set(post("", &[], "")), tweets).await;
+    let body = seen[0].json();
+    assert_eq!(
+        (
+            &body["made_with_ai"],
+            &body["paid_partnership"],
+            &body["reply_settings"]
+        ),
+        (&json!(true), &json!(true), &json!("following"))
+    );
+
+    let (ctx, seen, replies) = mock_live(vec![
+        (
+            "/clip.mp4",
+            crate::mock_tests::text(200, "MOVIE", "video/mp4"),
+        ),
+        ("/session", ok(json!({ "id": "yt-1" }))),
+    ])
+    .await;
+    let base = ctx.base.clone().unwrap();
+    let session: &'static str = Box::leak(format!("{base}/session").into_boxed_str());
+    let open = (200, json!({}), vec![("location", session)]);
+    answer(&replies, "/upload/youtube/v3/videos", open);
+    let out = set(post("", &[&format!("{base}/clip.mp4")], ""));
+    adapters::send(&ctx, &mut account("youtube"), &out)
+        .await
+        .unwrap();
+    let start = seen.lock().unwrap()[1].clone();
+    assert!(
+        start.query.contains("paidProductPlacementDetails")
+            && start.query.contains("notifySubscribers=false"),
+        "{}",
+        start.query
+    );
+    let body = start.json();
+    assert_eq!(
+        body["status"],
+        json!({ "privacyStatus": "unlisted", "containsSyntheticMedia": true, "selfDeclaredMadeForKids": true })
+    );
+    assert_eq!(body["snippet"]["tags"], json!(["ev"]));
+    assert_eq!(
+        body["paidProductPlacementDetails"]["hasPaidProductPlacement"],
+        true
+    );
 }
