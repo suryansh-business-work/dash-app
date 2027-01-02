@@ -39,7 +39,12 @@ pub async fn init(db: &Database) -> mongodb::error::Result<()> {
 
 /// The file an address of this portal is about: `(is it a posting address, the id in it)`.
 fn named<'a>(url: &'a str, org: &str) -> Option<(bool, &'a str)> {
-    let path = url.strip_prefix(&portal_url(LIBRARY))?;
+    named_at(url, &portal_url(LIBRARY), org)
+}
+
+/// [`named`], for the library at `base`.
+fn named_at<'a>(url: &'a str, base: &str, org: &str) -> Option<(bool, &'a str)> {
+    let path = url.strip_prefix(base)?;
     let path = path.split(['?', '#']).next().unwrap_or_default();
     let (posting, rest) = match path.strip_prefix("/api/posted-files/") {
         Some(rest) => (true, rest),
@@ -130,21 +135,24 @@ mod tests {
 
     #[test]
     fn only_addresses_of_this_organizations_library_are_known() {
-        let at = |path: &str| format!("{}{path}", portal_url(LIBRARY));
+        // A fixed address: the portals' own can be set by another test while this one runs.
+        let base = "https://library.example";
+        let at = |path: &str| format!("{base}{path}");
+        let named = |url: &str| named_at(url, base, "acme").map(|(p, id)| (p, id.to_owned()));
         assert_eq!(
-            named(&at("/api/o/acme/library/files/f1/content?v=2"), "acme"),
-            Some((false, "f1"))
+            named(&at("/api/o/acme/library/files/f1/content?v=2")),
+            Some((false, "f1".to_owned()))
         );
         assert_eq!(
-            named(&at("/api/posted-files/p1/a.mp4"), "acme"),
-            Some((true, "p1"))
+            named(&at("/api/posted-files/p1/a.mp4")),
+            Some((true, "p1".to_owned()))
         );
         for other in [
             at("/api/o/beta/library/files/f1/content"),
             at("/api/o/acme/library/files/"),
             "https://example.com/api/o/acme/library/files/f1/content".into(),
         ] {
-            assert_eq!(named(&other, "acme"), None, "{other}");
+            assert_eq!(named(&other), None, "{other}");
         }
     }
 

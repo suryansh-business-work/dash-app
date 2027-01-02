@@ -332,8 +332,18 @@ async fn the_summary_counts_the_month_and_queues_what_waits() {
     let t = w.assign(&month).await;
     let (_, own) = w.call(&w.member, Method::GET, &summary, None).await;
     assert_eq!(own["team"], Value::Null);
+    // With 15 days on each side a month is due from its middle: early in a month, this one is not yet.
+    let due = target_reminders::Reminders {
+        enabled: true,
+        days_before: 15,
+        days_after: 15,
+    }
+    .months_on(&crate::period::day_key(store::now(), 0))
+    .contains(&month);
+    let owed = own["owed"].as_array().unwrap();
     assert_eq!(
-        own["owed"][0]["id"], t["id"],
+        owed.iter().any(|o| o["id"] == t["id"]),
+        due,
         "the month is due from its middle"
     );
     let (_, now) = w.get(&summary).await;
@@ -344,7 +354,7 @@ async fn the_summary_counts_the_month_and_queues_what_waits() {
             &now["team"]["assigned"],
             &now["team"]["reportsDue"]
         ),
-        (&json!(2), &json!(1), &json!(1), &json!(1))
+        (&json!(2), &json!(1), &json!(1), &json!(u8::from(due)))
     );
     let path = format!("{TARGETS}/{}/report", t["id"].as_str().unwrap());
     let report = json!({ "version": 1, "percent": 45, "comment": "Nearly half" });
