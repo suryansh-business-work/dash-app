@@ -278,6 +278,42 @@ async fn a_send_left_by_a_stopped_server_is_reported_not_repeated() {
 }
 
 #[tokio::test]
+async fn a_post_on_its_way_is_not_sent_twice() {
+    let (ctx, _, _) = mock_live(vec![number_reply()]).await;
+    let (h, ext) = harness_with(ctx).await;
+    let ago =
+        |minutes: i64| DateTime::from_millis(DateTime::now().timestamp_millis() - minutes * 60_000);
+    let uploading = |id: &str, post: &str, minutes: i64| {
+        doc! { "_id": id, "org": "demo", "portal": "marketing", "module": "posts",
+        "source": format!("marketing.posts:{post}"), "hops": 0_i64, "attempt": 1_i64,
+        "state": "sending", "at": ago(minutes) }
+    };
+    claims(&h)
+        .insert_many([uploading("slow", "p1", 60), uploading("lost", "p2", 180)])
+        .await
+        .unwrap();
+    // Taken back and published again while the video still uploads.
+    h.send(Envelope::new(
+        "marketing.posts.updated",
+        "marketing",
+        "demo",
+        "asha@example.com",
+        0,
+        json!({ "id": "p1", "title": "Video", "changed": ["status"], "source": null,
+            "values": { "status": "queued", "network": "youtube", "title": "Video" } }),
+    ))
+    .await;
+    assert_eq!(claims(&h).count_documents(doc! {}).await.unwrap(), 2);
+    sends::sweep(&ext, &h.records).await.unwrap();
+    // An hour is a long upload, not a stopped server; three hours is one.
+    let state = |d: Option<Document>| d.unwrap().get_str("state").unwrap().to_owned();
+    let slow = claims(&h).find_one(doc! { "_id": "slow" }).await.unwrap();
+    assert_eq!(state(slow), "sending");
+    assert_eq!(delivery(&h, "marketing.posts:p2").await["status"], "failed");
+    h.drop().await;
+}
+
+#[tokio::test]
 async fn a_connection_kept_for_a_portal_sends_for_it() {
     let (ctx, _, _) = mock_live(vec![number_reply(), (MESSAGES, sent())]).await;
     let h = harness(ctx).await;

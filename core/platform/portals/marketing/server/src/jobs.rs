@@ -1,5 +1,5 @@
-//! The portal's clock: every few minutes, for every organization, scheduled posts go to the publishing queue, app
-//! messages go live and end, sequences send their due steps, follower counts are noted for the day, live audience
+//! The portal's clock. Every minute, for every organization, scheduled posts go to the publishing queue. Every few
+//! minutes app messages go live and end, sequences send their due steps, follower counts are noted for the day, live audience
 //! lists refresh and old link clicks are swept. Each job logs a run for Activity, with what it asked other services.
 
 use crate::api_audiences::{clock, refresh};
@@ -54,8 +54,7 @@ pub async fn own<F: Future>(job: F) -> F::Output {
 
 pub async fn tick(records: &Records, origin: &str, now: i64) -> ApiResult<()> {
     for org in orgs(records).await? {
-        let jobs: [(&str, ApiResult<()>); 8] = [
-            ("publishing", own(publish_due(records, &org, now)).await),
+        let jobs: [(&str, ApiResult<()>); 7] = [
             ("messages", own(app_messages(records, &org, now)).await),
             (
                 "outreach",
@@ -84,6 +83,16 @@ pub async fn tick(records: &Records, origin: &str, now: i64) -> ApiResult<()> {
             if let Err(e) = result {
                 tracing::warn!(org = %org, job, error = %e.message, "marketing job failed");
             }
+        }
+    }
+    Ok(())
+}
+
+/// Queues every organization's due posts. A schedule of its own, so a post is at most a minute late.
+pub async fn publishing(records: &Records, now: i64) -> ApiResult<()> {
+    for org in orgs(records).await? {
+        if let Err(e) = own(publish_due(records, &org, now)).await {
+            tracing::warn!(org = %org, error = %e.message, "queueing scheduled posts failed");
         }
     }
     Ok(())

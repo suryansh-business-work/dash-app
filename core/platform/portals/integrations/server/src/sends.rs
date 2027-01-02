@@ -30,6 +30,8 @@ const LATER: [u64; 5] = [60, 300, 900, 3600, 10_800];
 const CODES: [u64; 2] = [20, 60];
 /// Longer than any provider call: a claim still "sending" then was left by a process that stopped.
 const STALE_MS: i64 = 10 * 60_000;
+/// A post uploads a video for up to an hour and then waits for the network to read it.
+const LONG_STALE_MS: i64 = 2 * 60 * 60_000;
 const AT_ONCE: usize = 8;
 
 /// A request of another portal, as it is sent and kept for another try.
@@ -175,6 +177,15 @@ async fn claim(records: &Records, job: &Job, more: Document) -> Result<bool, Str
         Err(e) if store::duplicate(&e) => Ok(false),
         Err(e) => Err(e.to_string()),
     }
+}
+
+/// Is this record's request being sent, or waiting for a try, under any event?
+pub async fn on_its_way(records: &Records, org: &str, source: &str) -> Result<bool, String> {
+    claims(records)
+        .find_one(doc! { "source": source, "org": org, "state": { "$in": ["sending", "waiting"] } })
+        .await
+        .map(|d| d.is_some())
+        .map_err(|e| e.to_string())
 }
 
 /// The first try of a request, from its event.
@@ -627,9 +638,14 @@ pub async fn sweep(ext: &Integrations, records: &Records) -> Result<(), String> 
         })
         .await;
     let old = DateTime::from_millis(now.timestamp_millis() - STALE_MS);
+    let long_ago = DateTime::from_millis(now.timestamp_millis() - LONG_STALE_MS);
+    let stale = doc! { "state": "sending", "$or": [
+        { "module": { "$ne": "posts" }, "at": { "$lte": old } },
+        { "at": { "$lte": long_ago } },
+    ] };
     while let Some(d) = claims(records)
         .find_one_and_update(
-            doc! { "state": "sending", "at": { "$lte": old } },
+            stale.clone(),
             doc! { "$set": { "state": "done" }, "$unset": { "values": "" } },
         )
         .await

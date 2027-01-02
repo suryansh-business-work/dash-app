@@ -441,6 +441,8 @@ pub fn plan(portal: &str, module: &str, values: &Map<String, Value>) -> Result<P
                         first_comment: s(values, "firstComment"),
                         alt_text: s(values, "altText"),
                         collaborators: handles(values.get("collaborators")),
+                        settings: serde_json::from_value(Value::Object(values.clone()))
+                            .unwrap_or_default(),
                     }),
                 },
             })
@@ -588,6 +590,10 @@ pub async fn handle(ext: &Integrations, records: &Records, ev: &Envelope) -> Res
         )
     }) {
         return Ok(()); // already sent, or waiting for its next try
+    }
+    // A video is minutes on its way before its delivery is written: asked for again meanwhile, it is not sent twice.
+    if sends::on_its_way(records, org, &source).await? {
+        return Ok(());
     }
     let job = sends::Job {
         id: ev.id.clone(),
