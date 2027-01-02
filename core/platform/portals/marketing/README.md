@@ -510,7 +510,8 @@ Integrations, every device is told again as `marketing.push-devices.updated`.
 Next to the generic tools of every module: `check_campaign_audience`, `preview_campaign_message`, `get_campaign_results`,
 `list_campaign_people`, `get_contact_campaigns`, `get_campaign_dashboard`, `get_campaign_settings`, `get_audience_size` and
 `get_engagement_summary`, `get_post_planner`, `find_posting_times`, `get_post_detail`, `get_post_quality`, `estimate_push_reach`, `compare_campaigns` and
-`list_campaign_followups`, `list_competitors`, `get_competitor`, `list_competitor_suggestions`, `get_competitor_settings`,
+`list_campaign_followups`, `audit_social_account` (posts, best and weakest, times and followers of an account against the
+days before), `monitor_marketing` (what needs attention now), `get_marketing_costs` (money month by month), `list_competitors`, `get_competitor`, `list_competitor_suggestions`, `get_competitor_settings`,
 `list_web_campaigns`, `get_web_campaign`, `list_web_leads`, `get_website_safety`, `get_link_journeys`, `list_marketing_alerts`,
 `list_whatsapp_templates`, `estimate_campaign_cost`, `get_campaign_series`, `list_campaign_conversions`, `get_whatsapp_default_media`,
 `simulate_website_visit`, `list_website_issues`, `list_social_accounts`, `list_account_posts`, `get_post_insights`, `get_social_totals`, `get_comment_context`,
@@ -542,7 +543,7 @@ for a confirmation.
 
 ## Background jobs
 
-Every 30 seconds campaigns go on; every minute automatic answers are chosen and sent, new comments are read by AI, other portals hear of clicks on links, and due push notifications are written to customers' inboxes. Every five minutes, for every organization: due posts move from scheduled to publishing (not while publishing is stopped); steps after campaigns run; campaigns that repeat go out; app messages start and end;
+Every 30 seconds campaigns go on; every minute automatic answers are chosen and sent, new comments are read by AI, other portals hear of clicks on links, and due push notifications are written to customers' inboxes, and due posts move from scheduled to publishing (not while publishing is stopped). Every five minutes, for every organization: steps after campaigns run; campaigns that repeat go out; app messages start and end;
 sequences send what is due (each sequence's own quiet hours, on its clock, and daily limit, skipping people who opted
 out of marketing); follower counts are snapshotted. Every hour, live audience lists and competitors that are due are refreshed. Every day,
 clicks past the retention period are deleted. Each run is written to the activity log.

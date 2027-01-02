@@ -158,6 +158,7 @@ pub fn tools() -> Vec<McpTool> {
     let mut all = reads();
     all.extend(writes());
     all.extend(super::followers::tools());
+    all.extend(super::audit::tools());
     all
 }
 
