@@ -5,6 +5,7 @@
 use crate::plan::{self, Ask, Local};
 use crate::platform::{Job, Platform};
 use crate::timeline::Reel;
+use futures::future::try_join_all;
 use portal_engine::extension::BoxFuture;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -53,6 +54,9 @@ pub struct Renderer {
     /// The longest one video may take to make.
     pub limit: Duration,
 }
+
+/// How many media files are downloaded at once.
+const AT_A_TIME: usize = 4;
 
 /// Rendering takes the percentages from 10 to 95; fetching comes before and keeping after.
 const FETCHED: i64 = 10;
@@ -158,22 +162,27 @@ impl Renderer {
         meter: &mut Meter<'_>,
     ) -> Result<String, String> {
         let reel = Reel::parse(&job.timeline)?;
-        let mut media: HashMap<String, Local> = HashMap::new();
-        let mut by_url: HashMap<String, Local> = HashMap::new();
+        // Each file once, whichever clips use it, several at a time: the waiting is most of the fetching.
+        let mut wanted: Vec<(String, bool)> = Vec::new();
         for clip in reel.with_media() {
             let url = clip.url().unwrap_or_default().to_owned();
-            if !by_url.contains_key(&url) {
-                let path = dir.join(format!("media-{}", by_url.len()));
-                self.platform.fetch(&url, &path, actor).await?;
-                let audio = clip.kind != "image" && self.has_sound(&path).await;
-                let local = Local {
-                    path: path.to_string_lossy().into_owned(),
-                    audio,
-                };
-                by_url.insert(url.clone(), local);
+            if !wanted.iter().any(|(u, _)| *u == url) {
+                wanted.push((url, clip.kind != "image"));
             }
-            media.insert(clip.id.clone(), by_url[&url].clone());
         }
+        let mut by_url: HashMap<&str, Local> = HashMap::new();
+        for (n, group) in wanted.chunks(AT_A_TIME).enumerate() {
+            let fetched = try_join_all(group.iter().enumerate().map(|(i, (url, sounds))| {
+                let path = dir.join(format!("media-{}", n * AT_A_TIME + i));
+                self.local(url, path, *sounds, actor)
+            }))
+            .await?;
+            by_url.extend(group.iter().map(|(u, _)| u.as_str()).zip(fetched));
+        }
+        let media: HashMap<String, Local> = reel
+            .with_media()
+            .map(|c| (c.id.clone(), by_url[c.url().unwrap_or_default()].clone()))
+            .collect();
         meter.step(FETCHED).await?;
         let out = dir.join(format!(
             "reel.{}",
@@ -201,6 +210,22 @@ impl Renderer {
         self.run(&plan, meter).await?;
         meter.step(RENDERED).await?;
         self.platform.keep(org, actor, &file_name(job), &out).await
+    }
+
+    /// Downloads one media file and looks whether it has sound.
+    async fn local(
+        &self,
+        url: &str,
+        path: PathBuf,
+        may_sound: bool,
+        actor: &str,
+    ) -> Result<Local, String> {
+        self.platform.fetch(url, &path, actor).await?;
+        let audio = may_sound && self.has_sound(&path).await;
+        Ok(Local {
+            path: path.to_string_lossy().into_owned(),
+            audio,
+        })
     }
 
     /// Whether a media file has a sound stream.

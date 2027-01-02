@@ -5842,6 +5842,7 @@ name = "worker-reel-render"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "futures",
  "portal-engine",
  "reqwest",
  "serde",
