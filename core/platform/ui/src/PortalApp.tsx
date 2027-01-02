@@ -31,6 +31,7 @@ import { ConfirmProvider } from './feedback/confirm.tsx';
 import { useErrorReports } from './feedback/errorReports.ts';
 import { useUsage } from './feedback/usage.ts';
 import { ToastHost } from './feedback/notify.tsx';
+import { DatePickerLayer } from './forms/DatePickerLayer.tsx';
 import { translateDefinition } from './i18n/definition.ts';
 import { LanguageGate } from './i18n/LanguageGate.tsx';
 import { LanguageTheme } from './i18n/LanguageTheme.tsx';
@@ -263,6 +264,7 @@ export function PortalApp({ definition, custom, errorsTo = 'screen-errors', usag
             <Entry definition={definition} custom={custom} />
           </BrowserRouter>
           <ToastHost />
+          <DatePickerLayer />
         </ConfirmProvider>
       </LanguageTheme>
     </ColorModeProvider>
