@@ -25,6 +25,7 @@ import { choices, Empty, FormRecord, Loading, localInput, Problem, useRun } from
 import { addFile } from '../media/api.ts';
 import { libraryPath, type Library as Videos } from '../reels/api.ts';
 import { composeSchema } from '../schemas.ts';
+import { AiLabel, NetworkSettings, settingsOf } from './PostSettings.tsx';
 import { checkPosts, compose, editPost, mediaAddress, timesPath, writeCaptions, type Compose, type NetworkRule, type Planner, type PostRow } from './api.ts';
 import { bulkText, FORMATS, formatOf, mediaOf, nextAt, places, shapeProblem, staysOut, stillNeeds, WEEKDAYS, withTags } from './rules.ts';
 
@@ -56,12 +57,16 @@ function valuesOf({ post, title = '', text = '', brief = '', at = '', ...start }
     labels: list(v.labels),
     action: post ? '' : 'draft',
     at: localInput(post ? str(v.scheduledAt) : at),
+    settings: settingsOf(v),
   };
 }
 type Values = ReturnType<typeof valuesOf>;
 
 /** The server names a network's field `x.format` or `x.text`; here they are `formats.x` and `captions.x`, and some are one for all. */
-const ALL: Record<string, string> = { altText: 'alt', collaborators: 'collaborators' };
+const ALL: Record<string, string> = {
+  altText: 'alt', collaborators: 'collaborators',
+  ...Object.fromEntries(Object.keys(settingsOf({})).map((key) => [key, `settings.${key}`])),
+};
 const here = (key: string) => key.replace(/^(\w+)\.(\w+)$/, (_, network: string, field: string) => ALL[field] ?? `${field === 'format' ? 'formats' : 'captions'}.${network}`);
 function placed({ status, message, fields }: ApiError): never {
   throw new ApiError(status, message, Object.fromEntries(Object.entries(fields).map(([k, m]) => [here(k), m])));
@@ -74,11 +79,11 @@ export function Composer({ planner, start, onClose, onDone, onChecked }: Readonl
   const direct = planner.manager || !planner.settings.approvalRequired;
   const form = useSchemaForm(composeSchema, {
     defaultValues: valuesOf(start, options),
-    onSubmit: async ({ title, text, captions, formats, media, more, alt, collaborators, comment, link, campaign, labels, action, at }) => {
+    onSubmit: async ({ title, text, captions, formats, media, more, alt, collaborators, comment, link, campaign, labels, action, at, settings }) => {
       const own = (all: Record<string, string>) => Object.fromEntries(rules.flatMap((r) => (all[r.id]?.trim() ? [[r.id, all[r.id]!]] : [])));
       const body: Compose = {
         title, text, captions: own(captions), targets: picked.map(({ network, account }) => ({ network, account })), media_url: media,
-        media_urls: mediaOf('', more), formats: own(formats), first_comment: comment, alt_text: alt, collaborators, link, campaign, labels, action, at: at ? new Date(at).toISOString() : '',
+        media_urls: mediaOf('', more), formats: own(formats), first_comment: comment, alt_text: alt, collaborators, link, campaign, labels, action, at: at ? new Date(at).toISOString() : '', settings,
       };
       const saved = post
         ? editPost(org.slug, post.id, body).then((r) => [r.post])
@@ -97,6 +102,7 @@ export function Composer({ planner, start, onClose, onDone, onChecked }: Readonl
   const set = (name: 'text' | 'media' | 'more' | 'alt' | 'at', value: string) => form.setValue(name, value as never, { shouldDirty: true });
   const picked = options.filter((o) => values.targets.includes(o.key));
   const rules = planner.rules.filter((r) => picked.some((p) => p.network === r.id));
+  const networks = rules.map((r) => r.id);
 
   return (
     <FormDialog
@@ -123,7 +129,7 @@ export function Composer({ planner, start, onClose, onDone, onChecked }: Readonl
         )}
       </FormField>
       <Writer
-        networks={rules.map((r) => r.id)}
+        networks={networks}
         brief={values.brief}
         onWritten={(captions) => {
           for (const [network, words] of Object.entries(captions)) form.setValue(`captions.${network}` as never, words as never, { shouldDirty: true });
@@ -140,6 +146,7 @@ export function Composer({ planner, start, onClose, onDone, onChecked }: Readonl
       <Picture address={values.media} field={<FormText name="media" label="Image or video address" hint="A public address the network can read." />} onPicked={(address, shows) => { set('media', address); if (shows && !form.getValues('alt')) set('alt', shows); }} />
       <VideoPicker onPicked={(address) => set('media', address)} />
       {values.media && <FormText name="alt" label="What the picture shows" hint="Alt text, for people who do not see the picture." multiline />}
+      <AiLabel networks={networks} />
       <MoreFields title={t('More pictures and videos')}>
         <Picture
           pick="Add one from the media library"
@@ -157,6 +164,7 @@ export function Composer({ planner, start, onClose, onDone, onChecked }: Readonl
             <FormRecord name="campaign" module="campaigns" label="Campaign" none="No campaign" />
           </Box>
           <FormAutocomplete name="labels" label="Labels" multiple freeSolo options={planner.settings.labels.map((l) => ({ value: l, label: l }))} hint="Pick one, or type a new one and press Enter." />
+          <NetworkSettings networks={networks} />
         </Stack>
       </MoreFields>
       {rules.length > 0 && (

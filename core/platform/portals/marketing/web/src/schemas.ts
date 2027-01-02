@@ -4,6 +4,7 @@
  */
 import { rules, y } from '@dashapp/platform-ui';
 import type { Group } from './api.ts';
+import type { PostSettings } from './planner/api.ts';
 import { groupsProblem } from './filters.ts';
 
 // ---- Campaigns ----
@@ -325,6 +326,7 @@ export const composeSchema = y.object({
   media: rules.text(2000), more: y.string().default(''), alt: rules.text(1000), collaborators: y.array().of(y.string().required()).default([]).max(3, 'Name at most 3 accounts'), comment: rules.text(10_000), link: rules.url(), campaign: y.string().default(''), action: y.string().default(''),
   at: y.string().default('').when('action', ([action], plain) => (action === 'schedule' ? plain.required('Pick a day and time') : plain)),
   captions: y.mixed<Record<string, string>>().default({}), formats: y.mixed<Record<string, string>>().default({}),
+  settings: y.mixed<PostSettings>().required(),
 });
 
 // ---- Competitors ----

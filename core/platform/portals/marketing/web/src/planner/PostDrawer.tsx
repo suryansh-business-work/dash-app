@@ -146,7 +146,7 @@ function Written({ values: v, colors }: Readonly<{ values: PortalRecord['values'
       {media.map((m, n) => <Shown key={m} address={m} name={media.length > 1 ? `Picture or video ${n + 1}` : undefined} />)}
       <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{str(v.text) || 'No text.'}</Typography>
       {labels.length > 0 && <Labels names={labels} colors={colors} />}
-      <KeyValues items={[['Format', FORMATS[str(v.format)] ?? null], ['First comment', str(v.firstComment) || null], ['What the picture shows', str(v.altText) || null], ['Made together with', list(v.collaborators).map((c) => `@${c}`).join(', ') || null], ['Planned for', at('scheduledAt')], ['Published', at('publishedAt')], ['Link in the post', str(v.link) || null]]} />
+      <KeyValues items={[['Format', FORMATS[str(v.format)] ?? null], ['First comment', str(v.firstComment) || null], ['What the picture shows', str(v.altText) || null], ['Made together with', list(v.collaborators).map((c) => `@${c}`).join(', ') || null], ['Planned for', at('scheduledAt')], ['Published', at('publishedAt')], ['Link in the post', str(v.link) || null], ['AI label', v.aiGenerated === true ? 'Made with AI' : null]]} />
       {str(v.postUrl) && <div><Button href={str(v.postUrl)} target="_blank" rel="noreferrer">Open it on the network</Button></div>}
     </Stack>
   );

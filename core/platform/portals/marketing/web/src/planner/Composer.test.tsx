@@ -1,12 +1,14 @@
-import { formatDateTime } from '@dashapp/platform-ui';
+import { Form, formatDateTime, useSchemaForm } from '@dashapp/platform-ui';
 import { mockApi, record, renderPage } from '@dashapp/platform-ui/testing';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { API, definition, owner } from '../fixtures.ts';
+import { composeSchema } from '../schemas.ts';
 import type { Planner } from './api.ts';
 import { Composer, Shown, type Start } from './Composer.tsx';
 import { choose, planner, post } from './fixtures.ts';
+import { AiLabel, NetworkSettings, settingsOf } from './PostSettings.tsx';
 
 // Long dialog flows: room for a slow machine running every test file at once.
 vi.setConfig({ testTimeout: 60_000 });
@@ -57,7 +59,7 @@ describe('Composer', () => {
     await waitFor(() => expect(done).toHaveBeenCalled());
     expect(api.to(`POST ${API}/planner/posts`)[0]?.body).toEqual({
       title: 'Opening', text: 'We are open from today on\n\n#acme #new', captions: { x: 'Open now' }, targets: [{ network: 'instagram', account: 'a1' }, { network: 'x', account: '' }],
-      media_url: 'https://cdn.example/a.jpg', media_urls: [], formats: {}, first_comment: '', alt_text: 'The shop', collaborators: ['ben.k'], link: 'https://acme.example', campaign: 'c1', labels: ['launch'], action: 'schedule', at: '2999-01-04T04:00:00.000Z',
+      media_url: 'https://cdn.example/a.jpg', media_urls: [], formats: {}, first_comment: '', alt_text: 'The shop', collaborators: ['ben.k'], link: 'https://acme.example', campaign: 'c1', labels: ['launch'], action: 'schedule', at: '2999-01-04T04:00:00.000Z', settings: settingsOf({}),
     });
   });
 
@@ -109,6 +111,26 @@ describe('Composer', () => {
     });
     await userEvent.click(button('Take them all off'));
     expect(screen.getByLabelText('More images and videos')).toHaveValue('');
+  });
+
+  it('offers the settings of the picked networks and sends them', async () => {
+    const api = mockApi(base);
+    const { done } = open({ title: 'Launch', text: 'Look' });
+    await userEvent.click(button('More options'));
+    expect(screen.queryByRole('checkbox', { name: 'Made with AI (AI label)' })).toBeNull();
+    await userEvent.click(screen.getByRole('checkbox', { name: 'LinkedIn' }));
+    expect(screen.queryByRole('checkbox', { name: 'Made with AI (AI label)' })).toBeNull();
+    await choose('Who sees it on LinkedIn', 'Connections only');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Nobody can repost it (LinkedIn)' }));
+    await userEvent.click(screen.getByRole('checkbox', { name: 'X' }));
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Made with AI (AI label)' }));
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Paid promotion (X and YouTube)' }));
+    await choose('Who can reply (Threads and X)', 'Accounts you follow');
+    await userEvent.click(button('Create post'));
+    await waitFor(() => expect(done).toHaveBeenCalled());
+    expect(api.to(`POST ${API}/planner/posts`)[0]?.body).toMatchObject({
+      settings: { aiGenerated: true, paidPartnership: true, whoCanReply: 'following', linkedinVisibility: 'connections', noReshare: true },
+    });
   });
 
   it('shows what the server found, under its field', async () => {
@@ -281,5 +303,24 @@ describe('Composer', () => {
   it('shows nothing for a post without a picture', () => {
     const { container } = renderPage(<Shown address="" />);
     expect(container.querySelector('img, a')).toBeNull();
+  });
+});
+
+describe('PostSettings', () => {
+  it('reads what a post was set to, and shows what Threads and YouTube take', async () => {
+    const kept = { aiGenerated: true, topic: 'Cars', videoTags: ['ev'], youtubeVisibility: 'unlisted', spoiler: 'yes' };
+    expect(settingsOf(kept)).toMatchObject({ aiGenerated: true, topic: 'Cars', videoTags: ['ev'], youtubeVisibility: 'unlisted', spoiler: false, whoCanReply: '' });
+    mockApi(base);
+    const Fields = () => {
+      const form = useSchemaForm(composeSchema, { defaultValues: { targets: ['x'], settings: settingsOf(kept) } as never, onSubmit: vi.fn() });
+      return <Form form={form}><AiLabel networks={['threads', 'youtube', 'instagram']} /><NetworkSettings networks={['threads', 'youtube', 'instagram']} /></Form>;
+    };
+    renderPage(<Fields />, { definition, session: owner });
+    expect(screen.getByLabelText('Topic (Threads)')).toHaveValue('Cars');
+    expect(screen.getByRole('checkbox', { name: 'Made with AI (AI label)' })).toBeChecked();
+    expect(screen.getByLabelText('Who sees it on YouTube')).toHaveTextContent('Unlisted');
+    for (const name of ['Hide the picture or video as a spoiler (Threads)', 'Show a reel in the Reels tab only (Instagram)', 'Made for kids (YouTube)', 'Do not notify subscribers (YouTube)']) {
+      expect(screen.getByRole('checkbox', { name })).not.toBeChecked();
+    }
   });
 });
