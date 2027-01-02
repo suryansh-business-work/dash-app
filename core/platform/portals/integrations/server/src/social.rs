@@ -9,6 +9,7 @@ use crate::http::{Ctx, json_or_error, truncate};
 use crate::oauth::{self, META, value_str};
 use crate::pages::{author, company};
 use crate::providers::Category;
+use crate::social_read as read;
 use crate::store::{self, Conn};
 use crate::{Integrations, calls, dispatch};
 use futures::StreamExt;
@@ -463,10 +464,10 @@ async fn facebook(ctx: &Ctx, conn: &Conn, p: &Post<'_>) -> Result<Sent, String> 
 
 async fn instagram(ctx: &Ctx, conn: &mut Conn, p: &Post<'_>) -> Result<Sent, String> {
     let (token, _) = oauth::access_token(ctx, conn).await?;
-    let base = format!("https://graph.instagram.com/{META}");
-    let user = format!("{base}/{}", conn.account("id"));
+    let user = read::insta(conn, &conn.account("id"));
+    let at_network = |id: &str| read::insta(conn, id);
     let ready = async |id: &str, video: bool| {
-        let url = format!("{base}/{id}?fields=status_code");
+        let url = format!("{}?fields=status_code", at_network(id));
         wait_ready(ctx, &url, &token, "status_code", tries(video)).await
     };
     let make = async |fields: &[(&str, String)]| {
@@ -1140,7 +1141,7 @@ async fn say_first(ctx: &Ctx, conn: &mut Conn, post: &str, text: &str) -> Result
         }
         "instagram" => {
             let (token, _) = oauth::access_token(ctx, conn).await?;
-            let url = format!("https://graph.instagram.com/{META}/{post}/comments");
+            let url = read::insta(conn, &format!("{post}/comments"));
             form(ctx, &url, &token, &message).await?;
         }
         "threads" => {

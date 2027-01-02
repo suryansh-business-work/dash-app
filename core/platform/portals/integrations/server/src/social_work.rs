@@ -73,7 +73,15 @@ async fn reply(ctx: &Ctx, conn: &mut Conn, token: &str, w: &Work) -> Done {
     let message = [("message", w.text.clone())];
     let v = match conn.provider.id.as_str() {
         "facebook" => form(ctx, &format!("{}/comments", graph(id)), token, &message).await?,
-        "instagram" => form(ctx, &format!("{}/replies", insta(id)), token, &message).await?,
+        "instagram" => {
+            form(
+                ctx,
+                &format!("{}/replies", insta(conn, id)),
+                token,
+                &message,
+            )
+            .await?
+        }
         "threads" => {
             let fields = [
                 ("media_type", "TEXT".to_owned()),
@@ -114,7 +122,7 @@ async fn hide(ctx: &Ctx, conn: &Conn, token: &str, id: &str, hide: bool) -> Resu
     let yes = hide.to_string();
     match conn.provider.id.as_str() {
         "facebook" => form(ctx, &graph(id), token, &[("is_hidden", yes)]).await?,
-        "instagram" => form(ctx, &insta(id), token, &[("hide", yes)]).await?,
+        "instagram" => form(ctx, &insta(conn, id), token, &[("hide", yes)]).await?,
         "threads" => {
             form(
                 ctx,
@@ -170,7 +178,7 @@ async fn remove(ctx: &Ctx, conn: &Conn, token: &str, w: &Work) -> Result<(), Str
     let id = w.target.as_str();
     let at = match conn.provider.id.as_str() {
         "facebook" => graph(id),
-        "instagram" => insta(id),
+        "instagram" => insta(conn, id),
         // Only who wrote a comment can delete it there; refused, nobody sees it any more.
         "youtube" => return moderate(ctx, token, id, "rejected").await.map(|_| ()),
         "linkedin" => {
@@ -214,7 +222,7 @@ async fn write(ctx: &Ctx, conn: &Conn, token: &str, w: &Work) -> Done {
         json!({ "id": w.person })
     };
     let at = if conn.provider.id == "instagram" {
-        insta("me")
+        insta(conn, "me")
     } else {
         graph(&conn.account("id"))
     };

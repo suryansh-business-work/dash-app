@@ -957,3 +957,22 @@ async fn each_network_is_told_the_settings_of_the_post() {
         true
     );
 }
+
+#[test]
+fn unified_login_reaches_instagram_through_facebook() {
+    let mut c = conn("instagram", json!({}), json!({}));
+    c.account.insert("id".into(), json!("9"));
+    assert_eq!(
+        crate::social_read::insta(&c, "me"),
+        "https://graph.instagram.com/v27.0/me"
+    );
+    c.config.insert("config_id".into(), json!("cfg-1"));
+    assert_eq!(
+        crate::social_read::insta(&c, "me"),
+        "https://graph.facebook.com/v27.0/9"
+    );
+    assert_eq!(
+        crate::social_read::insta(&c, "m1/comments"),
+        "https://graph.facebook.com/v27.0/m1/comments"
+    );
+}

@@ -42,8 +42,19 @@ pub fn graph(id: &str) -> String {
     format!("https://graph.facebook.com/{META}/{id}")
 }
 
-pub fn insta(id: &str) -> String {
-    format!("https://graph.instagram.com/{META}/{id}")
+pub fn insta(conn: &Conn, id: &str) -> String {
+    if !unified(conn) {
+        return format!("https://graph.instagram.com/{META}/{id}");
+    }
+    let me = conn.account("id");
+    let id = if id == "me" { &me } else { id };
+    format!("https://graph.facebook.com/{META}/{id}")
+}
+
+/// An Instagram app set up with Meta's "Unified login": it signs in through Facebook with a login configuration, is
+/// asked at graph.facebook.com and knows the account only by its id, never as "me".
+pub fn unified(conn: &Conn) -> bool {
+    conn.provider.id == "instagram" && !conn.cfg("config_id").trim().is_empty()
 }
 
 pub fn each(v: &Value) -> &[Value] {
@@ -137,7 +148,7 @@ pub async fn profile(ctx: &Ctx, conn: &Conn, token: &str) -> Result<Value, Strin
         "instagram" => {
             let fields =
                 "username,name,profile_picture_url,followers_count,follows_count,media_count";
-            let v = get(ctx, &insta("me"), token, &[("fields", fields)]).await?;
+            let v = get(ctx, &insta(conn, "me"), token, &[("fields", fields)]).await?;
             let at = value_str(&v["username"]);
             json!({ "name": v["name"], "handle": at, "url": format!("https://www.instagram.com/{at}/"),
                 "picture": v["profile_picture_url"], "followers": count(&v["followers_count"]),
@@ -233,7 +244,7 @@ pub async fn posts(
         "instagram" => {
             let fields = "id,caption,media_type,media_url,thumbnail_url,permalink,timestamp,like_count,comments_count";
             let q = [("fields", fields), ("limit", POSTS)];
-            let v = get(ctx, &format!("{}/media", insta("me")), token, &q).await?;
+            let v = get(ctx, &format!("{}/media", insta(conn, "me")), token, &q).await?;
             each(&v["data"]).iter().map(media).collect()
         }
         "threads" => {
@@ -409,7 +420,7 @@ pub async fn comments(
                 ),
                 ("limit", COMMENTS),
             ];
-            let v = get(ctx, &format!("{}/comments", insta(post)), token, &q).await?;
+            let v = get(ctx, &format!("{}/comments", insta(conn, post)), token, &q).await?;
             for c in each(&v["data"]) {
                 let who = |c: &Value| (c["from"]["id"].clone(), c["username"].clone());
                 let w = who(c);
@@ -596,7 +607,7 @@ pub fn direct(conn: &Conn, m: &Value, person: (&str, &str)) -> Option<Value> {
 pub async fn chats(ctx: &Ctx, conn: &Conn, token: &str, since: i64) -> Result<Vec<Value>, String> {
     let me = conn.account("id");
     let (url, platform) = if conn.provider.id == "instagram" {
-        (format!("{}/conversations", insta("me")), "instagram")
+        (format!("{}/conversations", insta(conn, "me")), "instagram")
     } else {
         (format!("{}/conversations", graph(&me)), "messenger")
     };
@@ -629,7 +640,7 @@ pub async fn chats(ctx: &Ctx, conn: &Conn, token: &str, since: i64) -> Result<Ve
 /// Who writes: the name and the picture, where the network tells them.
 pub async fn person(ctx: &Ctx, conn: &Conn, token: &str, id: &str) -> Value {
     let (url, fields) = if conn.provider.id == "instagram" {
-        (insta(id), "name,username,profile_pic")
+        (insta(conn, id), "name,username,profile_pic")
     } else {
         (graph(id), "first_name,last_name,profile_pic")
     };
@@ -780,7 +791,7 @@ pub async fn named(
     };
     let me = conn.account("id");
     let base = if conn.provider.id == "instagram" {
-        insta(&me)
+        insta(conn, &me)
     } else {
         graph(&me)
     };

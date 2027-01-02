@@ -404,3 +404,71 @@ async fn a_sign_in_that_fails_says_why() {
     );
     h.drop().await;
 }
+
+fn unified_app(username: &str) -> Conn {
+    conn(
+        "instagram",
+        json!({ "client_id": "meta-app", "config_id": "cfg-1", "username": username }),
+        json!({ "client_secret": "cs" }),
+    )
+}
+
+#[test]
+fn unified_login_asks_facebook_with_its_configuration() {
+    let url = authorize_url(&unified_app(""), BACK, "st", None).unwrap();
+    let url = url::Url::parse(&url).unwrap();
+    assert_eq!(
+        (url.host_str(), url.path()),
+        (Some("www.facebook.com"), "/v27.0/dialog/oauth")
+    );
+    let q: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
+    assert_eq!(
+        (q["client_id"].as_str(), q["config_id"].as_str()),
+        ("meta-app", "cfg-1")
+    );
+    assert_eq!(
+        (q["response_type"].as_str(), q["state"].as_str()),
+        ("code", "st")
+    );
+    assert!(!q.contains_key("scope"), "the configuration holds them");
+}
+
+#[tokio::test]
+async fn unified_login_connects_the_account_shared_with_the_app() {
+    const TOKEN: &str = "/v27.0/oauth/access_token";
+    const ACCOUNTS: &str = "/v27.0/me/assigned_instagram_accounts";
+    let both = json!({ "data": [{ "id": "11", "username": "other" }, { "id": "22", "username": "mine" }] });
+    let replies = || {
+        vec![
+            (TOKEN, ok(json!({ "access_token": "system-token" }))),
+            (ACCOUNTS, ok(both.clone())),
+        ]
+    };
+    for (wanted, id, name) in [("", "11", "other"), (" @Mine ", "22", "mine")] {
+        let mut c = unified_app(wanted);
+        let (done, seen) = exchange(&mut c, None, replies()).await;
+        done.unwrap();
+        assert_eq!(
+            (c.account("id"), c.account("name")),
+            (id.into(), name.into())
+        );
+        assert!(
+            seen[0].query.contains("client_id=meta-app"),
+            "{}",
+            seen[0].query
+        );
+        assert_eq!(seen[1].auth, "Bearer system-token");
+        assert_eq!(seen.len(), 2, "no long-lived exchange");
+        // Its token is not one of Instagram's to refresh, however near its end.
+        c.secrets.insert("expires_at".into(), json!(now() + 86_400));
+        let (ctx, seen) = mock(vec![]).await;
+        let (token, _) = access_token(&ctx, &mut c).await.unwrap();
+        assert_eq!(token, "system-token");
+        assert!(seen.lock().unwrap().is_empty());
+    }
+    let (done, _) = exchange(&mut unified_app("nobody"), None, replies()).await;
+    assert!(
+        done.unwrap_err()
+            .starts_with("Meta shared no such Instagram account")
+    );
+}

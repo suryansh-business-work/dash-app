@@ -2995,14 +2995,28 @@
           "label": "Instagram App ID",
           "secret": false,
           "required": true,
-          "help": "Meta App Dashboard → Instagram → API setup with Instagram business login (the Instagram app ID, not the Meta App ID)."
+          "help": "Meta App Dashboard → Instagram → API setup with Instagram business login (the Instagram app ID, not the Meta App ID). With a Login configuration ID below: the Meta App ID."
         },
         {
           "key": "client_secret",
           "label": "Instagram App Secret",
           "secret": true,
           "required": true,
-          "help": "Same screen."
+          "help": "Same screen. With a Login configuration ID below: the Meta App Secret."
+        },
+        {
+          "key": "config_id",
+          "label": "Login configuration ID (Unified login)",
+          "secret": false,
+          "required": false,
+          "help": "For newer Meta apps, which only offer \"API setup with Unified login\": create a configuration there (system-user access token, your Instagram account as its asset, instagram_basic, instagram_content_publish and what you switch on below), add the redirect URI, and paste its ID. Leave empty for the older Instagram login."
+        },
+        {
+          "key": "username",
+          "label": "Instagram username (Unified login)",
+          "secret": false,
+          "required": false,
+          "help": "Only when the configuration shares several accounts: which one to connect."
         },
         {
           "key": "manage_posts",

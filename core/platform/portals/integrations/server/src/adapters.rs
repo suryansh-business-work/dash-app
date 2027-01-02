@@ -355,12 +355,8 @@ pub async fn test(ctx: &Ctx, conn: &mut Conn) -> Result<String, String> {
         }
         "instagram" => {
             let (token, _) = oauth::access_token(ctx, conn).await?;
-            let me = get(
-                ctx,
-                &format!("https://graph.instagram.com/{META}/me?fields=user_id,username"),
-                &token,
-            )
-            .await?;
+            let url = format!("{}?fields=username", crate::social_read::insta(conn, "me"));
+            let me = get(ctx, &url, &token).await?;
             Ok(format!("Connected as @{}.", value_str(&me["username"])))
         }
         "threads" => {

@@ -4,6 +4,7 @@
 use crate::http::{Ctx, json_or_error};
 use crate::pages;
 use crate::providers::{self, OAuth, TokenAuth};
+use crate::social_read::unified;
 use crate::store::{self, Conn};
 use crate::vault::{self, Vault};
 use base64::Engine;
@@ -40,6 +41,18 @@ pub fn authorize_url(
     state: &str,
     verifier: Option<&str>,
 ) -> Result<String, String> {
+    // Unified login: Facebook's dialog with a login configuration, which holds the permissions itself.
+    if unified(conn) {
+        let dialog = format!("https://www.facebook.com/{META}/dialog/oauth");
+        let mut url = url::Url::parse(&dialog).map_err(|e| e.to_string())?;
+        url.query_pairs_mut()
+            .append_pair("client_id", &conn.cfg("client_id"))
+            .append_pair("config_id", conn.cfg("config_id").trim())
+            .append_pair("redirect_uri", redirect)
+            .append_pair("response_type", "code")
+            .append_pair("state", state);
+        return Ok(url.into());
+    }
     let o = spec(conn)?;
     let mut scopes = pages::scopes(conn).unwrap_or_else(|| o.scopes.clone());
     scopes.extend(crate::mailbox::scope(conn).map(str::to_owned));
@@ -115,10 +128,17 @@ pub async fn begin(
 
 async fn token_call(ctx: &Ctx, conn: &Conn, params: Vec<(&str, String)>) -> Result<Value, String> {
     let o = spec(conn)?;
-    let url = ctx.url(&with_tenant(&o.token, conn));
+    // Unified login exchanges its code where Facebook does.
+    let (address, auth) = if unified(conn) {
+        let url = format!("https://graph.facebook.com/{META}/oauth/access_token");
+        (url, &TokenAuth::Get)
+    } else {
+        (with_tenant(&o.token, conn), &o.token_auth)
+    };
+    let url = ctx.url(&address);
     let id = conn.cfg("client_id");
     let secret = conn.secret("client_secret");
-    let req = match o.token_auth {
+    let req = match auth {
         TokenAuth::Get => {
             let mut p = params;
             p.push(("client_id", id));
@@ -237,6 +257,7 @@ async fn finish(ctx: &Ctx, conn: &mut Conn) -> Result<(), String> {
             pages::settle(ctx, conn).await?;
             conn.secrets.remove("expires_at"); // Page tokens from a long-lived user token do not expire.
         }
+        "instagram" if unified(conn) => shared_account(ctx, conn).await?,
         "instagram" => {
             let url = ctx.url("https://graph.instagram.com/access_token");
             let long = json_or_error(
@@ -297,6 +318,32 @@ async fn finish(ctx: &Ctx, conn: &mut Conn) -> Result<(), String> {
     Ok(())
 }
 
+/// Unified login's token belongs to a system user of the business, which is not the account: the Instagram accounts
+/// shared with the app are listed, and the named one, or else the first, is connected.
+async fn shared_account(ctx: &Ctx, conn: &mut Conn) -> Result<(), String> {
+    let url = format!(
+        "https://graph.facebook.com/{META}/me/assigned_instagram_accounts?fields=id,username"
+    );
+    let list = get_json(ctx, &url, &conn.secret("access_token")).await?;
+    let wanted = conn.cfg("username");
+    let wanted = wanted.trim().trim_start_matches('@');
+    let account = list["data"]
+        .as_array()
+        .and_then(|all| {
+            all.iter().find(|a| {
+                wanted.is_empty() || value_str(&a["username"]).eq_ignore_ascii_case(wanted)
+            })
+        })
+        .ok_or(
+            "Meta shared no such Instagram account with the app. Press Authorize again and pick the account, and check that the login configuration has it as an asset.",
+        )?;
+    conn.account
+        .insert("id".into(), json!(value_str(&account["id"])));
+    conn.account
+        .insert("name".into(), account["username"].clone());
+    Ok(())
+}
+
 pub fn value_str(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
@@ -322,7 +369,8 @@ pub async fn access_token(ctx: &Ctx, conn: &mut Conn) -> Result<(String, bool), 
     match conn.provider.id.as_str() {
         // Long-lived 60-day tokens: refresh once they are a day old and within a week of expiry.
         "instagram" | "threads"
-            if exp - now < 7 * 86_400
+            if !unified(conn)
+                && exp - now < 7 * 86_400
                 && now
                     - conn
                         .secrets

@@ -864,7 +864,7 @@ pub async fn subscribe(
         .await
         .map_err(ApiError::bad_request)?;
     let at = if insta {
-        read::insta("me")
+        read::insta(&conn, "me")
     } else {
         read::graph(&conn.account("id"))
     };

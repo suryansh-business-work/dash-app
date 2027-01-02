@@ -213,15 +213,15 @@ fn named(v: &Value, name: &str) -> Option<i64> {
         .and_then(figure)
 }
 
-async fn instagram(ctx: &Ctx, token: &str, post: &str) -> Result<Value, String> {
+async fn instagram(ctx: &Ctx, conn: &Conn, token: &str, post: &str) -> Result<Value, String> {
     let what = [("fields", "media_product_type")];
-    let reel = get(ctx, &insta(post), token, &what).await?["media_product_type"] == "REELS";
+    let reel = get(ctx, &insta(conn, post), token, &what).await?["media_product_type"] == "REELS";
     let metrics = if reel {
         "views,reach,likes,comments,saved,shares,total_interactions,ig_reels_avg_watch_time,ig_reels_video_view_total_time"
     } else {
         "views,reach,likes,comments,saved,shares,total_interactions,profile_visits,follows"
     };
-    let url = format!("{}/insights", insta(post));
+    let url = format!("{}/insights", insta(conn, post));
     let v = get(ctx, &url, token, &[("metric", metrics)]).await?;
     let of = |name: &str| whole(named(&v, name));
     let mut figures = Vec::new();
@@ -243,7 +243,7 @@ async fn instagram(ctx: &Ctx, token: &str, post: &str) -> Result<Value, String> 
     put(&mut figures, "averageSeconds", average);
     let minutes = of("ig_reels_video_view_total_time").map(|ms| ms / 60_000.0);
     put(&mut figures, "minutes", minutes);
-    let url = format!("{}/insights", insta("me"));
+    let url = format!("{}/insights", insta(conn, "me"));
     let mut out = json!({ "figures": figures, "audience": {} });
     let mut notes = vec![
         "Instagram does not tell places and ages for one post. Below are the people who dealt with the whole account this month; it tells them from 100 people on.".to_owned(),
@@ -412,7 +412,7 @@ pub async fn work(
 async fn read(ctx: &Ctx, conn: &Conn, token: &str, post: &str) -> Result<Value, String> {
     let told = match conn.provider.id.as_str() {
         "youtube" => youtube(ctx, token, post).await,
-        "instagram" => instagram(ctx, token, post).await,
+        "instagram" => instagram(ctx, conn, token, post).await,
         "facebook" => facebook(ctx, token, post).await,
         "linkedin" => linkedin(ctx, conn, token, post).await,
         _ => Err(format!("{} tells no more than this.", conn.provider.name)),
